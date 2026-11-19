@@ -358,6 +358,11 @@ wbt.watershed("d8.tif", "outlets.shp", "watersheds.tif")
 
 ## Network analysis
 
+For building–street relations, GTFS and OD graphs, proximity networks, or
+GeoPandas–NetworkX–PyG conversion, read [spatial graphs with City2Graph](spatial-graphs.md).
+Keep graph semantics, source IDs, direction and cost units explicit; use the
+routing engines below when the task requires route serving or scheduled journeys.
+
 ### Choosing a routing engine
 
 Run `openmapstack doctor --json` before committing to a local routing engine — it probes `valhalla_build_tiles` on a tiny synthetic OSM graph in under a second so you do not spend iterations debugging a broken wheel or missing `libatomic1`.
