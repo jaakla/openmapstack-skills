@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.metadata
 import json
 import os
 import platform
@@ -162,6 +163,28 @@ class PythonEnvironment:
         return environment
 
 
+def _current_interpreter_satisfies(requirements: list[str]) -> bool:
+    """True when every non-URL requirement is already satisfied in ``sys.executable``.
+
+    Avoids creating a redundant project virtualenv and hitting package indexes
+    when the active environment (e.g., a prebuilt container or project venv)
+    already provides the declared versions.
+    """
+    for value in requirements:
+        req = Requirement(value)
+        if req.url or req.extras:
+            return False
+        if req.marker is not None and not req.marker.evaluate():
+            continue
+        try:
+            installed = importlib.metadata.version(req.name)
+        except importlib.metadata.PackageNotFoundError:
+            return False
+        if req.specifier and not req.specifier.contains(installed, prereleases=True):
+            return False
+    return True
+
+
 def plan_python_environment(project_file: Path, project: dict[str, Any]) -> PythonEnvironment | None:
     implementation = get_in(project, "runtime", "implementation", default={})
     if implementation.get("command") is not None:
@@ -170,6 +193,8 @@ def plan_python_environment(project_file: Path, project: dict[str, Any]) -> Pyth
         return None
     requirements = python_requirements(project)
     if not requirements:
+        return None
+    if _current_interpreter_satisfies(requirements):
         return None
     # A changed dependency set or base interpreter gets a fresh environment,
     # rather than leaving obsolete dependencies available to the pipeline.

@@ -53,6 +53,14 @@ class PythonEnvironmentTests(unittest.TestCase):
     def test_no_packages_keeps_existing_interpreter(self):
         self.assertIsNone(plan_python_environment(Path("/project/project.yaml"), self.project(python="3.12")))
 
+    def test_satisfied_requirements_reuse_current_interpreter(self):
+        pyyaml_version = importlib.metadata.version("PyYAML")
+        project = self.project(PyYAML=pyyaml_version)
+        self.assertIsNone(plan_python_environment(Path("/project/project.yaml"), project))
+        # Direct URL requirements still get an isolated environment.
+        url_project = self.project(packages=["PyYAML @ file:///tmp/pyyaml-6.0.3-py3-none-any.whl"])
+        self.assertIsNotNone(plan_python_environment(Path("/project/project.yaml"), url_project))
+
     @patch("openmapstack.environment.platform.python_version", return_value="3.12.4")
     def test_python_versions_match_at_the_declared_precision(self, _version):
         for version in ("3", "3.12", "3.12.4", "3.12.x", ">=3.12,<3.13", "==3.12.*"):

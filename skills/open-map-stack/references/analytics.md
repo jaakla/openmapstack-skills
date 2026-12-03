@@ -335,7 +335,7 @@ Run `openmapstack doctor --json` before committing to a local routing engine —
 
 For city/country analysis, choose from the method ladder:
 1. **Local Valhalla (`pyvalhalla` or Docker)** — default when `doctor` confirms `valhalla` works and turn restrictions, pedestrian costing profiles, or multi-modal accuracy matter. Clip to the buffered AOI once and cache the extract by `(source_sha256, bounds)`. Note that `valhalla_build_tiles` is fast on a clipped city extract (~1–3 s) even with `-j 1`, and tile bytes can vary across builds.
-2. **DuckDB `ST_ReadOSM()` + plain-graph Dijkstra + concave hull** — valid, fast (~1–3 s, zero native routing binaries) method for bounded city-scale walking catchments when Valhalla is unavailable or unnecessary. Explicitly document walking speed, included `highway` classes, and the optimistic-bound assumption (no turn/crossing/elevation penalties).
+2. **DuckDB `ST_ReadOSM()` + plain-graph Dijkstra + concave hull** — valid, fast (~1–3 s, zero native routing binaries) method for bounded city-scale walking catchments when Valhalla is unavailable or unnecessary. Explicitly document walking speed, included `highway` classes, and the optimistic-bound assumption (no turn/crossing/elevation penalties). When building a corridor polygon in DuckDB Spatial, buffer individual street segments *before* `ST_Union_Agg` (or use `ST_ConcaveHull` on reached nodes) — avoid calling `ST_Buffer` on a large dissolved `MultiLineString`, which can stall GEOS.
 3. **Hosted APIs / SaaS** — preferred for global production routing, traffic-aware ETAs, large matrices, or strict SLAs. See `services-and-scale.md`.
 
 | Engine | Strengths | Drawbacks |
