@@ -65,7 +65,61 @@ def fetch_network(root: Path, source: dict) -> dict:
     }
 
 
-def extract_network(source: Path, target: Path, bounds: list[float]) -> None:
+# Bump when the set of extracted objects changes; it is part of the extract's cache key.
+EXTRACT_VERSION = 1
+
+
+def extract_network(source: Path, target: Path, bounds: list[float]) -> str:
+    """Write complete ways touching the bounds, their nodes and applicable restrictions.
+
+    osmium-tool does this in seconds but is an optional system program that can
+    need several GiB of memory. Without it, or when it fails, the pure pyosmium
+    handlers produce the same objects more slowly in a few hundred MiB.
+    """
+    program = shutil.which("osmium")
+    if program:
+        try:
+            _extract_with_osmium_tool(program, source, target, bounds)
+            return "osmium-tool"
+        except (OSError, subprocess.CalledProcessError) as error:
+            detail = (getattr(error, "stderr", "") or str(error)).strip().splitlines()[-1:]
+            log.warning("osmium-tool extract failed (%s); using the slower pyosmium handlers", " ".join(detail))
+    _extract_with_handlers(source, target, bounds)
+    return "pyosmium"
+
+
+def _extract_with_osmium_tool(program: str, source: Path, target: Path, bounds: list[float]) -> None:
+    import osmium
+
+    clipped = target.with_name(target.name + ".clipped.osm.pbf")
+    try:
+        # "smart" is complete_ways plus every member of the listed relation types.
+        subprocess.run(
+            [program, "extract", "--bbox", ",".join(str(float(value)) for value in bounds),
+             "--strategy", "smart", "--option", "types=restriction", "--overwrite", "--no-progress",
+             "--output", str(clipped), str(source)],
+            check=True, capture_output=True, text=True,
+        )
+        # The clip keeps every relation with a member inside; routing needs only restrictions.
+        restrictions = osmium.filter.TagFilter(("type", "restriction")).enable_for(osmium.osm.RELATION)
+        with osmium.SimpleWriter(str(target), overwrite=True) as writer:
+            osmium.apply(str(clipped), restrictions, writer)
+    finally:
+        clipped.unlink(missing_ok=True)
+    nodes = ways = relations = 0
+    for entity in osmium.FileProcessor(str(target)):
+        if entity.is_node():
+            nodes += 1
+        elif entity.is_way():
+            ways += 1
+        else:
+            relations += 1
+            if any(member.type == "r" for member in entity.members):
+                raise RuntimeError("Nested restriction relation requires a reference-complete regional extract")
+    log.info("Extracted %d nodes, %d ways and %d restrictions", nodes, ways, relations)
+
+
+def _extract_with_handlers(source: Path, target: Path, bounds: list[float]) -> None:
     os.environ.setdefault("OSMIUM_POOL_THREADS", "1")
     import osmium
 
@@ -127,6 +181,34 @@ def extract_network(source: Path, target: Path, bounds: list[float]) -> None:
     log.info("Extracted %d nodes, %d ways and %d restrictions", len(selected_nodes), len(selected_ways), len(selected_relations))
 
 
+def cached_extract(root: Path, source: dict, bounds: list[float]) -> Path:
+    """Clip the pinned snapshot once per (snapshot, bounds, selection rule).
+
+    The key deliberately excludes routing settings and unrelated code, so
+    changing contours or the graph build does not repeat the country-file pass.
+    """
+    identity = {"source_sha256": source["pin"]["sha256"], "bounds": [float(value) for value in bounds],
+                "extract_version": EXTRACT_VERSION}
+    key = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+    directory = root / "data/cache/extracts"
+    target = directory / f"{key}.osm.pbf"
+    evidence_file = directory / f"{key}.json"
+    evidence = json.loads(evidence_file.read_text()) if evidence_file.exists() else {}
+    if target.exists() and evidence.get("identity") == identity and evidence.get("sha256") == digest(target):
+        log.info("Reusing verified network extract %s", target.name)
+        return target
+    directory.mkdir(parents=True, exist_ok=True)
+    temporary = directory / f"{key}.partial.osm.pbf"
+    log.info("Extracting complete ways and restrictions within %s", bounds)
+    try:
+        method = extract_network(root / source["pin"]["path"], temporary, bounds)
+        temporary.replace(target)
+    finally:
+        temporary.unlink(missing_ok=True)
+    evidence_file.write_text(json.dumps({"identity": identity, "method": method, "sha256": digest(target)}, indent=2))
+    return target
+
+
 def prepare_graph(root: Path, source: dict, settings: dict):
     check_dependencies(settings)
     import valhalla
@@ -153,14 +235,16 @@ def prepare_graph(root: Path, source: dict, settings: dict):
     if not actual_tiles or existing.get("tiles") != actual_tiles:
         shutil.rmtree(tiles)
         tiles.mkdir()
-        extract = cache / "tartu.osm.pbf"
-        log.info("Extracting complete ways and restrictions within %s", settings["bounds"])
-        extract_network(root / source["pin"]["path"], extract, settings["bounds"])
+        extract = cached_extract(root, source, settings["bounds"])
         log.info("Building local Valhalla graph (one worker); log: %s", cache / "build.log")
+        # The package launcher finds its programs on PATH, which an unactivated
+        # virtual environment does not provide.
+        search_path = os.pathsep.join([str(Path(sys.executable).parent), os.environ.get("PATH", "")])
         with (cache / "build.log").open("w") as output:
             subprocess.run(
                 [sys.executable, "-m", "valhalla", "valhalla_build_tiles", "-c", str(config_file),
                  "-j", "1", str(extract)], stdout=output, stderr=subprocess.STDOUT, check=True,
+                env={**os.environ, "PATH": search_path},
             )
         actual_tiles = {str(path.relative_to(cache)): digest(path) for path in sorted(tiles.rglob("*.gph"))}
         if not actual_tiles:
