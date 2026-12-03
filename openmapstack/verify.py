@@ -200,20 +200,36 @@ def _run(
     runs.append(CheckRun(name, result, dict(kwargs)))
 
 
+def _skip_fast(
+    runs: list[CheckRun],
+    name: str,
+    reason: str,
+    **kwargs: Any,
+) -> None:
+    runs.append(CheckRun(name, not_testable(reason, code="skipped_fast"), dict(kwargs)))
+
+
 def verify_project(
     project: str | Path,
     *,
     rerun: bool = False,
     rerun_timeout_s: float = 1800,
     metamorphic: bool = False,
+    fast: bool = False,
     forbidden_fragments: Sequence[str] = (),
 ) -> VerifyResult:
     """Run every applicable no-golden-answer check the environment supports.
 
     ``rerun`` and ``metamorphic`` both execute the project's canonical
     entrypoint in isolated copies, so they are opt-in: the static plan must
-    stay cheap enough to run on every save.
+    stay cheap enough to run on every save. ``fast=True`` runs only the
+    sub-second static pre-checks (manifest, provenance, validation, credits,
+    and static dashboard DOM hooks) and marks heavy runtime checks (DuckDB
+    geodata scans, headless browser QA, PyQGIS) as ``not_testable`` with
+    ``code='skipped_fast'`` so it can never be mistaken for a full pass.
     """
+    if fast and (rerun or metamorphic):
+        raise ValueError("fast=True cannot be combined with rerun=True or metamorphic=True")
     project_file, manifest = load_project(project)
     root = project_file.parent
     result = VerifyResult(project_file=project_file)
@@ -314,6 +330,26 @@ def verify_project(
                 )
             )
             continue
+        if fast:
+            _skip_fast(runs, "geodata.geometry_all_valid", "skipped in --fast mode; run full `openmapstack verify` before delivery", path=path)
+            if epsg:
+                _skip_fast(runs, "geodata.dataset_crs_is", "skipped in --fast mode; run full `openmapstack verify` before delivery", path=path, expected=epsg)
+            else:
+                runs.append(
+                    CheckRun(
+                        "geodata.dataset_crs_is",
+                        not_testable(
+                            f"output {name!r} declares no EPSG code in its format string, "
+                            "so its real CRS cannot be cross-checked",
+                            code="crs_undeclared",
+                        ),
+                        {"path": path},
+                    )
+                )
+            spec = outputs_spec.get(name) if isinstance(outputs_spec.get(name), dict) else {}
+            if isinstance(get_in(manifest, "project", "aoi"), dict) and spec.get("extent") != "global":
+                _skip_fast(runs, "geodata.layer_extent_within_aoi", "skipped in --fast mode; run full `openmapstack verify` before delivery", path=path)
+            continue
         _run(runs, "geodata.geometry_all_valid", geodata_checks.geometry_all_valid, root, path=path)
         if epsg:
             _run(runs, "geodata.dataset_crs_is", geodata_checks.dataset_crs_is, root, path=path, expected=epsg)
@@ -370,7 +406,10 @@ def verify_project(
                 continue
             _run(runs, f"delivery.{tid}.evidence_matches", delivery_checks.evidence_matches, root, target_id=tid)
             if target.get("kind") in {"dashboard", "observable"}:
-                _run(runs, f"delivery.{tid}.web_view_loads", delivery_checks.web_view_loads, root, target_id=tid)
+                if fast:
+                    _skip_fast(runs, f"delivery.{tid}.web_view_loads", "skipped in --fast mode; run full `openmapstack verify` for browser QA", target_id=tid)
+                else:
+                    _run(runs, f"delivery.{tid}.web_view_loads", delivery_checks.web_view_loads, root, target_id=tid)
     if get_in(manifest, "presentation", "tables"):
         _run(runs, "presentation.tables_reference_table_outputs", presentation_checks.tables_reference_table_outputs, root)
         if "delivery" not in manifest:
@@ -393,8 +432,14 @@ def verify_project(
     # The browser check runs for projects that opt into a design-language
     # version (ADR 0007); without a browser it is not_testable, never passed.
     language = get_in(manifest, "presentation", "design_language")
+    has_dashboard_target = any(t.get("kind") == "dashboard" for t in selected_targets)
+    if language in presentation_checks.DESIGN_LANGUAGES or has_dashboard_target:
+        _run(runs, "presentation.dashboard_hooks_static", presentation_checks.dashboard_hooks_static, root)
     if language in presentation_checks.DESIGN_LANGUAGES:
-        _run(runs, "visual.dashboard_loads_in_browser", visual_checks.dashboard_loads_in_browser, root)
+        if fast:
+            _skip_fast(runs, "visual.dashboard_loads_in_browser", "skipped in --fast mode; run full `openmapstack verify` for browser QA")
+        else:
+            _run(runs, "visual.dashboard_loads_in_browser", visual_checks.dashboard_loads_in_browser, root)
     elif language is not None:
         runs.append(CheckRun("visual.dashboard_loads_in_browser", failed(
             f"presentation.design_language {language!r} is not a known version "
@@ -405,6 +450,7 @@ def verify_project(
             path = get_in(manifest, "outputs", target.get("output"), "path")
             if isinstance(path, str):
                 qgis_targets.append((f"delivery.{target['id']}.qgis", path))
+    qgis_runtime_names = {"runtime_load", "layers_match_manifest", "every_declared_layer_renders"}
     for prefix, path in qgis_targets:
         for name, fn in (
             ("static_valid", qgis_checks.static_valid),
@@ -417,14 +463,21 @@ def verify_project(
             ("layers_match_manifest", qgis_checks.layers_match_manifest),
             ("every_declared_layer_renders", qgis_checks.every_declared_layer_renders),
         ):
-            _run(runs, f"{prefix}.{name}", fn, root, **({"path": path} if prefix != "qgis" else {}))
+            extra = {"path": path} if prefix != "qgis" else {}
+            if fast and name in qgis_runtime_names:
+                _skip_fast(runs, f"{prefix}.{name}", "skipped in --fast mode; run full `openmapstack verify` for PyQGIS runtime checks", **extra)
+            else:
+                _run(runs, f"{prefix}.{name}", fn, root, **extra)
     if language not in presentation_checks.DESIGN_LANGUAGES and "delivery" in manifest and get_in(manifest, "presentation", "primary_view") == "map":
         for target in selected_targets:
             if target.get("kind") == "dashboard":
                 path = get_in(manifest, "outputs", target.get("output"), "path")
                 if isinstance(path, str):
-                    _run(runs, f"delivery.{target['id']}.dashboard_loads_in_browser",
-                         visual_checks.dashboard_loads_in_browser, root, dashboard=path)
+                    if fast:
+                        _skip_fast(runs, f"delivery.{target['id']}.dashboard_loads_in_browser", "skipped in --fast mode; run full `openmapstack verify` for browser QA", dashboard=path)
+                    else:
+                        _run(runs, f"delivery.{target['id']}.dashboard_loads_in_browser",
+                             visual_checks.dashboard_loads_in_browser, root, dashboard=path)
 
     # -- metamorphic relations: declared invariants under controlled perturbation
     relations = get_in(manifest, "validation", "metamorphic")

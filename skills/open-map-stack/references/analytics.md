@@ -331,7 +331,12 @@ wbt.watershed("d8.tif", "outlets.shp", "watersheds.tif")
 
 ### Choosing a routing engine
 
-For city/country analysis, self-hosted OSRM/Valhalla/GraphHopper can be excellent. For global production routing, traffic-aware ETAs, large matrices, or strict SLAs, hosted APIs/SaaS often beat local preprocessing. See `services-and-scale.md`.
+Run `openmapstack doctor --json` before committing to a local routing engine — it probes `valhalla_build_tiles` on a tiny synthetic OSM graph in under a second so you do not spend iterations debugging a broken wheel or missing `libatomic1`.
+
+For city/country analysis, choose from the method ladder:
+1. **Local Valhalla (`pyvalhalla` or Docker)** — default when `doctor` confirms `valhalla` works and turn restrictions, pedestrian costing profiles, or multi-modal accuracy matter. Clip to the buffered AOI once and cache the extract by `(source_sha256, bounds)`. Note that `valhalla_build_tiles` is fast on a clipped city extract (~1–3 s) even with `-j 1`, and tile bytes can vary across builds.
+2. **DuckDB `ST_ReadOSM()` + plain-graph Dijkstra + concave hull** — valid, fast (~1–3 s, zero native routing binaries) method for bounded city-scale walking catchments when Valhalla is unavailable or unnecessary. Explicitly document walking speed, included `highway` classes, and the optimistic-bound assumption (no turn/crossing/elevation penalties).
+3. **Hosted APIs / SaaS** — preferred for global production routing, traffic-aware ETAs, large matrices, or strict SLAs. See `services-and-scale.md`.
 
 | Engine | Strengths | Drawbacks |
 |---|---|---|

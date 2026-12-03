@@ -113,11 +113,29 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="also execute every declared validation.metamorphic relation in an isolated variant workspace",
     )
+    verify_parser.add_argument(
+        "--fast",
+        action="store_true",
+        help="run only sub-second static pre-checks (manifest, provenance, credits, dashboard DOM hooks); marks runtime/browser checks not_testable",
+    )
     verify_parser.add_argument("--strict", action="store_true", help="return failure when warnings or not-testable checks exist")
     verify_parser.add_argument("--json", action="store_true", help="emit machine-readable JSON")
     verify_parser.add_argument("--output", type=Path, help="also write the JSON result to this path")
     verify_parser.add_argument("--verbose", action="store_true", help="show passed checks in text output")
     verify_parser.set_defaults(handler=_cmd_verify)
+
+    doctor_parser = subparsers.add_parser(
+        "doctor",
+        help="probe host resources and heavy geospatial/QA tools in seconds without installing anything",
+    )
+    doctor_parser.add_argument("path", nargs="?", default=".", help="directory whose free disk space to report (default: .)")
+    doctor_parser.add_argument(
+        "--no-browser-probe",
+        action="store_true",
+        help="check whether playwright is importable without launching headless Chromium",
+    )
+    doctor_parser.add_argument("--json", action="store_true", help="emit machine-readable openmapstack-doctor/v1 JSON")
+    doctor_parser.set_defaults(handler=_cmd_doctor)
 
     source_parser = subparsers.add_parser(
         "source",
@@ -222,12 +240,16 @@ def _cmd_validate(args: argparse.Namespace) -> int:
 
 
 def _cmd_verify(args: argparse.Namespace) -> int:
+    if args.fast and (args.rerun or args.metamorphic):
+        print("openmapstack verify: --fast cannot be combined with --rerun or --metamorphic", file=sys.stderr)
+        return 2
     try:
         result = verify_project(
             args.project,
             rerun=args.rerun,
             rerun_timeout_s=args.rerun_timeout,
             metamorphic=args.metamorphic,
+            fast=args.fast,
         )
     except ProjectError as exc:
         print(f"openmapstack: {exc}", file=sys.stderr)
@@ -236,7 +258,7 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     if args.json:
         print(_json(payload))
     else:
-        _print_verify(result, verbose=args.verbose)
+        _print_verify(result, verbose=args.verbose, fast=args.fast)
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(_json(payload) + "\n", encoding="utf-8")
@@ -245,7 +267,29 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     return 0 if result.ok(strict=args.strict) else 1
 
 
-def _print_verify(result: VerifyResult, *, verbose: bool, stream: Any = None) -> None:
+def _cmd_doctor(args: argparse.Namespace) -> int:
+    from .doctor import run_doctor
+
+    report = run_doctor(probe_browser=not args.no_browser_probe, path=args.path)
+    if args.json:
+        print(_json(report))
+        return 0
+    host = report["host"]
+    print(
+        f"openmapstack doctor ({report['package_version']}, {report['duration_ms']:.0f} ms): "
+        f"{host.get('cpu_count') or '?'} CPU, {host.get('memory_gb') or '?'} GiB RAM, "
+        f"{host.get('disk_free_gb') or '?'} GiB free, Python {host.get('python_version')}"
+    )
+    for name, info in report["tools"].items():
+        mark = {"available": "OK  ", "unavailable": "MISS", "broken": "FAIL"}.get(info["status"], info["status"].upper())
+        print(f"  {mark} {name:20s} ({info['duration_ms']:6.0f} ms)  {info['detail']}")
+    print("Recommendations:")
+    for key, value in report["recommendations"].items():
+        print(f"  - {key}: {value}")
+    return 0
+
+
+def _print_verify(result: VerifyResult, *, verbose: bool, fast: bool = False, stream: Any = None) -> None:
     out = stream or sys.stdout
     for run in result.checks:
         if run.result.status == "passed" and not verbose:
@@ -263,7 +307,13 @@ def _print_verify(result: VerifyResult, *, verbose: bool, stream: Any = None) ->
         f"{coverage['executed']}/{coverage['applicable']} applicable checks executed)",
         file=out,
     )
-    if counts["not_testable"]:
+    if fast:
+        print(
+            "  NOTE  --fast runs static pre-checks only; run full `openmapstack verify` "
+            "(and `--rerun`) before delivery.",
+            file=out,
+        )
+    elif counts["not_testable"]:
         print(
             "  NOTE  some checks could not run here; install openmapstack[geo] "
             "for geodata checks, openmapstack[visual] plus `python -m playwright install chromium` "

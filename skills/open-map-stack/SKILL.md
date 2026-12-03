@@ -34,9 +34,12 @@ inspectable, reproducible technical project before delivery. A map, dashboard or
 report is a view over that project, not the canonical definition of the analysis.
 
 **Before compiling or delivering a material analysis, read
-`references/project-workflow.md` for the mandatory workflow and delivery rules,
-and `references/project-spec.md` for the full `openmapstack-project/v1` schema.**
-Use `templates/` and the worked `examples/tartu-development` project.
+`references/quickstart.md` and `references/project-workflow.md` for the common
+project contract and DOM hooks; consult specific sections of
+`references/project-spec.md` only when you need detailed schema rules
+(overrides, QGIS, Observable, established stacks, metamorphic checks).**
+Use `templates/` (including `templates/dashboard.html`) and the worked
+`examples/tartu-development` project.
 For CLI installation and the example's runtime requirements, read
 `references/installation.md`.
 
@@ -48,9 +51,14 @@ have explicit CRS, deterministic ordered steps, machine-readable validation and
 run evidence, provenance, and a documented clean rerun without chat dependencies.
 Check whether the CLI is installed (`openmapstack --version` or
 `python3 -m openmapstack --version`, then use whichever form works for every
-command below); if it is, run `openmapstack validate` and the
-canonical `openmapstack run` path, then `openmapstack verify project.yaml --rerun`,
+command below); if it is, run `openmapstack doctor --json` once upfront to see
+which heavy tools work in this runtime, then run `openmapstack validate`, the
+canonical `openmapstack run` path, `openmapstack verify project.yaml --fast`
+for a sub-second static pre-check of hooks and metadata before launching
+Chromium, and finish with `openmapstack verify project.yaml --rerun`,
 which rebuilds the project from its declared inputs in an empty workspace.
+Use `openmapstack checks --json` to inspect check requirements and fix hints
+instead of reading checker source code.
 Make that `verify --rerun` your last step and do not deliver until it passes;
 a passing `validate` alone is not enough. The canonical pipeline must produce
 every file under `data/derived`, every selected deliverable, the run record, and the

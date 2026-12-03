@@ -127,6 +127,16 @@ add no visible markup.
   label.
 - **Panels.** The legend, provenance and warnings panels carry
   `data-testid="legend"`, `data-testid="provenance"` and `data-testid="warnings"`.
+- **Delivery metadata & visible provenance (`openmapstack-delivery/v1`).**
+  Every delivered HTML view embeds exactly one
+  `<script id="openmapstack-view" type="application/json">` produced by
+  `openmapstack.delivery.metadata_json()`, exposes exactly one **initially
+  visible** element carrying `data-openmapstack-provenance` that names every
+  `sources.*.provider`, and renders `[data-openmapstack-credits]` via
+  `openmapstack.credits.html_credits()`. Start from `templates/dashboard.html`
+  to satisfy both the delivery and state-protocol contracts by construction,
+  and run `openmapstack verify project.yaml --fast` for a sub-second static
+  pre-check before launching headless Chromium.
 - **Tabs.** Use ARIA tabs (section 3). A control may sit on any tab; the checks open
   its tab first.
 

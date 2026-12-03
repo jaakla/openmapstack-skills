@@ -62,7 +62,8 @@ def decode_png(path: str | Path) -> tuple[int, int, int, list[bytes]]:
 
     Supports color types 0 (gray), 2 (RGB), 4 (gray+alpha) and 6 (RGBA) —
     everything Chromium screenshots and Qt rendered images produce — with
-    all five scanline filters. Anything else raises ValueError.
+    all five scanline filters. Uses Pillow when installed for C-speed decoding
+    and falls back to the stdlib decoder otherwise. Anything else raises ValueError.
     """
     data = Path(path).read_bytes()
     if not data.startswith(_PNG_SIGNATURE):
@@ -70,9 +71,12 @@ def decode_png(path: str | Path) -> tuple[int, int, int, list[bytes]]:
     pos = len(_PNG_SIGNATURE)
     width = height = bit_depth = color_type = 0
     idat = bytearray()
+    seen_iend = False
     while pos + 8 <= len(data):
         length, chunk = struct.unpack(">I4s", data[pos:pos + 8])
         pos += 8
+        if pos + length + 4 > len(data):
+            raise ValueError("truncated PNG chunk")
         chunk_data = data[pos:pos + length]
         pos += length + 4  # skip CRC
         if chunk == b"IHDR":
@@ -80,12 +84,32 @@ def decode_png(path: str | Path) -> tuple[int, int, int, list[bytes]]:
         elif chunk == b"IDAT":
             idat.extend(chunk_data)
         elif chunk == b"IEND":
+            seen_iend = True
             break
+    if not seen_iend:
+        raise ValueError("truncated PNG data")
     if bit_depth != 8:
         raise ValueError(f"unsupported bit depth {bit_depth}")
     channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(color_type)
     if channels is None:
         raise ValueError(f"unsupported color type {color_type}")
+
+    if color_type in (0, 2, 4, 6):
+        try:
+            import io
+            from PIL import Image  # type: ignore
+
+            with Image.open(io.BytesIO(data)) as img:
+                raw_pixels = img.tobytes()
+            stride = width * channels
+            if len(raw_pixels) == height * stride:
+                return width, height, channels, [
+                    raw_pixels[y * stride:(y + 1) * stride] for y in range(height)
+                ]
+        except ImportError:
+            pass
+        except Exception as exc:  # noqa: BLE001
+            raise ValueError(f"corrupt or truncated PNG data: {exc}") from exc
 
     try:
         raw = zlib.decompress(bytes(idat))
@@ -112,14 +136,23 @@ def decode_png(path: str | Path) -> tuple[int, int, int, list[bytes]]:
             for i in range(stride):
                 line[i] = (line[i] + prev[i]) & 0xFF
         elif filter_type == 3:  # Average
-            for i in range(stride):
-                left = line[i - bpp] if i >= bpp else 0
-                line[i] = (line[i] + ((left + prev[i]) >> 1)) & 0xFF
+            for i in range(bpp):
+                line[i] = (line[i] + (prev[i] >> 1)) & 0xFF
+            for i in range(bpp, stride):
+                line[i] = (line[i] + ((line[i - bpp] + prev[i]) >> 1)) & 0xFF
         elif filter_type == 4:  # Paeth
-            for i in range(stride):
-                left = line[i - bpp] if i >= bpp else 0
-                up_left = prev[i - bpp] if i >= bpp else 0
-                line[i] = (line[i] + _paeth(left, prev[i], up_left)) & 0xFF
+            for i in range(bpp):
+                line[i] = (line[i] + prev[i]) & 0xFF
+            for i in range(bpp, stride):
+                a = line[i - bpp]
+                b = prev[i]
+                c = prev[i - bpp]
+                p = a + b - c
+                pa = abs(p - a)
+                pb = abs(p - b)
+                pc = abs(p - c)
+                pred = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
+                line[i] = (line[i] + pred) & 0xFF
         elif filter_type != 0:
             raise ValueError(f"unsupported filter type {filter_type}")
         rows.append(bytes(line))
@@ -133,13 +166,21 @@ def image_stats(path: Path) -> dict[str, Any]:
     Colors are quantized to 5 bits per channel before counting so that
     antialiasing dithering cannot make a blank render look "substantive".
     """
+    from collections import Counter
+
     width, height, channels, rows = decode_png(path)
-    counts: dict[int, int] = {}
+    counts: Counter[tuple[int, int, int]] = Counter()
     total = width * height
-    for row in rows:
-        for i in range(0, len(row), channels):
-            key = (row[i] >> 3) << 10 | (row[i + 1] >> 3) << 5 | (row[i + 2] >> 3)
-            counts[key] = counts.get(key, 0) + 1
+    if channels >= 3:
+        for row in rows:
+            counts.update(zip(
+                bytes(b >> 3 for b in row[0::channels]),
+                bytes(b >> 3 for b in row[1::channels]),
+                bytes(b >> 3 for b in row[2::channels]),
+            ))
+    else:
+        for row in rows:
+            counts.update((b >> 3, b >> 3, b >> 3) for b in row[0::channels])
     modal = max(counts.values()) if counts else 0
     return {
         "width": width,
@@ -155,6 +196,10 @@ def images_differ(path_a: Path, path_b: Path) -> tuple[bool, float]:
 
     Images with different dimensions always differ.
     """
+    raw_a = Path(path_a).read_bytes()
+    raw_b = Path(path_b).read_bytes()
+    if raw_a == raw_b and raw_a.startswith(_PNG_SIGNATURE) and b"IEND" in raw_a[-16:]:
+        return False, 0.0
     wa, ha, ca, rows_a = decode_png(path_a)
     wb, hb, cb, rows_b = decode_png(path_b)
     if (wa, ha, ca) != (wb, hb, cb):
@@ -164,9 +209,14 @@ def images_differ(path_a: Path, path_b: Path) -> tuple[bool, float]:
     for row_a, row_b in zip(rows_a, rows_b):
         if row_a == row_b:
             continue
-        for i in range(0, len(row_a), ca):
-            if row_a[i:i + ca] != row_b[i:i + ca]:
-                differing += 1
+        if ca == 4:
+            mv_a = memoryview(row_a).cast("I")
+            mv_b = memoryview(row_b).cast("I")
+            differing += sum(1 for a, b in zip(mv_a, mv_b) if a != b)
+        else:
+            for i in range(0, len(row_a), ca):
+                if row_a[i:i + ca] != row_b[i:i + ca]:
+                    differing += 1
     fraction = differing / total if total else 0.0
     return fraction > _SAME_IMAGE_DIFF_FRACTION, fraction
 
@@ -358,6 +408,18 @@ def _settle(page: Any, settle_ms: int) -> None:
     page.wait_for_timeout(settle_ms)
 
 
+def _settle_interaction(page: Any, settle_ms: int) -> None:
+    """Wait for a client-side UI or canvas repaint to finish without blocking on
+    full network-idle timeouts for every checkbox toggle."""
+    try:
+        page.evaluate(
+            "() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
+        )
+    except Exception:  # noqa: BLE001
+        pass
+    page.wait_for_timeout(min(settle_ms, 180))
+
+
 class _Problems:
     """Collected defects, each recorded with the code of the check that
     found it.
@@ -401,7 +463,7 @@ def _stable_screenshot(page: Any, output_path: Path, settle_ms: int, attempts: i
             error = _screenshot_map(page, output_path)
             if error:
                 return error
-            _settle(page, settle_ms)
+            _settle_interaction(page, settle_ms)
             error = _screenshot_map(page, probe)
             if error:
                 return error
@@ -443,7 +505,7 @@ def _toggle_changes_render(
         return error, None
     try:
         switch(False)
-        _settle(page, settle_ms)
+        _settle_interaction(page, settle_ms)
         error = _stable_screenshot(page, toggled, settle_ms)
         if error:
             return error, None
@@ -453,7 +515,7 @@ def _toggle_changes_render(
         return None, fraction
     finally:
         switch(True)
-        _settle(page, settle_ms)
+        _settle_interaction(page, settle_ms)
 
 
 def _panel_and_basemap_problems(
@@ -875,7 +937,7 @@ def _protocol_page_problems(
             continue
         text_before = page.evaluate(_PAGE_TEXT_JS)
         jumped(_set_control(element, initial, target), f"control {control_id}")
-        _settle(page, settle_ms)
+        _settle_interaction(page, settle_ms)
         if element.evaluate(_CONTROL_STATE_JS)["state"] == initial["state"]:
             problems.add("control_inoperable", f"control {control_id} does not change state when operated")
             continue
@@ -887,17 +949,18 @@ def _protocol_page_problems(
             map_after = shot_prefix.with_name(f"{shot_prefix.name}-control-{control_id}-after.png")
             after_error = _stable_screenshot(page, map_after, settle_ms)
             _restore_control(element, initial)
-            _settle(page, settle_ms)
+            _settle_interaction(page, settle_ms)
             before_error = _stable_screenshot(page, map_before, settle_ms)
+            _settle_interaction(page, settle_ms)
             _set_control(element, initial, target)
-            _settle(page, settle_ms)
+            _settle_interaction(page, settle_ms)
             if after_error is None and before_error is None:
                 changed = images_differ(map_before, map_after)[0]
         if not changed:
             problems.add("control_no_effect", f"control {control_id} changes neither the page text nor the map")
         if control["effect"] == "published":
             _restore_control(element, initial)
-            _settle(page, settle_ms)
+            _settle_interaction(page, settle_ms)
             continue
         if _page_state(page) != "exploratory" or _first_visible(page, "[data-oms-exploratory]") is None:
             problems.add("exploratory_label_missing",
@@ -907,10 +970,10 @@ def _protocol_page_problems(
         if reset is None:
             problems.add("canonical_reset_failed", f"no reset (data-oms-reset) is reachable after changing {control_id}")
             _restore_control(element, initial)
-            _settle(page, settle_ms)
+            _settle_interaction(page, settle_ms)
             continue
         reset.click(timeout=3000)
-        _settle(page, settle_ms)
+        _settle_interaction(page, settle_ms)
         restored = _control_is_canonical(element.evaluate(_CONTROL_STATE_JS), control)
         mismatches = noncanonical_controls()
         if mismatches or not restored or _page_state(page) != "canonical" or _first_visible(page, "[data-oms-exploratory]"):
@@ -918,7 +981,7 @@ def _protocol_page_problems(
                          f"reset after changing {control_id} does not restore the canonical state; controls: {mismatches}")
             if not restored:
                 _restore_control(element, initial)
-                _settle(page, settle_ms)
+                _settle_interaction(page, settle_ms)
 
     # A reset can work for each filter alone and still leave another changed
     # filter (or a published variant) behind. Exercise the combined state too.
@@ -932,12 +995,12 @@ def _protocol_page_problems(
             alternative = _alternative_state(info)
             if alternative is not None:
                 _set_control(element, info, alternative)
-                _settle(page, settle_ms)
+                _settle_interaction(page, settle_ms)
                 changed_ids.append(control["id"])
         reset = _first_visible(page, "[data-oms-reset]")
         if reset is not None:
             reset.click(timeout=3000)
-            _settle(page, settle_ms)
+            _settle_interaction(page, settle_ms)
         mismatches = noncanonical_controls()
         if reset is None or mismatches or _page_state(page) != "canonical" or _first_visible(page, "[data-oms-exploratory]"):
             problems.add("canonical_reset_failed",
