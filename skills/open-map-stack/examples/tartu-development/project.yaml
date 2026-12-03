@@ -6,7 +6,7 @@ project:
     walking distance to city-owned kindergarten and school), and land-use criteria in Tartu, and show
     them on an interactive map with education POIs and catchment areas.
   created_at: 2026-08-25 08:15:03+03:00
-  updated_at: '2026-10-25T16:27:06.058779+00:00'
+  updated_at: '2026-12-03T06:53:18.064687+00:00'
   status: warning
   aoi:
     bbox:
@@ -54,23 +54,23 @@ sources:
     portal_page: https://geoportaal.maaruum.ee/eng/spatial-data/cadastral-data-p310.html
     access:
       method: http(s) bulk download
-      downloaded_at: '2026-10-25T16:21:15.222056+00:00'
-      retrieved_at: '2026-10-25T16:21:15.222056+00:00'
+      downloaded_at: '2026-12-03T06:51:04.347807+00:00'
+      retrieved_at: '2026-12-03T06:51:04.347807+00:00'
       file:
         archive_name: Tartu_maakond_KATASTER_GPKG.zip
         extracted_file: Tartu_maakond_KATASTER_GPKG.gpkg
         table_name: Tartu maakond
         format: GeoPackage (GPKG/SQLite)
-        size_bytes: 55861248
-        row_count: 79230
+        size_bytes: 55894016
+        row_count: 79313
         column_count: 32
       request_spec: 'Direct county GPKG zip download from Maa- ja Ruumiamet S3 storage: https://s3.pilw.io/rp-kemit-kataster/ANDMED/Tartu_maakond_KATASTER_GPKG.zip
         extracted to data/source/Tartu_maakond_KATASTER_GPKG.gpkg containing layer ''Tartu maakond'' (79,082
         parcels in EPSG:3301).'
     version:
-      published_at: '2026-10-24'
-      identifier: Tartu_maakond_KATASTER_GPKG (daily snapshot 2026-10-24)
-      etag: 822f80101a9c931493b2d1aba7f8411f-4
+      published_at: '2026-12-02'
+      identifier: Tartu_maakond_KATASTER_GPKG (daily snapshot 2026-12-02)
+      etag: 0272717b03fb8b23aceee2e7b302d694-4
     selection:
       municipality: Tartu linn
       filter: pindala >= 20000 AND siht1 IN ('MAATULUNDUSMAA', 'TOOTMISMAA', 'ARIMAA')
@@ -127,13 +127,13 @@ sources:
     portal_page: https://geoportaal.maaruum.ee/est/ruumiandmed/eesti-topograafia-andmekogu/laadi-etak-andmed-alla-p609.html
     access:
       method: WFS 2.0.0 (GetFeature)
-      downloaded_at: '2026-10-25T16:21:28.926339+00:00'
-      retrieved_at: '2026-10-25T16:21:28.926339+00:00'
+      downloaded_at: '2026-12-03T06:51:05.892420+00:00'
+      retrieved_at: '2026-12-03T06:51:05.892420+00:00'
       file:
         name: etak_main_roads.geojson
         layer_name: etak:e_501_tee_j
         format: GeoJSON (FeatureCollection, EPSG:3301)
-        row_count: 1447
+        row_count: 1448
         column_count: 10
       request_spec: Paginated WFS GetFeature requests on etak:e_501_tee_j using CQL_FILTER=BBOX(shape,640000,6455000,685000,6500000,'EPSG:3301')
         AND tyyp_tekst IN ('Põhimaantee','Tugimaantee'), count=1000 and startIndex advanced until numberReturned
@@ -149,8 +149,8 @@ sources:
       - 6500000
       filter: tyyp_tekst IN ('Põhimaantee', 'Tugimaantee')
       completeness:
-        matched: 1447
-        returned: 1447
+        matched: 1448
+        returned: 1448
         page_size: 1000
         pages: 2
     license:
@@ -182,23 +182,26 @@ sources:
     portal_page: https://geohub.tartulv.ee/
     access:
       method: ArcGIS REST FeatureServer / GeoJSON
-      downloaded_at: '2026-10-25T16:21:33.244600+00:00'
-      retrieved_at: '2026-10-25T16:21:33.244600+00:00'
+      downloaded_at: '2026-12-03T06:51:08.041149+00:00'
+      retrieved_at: '2026-12-03T06:51:08.041149+00:00'
       file:
         name: tartu_municipal_education.geojson
         table_name: education_pois
         format: GeoJSON (FeatureCollection, EPSG:4326 / EPSG:3301)
         row_count: 62
         column_count: 9
-      request_spec: 'School service item 45671f12e7864221976cb11c48c57cd1, layer 0: Omand=1 AND Liik&lt;&gt;5
-        AND Lopetamise_kp IS NULL. Kindergarten service item 2500887fd6414aa18cc08c7b8e712623, layer 0:
-        Liik=10 AND Lopetamise_kp IS NULL. Both requested as GeoJSON in EPSG:4326.'
+      request_spec: 'Service item 1800c5ffb19641cf82411c19c57bb4bc, layer 0. Schools: Jaotus=3 AND Omand=1
+        AND Liik&lt;&gt;5 AND Lopetamise_kp IS NULL. Kindergartens: Jaotus=2 AND Liik=10 AND Lopetamise_kp
+        IS NULL. Both requested as GeoJSON in EPSG:4326.'
     version:
-      published_at: 2025-10-24
-      identifier: ArcGIS items 45671f12e7864221976cb11c48c57cd1 + 2500887fd6414aa18cc08c7b8e712623
+      published_at: 2026-11-02
+      identifier: ArcGIS item 1800c5ffb19641cf82411c19c57bb4bc, layer 0
     selection:
-      filter: 'schools: Omand=1 AND Liik<>5 AND active; kindergartens: Liik=10 AND active'
+      filter: 'schools: Jaotus=3 AND Omand=1 AND Liik<>5 AND active; kindergartens: Jaotus=2 AND Liik=10
+        AND active'
       semantic_predicates:
+      - field: Jaotus
+        domain_value: 3 = school; 2 = kindergarten
       - field: Omand
         domain_value: 1 = municipal
       - field: Liik
@@ -208,7 +211,7 @@ sources:
         returned: 62
     license:
       name: License not stated in ArcGIS item metadata
-      url: https://www.arcgis.com/home/item.html?id=45671f12e7864221976cb11c48c57cd1
+      url: https://www.arcgis.com/home/item.html?id=1800c5ffb19641cf82411c19c57bb4bc
     schema:
       crs: EPSG:4326 / EPSG:3301
       key: source_id
@@ -234,8 +237,8 @@ sources:
     portal_page: https://download.geofabrik.de/europe/estonia.html
     access:
       method: http(s) bulk download
-      retrieved_at: '2026-10-25T16:21:38.418287+00:00'
-      downloaded_at: '2026-10-25T16:21:38.418287+00:00'
+      retrieved_at: '2026-12-03T06:53:08.144838+00:00'
+      downloaded_at: '2026-12-03T06:53:08.144838+00:00'
     version:
       identifier: estonia-260901.osm.pbf
       published_at: '2026-09-04'
@@ -757,7 +760,7 @@ warnings:
   severity: medium
   layer: education_pois
   issue: completeness_unknown
-  statement: The municipal education ArcGIS items do not publish explicit license text.
+  statement: The municipal education ArcGIS item does not publish explicit license text.
   mitigation: Confirm reuse terms with Tartu City Government before redistribution.
 - id: METHOD-001
   severity: medium
@@ -787,14 +790,14 @@ runtime:
     osmium: 4.3.1
 runs:
   latest:
-    id: run-20261025-162537
-    started_at: '2026-10-25T16:25:37.029770+00:00'
-    completed_at: '2026-10-25T16:27:06.058779+00:00'
+    id: run-20261203-065103
+    started_at: '2026-12-03T06:51:03.297561+00:00'
+    completed_at: '2026-12-03T06:53:18.064687+00:00'
     status: warning
-    inputs_hash: sha256:a625676238cd55796c162642a2c94cf9f855ba4bcde090e6699b53cbb5215262
-    outputs_hash: sha256:b11a31288e0e6999de697c8b3fabcef1ec1166fd8e6d71fdd7ce061ab0061e29
+    inputs_hash: sha256:091c40121b972a8c69a117be8bb1e8d91677a19fc2fad2fd76954ad8b3a3c7a8
+    outputs_hash: sha256:843d1d2e3372d534d474f72501d08ae0e463d2fe67ad8cdbe8bc2d5298d2aa05
     record:
-      path: runs/run-20261025-162537.json
+      path: runs/run-20261203-065103.json
     validation_report:
       path: validation/latest-report.json
 findings:

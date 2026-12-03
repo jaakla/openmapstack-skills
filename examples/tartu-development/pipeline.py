@@ -319,12 +319,12 @@ def fetch_and_manifest_sources(refresh: bool = False) -> tuple[Path, Path, Path,
     # 3. Tartu authoritative municipal schools and kindergartens.
     pois_geojson = SOURCE / "tartu_municipal_education.geojson"
     pois_meta_file = SOURCE / "tartu_municipal_education.meta.json"
-    school_item = "45671f12e7864221976cb11c48c57cd1"
-    kindergarten_item = "2500887fd6414aa18cc08c7b8e712623"
-    school_url = "https://gis.tartulv.ee/arcgis/rest/services/Haridus/LU_koolid/FeatureServer/0/query"
-    kindergarten_url = "https://gis.tartulv.ee/arcgis/rest/services/Haridus/LU_lasteaiad_lastehoiud/FeatureServer/0/query"
-    school_where = "Omand=1 AND Liik<>5 AND Lopetamise_kp IS NULL"
-    kindergarten_where = "Liik=10 AND Lopetamise_kp IS NULL"
+    # One public layer holds every education institution; Jaotus separates schools
+    # from kindergartens, which the two retired per-type services did by layer.
+    education_item = "1800c5ffb19641cf82411c19c57bb4bc"
+    education_url = "https://gis.tartulv.ee/arcgis/rest/services/Haridus/LU_haridus_avalik/FeatureServer/0/query"
+    school_where = "Jaotus=3 AND Omand=1 AND Liik<>5 AND Lopetamise_kp IS NULL"
+    kindergarten_where = "Jaotus=2 AND Liik=10 AND Lopetamise_kp IS NULL"
     education_cache_valid = False
     if pois_geojson.exists() and pois_meta_file.exists():
         pois_raw = json.loads(pois_geojson.read_text())
@@ -344,13 +344,11 @@ def fetch_and_manifest_sources(refresh: bool = False) -> tuple[Path, Path, Path,
         log.info("Fetching authoritative Tartu municipal education layers...")
         normalized: list[dict] = []
         counts: dict[str, int] = {}
-        for amenity, item_id, url, where in (
-            ("school", school_item, school_url, school_where),
-            ("kindergarten", kindergarten_item, kindergarten_url, kindergarten_where),
+        for amenity, item_id, url, where, division in (
+            ("school", education_item, education_url, school_where, 3),
+            ("kindergarten", education_item, education_url, kindergarten_where, 2),
         ):
-            out_fields = "OBJECTID,Nimi,Liik,GlobalID,Aadress,Lopetamise_kp"
-            if amenity == "school":
-                out_fields += ",Omand"
+            out_fields = "OBJECTID,Nimi,Jaotus,Liik,Omand,GlobalID,Aadress,Lopetamise_kp"
             count_result = _read_json_url(url, {"f": "json", "where": where, "returnCountOnly": "true"})
             matched = int(count_result["count"])
             result = _read_json_url(
@@ -369,6 +367,8 @@ def fetch_and_manifest_sources(refresh: bool = False) -> tuple[Path, Path, Path,
             counts[amenity] = matched
             for feature in result["features"]:
                 props = feature["properties"]
+                if props.get("Jaotus") != division:
+                    raise RuntimeError(f"Feature of another institution class passed the {amenity} predicate")
                 if amenity == "school" and props.get("Omand") != 1:
                     raise RuntimeError("Non-municipal school passed the authoritative ownership predicate")
                 if amenity == "kindergarten" and props.get("Liik") != 10:
@@ -395,7 +395,7 @@ def fetch_and_manifest_sources(refresh: bool = False) -> tuple[Path, Path, Path,
         pois_raw = {"type": "FeatureCollection", "features": normalized}
         pois_geojson.write_text(json.dumps(pois_raw, indent=2, ensure_ascii=False))
         pois_meta = {
-            "sources": [school_item, kindergarten_item],
+            "sources": [education_item],
             "retrieved_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
             "predicates": {"school": school_where, "kindergarten": kindergarten_where},
             "counts": counts,
@@ -474,7 +474,7 @@ def fetch_and_manifest_sources(refresh: bool = False) -> tuple[Path, Path, Path,
             "source_url": "https://gis.tartulv.ee/arcgis/rest/services/Haridus",
             "portal_page": "https://geohub.tartulv.ee/",
             "download_timestamp": pois_meta["retrieved_at"],
-            "version": f"ArcGIS items {school_item} + {kindergarten_item}",
+            "version": f"ArcGIS item {education_item}, layer 0",
             "rows": pois_count,
             "n_columns": len(pois_cols),
             "columns": pois_cols,
@@ -1262,7 +1262,7 @@ def write_validation(con: duckdb.DuckDBPyConnection, run_id: str, override_resul
         {
             "id": "education_source_license",
             "status": "warning",
-            "reason": "The authoritative Tartu ArcGIS items do not publish explicit license text",
+            "reason": "The authoritative Tartu ArcGIS item does not publish explicit license text",
         },
         {
             "id": "education_access_method",
