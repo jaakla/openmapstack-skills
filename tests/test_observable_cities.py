@@ -35,7 +35,7 @@ pipeline = module("pipeline")
 
 class ObservableCitiesTests(unittest.TestCase):
     def test_city_profiles_export_the_original_rows_and_provenance(self):
-        for city, expected in (("tartu", 518), ("nyc", 83)):
+        for city, expected in (("tartu", 519), ("nyc", 83)):
             with self.subTest(city=city), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary) / city
                 project_file = create(root, city)
