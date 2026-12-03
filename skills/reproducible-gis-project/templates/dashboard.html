@@ -238,7 +238,30 @@ html,body{margin:0;height:100%;font-family:var(--oms-font-body);background:var(-
   const darkMql = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)");
   let theme = (darkMql && darkMql.matches) ? "dark" : "light";
   document.documentElement.dataset.theme = theme;
-  const styleUrl = () => (theme === "dark" && basemap.dark_url) ? basemap.dark_url : (basemap.url || { version: 8, sources: {}, layers: [] });
+  const buildStyle = () => {
+    const kind = basemap.kind || "";
+    const tiles = Array.isArray(basemap.tiles) && basemap.tiles.length
+      ? basemap.tiles
+      : (basemap.url ? [basemap.url] : []);
+    if (kind === "raster-xyz" || kind === "raster-wms" || (kind !== "vector-style" && Array.isArray(basemap.tiles) && basemap.tiles.length)) {
+      if (!tiles.length) return { version: 8, sources: {}, layers: [] };
+      return {
+        version: 8,
+        sources: {
+          "oms-basemap": {
+            type: "raster",
+            tiles,
+            tileSize: basemap.tileSize || 256,
+            attribution: basemap.attribution || "",
+          },
+        },
+        layers: [{ id: "oms-basemap", type: "raster", source: "oms-basemap" }],
+      };
+    }
+    return (theme === "dark" && basemap.dark_url)
+      ? basemap.dark_url
+      : (basemap.url || { version: 8, sources: {}, layers: [] });
+  };
 
   let map = null;
   const addAnalysisLayers = () => {
@@ -267,7 +290,7 @@ html,body{margin:0;height:100%;font-family:var(--oms-font-body);background:var(-
   if (typeof maplibregl !== "undefined") {
     map = new maplibregl.Map({
       container: "map",
-      style: styleUrl(),
+      style: buildStyle(),
       center: DATA.center || [26.7224, 58.3801],
       zoom: DATA.zoom || 12,
       attributionControl: false,
@@ -283,7 +306,9 @@ html,body{margin:0;height:100%;font-family:var(--oms-font-body);background:var(-
   document.getElementById("theme-toggle").addEventListener("click", () => {
     theme = theme === "dark" ? "light" : "dark";
     document.documentElement.dataset.theme = theme;
-    if (map && basemap.url) map.setStyle(styleUrl());
+    if (map && basemap.kind === "vector-style" && basemap.dark_url && basemap.url) {
+      map.setStyle(buildStyle());
+    }
   });
 })();
 </script>

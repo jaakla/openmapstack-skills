@@ -137,18 +137,19 @@ Conflated open data from several sources, released regularly as GeoParquet via a
 
 Before writing a direct object-storage path, check the release calendar and use a release still present in the public buckets. Overture keeps only recent public releases. For long-lived pipelines, pin the release and mirror the raw inputs or build an internal archive. Take the current bucket path and partition layout from the documentation.
 
-Query in place rather than downloading, **pruning files through the release's
-STAC GeoParquet index first** (or using the `overturemaps` CLI). A wildcard
-`read_parquet('.../*.parquet')` scans Parquet footers across every global shard
-(hundreds of megabytes even for a single city bbox), whereas reading the
-release index first narrows the scan to the 1–3 overlapping shards:
+Query in place rather than downloading, **pruning files through the selected
+release's STAC catalog/index first** (or using the `overturemaps` CLI). A
+wildcard `read_parquet('.../*.parquet')` scans Parquet footers across every
+global shard (hundreds of megabytes even for a single city bbox), whereas
+discovering the release's STAC index asset from the Overture STAC catalog or
+release documentation first narrows the scan to only the overlapping shards:
 
 ```sql
 INSTALL httpfs; LOAD httpfs;
 INSTALL spatial; LOAD spatial;
 
--- 1) Discover the exact shard URLs overlapping your AOI from the release's
---    STAC GeoParquet index (collections.parquet at the pinned release root).
+-- 1) Discover and verify the selected release's STAC index / shard list from
+--    the Overture STAC catalog or documentation, and filter to shards overlapping your AOI.
 -- 2) Pass only those matched shard URLs to read_parquet([...]) with bbox
 --    overlap filters, and materialize a checksummed local subset under data/source/.
 SELECT *

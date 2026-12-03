@@ -298,7 +298,7 @@ def verify_project(
                 )
                 evidence = {"class": "invalid"}
             else:
-                result_value, evidence = evaluate_expectation(root, manifest, expectation)
+                result_value, evidence = evaluate_expectation(root, manifest, expectation, execute=not fast)
             if isinstance(expectation_id, str):
                 seen_expectation_ids.add(expectation_id)
             check = expectation.get("check") if isinstance(expectation, dict) else None

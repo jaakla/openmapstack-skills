@@ -129,6 +129,66 @@ class TemplateAndStaticHooksTests(unittest.TestCase):
         self.assertEqual(by_name["geodata.geometry_all_valid"].result.status, "not_testable")
         self.assertNotEqual(result.status, "passed")
 
+    def test_verify_fast_skips_attested_geodata_expectation_execution(self) -> None:
+        import yaml
+        from openmapstack.expectations import expectation_digest
+
+        workspace = _build_template_project()
+        project = yaml.safe_load((workspace / "project.yaml").read_text(encoding="utf-8"))
+        inputs_hash = "sha256:" + "a" * 64
+        project["runs"]["latest"]["inputs_hash"] = inputs_hash
+        args = {"path": "data/derived/final.json", "equals": 0}
+        project["validation"]["expectations"] = [
+            {
+                "id": "exp-valid-attested",
+                "check": "geodata.row_count",
+                "args": args,
+                "attestation": {
+                    "status": "verified",
+                    "verified_by": "analyst@example.com",
+                    "verified_against": "manual inspection",
+                    "verified_at": "2026-12-03T10:00:00+00:00",
+                    "evidence_sha256": "sha256:" + "b" * 64,
+                    "expectation_sha256": expectation_digest("geodata.row_count", args),
+                    "inputs_hash": inputs_hash,
+                },
+            },
+            {
+                "id": "exp-bad-check",
+                "check": "geodata.unknown_check",
+                "args": {"path": "data/derived/final.json"},
+            },
+        ]
+        write_project(workspace, project)
+
+        with patch.dict(
+            "openmapstack.expectations.EXPECTATION_CHECKS",
+            {"geodata.row_count": lambda *_a, **_kw: (_ for _ in ()).throw(AssertionError("DuckDB ran in --fast"))},
+        ):
+            result = verify_project(workspace / "project.yaml", fast=True)
+        by_name = {run.name: run for run in result.checks}
+        self.assertEqual(by_name["expectation.exp-valid-attested"].result.status, "not_testable")
+        self.assertEqual(by_name["expectation.exp-valid-attested"].result.data.get("code"), "skipped_fast")
+        # Inexpensive declaration validation still catches invalid expectations in --fast mode.
+        self.assertEqual(by_name["expectation.exp-bad-check"].result.status, "failed")
+        self.assertEqual(by_name["expectation.exp-bad-check"].result.data.get("code"), "expectation_check_unsupported")
+
+    def test_dashboard_template_builds_raster_and_vector_styles(self) -> None:
+        html = DASHBOARD_TEMPLATE.read_text(encoding="utf-8")
+        # Verify the template explicitly handles raster-xyz, raster-wms, tiles-only, and vector-style basemaps.
+        self.assertIn('kind === "raster-xyz" || kind === "raster-wms"', html)
+        self.assertIn('type: "raster"', html)
+        self.assertIn("buildStyle()", html)
+        # Also verify the shipped guidance does not hardcode volatile Overture index filenames.
+        for rel in (
+            "skills/open-map-stack/references/data-sources.md",
+            "skills/open-map-stack/references/quickstart.md",
+            "skills/reproducible-gis-project/references/data-sources.md",
+            "skills/reproducible-gis-project/references/quickstart.md",
+            "skills/geospatial-data-discovery/references/data-sources.md",
+        ):
+            self.assertNotIn("collections.parquet", (REPO_ROOT / rel).read_text(encoding="utf-8"), rel)
+
     def test_cli_verify_fast_rejects_rerun_combination(self) -> None:
         workspace = _build_template_project()
         err = io.StringIO()
