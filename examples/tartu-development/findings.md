@@ -5,8 +5,8 @@ question: Identify potentially developable parcels meeting accessibility, educat
   catchment (25-minute walking distance to city-owned kindergarten and school), and
   land-use criteria in Tartu, and show them on an interactive map with education POIs
   and catchment areas.
-run_id: run-20261025-162537
-scope: Tartu linn land screening using pinned source snapshots captured 2026-10-25
+run_id: run-20261203-065103
+scope: Tartu linn land screening using pinned source snapshots captured 2026-12-03
 validation:
   status: warning
   checks:
@@ -47,7 +47,7 @@ validation:
   - id: education_access_method
     status: passed
 validation_report: validation/latest-report.json
-context_sha256: sha256:3c41d699d705b3e8885740c9be9b3194aa0bafba88bbb27e77bd2ff1ebd60847
+context_sha256: sha256:46549b1576f2d223f2e6375a2959d9517d0cb3882cd9b2aa849aa75ac3a4adfe
 assumptions:
 - id: A1
   statement: '"Near a main road" is interpreted as <= 2000 m planar distance to a
@@ -85,7 +85,7 @@ warnings:
   severity: medium
   layer: education_pois
   issue: completeness_unknown
-  statement: The municipal education ArcGIS items do not publish explicit license
+  statement: The municipal education ArcGIS item does not publish explicit license
     text.
   mitigation: Confirm reuse terms with Tartu City Government before redistribution.
 - id: METHOD-001
@@ -100,10 +100,10 @@ warnings:
     decisions. The first sampled contour is not an exact route duration.
 findings:
 - id: screened_parcels_and_education_tiers
-  statement: 518 parcels meet the accepted land-use, Tartu linn, minimum 20,000 m²
+  statement: 519 parcels meet the accepted land-use, Tartu linn, minimum 20,000 m²
     area and maximum 2,000 m planar road-distance criteria. At the 25-minute pedestrian
     contour threshold, 57 intersect both school and kindergarten catchments (Tier
-    1), 40 intersect one type (Tier 2), and 421 intersect neither (Tier 3).
+    1), 40 intersect one type (Tier 2), and 422 intersect neither (Tier 3).
   evidence:
   - candidate_parcels_geojson
   - candidate_parcels_parquet
@@ -115,7 +115,7 @@ findings:
     (15/20/25/30/40 minutes) are not continuous travel-time estimates. OSM completeness,
     snapping and unsurveyed entrances limit the result.
 - id: hypothetical_road_dependency
-  statement: 35 of the 518 accepted parcels are more than 2,000 m from an official
+  statement: 35 of the 519 accepted parcels are more than 2,000 m from an official
     main road but within that distance of the hypothetical connector; their road-distance
     eligibility depends on OVERRIDE-002.
   evidence:
@@ -151,7 +151,7 @@ evidence:
       generated_by: multi_criteria_accessibility
     files:
     - path: data/derived/final-candidates.json
-      sha256: sha256:152b1650ac5bfe19a3b5e388ad34c317e4b241c6b2c2a996d55e39f262c3929b
+      sha256: sha256:0ab552720903f7ccafff8ffd6e80d298866b5c600abe575265e3d2656087e117
   candidate_parcels_parquet:
     definition:
       path: data/derived/final-candidates.parquet
@@ -159,7 +159,7 @@ evidence:
       generated_by: multi_criteria_accessibility
     files:
     - path: data/derived/final-candidates.parquet
-      sha256: sha256:a91d3049c7e6a318b3a6ecae6e5c95f7278d402eccdb777bff8841ec1c1d438d
+      sha256: sha256:ea44b4303f4a5afa8e66eecb197ed5534254ac7866a48182a6856dc243f6d2b0
   candidate_parcels_gpkg:
     definition:
       path: data/derived/final-candidates.gpkg
@@ -167,7 +167,7 @@ evidence:
       generated_by: multi_criteria_accessibility
     files:
     - path: data/derived/final-candidates.gpkg
-      sha256: sha256:267112bfe36dde8aa09517886bd086864b4f1531184903bb9cc823ef6a0b34ad
+      sha256: sha256:902bd6043bca1f5f89469f566ac9d92e8c9540ae39b16482ced799dc2bf169be
   education_catchments_geojson:
     definition:
       path: data/derived/education_catchments.json
@@ -183,7 +183,7 @@ evidence:
       generated_by: load_roads
     files:
     - path: data/derived/main_roads.json
-      sha256: sha256:34da08901c1384b6872ccae7b096b300f640c9a60270df2da060cbfdcff36d8f
+      sha256: sha256:5a5a1fadc037e859dd16a230b3923f76c0b87490bc0a0cc33e7889bd01fc7c16
   education_pois_geojson:
     definition:
       path: data/derived/education_pois.json
@@ -191,7 +191,7 @@ evidence:
       generated_by: apply_education_override
     files:
     - path: data/derived/education_pois.json
-      sha256: sha256:b84e2f776811c380f8f4df3a3d84f78af85af4c7138dccfa7dd8a749d6fc5917
+      sha256: sha256:249a5d26ee39bcf18842b13a7954987379c22ce96e863e55dfe49ad5f5ea2678
   education_catchment_variants_geojson:
     definition:
       path: data/derived/education_catchment_variants.json
@@ -208,11 +208,11 @@ evidence:
 
 Identify potentially developable parcels meeting accessibility, education catchment (25-minute walking distance to city-owned kindergarten and school), and land-use criteria in Tartu, and show them on an interactive map with education POIs and catchment areas.
 
-Scope: Tartu linn land screening using pinned source snapshots captured 2026-10-25. Run: `run-20261025-162537`. Validation: **warning**.
+Scope: Tartu linn land screening using pinned source snapshots captured 2026-12-03. Run: `run-20261203-065103`. Validation: **warning**.
 
 ## screened_parcels_and_education_tiers
 
-518 parcels meet the accepted land-use, Tartu linn, minimum 20,000 m² area and maximum 2,000 m planar road-distance criteria. At the 25-minute pedestrian contour threshold, 57 intersect both school and kindergarten catchments (Tier 1), 40 intersect one type (Tier 2), and 421 intersect neither (Tier 3).
+519 parcels meet the accepted land-use, Tartu linn, minimum 20,000 m² area and maximum 2,000 m planar road-distance criteria. At the 25-minute pedestrian contour threshold, 57 intersect both school and kindergarten catchments (Tier 1), 40 intersect one type (Tier 2), and 422 intersect neither (Tier 3).
 
 Evidence:
 
@@ -225,7 +225,7 @@ Limitation: Catchment membership means positive-area parcel intersection with a 
 
 ## hypothetical_road_dependency
 
-35 of the 518 accepted parcels are more than 2,000 m from an official main road but within that distance of the hypothetical connector; their road-distance eligibility depends on OVERRIDE-002.
+35 of the 519 accepted parcels are more than 2,000 m from an official main road but within that distance of the hypothetical connector; their road-distance eligibility depends on OVERRIDE-002.
 
 Evidence:
 
@@ -257,7 +257,7 @@ Limitation: Switching off the facility is a hypothetical analytical scenario, no
 - Education accessibility uses reverse Valhalla pedestrian isochrones on a pinned OSM network, at 4.8 km/h, for 15, 20, 25, 30 and 40 minutes. The accepted threshold is 25 minutes. Reverse expansion models walking to the facility. Contours approximate network reachability; they do not supply an exact parcel travel time. OSM access, crossings and barriers determine the graph.
 - Road distance is measured from the nearest parcel edge. Education accessibility requires a positive-area intersection between the parcel and a facility's network isochrone. This is land screening, not a route from a verified building entrance. Large parcels may intersect a catchment without having a usable entrance there; internal paths and access rights require verification.
 - The headline numbers include two hypothetical overrides — OVERRIDE-001 (Ilmatsalu kindergarten treated as not operating) and OVERRIDE-002 (connector road that does not exist). They are not a description of present-day conditions.
-- The municipal education ArcGIS items do not publish explicit license text.
+- The municipal education ArcGIS item does not publish explicit license text.
 - Network catchments depend on OSM paths, crossings and access tags. Polygon contours approximate reachability; parcel overlap and snapped facility points do not establish legal entrances. The scenario connector is not part of the walking graph.
 
 [Project, sources and definitions](project.yaml)
