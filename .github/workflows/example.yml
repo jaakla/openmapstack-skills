@@ -22,6 +22,7 @@ on:
     paths:
       - "examples/tartu-development/**"
       - "openmapstack/**"
+      - "tests/test_tartu_routing.py"
       - ".github/workflows/example.yml"
 
 jobs:
@@ -39,6 +40,16 @@ jobs:
         run: |
           pip install ".[geo]"
           pip install -r examples/tartu-development/requirements.txt
+
+      - name: Install the optional fast network extractor
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends osmium-tool
+
+      - name: Both network extractors must write the same objects
+        # The only job with both extractors installed; ordinary unit discovery
+        # skips the comparison.
+        run: |
+          command -v osmium
+          python -m unittest -v tests.test_tartu_routing.RoutingEvidenceTests
 
       - name: Regenerate the example from its real sources
         working-directory: examples/tartu-development
