@@ -22,6 +22,11 @@ part of an entry: purpose, when to use it, when not to, and traps.
 | `modules` | Python modules whose import in a shipped example means this tool. |
 | `guidance` | Every canonical shipped file that names the tool. Empty if none does. |
 | `review` | `date`, `version`, `tested`, `evidence` (repository paths), `traps`, `next_review`. |
+| `upstream` | Upstream activity as seen on `checked`: `latest_version`, `latest_release`, `last_commit`, `archived`. Required with a review. |
+
+Read `review.date` and `review.version` against `upstream`: a tool that has
+released several versions since the review needs re-reviewing sooner than its
+`next_review`, and one with no commits for a year may be unmaintained.
 
 `unreviewed` means the skills name the tool but nobody has recorded a hands-on
 assessment. It carries no `review` block; every other verdict requires one.
@@ -58,5 +63,8 @@ no entry. Adding the entry is part of adding the guidance.
 
 `python scripts/tool_registry.py due` lists entries past `next_review` and
 entries never reviewed. A monthly workflow runs it and fails when a re-review
-is overdue. A re-review that changes nothing still updates `date`, `version`
-and `next_review`.
+is overdue. It also notes tools whose reviewed version differs from the latest
+release, whose upstream has been quiet for over a year, or which are archived;
+these notes reflect the recorded `upstream` block, not a live query, so refresh
+the block when re-reviewing. A re-review that changes nothing still updates
+`date`, `version`, `next_review` and `upstream`.
