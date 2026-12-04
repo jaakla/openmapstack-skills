@@ -21,7 +21,7 @@ Rendered maps are validation surfaces. Do not claim visual insights until the ma
 
 MapLibre is the default for delivered web maps. Choose an alternative renderer according to the job the view must do:
 
-1. **Exploration / analyst first look → kepler.gl or lonboard.** Use kepler.gl for drag-and-drop exploration, interactive filters, time playback, H3/hexbin views, flows, and quick 3D. Use lonboard when the work is already in a Python notebook and the data is in GeoPandas, GeoArrow, GeoParquet, or DuckDB.
+1. **Exploration / analyst first look → kepler.gl or lonboard.** Use kepler.gl for drag-and-drop exploration, interactive filters, time playback, H3/hexbin views, flows, and quick 3D. Use lonboard when the work is already in a Python notebook and the data is in GeoPandas, GeoArrow, GeoParquet, or DuckDB. For a quick look at a small GeoPandas result, `GeoDataFrame.explore()` (folium) is enough.
 2. **Delivered web map / reproducible dashboard → MapLibre + PMTiles.** This preserves the default one-static-HTML-plus-one-PMTiles delivery shape, needs no application build step, and maps cleanly from the canonical `presentation` block to reviewable style layers and controls.
 3. **Advanced visualization in a delivered map → MapLibre + deck.gl.** Add a deck.gl overlay for H3/hexbin density, origin-destination arcs, 3D magnitude, or roughly more than 500,000 simultaneously displayed raw features. The threshold is a trigger to profile, not a guarantee: geometry complexity, layer type, browser, and hardware still determine the limit.
 
@@ -403,7 +403,7 @@ map.addControl(overlay);
 
 `points` should be a declared, deterministic project output in EPSG:4326. Pin the deck.gl version and all layer parameters, including aggregation radius, elevation scale, filters, layer order, and initial view. Browser code may visualize or re-filter pipeline measurements, but it must not become a second metric-analysis engine. Render and inspect the result, and assert that every expected overlay layer loaded; a successful bundle with a missing layer is a failed delivery.
 
-## Exploration — kepler.gl and lonboard
+## Exploration — kepler.gl, lonboard and folium
 
 ### kepler.gl
 
@@ -426,6 +426,22 @@ viz(results)
 ```
 
 lonboard is an exploratory notebook view, not the canonical delivered dashboard. Any styling, filtering, or view choice accepted for delivery must be recorded in `project.yaml` and regenerated through the selected web renderer.
+
+### folium and `GeoDataFrame.explore()`
+
+Use [folium](https://python-visualization.github.io/folium/), usually through GeoPandas' [`explore()`](https://geopandas.org/en/stable/docs/user_guide/interactive_mapping.html), for a quick look at a small result. One call gives a Leaflet map with a classed colour ramp, a legend and attribute tooltips, and a GeoDataFrame that carries a CRS is reprojected for display:
+
+```python
+results[["name", "score", "geometry"]].explore(column="score")
+```
+
+It is a quick look only, with the same rule as lonboard: nothing in it is the delivered dashboard or a project output.
+
+* **Small layers only.** Every feature and every attribute column is written into the HTML as GeoJSON text and drawn as its own Leaflet object; there is no tiling and no PMTiles source. File size and load time grow with the feature count. Keep only the columns needed, and filter, simplify or aggregate first. For layers beyond some tens of thousands of features use lonboard, or build tiles.
+* **The saved HTML is not self-contained or reproducible.** It fetches Leaflet, other scripts and styles, and the basemap from public hosts when opened, so it is blank offline, and not every asset URL names a version. Element IDs are random, so two runs on the same data never give the same bytes. Do not hash it, declare it as an output, or keep it as evidence; keep a screenshot if the look must be recorded.
+* **CRS is handled only for a GeoDataFrame with a CRS.** Raw GeoJSON (a dict, string or file) and coordinate lists are taken as longitude/latitude without any check, even when the GeoJSON declares another CRS: projected coordinates land far off the map with no warning. `explore()` on a frame with no CRS draws on a blank plane with no basemap. Set the CRS on the frame first and pass the frame.
+* **Points:** `explore()` draws circle markers. A plain `folium.GeoJson` layer draws an icon marker per point, which is far slower to pan once there are thousands of points.
+* **Basemap:** the default is the public OpenStreetMap raster tile service, with attribution set. It is for low-volume use; choose another provider through `tiles=` for anything shared.
 
 ## Other web rendering tools
 
