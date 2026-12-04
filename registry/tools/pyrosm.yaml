@@ -1,0 +1,11 @@
+id: pyrosm
+name: Pyrosm
+kind: python-package
+homepage: https://github.com/pyrosm/pyrosm
+purpose: Reads OSM PBF extracts into GeoDataFrames and network edge tables.
+verdict: unreviewed
+overlaps: [osmnx, pyosmium]
+aliases: [pyrosm]
+modules: [pyrosm]
+guidance:
+  - skills/open-map-stack/references/analytics.md

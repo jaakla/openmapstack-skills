@@ -1,0 +1,29 @@
+id: pyosmium
+name: pyosmium
+kind: python-package
+homepage: https://github.com/osmcode/pyosmium
+license: BSD-2-Clause
+purpose: Python bindings to libosmium for streaming reads, filters and writes of OSM PBF files.
+verdict: recommended
+use_when: OSM objects need custom per-object logic in Python, or osmium-tool cannot be installed.
+avoid_when: The job is a plain bounding-box or tag extract of a large file; osmium-tool is much faster.
+overlaps: [osmium-tool, pyrosm]
+aliases: [pyosmium]
+modules: [osmium]
+guidance:
+  - skills/open-map-stack/references/analytics.md
+review:
+  date: "2026-12-03"
+  version: "4.3.1"
+  tested: >-
+    Reference-complete clip of a 123 MB country PBF to a city bounding box
+    with Python handlers: 80-86 s at 0.4 GB peak memory, against 5.5 s at
+    3.8 GB for osmium-tool producing a byte-identical extract. An IdTracker
+    rewrite took 51 s at 3.7 GB, so it was not adopted.
+  evidence:
+    - tests/test_tartu_routing.py
+    - examples/tartu-development/routing.py
+  traps:
+    - Python handler callbacks dominate run time on large files.
+    - The slow handler path is the low-memory path; keep it as the fallback.
+  next_review: "2027-06-03"

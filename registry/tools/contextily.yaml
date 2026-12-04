@@ -1,0 +1,10 @@
+id: contextily
+name: contextily
+kind: python-package
+homepage: https://github.com/geopandas/contextily
+purpose: Adds web-tile basemaps to static matplotlib figures.
+verdict: unreviewed
+aliases: [contextily]
+modules: [contextily]
+guidance:
+  - skills/open-map-stack/references/web-delivery.md

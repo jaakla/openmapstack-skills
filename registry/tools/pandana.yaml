@@ -1,0 +1,11 @@
+id: pandana
+name: Pandana
+kind: python-package
+homepage: https://github.com/UDST/pandana
+purpose: Runs many-origin network accessibility queries on contraction hierarchies.
+verdict: unreviewed
+overlaps: [osmnx]
+aliases: [pandana]
+modules: [pandana]
+guidance:
+  - skills/open-map-stack/references/analytics.md
