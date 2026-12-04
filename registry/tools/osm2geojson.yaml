@@ -1,0 +1,38 @@
+id: osm2geojson
+name: osm2geojson
+kind: python-package
+homepage: https://github.com/rapkin/osm2geojson
+license: MIT
+purpose: Pure-Python conversion of Overpass or OSM XML/JSON responses to GeoJSON features or Shapely shapes.
+verdict: situational
+use_when: A small Overpass response of nodes, ways and simple area relations must become geometries in-process without GDAL or osmium.
+avoid_when: Areas of multipolygon or boundary relations feed a result without a cross-check, the response lacks member geometry, or the input is an extract or PBF.
+overlaps: [osmium-tool, pyosmium, osmnx]
+aliases: [osm2geojson]
+modules: [osm2geojson]
+guidance:
+  - skills/open-map-stack/references/data-sources.md
+review:
+  date: "2026-12-04"
+  version: "0.3.2 (also 1.0.0rc2)"
+  tested: >-
+    Hand-written multipolygon, boundary, route, closed-way and missing-member
+    fixtures as JSON and XML, plus an 8.8 MB Overpass response for a city
+    centre (5,557 ways, 99 multipolygon relations), against libosmium area
+    assembly (pyosmium 4.3.2) and the GDAL 3.12.2 OSM driver. 98 of 99
+    relations and all 2,117 closed-way polygons matched exactly; one relation
+    with a hole listed between outer members was dropped, or returned with
+    twice its area by the release candidate's JSON path. Five ring-assembly
+    cases that both references handle came back wrong or missing without an
+    error. About 3 s and 200 MB peak for the 8.8 MB file.
+  evidence:
+    - registry/reviews/osm2geojson.md
+    - tests/test_osm2geojson.py
+  traps:
+    - Ring assembly follows member roles and order; holes between outer members, islands in holes and role-less members give wrong or missing areas silently.
+    - An unclosed outer ring is closed and returned as a valid polygon, even with raise_on_failure.
+    - Missing members give a partial shape or nothing unless raise_on_failure is set.
+    - Default filter_used_refs drops tagged nodes on ways and tagged member ways in 0.3.2, and confuses equal ids of different element types.
+    - 0.3.2 mutates the input dict and sets its logger level on every call; 1.0.0rc2 makes options keyword-only.
+    - The repository moved from aspectumapp to rapkin; one main author.
+  next_review: "2027-06-04"
