@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import shutil
 import sqlite3
 import struct
 import sys
@@ -93,31 +94,106 @@ class RoutingEvidenceTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "checksum mismatch"):
                     self.routing.fetch_network(root, source)
 
-    @unittest.skipUnless(importlib.util.find_spec("osmium"), "optional routing extractor unavailable")
-    def test_extraction_preserves_boundary_references_restrictions_and_barriers(self):
+    def test_extract_is_reused_until_the_snapshot_bounds_or_bytes_change(self):
+        calls = []
+
+        def fake_extract(source, target, bounds):
+            calls.append(list(bounds))
+            target.write_bytes(b"extract %d" % len(calls))
+            return "test"
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = {"pin": {"path": "network.osm.pbf", "sha256": "sha256:" + "a" * 64}}
+            with patch.object(self.routing, "extract_network", fake_extract):
+                first = self.routing.cached_extract(root, source, [26.3, 58.2, 27, 58.55])
+                self.assertEqual(self.routing.cached_extract(root, source, [26.3, 58.2, 27.0, 58.55]), first)
+                self.assertEqual(len(calls), 1)
+                # Routing settings and unrelated code are not part of the key; these are.
+                other_bounds = self.routing.cached_extract(root, source, [26.3, 58.2, 27, 58.6])
+                other_source = self.routing.cached_extract(
+                    root, {"pin": {**source["pin"], "sha256": "sha256:" + "b" * 64}}, [26.3, 58.2, 27, 58.55])
+                self.assertEqual(len({first, other_bounds, other_source}), 3)
+                self.assertEqual(len(calls), 3)
+                first.write_bytes(b"tampered")
+                self.assertEqual(self.routing.cached_extract(root, source, [26.3, 58.2, 27, 58.55]), first)
+                self.assertEqual(len(calls), 4)
+                self.assertEqual(first.read_bytes(), b"extract 4")
+                self.assertEqual(list(first.parent.glob("*.partial.osm.pbf")), [])
+
+    def test_failed_extract_leaves_nothing_to_reuse(self):
+        def failing_extract(source, target, bounds):
+            target.write_bytes(b"half written")
+            raise RuntimeError("interrupted")
+
+        with tempfile.TemporaryDirectory() as directory:
+            source = {"pin": {"path": "network.osm.pbf", "sha256": "sha256:" + "a" * 64}}
+            with patch.object(self.routing, "extract_network", failing_extract):
+                with self.assertRaisesRegex(RuntimeError, "interrupted"):
+                    self.routing.cached_extract(Path(directory), source, [26.3, 58.2, 27, 58.55])
+            self.assertEqual(list((Path(directory) / "data/cache/extracts").iterdir()), [])
+
+    EXTRACT_XML = '''<osm version="0.6">
+      <node id="10000000001" lat="58.37" lon="26.7"><tag k="barrier" v="gate"/></node>
+      <node id="10000000002" lat="58.37" lon="26.0"/>
+      <node id="10000000003" lat="58.37" lon="25.9"/>
+      <node id="10000000004" lat="58.37" lon="25.8"/>
+      <way id="11"><nd ref="10000000001"/><nd ref="10000000002"/><tag k="highway" v="footway"/></way>
+      <way id="12"><nd ref="10000000002"/><nd ref="10000000003"/><tag k="highway" v="footway"/></way>
+      <way id="13"><nd ref="10000000003"/><nd ref="10000000004"/><tag k="highway" v="footway"/></way>
+      <relation id="21"><member type="way" ref="11" role="from"/>
+        <member type="node" ref="10000000002" role="via"/>
+        <member type="way" ref="12" role="to"/>
+        <tag k="type" v="restriction"/><tag k="restriction:foot" v="no_right_turn"/>
+      </relation>
+      <relation id="22"><member type="way" ref="11" role=""/><member type="way" ref="13" role=""/>
+        <tag k="type" v="route"/><tag k="route" v="hiking"/>
+      </relation></osm>'''
+
+    def extracted_entities(self, program):
         import osmium
 
-        xml = '''<osm version="0.6">
-          <node id="10000000001" lat="58.37" lon="26.7"><tag k="barrier" v="gate"/></node>
-          <node id="10000000002" lat="58.37" lon="26.0"/>
-          <node id="10000000003" lat="58.37" lon="25.9"/>
-          <way id="11"><nd ref="10000000001"/><nd ref="10000000002"/><tag k="highway" v="footway"/></way>
-          <way id="12"><nd ref="10000000002"/><nd ref="10000000003"/><tag k="highway" v="footway"/></way>
-          <relation id="21"><member type="way" ref="11" role="from"/>
-            <member type="node" ref="10000000002" role="via"/>
-            <member type="way" ref="12" role="to"/>
-            <tag k="type" v="restriction"/><tag k="restriction:foot" v="no_right_turn"/>
-          </relation></osm>'''
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "source.osm"
             target = Path(directory) / "extract.osm.pbf"
-            source.write_text(xml)
-            self.routing.extract_network(source, target, [26.3, 58.2, 27, 58.55])
-            entities = [(entity.type_str(), entity.id, dict(entity.tags)) for entity in osmium.FileProcessor(str(target))]
-            self.assertEqual(len(entities), 6)
-            self.assertIn(("n", 10000000001, {"barrier": "gate"}), entities)
-            self.assertIn(("w", 12, {"highway": "footway"}), entities)
-            self.assertIn(("r", 21, {"type": "restriction", "restriction:foot": "no_right_turn"}), entities)
+            source.write_text(self.EXTRACT_XML)
+            with patch.object(self.routing.shutil, "which", return_value=program):
+                method = self.routing.extract_network(source, target, [26.3, 58.2, 27, 58.55])
+            self.assertEqual([path.name for path in Path(directory).iterdir() if path not in (source, target)], [])
+            return method, [(entity.type_str(), entity.id, dict(entity.tags),
+                             [node.ref for node in entity.nodes] if entity.is_way() else None)
+                            for entity in osmium.FileProcessor(str(target))]
+
+    def assert_reference_complete_extract(self, entities):
+        # Way 12 lies outside the bounds and is kept only as a restriction member;
+        # way 13 and the route relation are not needed for routing.
+        self.assertEqual([(kind, identifier) for kind, identifier, _tags, _nodes in entities], [
+            ("n", 10000000001), ("n", 10000000002), ("n", 10000000003), ("w", 11), ("w", 12), ("r", 21)])
+        self.assertIn(("n", 10000000001, {"barrier": "gate"}, None), entities)
+        self.assertIn(("w", 12, {"highway": "footway"}, [10000000002, 10000000003]), entities)
+        self.assertIn(("r", 21, {"type": "restriction", "restriction:foot": "no_right_turn"}, None), entities)
+
+    @unittest.skipUnless(importlib.util.find_spec("osmium"), "optional routing extractor unavailable")
+    def test_extraction_preserves_boundary_references_restrictions_and_barriers(self):
+        method, entities = self.extracted_entities(None)
+        self.assertEqual(method, "pyosmium")
+        self.assert_reference_complete_extract(entities)
+
+    @unittest.skipUnless(importlib.util.find_spec("osmium"), "optional routing extractor unavailable")
+    def test_failing_osmium_tool_falls_back_to_the_same_extract(self):
+        with self.assertLogs("tartu-routing", "WARNING") as logs:
+            method, entities = self.extracted_entities(shutil.which("false") or "/nonexistent/osmium")
+        self.assertEqual(method, "pyosmium")
+        self.assertIn("slower pyosmium handlers", logs.output[0])
+        self.assert_reference_complete_extract(entities)
+
+    @unittest.skipUnless(importlib.util.find_spec("osmium") and shutil.which("osmium"),
+                         "osmium-tool or pyosmium unavailable")
+    def test_osmium_tool_and_handlers_extract_the_same_objects(self):
+        method, entities = self.extracted_entities(shutil.which("osmium"))
+        self.assertEqual(method, "osmium-tool")
+        self.assert_reference_complete_extract(entities)
+        self.assertEqual(entities, self.extracted_entities(None)[1])
 
 
 class ParcelNetworkScreeningTests(unittest.TestCase):

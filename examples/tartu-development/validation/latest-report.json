@@ -1,12 +1,12 @@
 {
-  "run_id": "run-20261025-162537",
+  "run_id": "run-20261203-070028",
   "schema": "openmapstack-project/v1",
   "status": "warning",
   "checks": [
     {
       "id": "geometry_valid",
       "status": "passed",
-      "features_checked": 518,
+      "features_checked": 519,
       "invalid_count": 0
     },
     {
@@ -28,7 +28,7 @@
     {
       "id": "row_count_gt_zero",
       "status": "passed",
-      "rows": 518,
+      "rows": 519,
       "prime_tier1_rows": 57
     },
     {
@@ -45,8 +45,8 @@
       "id": "source_semantics_verified",
       "status": "passed",
       "invalid_education_rows": 0,
-      "school_predicate": "Omand=1 AND Liik<>5 AND Lopetamise_kp IS NULL",
-      "kindergarten_predicate": "Liik=10 AND Lopetamise_kp IS NULL"
+      "school_predicate": "Jaotus=3 AND Omand=1 AND Liik<>5 AND Lopetamise_kp IS NULL",
+      "kindergarten_predicate": "Jaotus=2 AND Liik=10 AND Lopetamise_kp IS NULL"
     },
     {
       "id": "education_ownership_check",
@@ -57,8 +57,8 @@
       "id": "source_result_complete",
       "status": "passed",
       "roads": {
-        "matched": 1447,
-        "returned": 1447
+        "matched": 1448,
+        "returned": 1448
       },
       "education": {
         "matched": 62,
@@ -171,7 +171,7 @@
     {
       "id": "education_source_license",
       "status": "warning",
-      "reason": "The authoritative Tartu ArcGIS items do not publish explicit license text"
+      "reason": "The authoritative Tartu ArcGIS item does not publish explicit license text"
     },
     {
       "id": "education_access_method",
@@ -191,7 +191,7 @@
       "limitations": "OSM completeness, approximate contour boundaries and unverified parcel/facility entrances"
     }
   ],
-  "candidate_count": 518,
+  "candidate_count": 519,
   "prime_tier1_count": 57,
   "sources": {
     "cadastral_parcels": "https://s3.pilw.io/rp-kemit-kataster/ANDMED/Tartu_maakond_KATASTER_GPKG.zip",
@@ -216,6 +216,6 @@
       "detail": "1 scenario road geometry loaded from data/overrides/planned-road.geojson"
     }
   ],
-  "inputs_hash": "sha256:a625676238cd55796c162642a2c94cf9f855ba4bcde090e6699b53cbb5215262",
-  "outputs_hash": "sha256:b11a31288e0e6999de697c8b3fabcef1ec1166fd8e6d71fdd7ce061ab0061e29"
+  "inputs_hash": "sha256:569285b378c9e15366d5b91c835ccb238f4301827cdd202824df30f648ef0548",
+  "outputs_hash": "sha256:23c553c4acd1660ae10ad7980ba4e4fc5fbd8c876826ab9ca03d8e23cd094ec7"
 }

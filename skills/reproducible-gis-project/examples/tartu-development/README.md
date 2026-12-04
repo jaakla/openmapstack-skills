@@ -42,8 +42,14 @@ The first run downloads the official cadastral/road/education data and a
 checksum-pinned Geofabrik Estonia OSM snapshot (about 117 MiB). It extracts a
 buffered Tartu network, builds routing tiles with one worker and calculates
 catchments. Subsequent runs reuse the verified graph in `data/cache/routing/`.
-That cache is disposable: removing it forces a rebuild, not a methodological
-fallback. No graph or routing failure is replaced with a circular buffer.
+The extract is cached separately in `data/cache/extracts/`, keyed by the
+snapshot checksum and the bounds, so changing routing settings or code rebuilds
+the graph without reading the country file again. If
+[osmium-tool](https://osmcode.org/osmium-tool/) is on `PATH`, the extract takes
+seconds but can need several GiB of memory. Otherwise, or if that program
+fails, pyosmium writes the same bytes in about a minute and a half using a few
+hundred MiB. Both caches are disposable: removing them forces a rebuild, not a
+methodological fallback. No graph or routing failure is replaced with a circular buffer.
 
 Use `pipeline.py --refresh` before committing artifacts that claim updated sources
 (the explicitly dated snapshot replay below is a different scope). It refreshes
@@ -135,7 +141,8 @@ reads must retain the same rows and coordinates.
 
 - `data/source/`: official snapshots and pinned OSM PBF.
 - `data/overrides/`: explicit hypothetical connector geometry.
-- `data/cache/routing/`: disposable extract, graph, config and build log.
+- `data/cache/extracts/`: disposable network extract and its checksum record.
+- `data/cache/routing/`: disposable graph, config and build log.
 - `data/derived/final-candidates.{gpkg,parquet,json}`: parcels and accessibility.
 - `data/derived/facility_isochrones.json`: per-facility network contours.
 - `data/derived/education_catchments.json`: accepted 25-minute scenario unions.
