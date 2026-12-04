@@ -80,6 +80,35 @@ gdf["lisa_p"] = li.p_sim
 gdf["lisa_q"] = li.q  # quadrant: 1=HH, 2=LH, 3=LL, 4=HL
 ```
 
+### Urban form (building and street morphology)
+
+Use **momepy** when the question is about built form rather than a single measure: building shape and adjacency, morphological tessellation (a plot proxy around each footprint), aggregation over neighbouring cells, or street-network connectivity indices. Plain GeoPandas is enough for area, perimeter or one ad-hoc ratio. It is not a router, a network downloader or a network cleaner; its cleaning helpers are deprecated and their warnings name the successor.
+
+```python
+import momepy
+
+buildings = buildings.to_crs(3301).explode(ignore_index=True)   # metric CRS, single polygons
+buildings["elongation"] = momepy.elongation(buildings)
+buildings["orientation"] = momepy.orientation(buildings)
+
+problems = momepy.CheckTessellationInput(buildings)             # collapsing, splitting, overlapping
+buildings = buildings.drop(problems.overlap.index)              # or repair them
+limit = momepy.buffered_limit(buildings)
+cells = momepy.morphological_tessellation(buildings, clip=limit)
+cells = cells.set_crs(buildings.crs, allow_override=True)
+assert cells.index.sort_values().equals(buildings.index.sort_values())
+assert abs(cells.area.sum() - limit.area) < 1e-6 * limit.area   # no gaps, no overlaps
+```
+
+Traps:
+
+* **The API is plain functions returning Series.** Tutorials written for the earlier class-based API (`momepy.Tessellation(...).tessellation`, `momepy.Elongation(...).series`) fail on current releases. Port them; check the installed version's API reference rather than recalling signatures.
+* **Shape measures do not warn on geographic coordinates** and return wrong numbers silently. Project first.
+* **Measures built on the minimum rotated rectangle** (elongation, orientation, rectangularity) are not exact at national-grid coordinate magnitudes, and some footprints have several equally small rectangles, so a value can jump between valid answers. Compare with a tolerance, never for equality; translate to a local origin (`buildings.translate(...)`) when results must be reproducible or checked against an independent computation.
+* **Multipart footprints**: some measures raise, others measure the parts as one shape. Explode first.
+* **Check every tessellation**: one cell per building, cell areas summing to the clip area, no overlapping cells, CRS still set. Overlapping footprints and exactly axis-parallel regular layouts (synthetic or CAD-like data) can return overlapping cells without a warning. Enclosed tessellation repeats the index of a building that straddles two enclosures and adds negative-index cells for empty enclosures, so a join back on the index is not one-to-one. Memory grows with building count; tessellate per enclosure or tile for a whole city.
+* **Street graphs join lines at endpoints only.** OSM ways are not split at junctions, so a graph built from raw ways falls apart into fragments. Split ways at shared nodes first and check the component count; noding by geometric union also connects bridges and tunnels to what they cross.
+
 ### OSM POIs need spatial dedup before counting
 
 OSM's tagging conventions mean a single real-world POI is frequently encoded as multiple features. A school typically has the campus polygon tagged `amenity=school`, plus each individual building inside it, plus sometimes entrance nodes — every one of which `osmium tags-filter nwr/amenity=school` will return. Naive counts of "schools in Tartu" come back ~5× higher than the real number for this reason. Bus stops are similar (`highway=bus_stop` node + `public_transport=platform` polygon + `public_transport=stop_position` node for the same shelter).
@@ -464,6 +493,7 @@ Data sources and methods:
 |---|---|
 | "How many X within Y of Z?" | DuckDB or PostGIS spatial join |
 | "Hotspots / clusters of X?" | DBSCAN (small), H3 aggregation (large), PySAL LISA (statistical) |
+| "Building form, plots, street-network structure?" | momepy on projected, cleaned footprints and split street segments |
 | "Time-series of vegetation / water / built-up?" | xarray + odc.stac on Sentinel-2 |
 | "Travel time / accessibility?" | Valhalla, OSRM, or r5py |
 | "Statistics per zone?" | exactextract (fast) or PostGIS ST_SummaryStats |
