@@ -167,6 +167,7 @@ Use when Overture doesn't have the feature class needed (footpaths, fine-grained
 | Country / region extract | [Geofabrik](https://download.geofabrik.de/), BBBike, NextGIS |
 | Whole planet | planet.osm.pbf |
 | Iterative refinement, custom filters | `osmium` on a local extract |
+| Tag- and area-filtered GeoParquet from a local extract, Python only | `quackosm` |
 | Routable graph for one shot | `osmnx` |
 
 ### Overpass via Python
@@ -215,6 +216,29 @@ osmium tags-filter estonia-latest.osm.pbf \
 # Convert to GeoParquet via ogr2ogr
 ogr2ogr -f Parquet estonia-food.parquet estonia-food.osm.pbf points
 ```
+
+### QuackOSM: PBF to GeoParquet without the osmium binary
+
+`quackosm` is a pip-installable, DuckDB-based converter. One call applies a tag filter and a geometry filter and writes a single GeoParquet table of nodes, ways and assembled multipolygon relations, keyed by `node/…`, `way/…`, `relation/…` ids. Use it when `osmium` or a Parquet-enabled GDAL cannot be installed, or when points, lines and areas are wanted in one table. Keep `osmium` for extracts that must stay OSM files (routing graphs, further filtering).
+
+```python
+import quackosm
+
+if __name__ == "__main__":  # it starts worker processes
+    path = quackosm.convert_pbf_to_parquet(
+        "estonia-extract.osm.pbf",          # a downloaded, recorded file
+        tags_filter={"amenity": "school"},
+        geometry_filter=study_area,         # shapely geometry, lon/lat
+        keep_all_tags=True,                 # otherwise only the filter keys survive
+        ignore_cache=True,
+    )
+```
+
+* **Pass a file you downloaded and recorded.** Given only a geometry or a place name it chooses and downloads a current extract by itself, so the source is not pinned.
+* **The result cache is keyed by input file name and filters, not content.** A refreshed `*-latest.osm.pbf` silently returns the old result. Ignore the cache, or give each download its own file name.
+* **A tag filter keeps only the filter keys as columns.** `name` and every other tag are dropped unless all tags are requested; tags then arrive as one map column unless exploded into columns.
+* **The geometry filter selects whole intersecting features; it does not clip.** Output is lon/lat, so reproject before metric work.
+* **It sizes itself to the whole machine.** Set its memory and CPU limits on a small or shared host, and measure before a country-sized run.
 
 ### Load OSM directly to PostGIS
 

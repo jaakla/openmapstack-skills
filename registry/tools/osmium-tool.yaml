@@ -7,7 +7,7 @@ purpose: Command-line extracts, tag filters and format conversion for OSM files.
 verdict: recommended
 use_when: Clipping or filtering a regional OSM extract before analysis or graph building.
 avoid_when: Peak memory is tighter than a few gigabytes for a country-sized file; fall back to pyosmium handlers.
-overlaps: [pyosmium]
+overlaps: [pyosmium, quackosm]
 aliases: [osmium-tool, osmium]
 guidance:
   - skills/open-map-stack/references/analytics.md

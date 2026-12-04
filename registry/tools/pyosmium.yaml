@@ -7,7 +7,7 @@ purpose: Python bindings to libosmium for streaming reads, filters and writes of
 verdict: recommended
 use_when: OSM objects need custom per-object logic in Python, or osmium-tool cannot be installed.
 avoid_when: The job is a plain bounding-box or tag extract of a large file; osmium-tool is much faster.
-overlaps: [osmium-tool, pyrosm]
+overlaps: [osmium-tool, pyrosm, quackosm]
 aliases: [pyosmium]
 modules: [osmium]
 guidance:

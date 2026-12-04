@@ -4,7 +4,7 @@ kind: python-package
 homepage: https://github.com/pyrosm/pyrosm
 purpose: Reads OSM PBF extracts into GeoDataFrames and network edge tables.
 verdict: unreviewed
-overlaps: [osmnx, pyosmium]
+overlaps: [osmnx, pyosmium, quackosm]
 aliases: [pyrosm]
 modules: [pyrosm]
 guidance:
