@@ -12,6 +12,11 @@ aliases: [osm2geojson]
 modules: [osm2geojson]
 guidance:
   - skills/open-map-stack/references/data-sources.md
+upstream:
+  checked: "2026-12-04"
+  latest_version: "1.0.0rc2"
+  latest_release: "2026-09-21"
+  last_commit: "2026-09-21"
 review:
   date: "2026-12-04"
   version: "0.3.2 (also 1.0.0rc2)"
