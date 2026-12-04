@@ -4,7 +4,7 @@ kind: python-package
 homepage: https://github.com/gboeing/osmnx
 purpose: Downloads OSM street networks and features and builds in-memory routable NetworkX graphs.
 verdict: unreviewed
-overlaps: [pyrosm, pandana]
+overlaps: [pyrosm, pandana, osmpythontools]
 aliases: [osmnx]
 modules: [osmnx]
 guidance:
