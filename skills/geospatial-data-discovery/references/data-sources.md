@@ -185,6 +185,22 @@ out body;
 > [!WARNING]
 > Public Overpass API instances are rate-limited. For large areas (e.g., country-wide), download an extract instead of slamming the public API.
 
+### Overpass response to geometries
+
+Overpass returns OSM elements, not geometries. For a small ad-hoc result, `osm2geojson` converts the JSON or XML response in memory to GeoJSON or Shapely shapes:
+
+```python
+import osm2geojson
+shapes = osm2geojson.json2shapes(response_json, filter_used_refs=False, raise_on_failure=True)
+tagged = [s for s in shapes if s["properties"].get("tags")]
+```
+
+* **Ask Overpass for the geometry** (`out geom`, or recurse down to member ways and nodes). When referenced elements are absent the converter returns a partial shape or nothing; only `raise_on_failure=True` turns that into an error.
+* **Keep `filter_used_refs=False` and filter on tags yourself.** The default drops elements that another element uses, which can include tagged nodes on ways and tagged ways inside relations.
+* **Tags stay nested** under `properties.tags`; flatten the ones you need before writing a table. A closed way becomes a polygon only when its tags mark an area, so check geometry types per feature class.
+* **Do not trust areas of multipolygon or boundary relations without a cross-check.** Rings are assembled from member roles and member order, not from topology: a hole listed between two outer members, an island inside a hole or members without roles come back wrong or missing, and an open ring is closed, all without an error even in strict mode. Simple relations convert correctly. When relation areas feed a result, write the response as OSM XML sorted nodes, ways, relations and read it with GDAL's OSM driver or another reader that assembles rings from topology, or compare relation areas against one.
+* It reads the whole response in memory and does not read PBF; extracts go through the next section.
+
 ### Local extract + osmium (for anything serious)
 
 ```bash
