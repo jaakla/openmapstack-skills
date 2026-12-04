@@ -443,6 +443,16 @@ exactextract -p buildings.gpkg -r chm.tif -s "median" \
   -o buildings_with_height.gpkg
 ```
 
+### Voxel city models for microclimate simulation
+
+When the deliverable is a gridded 3D city model (buildings, tree canopy, land cover and terrain as voxels) for a microclimate simulator such as ENVI-met, PALM or CityLES, or a first shadow / sky-view map of a few blocks, **VoxelCity** (installed and imported as `voxcity`) builds and exports it on CPU, and its OpenStreetMap and open-raster sources need no account. It is an assembler, not a height source: where LiDAR heights exist, derive them with the recipe above and feed them in. Do not use it for parcel-level solar yield or as evidence of building heights.
+
+* **Pin the inputs yourself.** Its own downloads query live services, cache responses without expiry, and the saved model keeps source names only: no snapshot date, licence or version. For reproducible work build the footprint, land-cover, terrain and canopy inputs from pinned sources and voxelise those; record every source and its licence in the project, since each fetched dataset has its own and automatic source choice can pick a non-commercial one.
+* **Missing heights become a fixed default.** Footprints without a height or level count get one default height, or no volume at all in the lower-level functions. Count them, replace them from surveyed data where possible, and report the share.
+* **Sources behind an Earth Engine login fail soft.** Without credentials the run still succeeds with flat terrain or no canopy, and the saved model names the source that was requested. Name every source explicitly and check that terrain and canopy are not constant.
+* **The grid is geographic, not national.** Cells are metric but aligned to true north from the south-west corner, indexed north, east, up; they do not line up with rasters on a projected national grid. A surface model used as terrain already contains the buildings.
+* **Coarse voxels overstate built area.** A cell can count as building when a footprint covers only part of it. Compare built area with the source footprints before reporting density, and choose the voxel size for the simulator, not for speed.
+
 ## Mobility / accessibility analysis
 
 A common end-to-end pattern for population analysis: "what fraction of population is within N minutes of facility type X by transit?"
@@ -470,4 +480,5 @@ Data sources and methods:
 | "Slope / aspect / hillshade?" | gdaldem |
 | "Watershed / flow accumulation?" | WhiteboxTools or GRASS |
 | "Building heights from LiDAR?" | PDAL + exactextract over CHM |
+| "Voxel 3D city model for a microclimate simulator?" | VoxelCity on pinned inputs |
 | "Land cover classification?" | scikit-learn or TorchGeo on Sentinel stacks |
