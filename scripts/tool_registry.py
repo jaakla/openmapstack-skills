@@ -22,6 +22,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import sync_skill_assets  # noqa: E402
 
 MAX_REVIEW_INTERVAL = dt.timedelta(days=366)
+STALE_AFTER = dt.timedelta(days=366)
 REVIEWED = {"recommended", "situational", "not_recommended", "superseded"}
 FENCE = re.compile(r"^```(?:python|py)[^\n]*\n(.*?)^```", re.M | re.S)
 IMPORT = re.compile(r"^[ \t]*(?:import|from)[ \t]+([A-Za-z_]\w*)", re.M)
@@ -88,6 +89,17 @@ def check(root=ROOT, files=None):
             for evidence in review["evidence"]:
                 if not (root / evidence).exists():
                     problems.append(f"{tool_id}: evidence {evidence} does not exist")
+        upstream = entry.get("upstream")
+        if review and not upstream:
+            problems.append(f"{tool_id}: a reviewed tool needs an upstream block")
+        if upstream:
+            checked = _date(upstream["checked"], f"{tool_id}: upstream.checked", problems)
+            if ("latest_version" in upstream) != ("latest_release" in upstream):
+                problems.append(f"{tool_id}: upstream.latest_version and latest_release go together")
+            for key in ("latest_release", "last_commit"):
+                seen = _date(upstream[key], f"{tool_id}: upstream.{key}", problems) if key in upstream else None
+                if checked and seen and seen > checked:
+                    problems.append(f"{tool_id}: upstream.{key} is later than upstream.checked")
         named_in = {name for name, text in files.items() if any(mentions(alias, text) for alias in entry["aliases"])}
         declared = set(entry["guidance"])
         for name in sorted(declared - set(files)):
@@ -122,6 +134,25 @@ def due(today, root=ROOT):
     return overdue, unreviewed
 
 
+def upstream_notes(root=ROOT):
+    """Return notes on tools whose review lags upstream or whose upstream is quiet."""
+    entries, _ = load_entries(root)
+    notes = []
+    for tool_id, entry in sorted(entries.items()):
+        upstream, review = entry.get("upstream"), entry.get("review")
+        if not upstream:
+            continue
+        checked = dt.date.fromisoformat(upstream["checked"])
+        if upstream.get("archived"):
+            notes.append(f"upstream archived: {tool_id}")
+        elif checked - dt.date.fromisoformat(upstream["last_commit"]) > STALE_AFTER:
+            notes.append(f"upstream quiet for over a year as of {checked}: {tool_id} (last commit {upstream['last_commit']})")
+        latest = upstream.get("latest_version", "").lstrip("v")
+        if review and latest and latest != review["version"].lstrip("v"):
+            notes.append(f"reviewed version differs from latest release: {tool_id} reviewed at {review['version']}, latest {upstream['latest_version']} ({upstream['latest_release']})")
+    return notes
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
@@ -140,6 +171,8 @@ def main(argv=None):
         print(f"re-review due: {tool_id}")
     for tool_id in unreviewed:
         print(f"never reviewed: {tool_id}")
+    for note in upstream_notes():
+        print(note)
     return 1 if overdue else 0
 
 

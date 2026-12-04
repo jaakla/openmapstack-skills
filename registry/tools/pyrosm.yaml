@@ -9,3 +9,8 @@ aliases: [pyrosm]
 modules: [pyrosm]
 guidance:
   - skills/open-map-stack/references/analytics.md
+upstream:
+  checked: "2026-12-04"
+  latest_version: "0.29.1"
+  latest_release: "2026-11-20"
+  last_commit: "2026-11-22"
