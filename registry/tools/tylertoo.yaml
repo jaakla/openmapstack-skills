@@ -11,6 +11,11 @@ overlaps: [tippecanoe]
 aliases: [tylertoo]
 guidance:
   - skills/open-map-stack/references/web-delivery.md
+upstream:
+  checked: "2026-12-04"
+  latest_version: "0.9.2"
+  latest_release: "2026-11-27"
+  last_commit: "2026-11-27"
 review:
   date: "2026-10-13"
   version: "0.8.0"
