@@ -3,42 +3,171 @@
   "title": "OpenMapStack reviewed tool entry",
   "type": "object",
   "additionalProperties": false,
-  "required": ["id", "name", "kind", "homepage", "purpose", "verdict", "aliases", "guidance"],
+  "required": [
+    "id",
+    "name",
+    "kind",
+    "homepage",
+    "purpose",
+    "verdict",
+    "aliases",
+    "guidance"
+  ],
   "properties": {
-    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
-    "name": {"type": "string", "minLength": 1},
-    "kind": {"enum": ["python-package", "cli", "library", "service"]},
-    "homepage": {"type": "string", "pattern": "^https://"},
-    "license": {"type": "string", "minLength": 1},
-    "purpose": {"type": "string", "minLength": 20},
-    "verdict": {"enum": ["recommended", "situational", "not_recommended", "superseded", "unreviewed"]},
-    "use_when": {"type": "string", "minLength": 1},
-    "avoid_when": {"type": "string", "minLength": 1},
-    "overlaps": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
-    "superseded_by": {"type": "string"},
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "kind": {
+      "enum": [
+        "python-package",
+        "cli",
+        "library",
+        "service"
+      ]
+    },
+    "homepage": {
+      "type": "string",
+      "pattern": "^https://"
+    },
+    "license": {
+      "type": "string",
+      "minLength": 1
+    },
+    "purpose": {
+      "type": "string",
+      "minLength": 20
+    },
+    "verdict": {
+      "enum": [
+        "recommended",
+        "situational",
+        "not_recommended",
+        "superseded",
+        "unreviewed"
+      ]
+    },
+    "use_when": {
+      "type": "string",
+      "minLength": 1
+    },
+    "avoid_when": {
+      "type": "string",
+      "minLength": 1
+    },
+    "overlaps": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true
+    },
+    "superseded_by": {
+      "type": "string"
+    },
     "aliases": {
       "description": "Spellings that count as naming the tool in shipped prose.",
-      "type": "array", "items": {"type": "string", "minLength": 2}, "minItems": 1, "uniqueItems": true
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 2
+      },
+      "minItems": 1,
+      "uniqueItems": true
     },
     "modules": {
       "description": "Top-level Python modules whose import in a shipped code example means this tool.",
-      "type": "array", "items": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"}, "uniqueItems": true
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+      },
+      "uniqueItems": true
     },
     "guidance": {
       "description": "Every canonical shipped file that names the tool. Empty when the skills do not mention it.",
-      "type": "array", "items": {"type": "string"}, "uniqueItems": true
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true
     },
     "review": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["date", "version", "tested", "evidence", "next_review"],
+      "required": [
+        "date",
+        "version",
+        "tested",
+        "evidence",
+        "next_review"
+      ],
       "properties": {
-        "date": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"},
-        "version": {"type": "string", "minLength": 1},
-        "tested": {"type": "string", "minLength": 20},
-        "evidence": {"type": "array", "items": {"type": "string"}, "minItems": 1, "uniqueItems": true},
-        "traps": {"type": "array", "items": {"type": "string", "minLength": 1}},
-        "next_review": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"}
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tested": {
+          "type": "string",
+          "minLength": 20
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "traps": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "next_review": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        }
+      }
+    },
+    "upstream": {
+      "description": "Upstream activity as observed on `checked`. Shows how far a review lags the tool and whether the tool still moves.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "checked",
+        "last_commit"
+      ],
+      "properties": {
+        "checked": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "latest_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "latest_release": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "last_commit": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "archived": {
+          "type": "boolean"
+        }
       }
     }
   }

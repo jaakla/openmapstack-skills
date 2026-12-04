@@ -13,6 +13,11 @@ guidance:
   - skills/open-map-stack/references/analytics.md
   - skills/open-map-stack/references/data-sources.md
   - skills/open-map-stack/references/processing.md
+upstream:
+  checked: "2026-12-04"
+  latest_version: "1.19.1"
+  latest_release: "2026-04-07"
+  last_commit: "2026-11-01"
 review:
   date: "2026-12-03"
   version: "1.16.0"
