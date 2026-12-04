@@ -1,0 +1,13 @@
+id: tippecanoe
+name: Tippecanoe
+kind: cli
+homepage: https://github.com/felt/tippecanoe
+purpose: Builds vector tilesets (MBTiles or PMTiles) from GeoJSON, FlatGeobuf and CSV with fine control over generalization.
+verdict: unreviewed
+overlaps: [tylertoo]
+aliases: [tippecanoe]
+guidance:
+  - skills/open-map-stack/references/formats-and-crs.md
+  - skills/open-map-stack/references/processing.md
+  - skills/open-map-stack/references/validation-and-ops.md
+  - skills/open-map-stack/references/web-delivery.md

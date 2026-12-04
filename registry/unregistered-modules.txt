@@ -1,0 +1,27 @@
+# Modules that shipped code examples import but that have no registry entry yet.
+# This list may only shrink: give a tool an entry, then delete its line here.
+countrycheck
+esda
+exactextract
+geopandas
+landcheck
+libpysal
+lonboard
+numpy
+odc
+overpy
+planetary_computer
+pyproj
+pystac_client
+qgis
+rasterio
+requests
+sedona
+shapely
+sklearn
+whitebox
+xarray
+
+# Not third-party tools: the project's own pipeline module and QGIS's bundled Processing.
+pipeline
+processing

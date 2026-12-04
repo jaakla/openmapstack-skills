@@ -1,0 +1,26 @@
+id: tylertoo
+name: tylertoo
+kind: cli
+homepage: https://github.com/geoparquet-io/tylertoo
+license: Apache-2.0
+purpose: Builds PMTiles vector tiles directly from GeoParquet, without a GeoJSON or FlatGeobuf conversion stage.
+verdict: recommended
+use_when: The tiling input is already GeoParquet, local or remote.
+avoid_when: An existing pipeline is tuned on Tippecanoe flags, or the input is a GeoJSON stream.
+overlaps: [tippecanoe]
+aliases: [tylertoo]
+guidance:
+  - skills/open-map-stack/references/web-delivery.md
+review:
+  date: "2026-10-13"
+  version: "0.8.0"
+  tested: >-
+    Direct and overview PMTiles exports from synthetic GeoParquet, read back
+    with independent decoders to check feature coverage and properties. Runs
+    in CI against a checksum-pinned release binary.
+  evidence:
+    - tests/test_tylertoo.py
+    - scripts/ci/install-tylertoo.sh
+  traps:
+    - Flags and generalization are not interchangeable with Tippecanoe.
+  next_review: "2027-04-13"
