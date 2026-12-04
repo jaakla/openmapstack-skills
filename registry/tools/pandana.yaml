@@ -9,3 +9,8 @@ aliases: [pandana]
 modules: [pandana]
 guidance:
   - skills/open-map-stack/references/analytics.md
+upstream:
+  checked: "2026-12-04"
+  latest_version: "0.8.1"
+  latest_release: "2026-11-18"
+  last_commit: "2026-11-19"

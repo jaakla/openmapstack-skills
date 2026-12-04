@@ -12,6 +12,11 @@ aliases: [pyosmium]
 modules: [osmium]
 guidance:
   - skills/open-map-stack/references/analytics.md
+upstream:
+  checked: "2026-12-04"
+  latest_version: "4.3.2"
+  latest_release: "2026-10-18"
+  last_commit: "2026-11-22"
 review:
   date: "2026-12-03"
   version: "4.3.1"

@@ -24,6 +24,7 @@ REVIEWED = {
     "id": "fasttool", "name": "FastTool", "kind": "python-package", "homepage": "https://example.org/fasttool",
     "purpose": "Clips large extracts quickly for the tests.", "verdict": "recommended",
     "aliases": ["fasttool"], "modules": ["fasttool"], "guidance": ["skills/x/references/a.md"],
+    "upstream": {"checked": "2026-01-10", "latest_version": "v1.0", "latest_release": "2025-12-01", "last_commit": "2026-01-05"},
     "review": {"date": "2026-01-10", "version": "1.0", "tested": "Clipped a regional extract and compared outputs.",
                "evidence": ["tests/test_fast.py"], "next_review": "2026-07-10"},
 }
@@ -104,6 +105,20 @@ class CheckerTests(RegistryFixture):
         self.write(REVIEWED, verdict="superseded", superseded_by="slowtool")
         self.assertEqual(self.problems(), [])
 
+    def test_reviewed_tool_needs_upstream_activity(self):
+        entry = {key: value for key, value in REVIEWED.items() if key != "upstream"}
+        self.write(entry)
+        self.assert_one_problem("needs an upstream block")
+
+    def test_upstream_dates_cannot_postdate_the_check(self):
+        self.write(REVIEWED, upstream={**REVIEWED["upstream"], "last_commit": "2026-01-11"})
+        self.assert_one_problem("upstream.last_commit is later than upstream.checked")
+
+    def test_upstream_version_and_release_date_go_together(self):
+        upstream = {key: value for key, value in REVIEWED["upstream"].items() if key != "latest_release"}
+        self.write(REVIEWED, upstream=upstream)
+        self.assert_one_problem("go together")
+
     def test_prose_naming_a_tool_must_be_declared(self):
         self.assert_one_problem("b.md names the tool but is missing from guidance",
                                 {**PROSE, "skills/x/references/b.md": "Prefer SlowTool here."})
@@ -140,6 +155,19 @@ class DueTests(RegistryFixture):
     def test_due_lists_overdue_and_never_reviewed_tools(self):
         self.assertEqual(tool_registry.due(dt.date(2026, 7, 9), self.root), ([], ["slowtool"]))
         self.assertEqual(tool_registry.due(dt.date(2026, 7, 10), self.root), (["fasttool"], ["slowtool"]))
+
+
+class UpstreamNoteTests(RegistryFixture):
+    def test_current_active_tool_has_no_notes(self):
+        self.assertEqual(tool_registry.upstream_notes(self.root), [])
+
+    def test_newer_release_quiet_upstream_and_archive_are_noted(self):
+        self.write(REVIEWED, upstream={**REVIEWED["upstream"], "latest_version": "1.2"})
+        self.assertIn("reviewed at 1.0, latest 1.2", tool_registry.upstream_notes(self.root)[0])
+        self.write(REVIEWED, upstream={**REVIEWED["upstream"], "last_commit": "2024-12-31"})
+        self.assertIn("quiet for over a year", tool_registry.upstream_notes(self.root)[0])
+        self.write(UNREVIEWED, upstream={"checked": "2026-01-10", "last_commit": "2026-01-01", "archived": True})
+        self.assertIn("upstream archived: slowtool", tool_registry.upstream_notes(self.root))
 
 
 class CommittedRegistryTests(unittest.TestCase):
