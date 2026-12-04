@@ -87,7 +87,7 @@ Use **momepy** when the question is about built form rather than a single measur
 ```python
 import momepy
 
-buildings = buildings.to_crs(3301).explode(ignore_index=True)   # metric CRS, single polygons
+buildings = buildings.to_crs(buildings.estimate_utm_crs()).explode(ignore_index=True)  # local metric CRS, single polygons
 buildings["elongation"] = momepy.elongation(buildings)
 buildings["orientation"] = momepy.orientation(buildings)
 
