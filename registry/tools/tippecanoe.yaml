@@ -3,11 +3,29 @@ name: Tippecanoe
 kind: cli
 homepage: https://github.com/felt/tippecanoe
 purpose: Builds vector tilesets (MBTiles or PMTiles) from GeoJSON, FlatGeobuf and CSV with fine control over generalization.
-verdict: unreviewed
-overlaps: [tylertoo]
+license: BSD-2-Clause
+verdict: recommended
+use_when: Input is GeoJSON, FlatGeobuf or CSV, or an existing build is tuned on its options.
+avoid_when: Input is GeoParquet and no Tippecanoe-specific behaviour is needed; tylertoo skips the conversion.
+overlaps: [tylertoo, manby]
 aliases: [tippecanoe]
 guidance:
   - skills/open-map-stack/references/formats-and-crs.md
   - skills/open-map-stack/references/processing.md
   - skills/open-map-stack/references/validation-and-ops.md
   - skills/open-map-stack/references/web-delivery.md
+review:
+  date: "2026-11-24"
+  version: "2.82.0"
+  tested: >-
+    Used as the reference in the manby comparison: eleven cases covering
+    density dropping, coalescing, clustering, multiple layers, filters,
+    FlatGeobuf input and tile-join. Output was stable across reruns and thread
+    counts. CI builds it from a pinned commit for the parity test.
+  evidence:
+    - evals/manby.md
+    - tests/test_manby.py
+    - scripts/ci/install-tippecanoe.sh
+  traps:
+    - Upstream did not tag 2.82.0; pin the commit, not a tag.
+  next_review: "2027-05-24"
