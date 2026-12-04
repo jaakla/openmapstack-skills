@@ -11,6 +11,11 @@ overlaps: [osmnx]
 aliases: [OSMPythonTools, osm-python-tools]
 modules: [OSMPythonTools]
 guidance: []
+upstream:
+  checked: "2026-12-04"
+  latest_version: "0.3.6"
+  latest_release: "2025-07-05"
+  last_commit: "2025-07-05"
 review:
   date: "2026-12-04"
   version: "0.3.6"
