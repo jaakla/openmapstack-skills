@@ -3,6 +3,7 @@ from __future__ import annotations
 from contextlib import redirect_stdout
 import io
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -138,3 +139,36 @@ class InstalledPayloadTests(unittest.TestCase):
                         self.assertTrue(target.exists(), f"{path.name}: missing local link {link}")
                     for relative in re.findall(r"`((?:references|templates|examples|schemas)/[a-zA-Z0-9_./-]+)`", text):
                         self.assertTrue((skill / relative).exists(), f"{name}/{path.name}: missing {relative}")
+
+    def test_no_stray_skills_outside_collection(self):
+        expected = {
+            (source / "SKILL.md").relative_to(ROOT).as_posix()
+            for source, _ in collection_skills(ROOT).values()
+        }
+        skip_dirs = {
+            ".git",
+            ".e2e-venv",
+            ".openmapstack",
+            ".pytest_cache",
+            ".venv",
+            "__pycache__",
+            "_site",
+            "build",
+            "dist",
+            "node_modules",
+            "venv",
+        }
+        found: set[str] = set()
+        for dirpath, dirnames, filenames in os.walk(ROOT):
+            rel_dir = Path(dirpath).relative_to(ROOT)
+            dirnames[:] = [
+                d
+                for d in dirnames
+                if d not in skip_dirs
+                and not (d.startswith(".") and d.endswith("venv"))
+                and not (rel_dir == Path("evals") and d == "results")
+            ]
+            if "SKILL.md" in filenames:
+                found.add((rel_dir / "SKILL.md").as_posix())
+        self.assertEqual(found, expected)
+        self.assertFalse((ROOT / "skills-lock.json").exists())
