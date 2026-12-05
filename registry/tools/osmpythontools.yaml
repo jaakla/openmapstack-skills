@@ -1,0 +1,39 @@
+id: osmpythontools
+name: OSMPythonTools
+kind: python-package
+homepage: https://github.com/mocnik-science/osm-python-tools
+license: GPL-3.0
+purpose: Python wrapper for the Overpass, Nominatim and OSM editing APIs with a query builder and an on-disk response cache.
+verdict: not_recommended
+use_when: Exploratory notebook counts where a silent replay of earlier answers is acceptable; not in a pinned or reproducible pipeline.
+avoid_when: The result must be traceable to one OSM snapshot, geometry of relations is needed, or the run must fail clearly and quickly.
+overlaps: [osmnx]
+aliases: [OSMPythonTools, osm-python-tools]
+modules: [OSMPythonTools]
+guidance: []
+upstream:
+  checked: "2026-12-04"
+  latest_version: "0.3.6"
+  latest_release: "2025-07-05"
+  last_commit: "2025-07-05"
+review:
+  date: "2026-12-04"
+  version: "0.3.6"
+  tested: >-
+    Source read plus live runs on a 0.9 by 0.9 km city-centre box (452
+    building ways, 7 multipolygon relations) against public Overpass
+    instances: cache replay, a date-pinned count, a forced server timeout and
+    relation geometry compared with polygons built independently from the
+    same response. Seven offline tests pin the traps with a negative control
+    each.
+  evidence:
+    - registry/reviews/osmpythontools.md
+    - tests/test_osmpythontools.py
+  traps:
+    - A date passed to one query stays set for every later query in the process, on any Overpass object.
+    - The cache key omits the endpoint and never expires; it lives in ./cache relative to the working directory.
+    - Relation geometry ignores the geometry in the Overpass response and fetches each member way from the live OSM editing API, so it does not honour a date pin or a mirror.
+    - All coordinates are rounded to six decimals; any closed way becomes a Polygon whatever its tags; ring order is not normalized.
+    - Every download first reads the endpoint's status page; a busy or status-less endpoint fails with a generic exception, and there is no retry or client-side timeout.
+    - Default Overpass and OSM API endpoints are plain HTTP.
+  next_review: "2027-06-04"

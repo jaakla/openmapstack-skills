@@ -24,6 +24,7 @@ Read only what is relevant to the current issue.
 |---|---|
 | Shipped agent behavior | `skills/<name>/SKILL.md` |
 | Detailed shipped guidance | `skills/<name>/references/*.md`; shared copies are checked by `scripts/sync_skill_assets.py` |
+| Tool reviews behind shipped tool guidance | `registry/` (see `registry/README.md`); checked by `scripts/tool_registry.py` |
 | Reproducible project contract | `skills/open-map-stack/references/project-spec.md` |
 | Project templates | `templates/` (canonical); installed copies in each skill |
 | Canonical worked integration example | `examples/tartu-development/` |
@@ -88,6 +89,7 @@ When changing `SKILL.md` or `references/`:
 - Keep `SKILL.md` focused on high-value behavior and routing. Put detailed domain material in `references/` rather than growing the always-loaded entry point unnecessarily.
 - Prefer behavioral requirements and observable outcomes over vendor-specific prompting tricks.
 - Keep volatile provider details out of shipped guidance: file formats, layer and field names, code values, counts, download URL patterns, server limits and licenses. Point to catalogs, dataset pages and service capabilities, and require live verification; providers change faster than the skill text is reviewed.
+- Guidance that recommends, or warns against, a tool rests on a reviewed entry in `registry/tools/`. Add or update the entry in the same change.
 - A material behavior change should have eval coverage. If current evals cannot measure it, improve the eval rather than relying on prose confidence.
 - Do not weaken reproducibility, provenance, validation, or correctness rules merely to make a benchmark easier to pass.
 - Distinguish a skill regression from an adapter/model limitation in eval results and fixes.

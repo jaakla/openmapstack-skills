@@ -1,0 +1,43 @@
+id: momepy
+name: momepy
+kind: python-package
+homepage: https://github.com/pysal/momepy
+license: BSD-3-Clause
+purpose: Measures urban form from building footprints and street lines - shape, adjacency, tessellation and network connectivity.
+verdict: situational
+use_when: The question is about built form - many building shape measures, tessellation cells, neighbourhood aggregation or street connectivity indices.
+avoid_when: One area or perimeter ratio is enough, or the job is routing, network download or street-network cleaning.
+overlaps: [osmnx]
+aliases: [momepy]
+modules: [momepy]
+guidance:
+  - skills/open-map-stack/references/analytics.md
+upstream:
+  checked: "2026-12-04"
+  latest_version: "1.0.0"
+  latest_release: "2026-07-02"
+  last_commit: "2026-11-27"
+review:
+  date: "2026-12-04"
+  version: "1.0.0"
+  tested: >-
+    3,319 OSM building polygons and 91 km of streets from a Tartu district in
+    EPSG:3301. Eleven shape and dimension measures agreed with independent
+    NumPy/Shapely computations once coordinates were moved to a local origin;
+    tessellation gave one cell per building with no gaps or overlaps after
+    four overlapping footprints were removed; global connectivity indices and
+    closeness matched direct NetworkX results. The class API of older
+    tutorials ran on 0.9.1 and is absent in 1.0.0.
+  evidence:
+    - registry/reviews/momepy.md
+    - tests/test_momepy.py
+  traps:
+    - The class-based API was removed in 1.0.0; older tutorial code raises AttributeError.
+    - Rectangle-based measures drift at national-grid coordinates (elongation up to 0.001, orientation up to 0.04 degrees) until translated to a local origin.
+    - About 6% of footprints had tied minimum rectangles; their orientation moved by up to 2.4 degrees when coordinates were shifted.
+    - Shape measures give no warning on geographic coordinates.
+    - Overlapping footprints and exactly axis-parallel regular layouts return overlapping cells with no warning from verify_tessellation.
+    - The tessellation result can lose its CRS when a cell needs repair (libpysal 4.15.1).
+    - gdf_to_nx joins at endpoints only; raw OSM ways gave 663 components where split ways gave 17.
+    - Street cleaning helpers are deprecated in favour of neatnet, which was not reviewed.
+  next_review: "2027-06-04"

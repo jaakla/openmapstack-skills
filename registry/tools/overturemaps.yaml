@@ -1,0 +1,16 @@
+id: overturemaps
+name: overturemaps CLI
+kind: cli
+homepage: https://github.com/OvertureMaps/overturemaps-py
+purpose: Downloads a bounding-box subset of an Overture Maps release as GeoParquet or GeoJSON.
+verdict: unreviewed
+aliases: [overturemaps]
+modules: [overturemaps]
+guidance:
+  - skills/open-map-stack/references/data-sources.md
+  - skills/open-map-stack/references/quickstart.md
+upstream:
+  checked: "2026-12-04"
+  latest_version: "2.1.1"
+  latest_release: "2026-11-10"
+  last_commit: "2026-12-01"

@@ -1,0 +1,36 @@
+id: osmium-tool
+name: osmium-tool
+kind: cli
+homepage: https://github.com/osmcode/osmium-tool
+license: GPL-3.0
+purpose: Command-line extracts, tag filters and format conversion for OSM files.
+verdict: recommended
+use_when: Clipping or filtering a regional OSM extract before analysis or graph building.
+avoid_when: Peak memory is tighter than a few gigabytes for a country-sized file; fall back to pyosmium handlers.
+overlaps: [pyosmium, quackosm]
+aliases: [osmium-tool, osmium]
+guidance:
+  - skills/open-map-stack/references/analytics.md
+  - skills/open-map-stack/references/data-sources.md
+  - skills/open-map-stack/references/processing.md
+  - skills/open-map-stack/references/quickstart.md
+upstream:
+  checked: "2026-12-04"
+  latest_version: "1.19.1"
+  latest_release: "2026-04-07"
+  last_commit: "2026-11-01"
+review:
+  date: "2026-12-03"
+  version: "1.16.0"
+  tested: >-
+    Smart-strategy bounding-box extract of a 123 MB country PBF, keeping turn
+    restriction relations: 5.5 s at 3.8 GB peak memory, byte-identical to the
+    pyosmium handler extract. Failure of the binary falls back to pyosmium.
+  evidence:
+    - tests/test_tartu_routing.py
+    - examples/tartu-development/routing.py
+    - .github/workflows/example.yml
+  traps:
+    - The smart strategy pulls in whole relations; filter relation types or the extract grows.
+    - Memory use is roughly ten times that of streaming handlers.
+  next_review: "2027-06-03"

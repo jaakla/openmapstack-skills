@@ -1,0 +1,23 @@
+name: tool-registry
+
+# Reports tools whose recorded review has gone stale. Runs on a schedule so
+# that the passage of time never fails an unrelated pull request.
+on:
+  schedule:
+    - cron: "0 6 1 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  re-review-due:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r evals/requirements.txt
+      - name: List tools due for re-review
+        run: python scripts/tool_registry.py due

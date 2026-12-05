@@ -1,0 +1,15 @@
+id: prettymaps
+name: prettymaps
+kind: python-package
+homepage: https://github.com/marceloprates/prettymaps
+purpose: Draws stylized static city maps from OSM data with matplotlib.
+verdict: unreviewed
+aliases: [prettymaps]
+modules: [prettymaps]
+guidance:
+  - skills/open-map-stack/references/web-delivery.md
+upstream:
+  checked: "2026-12-04"
+  latest_version: "1.4.2"
+  latest_release: "2025-03-03"
+  last_commit: "2026-07-30"

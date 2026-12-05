@@ -170,11 +170,13 @@ Use when Overture doesn't have the feature class needed (footpaths, fine-grained
 
 Run `openmapstack doctor --json` first to see which tools and memory envelope are available:
 
-| Need | Method (fastest first) | Resource envelope / caveats |
+| Need | Method / Tool (fastest first) | Resource envelope / caveats |
 |---|---|---|
 | Local PBF → POI lookup, tag filter, or city graph | **DuckDB Spatial `ST_ReadOSM()`** | Sub-second POI scan, ~2–4 s city graph on a ~120 MB country PBF, ~400 MB RAM; already in `openmapstack[geo]`. |
 | Local PBF → reference-complete PBF clip (e.g. for Valhalla) | **`osmium extract --strategy smart`** (`osmium-tool`) | ~5 s on a ~120 MB country PBF, but needs ~3.8 GB peak RAM and system `osmium-tool`. |
 | Local PBF → PBF clip without `osmium-tool` or on <6 GB RAM | `pyosmium` streaming handlers | ~80 s on a ~120 MB PBF, ~300–400 MB RAM. Avoid multiple `IdTracker` dense bitsets on constrained RAM (~4–5 GB RSS). Always cache clips by `(source_sha256, bounds)`. |
+| Tag- and area-filtered GeoParquet from a local extract, Python only | `quackosm` | Pip-installable DuckDB-based converter; writes nodes, ways and assembled multipolygon relations to one GeoParquet table (see below). |
+| Routable graph for one shot | `osmnx` | Convenient for quick city-scale graphs; prefers Overpass unless fed a local extract. |
 | Small bbox, ad-hoc query (non-reproducible) | Overpass API | Rate-limited; prefer pinned Geofabrik/STAC extracts for reproducible projects. |
 | Country / region extract | [Geofabrik](https://download.geofabrik.de/), BBBike, NextGIS | Pin dated snapshot URL and verify SHA-256. |
 | Whole planet | planet.osm.pbf | Use `osmium-tool` or pre-partitioned GeoParquet. |
@@ -203,6 +205,22 @@ out body;
 > [!WARNING]
 > Public Overpass API instances are rate-limited. For large areas (e.g., country-wide), download an extract instead of slamming the public API.
 
+### Overpass response to geometries
+
+Overpass returns OSM elements, not geometries. For a small ad-hoc result, `osm2geojson` converts the JSON or XML response in memory to GeoJSON or Shapely shapes:
+
+```python
+import osm2geojson
+shapes = osm2geojson.json2shapes(response_json, filter_used_refs=False, raise_on_failure=True)
+tagged = [s for s in shapes if s["properties"].get("tags")]
+```
+
+* **Ask Overpass for the geometry** (`out geom`, or recurse down to member ways and nodes). When referenced elements are absent the converter returns a partial shape or nothing; only `raise_on_failure=True` turns that into an error.
+* **Keep `filter_used_refs=False` and filter on tags yourself.** The default drops elements that another element uses, which can include tagged nodes on ways and tagged ways inside relations.
+* **Tags stay nested** under `properties.tags`; flatten the ones you need before writing a table. A closed way becomes a polygon only when its tags mark an area, so check geometry types per feature class.
+* **Do not trust areas of multipolygon or boundary relations without a cross-check.** Rings are assembled from member roles and member order, not from topology: a hole listed between two outer members, an island inside a hole or members without roles come back wrong or missing, and an open ring is closed, all without an error even in strict mode. Simple relations convert correctly. When relation areas feed a result, write the response as OSM XML sorted nodes, ways, relations and read it with GDAL's OSM driver or another reader that assembles rings from topology, or compare relation areas against one.
+* It reads the whole response in memory and does not read PBF; extracts go through the next section.
+
 ### Local extract + osmium (for anything serious)
 
 ```bash
@@ -217,6 +235,29 @@ osmium tags-filter estonia-latest.osm.pbf \
 # Convert to GeoParquet via ogr2ogr
 ogr2ogr -f Parquet estonia-food.parquet estonia-food.osm.pbf points
 ```
+
+### QuackOSM: PBF to GeoParquet without the osmium binary
+
+`quackosm` is a pip-installable, DuckDB-based converter. One call applies a tag filter and a geometry filter and writes a single GeoParquet table of nodes, ways and assembled multipolygon relations, keyed by `node/…`, `way/…`, `relation/…` ids. Use it when `osmium` or a Parquet-enabled GDAL cannot be installed, or when points, lines and areas are wanted in one table. Keep `osmium` for extracts that must stay OSM files (routing graphs, further filtering).
+
+```python
+import quackosm
+
+if __name__ == "__main__":  # it starts worker processes
+    path = quackosm.convert_pbf_to_parquet(
+        "estonia-extract.osm.pbf",          # a downloaded, recorded file
+        tags_filter={"amenity": "school"},
+        geometry_filter=study_area,         # shapely geometry, lon/lat
+        keep_all_tags=True,                 # otherwise only the filter keys survive
+        ignore_cache=True,
+    )
+```
+
+* **Pass a file you downloaded and recorded.** Given only a geometry or a place name it chooses and downloads a current extract by itself, so the source is not pinned.
+* **The result cache is keyed by input file name and filters, not content.** A refreshed `*-latest.osm.pbf` silently returns the old result. Ignore the cache, or give each download its own file name.
+* **A tag filter keeps only the filter keys as columns.** `name` and every other tag are dropped unless all tags are requested; tags then arrive as one map column unless exploded into columns.
+* **The geometry filter selects whole intersecting features; it does not clip.** Output is lon/lat, so reproject before metric work.
+* **It sizes itself to the whole machine.** Set its memory and CPU limits on a small or shared host, and measure before a country-sized run.
 
 ### Load OSM directly to PostGIS
 

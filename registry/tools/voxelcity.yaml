@@ -1,0 +1,42 @@
+id: voxelcity
+name: VoxelCity
+kind: python-package
+homepage: https://github.com/kunifujiwara/VoxelCity
+license: MIT
+purpose: Assembles voxel 3D city models (buildings, canopy, land cover, terrain) from open data and exports them to microclimate simulators.
+verdict: situational
+use_when: A gridded 3D city model is needed as input to ENVI-met, PALM or CityLES, or for a first shadow or sky-view map of a few blocks.
+avoid_when: Building heights or solar yield must be defensible, sources must be pinned without extra work, or a 2 GB dependency set is unwelcome.
+aliases: [VoxelCity, VoxCity, voxcity]
+modules: [voxcity]
+guidance:
+  - skills/open-map-stack/references/analytics.md
+upstream:
+  checked: "2026-12-04"
+  latest_version: "1.9.0"
+  latest_release: "2026-10-31"
+  last_commit: "2026-11-26"
+review:
+  date: "2026-12-04"
+  version: "1.9.0"
+  tested: >-
+    A 300 m, 5 m-voxel model of central Tartu built without credentials from
+    OSM and anonymous open rasters at 0.5 GB peak memory: grid edges within
+    11 mm of 300 m, footprint IoU 0.88 against the Estonia OSM extract with
+    built area 12% high, 32 of 92 buildings on the 10 m default height, and
+    direct shadows equal to an independent ray march in all 2,309 ground
+    cells. Six export formats and three CPU simulations ran in seconds.
+  evidence:
+    - registry/reviews/voxelcity.md
+    - tests/test_voxelcity.py
+  traps:
+    - The PyPI distribution, module and CLI are named voxcity; voxelcity does not exist on PyPI.
+    - Earth Engine sources fall back to flat terrain or no canopy without credentials, exit 0, and the saved model still names the requested source.
+    - Footprints without height or levels get a fixed default height that the saved model does not record.
+    - Saved models keep source names only; no snapshot date, version or licence. The download cache never expires.
+    - Overlapping footprints switch to a partial-coverage cell rule that overstates built area at coarse voxel sizes.
+    - Automatic source selection can choose a non-commercial terrain dataset.
+    - The grid is true-north geographic, not aligned with projected national grids.
+    - The OSM path sends concurrent Overpass queries and failed outright once on public endpoints.
+    - One author, several releases a month; install is over 200 packages and about 2.3 GB.
+  next_review: "2027-06-04"
