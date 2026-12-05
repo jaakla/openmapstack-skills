@@ -137,21 +137,28 @@ Conflated open data from several sources, released regularly as GeoParquet via a
 
 Before writing a direct object-storage path, check the release calendar and use a release still present in the public buckets. Overture keeps only recent public releases. For long-lived pipelines, pin the release and mirror the raw inputs or build an internal archive. Take the current bucket path and partition layout from the documentation.
 
-Query in place rather than downloading (the `overturemaps` CLI also downloads a bbox):
+Query in place rather than downloading, **pruning files through the selected
+release's STAC catalog/index first** (or using the `overturemaps` CLI). A
+wildcard `read_parquet('.../*.parquet')` scans Parquet footers across every
+global shard (hundreds of megabytes even for a single city bbox), whereas
+discovering the release's STAC index asset from the Overture STAC catalog or
+release documentation first narrows the scan to only the overlapping shards:
 
 ```sql
 INSTALL httpfs; LOAD httpfs;
 INSTALL spatial; LOAD spatial;
 
--- OVERTURE_PATH: the current release path and type from the Overture docs.
--- Pin the chosen release in your manifest; do not commit "latest".
+-- 1) Discover and verify the selected release's STAC index / shard list from
+--    the Overture STAC catalog or documentation, and filter to shards overlapping your AOI.
+-- 2) Pass only those matched shard URLs to read_parquet([...]) with bbox
+--    overlap filters, and materialize a checksummed local subset under data/source/.
 SELECT *
-FROM read_parquet('OVERTURE_PATH/*.parquet', filename = true, hive_partitioning = 1)
+FROM read_parquet(['<matched_shard_url_1>', '<matched_shard_url_2>'], filename = true)
 WHERE bbox.xmax >= 24.5 AND bbox.xmin <= 25.0
   AND bbox.ymax >= 59.3 AND bbox.ymin <= 59.5;
 ```
 
-Use bbox **overlap** as the scan gate so features crossing the area edge are included. For named-area queries, resolve the real boundary first and add an exact spatial predicate such as `ST_Intersects`; a bbox alone is rectangular and will overshoot.
+Use bbox **overlap** as the scan gate so features crossing the area edge are included. For named-area queries, resolve the real boundary first and add an exact spatial predicate such as `ST_Intersects`; a bbox alone is rectangular and will overshoot. For pedestrian or road routing over Overture `transportation`, note that segments use linear-referenced connectors and must be split at connectors before graph traversal.
 
 License is per theme and can change between releases: read the attribution page for the release you pin rather than assuming one license for Overture. Preserve the per-feature source provenance Overture publishes.
 
@@ -159,16 +166,28 @@ License is per theme and can change between releases: read the attribution page 
 
 Use when Overture doesn't have the feature class needed (footpaths, fine-grained POI tags, niche infrastructure), for very recent edits, or for tag-level richness Overture filters out.
 
-### Choosing the access method
+### Choosing the access & local extraction method
 
-| Need | Tool |
-|---|---|
-| Small bbox, ad-hoc query | Overpass API |
-| Country / region extract | [Geofabrik](https://download.geofabrik.de/), BBBike, NextGIS |
-| Whole planet | planet.osm.pbf |
-| Iterative refinement, custom filters | `osmium` on a local extract |
-| Tag- and area-filtered GeoParquet from a local extract, Python only | `quackosm` |
-| Routable graph for one shot | `osmnx` |
+Run `openmapstack doctor --json` first to see which tools and memory envelope are available:
+
+| Need | Method / Tool (fastest first) | Resource envelope / caveats |
+|---|---|---|
+| Local PBF → POI lookup, tag filter, or city graph | **DuckDB Spatial `ST_ReadOSM()`** | Sub-second POI scan, ~2–4 s city graph on a ~120 MB country PBF, ~400 MB RAM; already in `openmapstack[geo]`. |
+| Local PBF → reference-complete PBF clip (e.g. for Valhalla) | **`osmium extract --strategy smart`** (`osmium-tool`) | ~5 s on a ~120 MB country PBF, but needs ~3.8 GB peak RAM and system `osmium-tool`. |
+| Local PBF → PBF clip without `osmium-tool` or on <6 GB RAM | `pyosmium` streaming handlers | ~80 s on a ~120 MB PBF, ~300–400 MB RAM. Avoid multiple `IdTracker` dense bitsets on constrained RAM (~4–5 GB RSS). Always cache clips by `(source_sha256, bounds)`. |
+| Tag- and area-filtered GeoParquet from a local extract, Python only | `quackosm` | Pip-installable DuckDB-based converter; writes nodes, ways and assembled multipolygon relations to one GeoParquet table (see below). |
+| Routable graph for one shot | `osmnx` | Convenient for quick city-scale graphs; prefers Overpass unless fed a local extract. |
+| Small bbox, ad-hoc query (non-reproducible) | Overpass API | Rate-limited; prefer pinned Geofabrik/STAC extracts for reproducible projects. |
+| Country / region extract | [Geofabrik](https://download.geofabrik.de/), BBBike, NextGIS | Pin dated snapshot URL and verify SHA-256. |
+| Whole planet | planet.osm.pbf | Use `osmium-tool` or pre-partitioned GeoParquet. |
+
+```sql
+-- Fast local PBF POI lookup or bbox extraction directly in DuckDB Spatial:
+LOAD spatial;
+SELECT kind, id, lon, lat, tags['name'] AS name
+FROM ST_ReadOSM('data/source/estonia-pinned.osm.pbf')
+WHERE tags['amenity'] = 'townhall';
+```
 
 ### Overpass via Python
 

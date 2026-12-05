@@ -131,6 +131,8 @@ def evaluate_expectation(
     root: Path,
     manifest: dict[str, Any],
     expectation: object,
+    *,
+    execute: bool = True,
 ) -> tuple[AssertionResult, dict[str, Any]]:
     """Validate an attestation, then execute its allowlisted checker.
 
@@ -270,15 +272,24 @@ def evaluate_expectation(
             "expected_expectation_sha256": expected_hash,
         }
 
-    try:
-        result = EXPECTATION_CHECKS[check](root, **checked_args)
-    except Exception as exc:  # noqa: BLE001 - one expectation must not abort the report
-        result = not_testable(f"{type(exc).__name__}: {exc}", code="check_error")
     evidence = _evidence(
         "attested",
         attestation=attestation,
         expected_expectation_hash=expected_hash,
     )
+    if not execute:
+        return (
+            not_testable(
+                "skipped in --fast mode; run full `openmapstack verify` before delivery",
+                code="skipped_fast",
+            ),
+            evidence,
+        )
+
+    try:
+        result = EXPECTATION_CHECKS[check](root, **checked_args)
+    except Exception as exc:  # noqa: BLE001 - one expectation must not abort the report
+        result = not_testable(f"{type(exc).__name__}: {exc}", code="check_error")
     if result.status == "passed":
         result = passed(f"attested expectation {expectation_id!r} satisfied: {result.detail}")
     return result, evidence

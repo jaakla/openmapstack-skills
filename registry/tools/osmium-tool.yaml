@@ -13,6 +13,7 @@ guidance:
   - skills/open-map-stack/references/analytics.md
   - skills/open-map-stack/references/data-sources.md
   - skills/open-map-stack/references/processing.md
+  - skills/open-map-stack/references/quickstart.md
 upstream:
   checked: "2026-12-04"
   latest_version: "1.19.1"

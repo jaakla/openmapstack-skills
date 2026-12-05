@@ -144,6 +144,7 @@ class CheckDescriptor:
     oracle_free: bool
     summary: str
     parameters: tuple[CheckParameter, ...] = field(default_factory=tuple)
+    fix_hint: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -152,8 +153,180 @@ class CheckDescriptor:
             "dimension": self.dimension,
             "oracle_free": self.oracle_free,
             "summary": self.summary,
+            "fix_hint": self.fix_hint,
             "parameters": [parameter.to_dict() for parameter in self.parameters],
         }
+
+
+# Fallback summaries (for functions without docstrings) and concrete fix hints
+# naming the exact manifest field, selector, helper, or file to change so agents
+# do not need to read openmapstack/checks/*.py source code.
+_CHECK_GUIDANCE: dict[str, tuple[str, str]] = {
+    "project.parses": (
+        "Check that project.yaml exists and parses as a YAML mapping.",
+        "Ensure project.yaml is valid UTF-8 YAML with a top-level mapping.",
+    ),
+    "project.conforms_to_schema": (
+        "Validate project.yaml against the packaged openmapstack-project/v1 JSON Schema.",
+        "Fix the reported JSON Schema path in project.yaml; see templates/project.yaml or references/quickstart.md.",
+    ),
+    "project.schema_is": (
+        "Check that project.yaml declares the expected schema identifier.",
+        "Set `schema: openmapstack-project/v1` at the top of project.yaml.",
+    ),
+    "project.graph_resolves": (
+        "Verify every processing step input and output generated_by resolves to a declared source or prior step.",
+        "Ensure each processing.steps[].inputs entry matches a sources.<key> or an earlier step's output, and every outputs.<k>.generated_by names a real step id.",
+    ),
+    "project.one_canonical_pipeline": (
+        "Ensure one canonical entrypoint generates all declared outputs without duplicating logic.",
+        "Declare runtime.implementation.pipeline (or command) in project.yaml and route all builds through that entrypoint.",
+    ),
+    "project.assumptions_have_rationale": (
+        "Check that every declared interpretation.assumptions entry includes statement and rationale.",
+        "Add non-empty `statement` and `rationale` fields to each item under interpretation.assumptions in project.yaml.",
+    ),
+    "project.declared_files_exist": (
+        "Check that every declared output file exists on disk.",
+        "Run the canonical pipeline so every path declared under outputs.<key>.path is generated.",
+    ),
+    "project.status_in": (
+        "Check that project.status is one of the expected status values.",
+        "Have pipeline.py update project.status from the validation report before writing the final manifest.",
+    ),
+    "project.status_is": (
+        "Check that project.status matches the expected value.",
+        "Have pipeline.py write the matching project.status from the validation report.",
+    ),
+    "project.status_agrees_with_validation_report": (
+        "Ensure project.status agrees with validation/latest-report.json.",
+        "Propagate the worst check status from validation/latest-report.json into project.status and runs.latest.status inside pipeline.py.",
+    ),
+    "provenance.every_source_has_provider_and_access": (
+        "Check that every source declares provider, access.method, and a retrieval timestamp.",
+        "Populate sources.<key>.provider, access.method, and access.retrieved_at (ISO 8601) in project.yaml.",
+    ),
+    "provenance.every_source_pinned": (
+        "Check that every source is pinned to an immutable version or checksummed local snapshot, never 'latest'.",
+        "Set sources.<key>.version.identifier (never 'latest') and pin.class + pin.path + pin.sha256 for local snapshots.",
+    ),
+    "provenance.license_present_where_required": (
+        "Check that sources declare license metadata (name and url).",
+        "Add sources.<key>.license.name and sources.<key>.license.url in project.yaml (or record an explicit unresolved-license warning).",
+    ),
+    "provenance.rationale_present": (
+        "Check that every source explains why it was chosen.",
+        "Add a non-empty sources.<key>.rationale string in project.yaml.",
+    ),
+    "overrides.declared_count": (
+        "Check the number of declared overrides in project.yaml.",
+        "Ensure the overrides[] list in project.yaml matches the expected declared overrides.",
+    ),
+    "overrides.every_override_has_provenance": (
+        "Check that every override declares id, action, rationale, author, and timestamp.",
+        "Add id, action, rationale, author, and timestamp to every entry in overrides[] in project.yaml.",
+    ),
+    "overrides.evidence_not_placeholder": (
+        "Check that override evidence fields are real references, not placeholders or TODOs.",
+        "Replace placeholder/TODO text in overrides[].evidence with real source evidence.",
+    ),
+    "validation.required_all_present": (
+        "Check that every declared required validation check appears exactly once in validation/latest-report.json.",
+        "Emit one entry per validation.required_checks id into validation/latest-report.json inside pipeline.py.",
+    ),
+    "validation.warning_or_failed_propagates_to_status": (
+        "Check that warning or failed checks propagate to the overall report and project status.",
+        "Set overall status to 'failed' if any check failed, else 'warning' if any check is warning/not_testable, else 'passed'.",
+    ),
+    "validation.run_record_matches": (
+        "Check that validation/latest-report.json, runs/<id>.json, and project.yaml hashes match the files on disk.",
+        "Write derived outputs, views, findings, and delivery evidence first, then hash inputs/outputs and update runs/<id>.json, validation/latest-report.json, and project.yaml inside pipeline.py (see templates/pipeline.py).",
+    ),
+    "geodata.geometry_all_valid": (
+        "Read the produced geodata file with DuckDB Spatial and verify ST_IsValid for every geometry.",
+        "Repair invalid geometries (e.g., ST_MakeValid) in pipeline.py before exporting the output file.",
+    ),
+    "geodata.dataset_crs_is": (
+        "Verify actual feature coordinates agree with the EPSG code declared in outputs.<key>.format.",
+        "Include `(EPSG:XXXX)` in outputs.<key>.format and ensure geometries are stored in that CRS with explicit axis order (always_xy := true).",
+    ),
+    "geodata.layer_extent_within_aoi": (
+        "Verify a local layer's coordinate extent lies inside project.aoi.",
+        "Declare project.aoi (bbox in WGS84 lon/lat) and check for swapped lon/lat axes or wrong CRS transforms.",
+    ),
+    "geodata.row_count": (
+        "Check that a geodata output's feature count falls within expected bounds.",
+        "Inspect pipeline filters and joins for the declared geodata output.",
+    ),
+    "geodata.feature_present": (
+        "Check that an expected feature exists in a geodata output.",
+        "Verify source filtering and join predicates retain the expected feature.",
+    ),
+    "geodata.feature_absent": (
+        "Check that an excluded feature is absent from a geodata output.",
+        "Verify filter or exclusion predicates remove the unwanted feature.",
+    ),
+    "geodata.feature_field_equals": (
+        "Check that a specific feature's attribute matches the expected value.",
+        "Check attribute computation and overrides for the target feature.",
+    ),
+    "geodata.field_range": (
+        "Check that a numeric attribute stays within expected minimum/maximum bounds.",
+        "Verify units, CRS projection (metric EPSG for area/distance), and calculation formulas.",
+    ),
+    "geodata.no_duplicate_ids": (
+        "Check that a geodata output has no duplicate identifier values.",
+        "Deduplicate by primary key in pipeline.py before export.",
+    ),
+    "geodata.no_null_ids": (
+        "Check that a geodata output has no null identifier values.",
+        "Filter or assign stable non-null identifiers before export.",
+    ),
+    "credits.declaration_valid": (
+        "Check that project.author (name, email) and project.generated_with (OpenMapStack + URL) are declared.",
+        "Set project.author.{name,email} and project.generated_with.{tool: OpenMapStack, url} in project.yaml (no TODO placeholders).",
+    ),
+    "credits.rendered_matches": (
+        "Check that delivered HTML/QGIS views render the declared toolkit, author, and canonical completion timestamp.",
+        "Render credits via openmapstack.credits.html_credits(credit_payload(project, completed_at=...)) inside a visible [data-openmapstack-credits] block (or qgis_credits for QGIS).",
+    ),
+    "delivery.declaration_valid": (
+        "Check that project.yaml delivery.targets[] resolve to distinct document outputs and analytical inputs.",
+        "Use openmapstack.delivery.default_delivery(inputs) and declare dashboard + dashboard_evidence as kind: document outputs in project.yaml.",
+    ),
+    "delivery.evidence_matches": (
+        "Check that each delivery target's embedded metadata and JSON evidence receipt match current analytical outputs.",
+        "Embed <script id=\"openmapstack-view\" type=\"application/json\"> via openmapstack.delivery.metadata_json() and write receipts with openmapstack.delivery.write_evidence() before final output hashing.",
+    ),
+    "delivery.web_view_loads": (
+        "Open the delivered HTML view in headless Chromium and verify no errors plus visible provenance and warnings.",
+        "Expose exactly one visible [data-openmapstack-provenance] element on initial load containing every source provider name, and render every declared warning statement in visible text.",
+    ),
+    "presentation.layers_use_semantic_roles": (
+        "Check that every layer in presentation.map.layers declares a semantic_role.",
+        "Add `semantic_role` (e.g., primary_result, source, context, constraint, hypothetical) to each entry under presentation.map.layers.",
+    ),
+    "presentation.required_layer_groups_exist": (
+        "Check that presentation.map.layer_groups contains the required group ids.",
+        "Declare the expected group ids under presentation.map.layer_groups in project.yaml.",
+    ),
+    "presentation.edit_targets_reference_real_sources": (
+        "Check that presentation.editing.targets[].source names a declared source key.",
+        "Ensure every presentation.editing.targets entry references a key defined under sources in project.yaml.",
+    ),
+    "presentation.dashboard_hooks_static": (
+        "Sub-second static HTML pre-check of required dashboard DOM hooks before launching Chromium.",
+        "Use templates/dashboard.html or add the missing selector/attribute named in the error (e.g. data-openmapstack-provenance, script#openmapstack-view, data-oms-layer-group, data-oms-control, data-oms-reset, data-testid=legend/provenance/warnings).",
+    ),
+    "visual.dashboard_loads_in_browser": (
+        "Open the dashboard in headless Chromium (desktop + 390px mobile) and verify map rendering, basemap tiles/attribution, panels, controls, and reset.",
+        "Start from templates/dashboard.html (openmapstack-views/0.1); ensure #map has non-zero height and >=50% width at 390px, basemap attribution parties are visible, and every declared layer group/control uses data-oms-layer-group / data-oms-control / data-oms-reset.",
+    ),
+    "rerun.clean_execution_succeeded": (
+        "Rebuild the project in a clean temporary workspace containing only manifest, immutable inputs, and declared dependencies.",
+        "Ensure pipeline.py reads only project.yaml, data/source/, data/overrides/, and runtime.implementation.dependencies[] without relying on chat state, absolute paths, or pre-existing caches.",
+    ),
+}
 
 
 def _load_schema(name: str) -> dict[str, Any]:
@@ -174,8 +347,9 @@ def _describe(module_name: str, function_name: str, function: Any) -> CheckDescr
             default = list(default)
         parameters.append(CheckParameter(parameter.name, required, default))
     doc = inspect.getdoc(function) or ""
-    summary = doc.strip().splitlines()[0].strip() if doc.strip() else ""
     name = f"{module_name}.{function_name}"
+    guidance_summary, fix_hint = _CHECK_GUIDANCE.get(name, ("", ""))
+    summary = (doc.strip().splitlines()[0].strip() if doc.strip() else "") or guidance_summary
     return CheckDescriptor(
         name=name,
         module=module_name,
@@ -183,6 +357,7 @@ def _describe(module_name: str, function_name: str, function: Any) -> CheckDescr
         oracle_free=name not in KNOWN_ANSWER_CHECKS,
         summary=summary,
         parameters=tuple(parameters),
+        fix_hint=fix_hint,
     )
 
 

@@ -399,3 +399,236 @@ def distinguishable_layer_semantics(workspace: Path, project_dir: str = ".") -> 
             code="indistinguishable_layers",
         )
     return passed(f"layers use {len(roles)} distinct semantic role(s)")
+
+
+def dashboard_hooks_static(
+    workspace: Path,
+    project_dir: str = ".",
+    dashboard: str = "dashboard.html",
+) -> AssertionResult:
+    """Sub-second static pre-check of required HTML/DOM hooks before browser QA.
+
+    Passing this check is a static pre-filter only and does not prove that the
+    dashboard renders cleanly or that controls work in headless Chromium.
+    """
+    from html.parser import HTMLParser
+    import re
+
+    proj = load_project_yaml(workspace, project_dir)
+    if proj is None:
+        return failed("project.yaml missing", code="manifest_missing")
+    root = project_root(workspace, project_dir)
+    language = get_in(proj, "presentation.design_language")
+    has_delivery = "delivery" in proj
+
+    # Resolve web dashboard HTML targets without falsely triggering on QGIS-only projects.
+    views: list[dict] = []
+    if has_delivery or proj.get("views") or language in DESIGN_LANGUAGES:
+        from .. import delivery as delivery_mod
+
+        if has_delivery and not proj.get("views"):
+            outputs = proj.get("outputs") or {}
+            base = proj.get("presentation") if isinstance(proj.get("presentation"), dict) else {}
+            for target in delivery_mod.targets(proj):
+                if target.get("kind") != "dashboard":
+                    continue
+                output = outputs.get(target.get("output"))
+                if isinstance(output, dict) and output.get("path"):
+                    views.append({
+                        "id": str(target["id"]),
+                        "path": str(output["path"]),
+                        "presentation": base,
+                        "is_delivery_target": True,
+                    })
+        else:
+            for view in declared_views(proj):
+                path = view["path"]
+                if not proj.get("views") and not has_delivery:
+                    path = dashboard
+                views.append({**view, "path": path, "is_delivery_target": has_delivery})
+    elif (root / dashboard).is_file():
+        views.append({
+            "id": "dashboard",
+            "path": dashboard,
+            "presentation": proj.get("presentation") if isinstance(proj.get("presentation"), dict) else {},
+            "is_delivery_target": False,
+        })
+
+    if not views:
+        return passed("no web dashboard views declared (static hook check not applicable)")
+
+    class _TagCollector(HTMLParser):
+        def __init__(self) -> None:
+            super().__init__(convert_charrefs=True)
+            self.tags: list[tuple[str, dict[str, str | None]]] = []
+
+        def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+            self.tags.append((tag.lower(), {k.lower(): v for k, v in attrs}))
+
+    problems: list[str] = []
+    checked_paths: list[str] = []
+
+    for view in views:
+        rel_path = view["path"]
+        html_path = root / rel_path
+        checked_paths.append(rel_path)
+        if not html_path.is_file():
+            problems.append(f"{rel_path}: declared dashboard file does not exist (generate it via pipeline.py)")
+            continue
+        text = html_path.read_text(encoding="utf-8", errors="replace")
+        parser = _TagCollector()
+        parser.feed(text)
+        tags = parser.tags
+        pres = view.get("presentation") or {}
+
+        def _has_attr(attr_name: str, value: str | None = None) -> bool:
+            for _, attrs in tags:
+                if attr_name in attrs and (value is None or attrs.get(attr_name) == value):
+                    return True
+            return False
+
+        def _has_id_or_class(name: str) -> bool:
+            for _, attrs in tags:
+                if attrs.get("id") == name or attrs.get("data-testid") == name:
+                    return True
+                classes = (attrs.get("class") or "").split()
+                if name in classes:
+                    return True
+            return False
+
+        def _has_panel_hook(name: str) -> bool:
+            if _has_id_or_class(name):
+                return True
+            pattern = (
+                rf'(?:data-testid|id)\s*=\s*["\']{name}["\']'
+                rf'|\bclass\s*=\s*["\'][^"\']*\b{name}\b'
+                rf'|setAttribute\(\s*["\'](?:data-testid|id)["\']\s*,\s*["\']{name}["\']\s*\)'
+                rf'|dataset\.testid\s*=\s*["\']{name}["\']'
+            )
+            return bool(re.search(pattern, text))
+
+        # Delivery contract (checks/delivery.py)
+        if view.get("is_delivery_target"):
+            view_scripts = [
+                attrs for tag, attrs in tags
+                if tag == "script" and attrs.get("id") == "openmapstack-view"
+            ]
+            if len(view_scripts) != 1 or view_scripts[0].get("type") != "application/json":
+                problems.append(
+                    f"{rel_path}: embed exactly one <script id=\"openmapstack-view\" type=\"application/json\"> "
+                    "using openmapstack.delivery.metadata_json()"
+                )
+            prov_surfaces = [attrs for _, attrs in tags if "data-openmapstack-provenance" in attrs]
+            if len(prov_surfaces) != 1:
+                problems.append(
+                    f"{rel_path}: expose exactly one visible element with data-openmapstack-provenance "
+                    "(checks/delivery.py requires it visible on initial load)"
+                )
+
+        # Browser visual hooks only apply when visual.dashboard_loads_in_browser applies
+        # (design_language declared, map-primary delivery dashboard, or legacy dashboard).
+        check_visual_hooks = (
+            language in DESIGN_LANGUAGES
+            or not view.get("is_delivery_target")
+            or pres.get("primary_view") == "map"
+        )
+        if not check_visual_hooks:
+            continue
+
+        # Map container (checks/visual.py)
+        if pres.get("map"):
+            has_map = (
+                _has_panel_hook("map")
+                or _has_id_or_class("maplibregl-map")
+                or any(tag == "canvas" for tag, _ in tags)
+            )
+            if not has_map:
+                problems.append(
+                    f"{rel_path}: missing map container; add <div id=\"map\" data-testid=\"map\">"
+                )
+
+        # Panels (legend, provenance, warnings) — allow static DOM or inline JS rendering
+        if get_in(pres, "legend.visible"):
+            if not _has_panel_hook("legend"):
+                problems.append(
+                    f"{rel_path}: presentation.legend.visible is true but no legend hook found; "
+                    "add data-testid=\"legend\" (or id=\"legend\" / class=\"legend\")"
+                )
+
+        if pres.get("provenance_ui"):
+            if not _has_panel_hook("provenance"):
+                problems.append(
+                    f"{rel_path}: presentation.provenance_ui is declared but no provenance panel hook found; "
+                    "add data-testid=\"provenance\" (and data-openmapstack-provenance when delivery is declared)"
+                )
+
+        if proj.get("warnings"):
+            if not _has_panel_hook("warnings"):
+                problems.append(
+                    f"{rel_path}: manifest declares warnings[] but no warnings panel hook found; "
+                    "add data-testid=\"warnings\" and render every warning id and statement"
+                )
+
+        # State protocol vs legacy control hooks
+        layer_groups = get_in(pres, "map.layer_groups", []) or []
+        controls = declared_controls(pres)
+        exploratory = [c for c in controls if c["effect"] != "published"]
+
+        if language in DESIGN_LANGUAGES:
+            if exploratory:
+                if "data-oms-state" not in text:
+                    problems.append(
+                        f"{rel_path}: exploratory controls declared under {language} require "
+                        "<html data-oms-state=\"canonical\"> switching to \"exploratory\""
+                    )
+                if "data-oms-exploratory" not in text:
+                    problems.append(
+                        f"{rel_path}: exploratory controls declared under {language} require "
+                        "a status banner with data-oms-exploratory"
+                    )
+                if "data-oms-reset" not in text:
+                    problems.append(
+                        f"{rel_path}: exploratory controls declared under {language} require "
+                        "a reset button with data-oms-reset"
+                    )
+            if layer_groups and "data-oms-layer-group" not in text:
+                ids = [str(g.get("id")) for g in layer_groups if isinstance(g, dict)]
+                problems.append(
+                    f"{rel_path}: layer groups {ids} require toggles carrying data-oms-layer-group=\"<group_id>\""
+                )
+            if controls and "data-oms-control" not in text:
+                ids = [str(c.get("id")) for c in controls]
+                problems.append(
+                    f"{rel_path}: declared controls {ids} require elements carrying data-oms-control=\"<control_id>\""
+                )
+        else:
+            if layer_groups and "data-layer-group" not in text:
+                ids = [str(g.get("id")) for g in layer_groups if isinstance(g, dict)]
+                problems.append(
+                    f"{rel_path}: legacy dashboard layer groups {ids} require "
+                    "input[type=\"checkbox\"][data-layer-group=\"<group_id>\"]"
+                )
+            if get_in(pres, "controls.canonical_reset"):
+                has_reset = (
+                    _has_attr("data-testid", "canonical-reset")
+                    or _has_attr("id", "reset")
+                    or bool(re.search(r'data-testid=["\']canonical-reset["\']|id=["\']reset["\']|reset', text, re.I))
+                )
+                if not has_reset:
+                    problems.append(
+                        f"{rel_path}: canonical_reset declared but no reset button found; "
+                        "add <button data-testid=\"canonical-reset\" id=\"reset\">"
+                    )
+
+    if problems:
+        return failed(
+            "; ".join(problems),
+            code="dashboard_hooks_missing",
+            problems=problems,
+            checked_views=checked_paths,
+        )
+    return passed(
+        f"static dashboard hook pre-check passed for {len(checked_paths)} view(s) "
+        "(browser QA still required for runtime verification)",
+        checked_views=checked_paths,
+    )

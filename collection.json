@@ -13,6 +13,7 @@
       "path": "skills/reproducible-gis-project",
       "project_assets": true,
       "shared_references": [
+        "quickstart.md",
         "project-workflow.md",
         "project-spec.md",
         "design-language.md",

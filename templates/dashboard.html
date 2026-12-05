@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="en" data-oms-state="canonical">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>__TITLE__</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<style>
+/* openmapstack-views/0.1 · workspace */
+:root{
+  --oms-bg:#f7f8fa;--oms-surface:#ffffff;--oms-surface-2:#eef1f6;--oms-border:#d7dde6;
+  --oms-text:#16202a;--oms-text-muted:#4e5d6c;--oms-accent:#1d63dc;--oms-ok:#1b7f4b;
+  --oms-warn:#9a5b00;--oms-error:#b42318;--oms-exploratory:#7c3aed;
+  --oms-role-primary-result:#1d63dc;--oms-role-secondary-result:#0f766e;--oms-role-source:#475569;
+  --oms-role-context:#64748b;--oms-role-constraint:#b45309;--oms-role-hypothetical:#9333ea;
+  --oms-font-body:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+  --oms-font-data:ui-monospace,SFMono-Regular,Menlo,monospace;
+  --oms-font-display:var(--oms-font-body);
+  --oms-space-1:4px;--oms-space-2:8px;--oms-space-3:12px;--oms-space-4:16px;--oms-radius:8px;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --oms-bg:#0f141a;--oms-surface:#161d26;--oms-surface-2:#1f2937;--oms-border:#2d3a4b;
+    --oms-text:#e6edf3;--oms-text-muted:#9fb0c3;--oms-accent:#60a5fa;--oms-ok:#34d399;
+    --oms-warn:#fbbf24;--oms-error:#f87171;--oms-exploratory:#a78bfa;
+  }
+}
+html[data-theme="light"]{--oms-bg:#f7f8fa;--oms-surface:#ffffff;--oms-surface-2:#eef1f6;--oms-border:#d7dde6;--oms-text:#16202a;--oms-text-muted:#4e5d6c;}
+html[data-theme="dark"]{--oms-bg:#0f141a;--oms-surface:#161d26;--oms-surface-2:#1f2937;--oms-border:#2d3a4b;--oms-text:#e6edf3;--oms-text-muted:#9fb0c3;}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;font-family:var(--oms-font-body);background:var(--oms-bg);color:var(--oms-text);overflow:hidden}
+.app{display:grid;grid-template-columns:minmax(280px,360px) 1fr;height:100vh;width:100vw}
+.sidebar{display:flex;flex-direction:column;background:var(--oms-surface);border-right:1px solid var(--oms-border);min-height:0;overflow:hidden}
+.header{padding:var(--oms-space-3) var(--oms-space-4);border-bottom:1px solid var(--oms-border);display:flex;justify-content:space-between;align-items:center;gap:var(--oms-space-2)}
+.header h1{margin:0;font-size:16px;font-family:var(--oms-font-display)}
+.tabs{display:flex;border-bottom:1px solid var(--oms-border);background:var(--oms-surface-2)}
+.tabs button{flex:1;padding:10px 8px;border:0;background:transparent;color:var(--oms-text-muted);font:inherit;font-size:13px;font-weight:600;cursor:pointer;border-bottom:2px solid transparent}
+.tabs button[aria-selected="true"]{color:var(--oms-text);border-bottom-color:var(--oms-accent);background:var(--oms-surface)}
+.panels{flex:1;min-height:0;overflow-y:auto;padding:var(--oms-space-3) var(--oms-space-4)}
+.tabpanel[hidden]{display:none}
+.card{background:var(--oms-surface-2);border:1px solid var(--oms-border);border-radius:var(--oms-radius);padding:var(--oms-space-3);margin-bottom:var(--oms-space-3)}
+.card h2{margin:0 0 var(--oms-space-2);font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--oms-text-muted)}
+.metric-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:var(--oms-space-2)}
+.metric{background:var(--oms-surface);border:1px solid var(--oms-border);border-radius:6px;padding:var(--oms-space-2)}
+.metric .label{font-size:11px;color:var(--oms-text-muted)}.metric .val{font-size:16px;font-weight:700;font-family:var(--oms-font-data)}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;position:relative}
+.swatch{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:middle}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.chips button{border:1px solid var(--oms-border);background:var(--oms-surface);color:var(--oms-text);border-radius:999px;padding:4px 10px;font-size:12px;cursor:pointer}
+.chips button[aria-pressed="true"]{background:var(--oms-accent);color:#fff;border-color:var(--oms-accent)}
+.btn{border:1px solid var(--oms-border);background:var(--oms-surface);color:var(--oms-text);border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer}
+.exploratory-bar{background:var(--oms-exploratory);color:#fff;padding:8px 12px;font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.exploratory-bar[hidden]{display:none}
+.exploratory-bar button{background:#fff;color:#111;border:0;border-radius:4px;padding:4px 8px;font-size:12px;font-weight:600;cursor:pointer}
+.provenance-strip{border-top:1px solid var(--oms-border);padding:var(--oms-space-2) var(--oms-space-4);font-size:11px;color:var(--oms-text-muted);background:var(--oms-surface-2);overflow-wrap:anywhere}
+.provenance-strip p{margin:2px 0}
+.map-wrap{position:relative;min-width:0;min-height:0;height:100%}
+#map{width:100%;height:100%}
+.warn-item{font-size:12px;border-left:3px solid var(--oms-warn);padding-left:8px;margin:6px 0}
+@media (max-width:760px){
+  html,body{overflow:auto;height:auto}
+  .app{grid-template-columns:1fr;grid-template-rows:360px auto;height:auto;min-height:100vh}
+  .map-wrap{order:1;height:360px;width:100%}
+  .sidebar{order:2;border-right:0;border-top:1px solid var(--oms-border);overflow:visible}
+  .panels{overflow:visible}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <header class="header">
+      <h1 id="project-title">__TITLE__</h1>
+      <button class="btn" id="theme-toggle" type="button" aria-label="Toggle theme">Theme</button>
+    </header>
+    <div class="exploratory-bar" data-oms-exploratory role="status" hidden>
+      <span>Exploratory view — differs from the published canonical run.</span>
+      <button type="button" data-oms-reset>Reset</button>
+    </div>
+    <div class="tabs" role="tablist" aria-label="Dashboard sections">
+      <button role="tab" id="tab-analysis" aria-selected="true" aria-controls="panel-analysis" type="button">Analysis</button>
+      <button role="tab" id="tab-map" aria-selected="false" aria-controls="panel-map" type="button">Map</button>
+      <button role="tab" id="tab-provenance" aria-selected="false" aria-controls="panel-provenance" type="button">Provenance</button>
+    </div>
+    <div class="panels">
+      <section class="tabpanel" role="tabpanel" id="panel-analysis" aria-labelledby="tab-analysis">
+        <div class="card">
+          <h2>Summary</h2>
+          <p id="summary-text" style="margin:0 0 8px;font-size:13px"></p>
+          <div class="metric-grid" id="metrics-grid"></div>
+        </div>
+        <div class="card" id="controls-card" hidden>
+          <h2>Parameters &amp; Scenarios</h2>
+          <div id="controls-root"></div>
+        </div>
+        <div class="card" data-testid="warnings" id="warnings-card">
+          <h2>Warnings &amp; Assumptions</h2>
+          <div id="warnings-root"></div>
+        </div>
+      </section>
+      <section class="tabpanel" role="tabpanel" id="panel-map" aria-labelledby="tab-map" hidden>
+        <div class="card" data-testid="legend" id="legend-card">
+          <h2>Layers &amp; Legend</h2>
+          <div id="layers-root"></div>
+        </div>
+      </section>
+      <section class="tabpanel" role="tabpanel" id="panel-provenance" aria-labelledby="tab-provenance" data-testid="provenance" hidden>
+        <div class="card">
+          <h2>Sources &amp; Methodology</h2>
+          <div id="sources-detail"></div>
+        </div>
+      </section>
+    </div>
+    <!-- Visible provenance & credits surface required by checks/delivery.py and checks/credits.py -->
+    <footer class="provenance-strip" data-openmapstack-provenance>
+      __CREDITS_HTML__
+      <div id="provenance-summary"></div>
+    </footer>
+  </aside>
+  <main class="map-wrap">
+    <div id="map" data-testid="map" aria-label="Interactive map"></div>
+  </main>
+</div>
+
+<script id="openmapstack-view" type="application/json">__VIEW_METADATA__</script>
+<script id="openmapstack-app-data" type="application/json">__APP_DATA_JSON__</script>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script>
+(() => {
+  const DATA = JSON.parse(document.getElementById("openmapstack-app-data").textContent || "{}");
+  const META = JSON.parse(document.getElementById("openmapstack-view").textContent || "{}");
+  const SEM = META.semantics || {};
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+
+  // Tabs (ARIA pattern required by design-language.md)
+  const tabs = [...document.querySelectorAll('[role="tab"]')];
+  tabs.forEach((tab) => tab.addEventListener("click", () => {
+    tabs.forEach((t) => {
+      const on = t === tab;
+      t.setAttribute("aria-selected", String(on));
+      const panel = document.getElementById(t.getAttribute("aria-controls"));
+      if (panel) panel.hidden = !on;
+    });
+  }));
+
+  // Summary, metrics, warnings, provenance (auto-hydrated from #openmapstack-view metadata so providers/warnings never drift)
+  document.getElementById("summary-text").textContent = DATA.summary || "";
+  document.getElementById("metrics-grid").innerHTML = (DATA.metrics || []).map((m) =>
+    `<div class="metric"><div class="label">${esc(m.label)}</div><div class="val" data-metric-id="${esc(m.id)}">${esc(m.value)}</div></div>`
+  ).join("");
+  const warnings = (DATA.warnings && DATA.warnings.length) ? DATA.warnings : (SEM.warnings || []);
+  document.getElementById("warnings-root").innerHTML = warnings.length
+    ? warnings.map((w) => `<div class="warn-item"><strong>${esc(w.id)}</strong>: ${esc(w.statement)}</div>`).join("")
+    : `<p style="margin:0;font-size:12px;color:var(--oms-text-muted)">No warnings declared.</p>`;
+  const metaSources = Object.entries(SEM.sources || {}).map(([key, s]) => ({
+    key,
+    dataset: s.dataset || key,
+    provider: s.provider || "",
+    version: (s.version && s.version.identifier) || "",
+    license: (s.license && s.license.name) || "",
+  }));
+  const sources = (DATA.sources && DATA.sources.length) ? DATA.sources : metaSources;
+  document.getElementById("provenance-summary").innerHTML = sources.length
+    ? `<p><strong>Sources:</strong> ${sources.map((s) => `${esc(s.provider)} (${esc(s.version || "pinned")})`).join(" · ")}</p>`
+    : "";
+  document.getElementById("sources-detail").innerHTML = sources.map((s) =>
+    `<p style="font-size:12px;margin:6px 0"><strong>${esc(s.dataset || s.key)}</strong> — ${esc(s.provider)} · ${esc(s.version || "")} · ${esc(s.license || "")}</p>`
+  ).join("");
+
+  // State management (openmapstack-views/0.1 state protocol)
+  const controls = DATA.controls || [];
+  const state = {};
+  controls.forEach((c) => { state[c.id] = c.canonical; });
+  const exploratoryBar = document.querySelector("[data-oms-exploratory]");
+  const updateStateBanner = () => {
+    const isExpl = controls.some((c) => (c.effect || "exploratory") !== "published" && String(state[c.id]) !== String(c.canonical));
+    document.documentElement.dataset.omsState = isExpl ? "exploratory" : "canonical";
+    exploratoryBar.hidden = !isExpl;
+    if (typeof window.__OMS_ON_STATE__ === "function") window.__OMS_ON_STATE__(state, DATA);
+  };
+
+  if (controls.length) {
+    document.getElementById("controls-card").hidden = false;
+    const root = document.getElementById("controls-root");
+    controls.forEach((c) => {
+      const wrap = document.createElement("div");
+      wrap.className = "row";
+      if (c.type === "toggle" || typeof c.canonical === "boolean") {
+        wrap.innerHTML = `<label for="ctl-${esc(c.id)}">${esc(c.label || c.id)}</label><input id="ctl-${esc(c.id)}" type="checkbox" data-oms-control="${esc(c.id)}"${c.canonical ? " checked" : ""}>`;
+        wrap.querySelector("input").addEventListener("change", (e) => { state[c.id] = e.target.checked; updateStateBanner(); });
+      } else if (Array.isArray(c.options)) {
+        wrap.style.display = "block";
+        wrap.innerHTML = `<div style="font-size:12px;font-weight:600">${esc(c.label || c.id)}</div><div class="chips" role="group" data-oms-control="${esc(c.id)}">${
+          c.options.map((opt) => `<button type="button" data-oms-value="${esc(opt)}" aria-pressed="${String(opt) === String(c.canonical)}">${esc(opt)}</button>`).join("")
+        }</div>`;
+        wrap.querySelectorAll("[data-oms-value]").forEach((btn) => btn.addEventListener("click", () => {
+          state[c.id] = btn.dataset.omsValue;
+          wrap.querySelectorAll("[data-oms-value]").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+          updateStateBanner();
+        }));
+      }
+      root.appendChild(wrap);
+    });
+  }
+
+  document.querySelector("[data-oms-reset]").addEventListener("click", () => {
+    controls.forEach((c) => {
+      state[c.id] = c.canonical;
+      const el = document.querySelector(`[data-oms-control="${CSS.escape(c.id)}"]`);
+      if (!el) return;
+      if (el.matches('input[type="checkbox"]')) el.checked = Boolean(c.canonical);
+      else if (el.matches("select, input")) el.value = String(c.canonical);
+      else el.querySelectorAll("[data-oms-value]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.omsValue === String(c.canonical))));
+    });
+    updateStateBanner();
+  });
+
+  // Layer groups & legend
+  const groups = DATA.layer_groups || [];
+  const layerState = {};
+  const layersRoot = document.getElementById("layers-root");
+  groups.forEach((g) => {
+    const on = g.default_open !== false;
+    layerState[g.id] = on;
+    const row = document.createElement("label");
+    row.className = "row";
+    row.innerHTML = `<span><span class="swatch" style="background:${esc(g.color || "var(--oms-role-primary-result)")}"></span>${esc(g.title || g.id)}</span>`
+      + `<input type="checkbox" data-oms-layer-group="${esc(g.id)}" data-layer-group="${esc(g.id)}"${on ? " checked" : ""}>`;
+    row.querySelector("input").addEventListener("change", (e) => {
+      layerState[g.id] = e.target.checked;
+      applyLayerVisibility();
+    });
+    layersRoot.appendChild(row);
+  });
+
+  // MapLibre initialization (reads basemap from manifest config)
+  const basemap = DATA.basemap || {};
+  const darkMql = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)");
+  let theme = (darkMql && darkMql.matches) ? "dark" : "light";
+  document.documentElement.dataset.theme = theme;
+  const buildStyle = () => {
+    const kind = basemap.kind || "";
+    const tiles = Array.isArray(basemap.tiles) && basemap.tiles.length
+      ? basemap.tiles
+      : (basemap.url ? [basemap.url] : []);
+    if (kind === "raster-xyz" || kind === "raster-wms" || (kind !== "vector-style" && Array.isArray(basemap.tiles) && basemap.tiles.length)) {
+      if (!tiles.length) return { version: 8, sources: {}, layers: [] };
+      return {
+        version: 8,
+        sources: {
+          "oms-basemap": {
+            type: "raster",
+            tiles,
+            tileSize: basemap.tileSize || 256,
+            attribution: basemap.attribution || "",
+          },
+        },
+        layers: [{ id: "oms-basemap", type: "raster", source: "oms-basemap" }],
+      };
+    }
+    return (theme === "dark" && basemap.dark_url)
+      ? basemap.dark_url
+      : (basemap.url || { version: 8, sources: {}, layers: [] });
+  };
+
+  let map = null;
+  const addAnalysisLayers = () => {
+    if (!map) return;
+    (DATA.layers || []).forEach((layer) => {
+      if (!map.getSource(layer.id)) {
+        map.addSource(layer.id, { type: "geojson", data: layer.geojson });
+      }
+      if (!map.getLayer(layer.id)) {
+        const spec = { id: layer.id, type: layer.type || "fill", source: layer.id, paint: layer.paint || {} };
+        map.addLayer(spec);
+      }
+    });
+    applyLayerVisibility();
+  };
+  const applyLayerVisibility = () => {
+    if (!map) return;
+    (DATA.layers || []).forEach((layer) => {
+      if (map.getLayer(layer.id)) {
+        const vis = layerState[layer.group] !== false ? "visible" : "none";
+        map.setLayoutProperty(layer.id, "visibility", vis);
+      }
+    });
+  };
+
+  if (typeof maplibregl !== "undefined") {
+    map = new maplibregl.Map({
+      container: "map",
+      style: buildStyle(),
+      center: DATA.center || [26.7224, 58.3801],
+      zoom: DATA.zoom || 12,
+      attributionControl: false,
+    });
+    map.addControl(new maplibregl.AttributionControl({
+      compact: false,
+      customAttribution: basemap.attribution || "",
+    }));
+    map.addControl(new maplibregl.NavigationControl(), "top-right");
+    map.on("style.load", addAnalysisLayers);
+  }
+
+  document.getElementById("theme-toggle").addEventListener("click", () => {
+    theme = theme === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = theme;
+    if (map && basemap.kind === "vector-style" && basemap.dark_url && basemap.url) {
+      map.setStyle(buildStyle());
+    }
+  });
+})();
+</script>
+</body>
+</html>

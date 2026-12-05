@@ -8,6 +8,7 @@ aliases: [overturemaps]
 modules: [overturemaps]
 guidance:
   - skills/open-map-stack/references/data-sources.md
+  - skills/open-map-stack/references/quickstart.md
 upstream:
   checked: "2026-12-04"
   latest_version: "2.1.1"

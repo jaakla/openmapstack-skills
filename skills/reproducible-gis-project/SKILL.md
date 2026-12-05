@@ -20,11 +20,15 @@ evidence. Do not duplicate their SQL, ingestion or scheduler definitions.
 
 ## Compile or update the project
 
-Read `references/project-workflow.md` for mandatory workflow and delivery
-requirements and `references/project-spec.md` for the project contract. Use
-the local `templates/` and `examples/tartu-development/` as structural examples,
-not as evidence about the user's data. `references/installation.md` explains
-CLI setup and the worked example's runtime requirements.
+Read `references/quickstart.md` and `references/project-workflow.md` for the
+common project contract, DOM hooks, and mandatory delivery requirements;
+consult `references/project-spec.md` for detailed schema sections when needed.
+Use the local `templates/` (including `templates/dashboard.html`) and
+`examples/tartu-development/` as structural examples, not as evidence about
+the user's data. `references/installation.md` explains CLI setup and the worked
+example's runtime requirements. Run `openmapstack doctor --json` upfront to probe
+available tools and `openmapstack verify project.yaml --fast` before full
+browser verification and `verify --rerun`.
 
 1. Establish the analysis objective, authoritative inputs, semantic filters,
    metric CRS, algorithm, outputs and consequential unresolved assumptions.
