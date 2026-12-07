@@ -10,6 +10,7 @@ modules: [osmnx]
 guidance:
   - skills/open-map-stack/references/analytics.md
   - skills/open-map-stack/references/data-sources.md
+  - skills/open-map-stack/references/spatial-graphs.md
 upstream:
   checked: "2026-12-04"
   latest_version: "2.2.0"

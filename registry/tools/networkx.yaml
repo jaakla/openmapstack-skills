@@ -1,0 +1,19 @@
+id: networkx
+name: NetworkX
+kind: python-package
+homepage: https://github.com/networkx/networkx
+license: BSD-3-Clause
+purpose: In-memory Python graph data structures and algorithms (centrality, components, shortest paths) used directly or via spatial graph builders.
+verdict: unreviewed
+overlaps: [osmnx, pandana, city2graph]
+aliases: [networkx]
+modules: [networkx]
+guidance:
+  - skills/open-map-stack/SKILL.md
+  - skills/open-map-stack/references/analytics.md
+  - skills/open-map-stack/references/spatial-graphs.md
+upstream:
+  checked: "2026-12-07"
+  latest_version: "3.7"
+  latest_release: "2026-09-21"
+  last_commit: "2026-12-05"
