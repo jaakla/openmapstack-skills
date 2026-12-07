@@ -52,7 +52,8 @@ Includes all the skills.
 - [references/validation-and-ops.md](skills/open-map-stack/references/validation-and-ops.md) — validation, manifests, attribution, and deployment checks, including the machine-readable reproducible-project contract.
 - [references/project-spec.md](skills/open-map-stack/references/project-spec.md) — the specific`openmapstack-project/v1` schema: compiling any material analysis into a reproducible GIS project (`project.yaml`, pipeline, source provenance, overrides, validation, semantic presentation, selected delivery outputs).
 - [references/project-workflow.md](skills/open-map-stack/references/project-workflow.md) — the mandatory material-analysis workflow and delivery rules, loaded when a task needs a reproducible project.
-- [templates/](templates/) — ready scaffolds (`project.yaml`, `pipeline.py`, `presentation.yaml`, `validation.yaml`) for new projects.
+- [references/quickstart.md](skills/open-map-stack/references/quickstart.md) — concise working checklist for standard projects: runtime probing with `openmapstack doctor`, minimal canonical layout, unified dashboard DOM hooks, and the fast verification loop.
+- [templates/](templates/) — ready scaffolds (`project.yaml`, `pipeline.py`, `dashboard.html`, `presentation.yaml`, `validation.yaml`) for new projects, including a working `openmapstack-views/0.1` + `openmapstack-delivery/v1` MapLibre dashboard template.
 
 ### Reproducible GIS project
 
@@ -75,6 +76,7 @@ agent to produce:
 The skill includes its own [project templates](skills/reproducible-gis-project/templates/)
 and these local references:
 
+- [quickstart.md](skills/reproducible-gis-project/references/quickstart.md) — concise working checklist, unified dashboard DOM contract, and fast verification loop.
 - [project-workflow.md](skills/reproducible-gis-project/references/project-workflow.md) — required steps and delivery rules for a material analysis.
 - [project-spec.md](skills/reproducible-gis-project/references/project-spec.md) — the `openmapstack-project/v1` manifest and artifact contract.
 - [data-sources.md](skills/reproducible-gis-project/references/data-sources.md) — public data discovery and source assessment.
@@ -146,7 +148,8 @@ compile a chosen analysis into a full project.
 
 - [examples/tartu-development/](examples/tartu-development/) — a fully-worked reproducible project matching the acceptance scenario: source provenance + timestamps, explicit assumptions, two verified project overrides (a scenario attribute change with prior-value verification, and hypothetical scenario geometry), deterministic pipeline, machine-readable validation, and semantic presentation.
 - [evals/](evals/) — the eval suite grading whether an agent reaches the right analytical answer, respects the GIS-method guardrails, and reruns reproducibly, with the `openmapstack-project/v1` contract as the substrate that makes those independently checkable: `python evals/run.py --mode fixture` runs deterministic, no-LLM checks against real generated artifacts (analytical correctness against known geospatial truth, metric CRS, source immutability, schema, overrides, validation integrity, presentation contract, and clean reruns), plus adversarial cases and a pluggable live-agent benchmark (Claude Code, Codex, and any OpenAI-compatible API such as OpenRouter — URL and model via `OPENAI_COMPATIBLE_*` env, API key as a secret).
-- [`openmapstack/`](openmapstack/) — the installable `openmapstack validate/run/inspect` CLI for auditing and executing `openmapstack-project/v1` projects, plus [`openmapstack/checks/`](openmapstack/checks/): the reusable, semantic check library. All but five of its checks are oracle-free, so the same functions that grade the eval suite also grade a user's own project on data this repository has never seen.
+- [`openmapstack/`](openmapstack/) — the installable `openmapstack doctor/validate/verify/run/inspect` CLI for probing runtimes, auditing, and executing `openmapstack-project/v1` projects, plus [`openmapstack/checks/`](openmapstack/checks/): the reusable, semantic check library. Most of its checks are oracle-free, so the same functions that grade the eval suite also grade a user's own project on data this repository has never seen.
+- [`registry/`](registry/) — the maintainer-side reviewed-tool registry (`registry/tools/*.yaml`, checked by `scripts/tool_registry.py`) recording the hands-on tests, versions, traps, and upstream activity behind shipped tool recommendations and warnings.
 - [docs/openmapbench-interop.md](docs/openmapbench-interop.md) — the narrow, versioned contract a benchmark harness such as OpenMapBench consumes: `openmapstack checks` / `check` / `api-info` (`openmapstack-check-api/v1`), the packaged result schemas, skill snapshots, arm provenance, and exported task bundles.
 - [`.claude-plugin/`](.claude-plugin/) — Claude Code plugin and marketplace manifests, so the repository can also be installed with `/plugin install`. Validated in CI by [`.github/workflows/plugin.yml`](.github/workflows/plugin.yml).
 
@@ -309,8 +312,14 @@ The CLI operates on an `openmapstack-project/v1` manifest. A project directory m
 be supplied in place of its `project.yaml` file.
 
 ```bash
+# Probe available local GIS, routing, tiling, and browser runtimes before installing tools.
+openmapstack doctor --json
+
 # Audit the complete artifact, including outputs, report, and run record.
 openmapstack validate path/to/project.yaml
+
+# Sub-second static pre-check (manifest, credits, delivery evidence, dashboard DOM hooks).
+openmapstack verify path/to/project.yaml --fast
 
 # Check the produced artifacts without requiring a golden answer.
 openmapstack verify path/to/project.yaml
@@ -320,6 +329,9 @@ openmapstack run path/to/project.yaml
 
 # Review sources, versions, overrides, ordered steps, outputs, and latest run.
 openmapstack inspect path/to/project.yaml
+
+# Inspect check descriptions, parameters, and actionable fix hints.
+openmapstack checks --json
 
 # Copy SKILL.md, references/, and templates/ into a hashed, inspectable snapshot.
 openmapstack skill-snapshot --out /tmp/oms-skill --json
@@ -334,6 +346,7 @@ openmapstack source snapshot path/to/project.yaml --source parcels \
 Useful automation options:
 
 ```bash
+openmapstack doctor                               # human-readable runtime probe
 openmapstack validate project.yaml --json --output validation/cli-report.json
 openmapstack validate project.yaml --strict       # warnings also return non-zero
 openmapstack validate project.yaml --preflight    # skip not-yet-generated artifacts
@@ -342,11 +355,13 @@ openmapstack run project.yaml --json
 openmapstack inspect project.yaml --json
 ```
 
-`run` reads Python dependencies from `runtime.environment` in `project.yaml`
-and installs them into a reusable project virtualenv, including when invoked
-through `uvx`. It warns if the CLI's Python version differs from the declared
-version: `python: '3.12'` accepts any 3.12 patch release. Select a matching
-interpreter with `uvx --python 3.12 openmapstack run project.yaml`.
+`run` reads Python dependencies from `runtime.environment` in `project.yaml`.
+When the active interpreter already satisfies every declared non-URL requirement,
+`run` reuses it directly; otherwise it installs them into a reusable project
+virtualenv, including when invoked through `uvx`. It warns if the CLI's Python
+version differs from the declared version: `python: '3.12'` accepts any 3.12
+patch release. Select a matching interpreter with
+`uvx --python 3.12 openmapstack run project.yaml`.
 
 Native dependencies such as GDAL, PROJ, QGIS, PostgreSQL, and PostGIS require
 external setup. `run` emits installation and verification guidance for declared
@@ -407,12 +422,20 @@ rows), QGIS project structure and runtime loading where PyQGIS is available, and
 report page operated in a real browser.
 
 ```bash
+openmapstack verify path/to/project.yaml --fast      # sub-second static lint + DOM hooks (skips DuckDB/Chromium)
 openmapstack verify path/to/project.yaml
 openmapstack verify path/to/project.yaml --rerun     # + rebuild from source and compare
 openmapstack verify path/to/project.yaml --metamorphic   # + run declared no-oracle relations
 openmapstack verify path/to/project.yaml --json --output validation/verify-report.json
 openmapstack verify path/to/project.yaml --strict    # warnings and not-testable also return 1
 ```
+
+`--fast` runs manifest, provenance, credit, delivery-evidence, and static
+dashboard-hook (`presentation.dashboard_hooks_static`) checks in under a second
+before launching DuckDB or headless Chromium. Skipped runtime checks are
+reported explicitly as `not_testable` (`skipped_fast`), never as `passed`, and
+`--fast` cannot be combined with `--rerun`. Use `openmapstack checks --json` to
+inspect every check's summary, parameters, and `fix_hint`.
 
 DuckDB Python pipelines also receive a warning-only static axis-order check.
 Reprojection or GDAL export with no explicit setup evidence produces a warning;
