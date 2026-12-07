@@ -24,7 +24,7 @@ import yaml
 from openmapstack.checks.spatial import connect_spatial
 
 from openmapstack.delivery import metadata_json, write_evidence
-from openmapstack.findings import write_findings
+from openmapstack.findings import read_findings, write_findings
 from openmapstack.credits import credit_payload, html_credits, write_qgis_credits
 
 ROOT = Path(__file__).resolve().parent
@@ -256,12 +256,14 @@ def main() -> None:
     # never only JSON). Add write_qgis_credits(qgz_path, credits) after QGIS writes.
     # Keep the same completed_at for all views and finalize_run; render before
     # hashing, and never embed an artifact's own hash in that artifact.
-    # Once the declared analytical outputs and views exist:
-    # write_evidence(ROOT, project)
-    # Generate findings from the same accepted results, before final output hashes:
+    # Generate findings from the same accepted results before rendering views so
+    # templates/dashboard.html can render both structured frontmatter and Markdown
+    # in its Findings tab (`app_data["findings"] = read_findings(ROOT, project)`):
     # write_findings(ROOT, project, report=report, scope="the analysis population",
     #     findings=[{"id": "answer", "statement": answer_from_results,
     #                "evidence": ["example_output"]}])
+    # Once the declared analytical outputs and views exist:
+    # write_evidence(ROOT, project)
     # STEP 7 — the pipeline, not a hand edit, records the run in project.yaml.
     finalize_run(report, started.isoformat(), completed_at)
 

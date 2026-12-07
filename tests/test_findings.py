@@ -11,7 +11,7 @@ from pathlib import Path
 
 import yaml
 
-from openmapstack.findings import artifact_errors, declaration_errors, write_findings
+from openmapstack.findings import artifact_errors, declaration_errors, read_findings, write_findings
 from openmapstack.checks.findings import artifact_matches
 from openmapstack.integrity import declared_output_paths, sha256_file
 from openmapstack.validation import validate_project
@@ -195,3 +195,46 @@ class FindingsTests(unittest.TestCase):
         write_findings(self.root, self.project, report=report, scope="all input",
                        findings=self.metadata()["findings"], validation_report="validation/custom.json")
         self.assertEqual(artifact_errors(self.root, self.project), [])
+
+    def test_read_findings_parses_frontmatter_and_markdown(self):
+        parsed = read_findings(self.root, self.project)
+        self.assertIsNotNone(parsed)
+        self.assertEqual(parsed["path"], "findings.md")
+        self.assertEqual(parsed["metadata"]["schema"], "openmapstack-findings/v1")
+        self.assertEqual(parsed["metadata"]["run_id"], self.project["runs"]["latest"]["id"])
+        self.assertIn("schema: openmapstack-findings/v1", parsed["frontmatter_yaml"])
+        self.assertTrue(parsed["markdown"].startswith("# Findings"))
+        self.assertIn("[areas](data/derived/areas.csv)", parsed["markdown"])
+        # Result must remain directly JSON-serializable for dashboard embedding
+        json.dumps(parsed)
+
+        # Relative root paths work without relative_to resolution errors
+        import os
+        rel_root = Path(os.path.relpath(self.root, Path.cwd()))
+        self.assertEqual(read_findings(rel_root, self.project)["path"], "findings.md")
+
+        # Unquoted YAML dates/timestamps in frontmatter normalize to JSON strings
+        self.file.write_text(
+            "---\nschema: openmapstack-findings/v1\nrecorded_on: 2026-12-07\n---\n# Findings\n",
+            encoding="utf-8",
+        )
+        dated = read_findings(self.root, self.project)
+        self.assertEqual(dated["metadata"]["recorded_on"], "2026-12-07")
+        json.dumps(dated)
+
+        # Malformed YAML frontmatter raises ValueError
+        self.file.write_text("---\n{bad: [yaml\n---\n# Findings\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "invalid findings YAML frontmatter"):
+            read_findings(self.root, self.project)
+
+        # Missing file or undeclared findings return None
+        self.file.unlink()
+        self.assertIsNone(read_findings(self.root, self.project))
+        no_findings = copy.deepcopy(self.project)
+        no_findings.pop("findings")
+        self.assertIsNone(read_findings(self.root, no_findings))
+
+        # Missing YAML frontmatter fails fast
+        self.file.write_text("# Findings without frontmatter\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "YAML frontmatter"):
+            read_findings(self.root, self.project)
