@@ -34,7 +34,7 @@ html,body{margin:0;height:100%;font-family:var(--oms-font-body);background:var(-
 .header{padding:var(--oms-space-3) var(--oms-space-4);border-bottom:1px solid var(--oms-border);display:flex;justify-content:space-between;align-items:center;gap:var(--oms-space-2)}
 .header h1{margin:0;font-size:16px;font-family:var(--oms-font-display)}
 .tabs{display:flex;border-bottom:1px solid var(--oms-border);background:var(--oms-surface-2)}
-.tabs button{flex:1;padding:10px 8px;border:0;background:transparent;color:var(--oms-text-muted);font:inherit;font-size:13px;font-weight:600;cursor:pointer;border-bottom:2px solid transparent}
+.tabs button{flex:1;padding:10px 6px;border:0;background:transparent;color:var(--oms-text-muted);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;border-bottom:2px solid transparent}
 .tabs button[aria-selected="true"]{color:var(--oms-text);border-bottom-color:var(--oms-accent);background:var(--oms-surface)}
 .panels{flex:1;min-height:0;overflow-y:auto;padding:var(--oms-space-3) var(--oms-space-4)}
 .tabpanel[hidden]{display:none}
@@ -57,6 +57,28 @@ html,body{margin:0;height:100%;font-family:var(--oms-font-body);background:var(-
 .map-wrap{position:relative;min-width:0;min-height:0;height:100%}
 #map{width:100%;height:100%}
 .warn-item{font-size:12px;border-left:3px solid var(--oms-warn);padding-left:8px;margin:6px 0}
+.findings-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.pill{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em}
+.pill.ok{color:var(--oms-ok);background:color-mix(in srgb,var(--oms-ok) 14%,transparent)}
+.pill.warn{color:var(--oms-warn);background:color-mix(in srgb,var(--oms-warn) 14%,transparent)}
+.pill.err{color:var(--oms-error);background:color-mix(in srgb,var(--oms-error) 14%,transparent)}
+.kv{display:grid;grid-template-columns:76px minmax(0,1fr);gap:3px 8px;margin:0;font-size:11.5px}
+.kv dt{color:var(--oms-text-muted)}.kv dd{margin:0;overflow-wrap:anywhere}
+.mono{font-family:var(--oms-font-data);font-size:11px}
+.md-body{display:flex;flex-direction:column;gap:8px;font-size:12.5px;line-height:1.55}
+.md-body h1{margin:0;font-size:14px;font-weight:700}
+.md-body h2{margin:6px 0 0;padding-top:6px;border-top:1px dashed var(--oms-border);font-size:12.5px;font-weight:700;color:var(--oms-accent);text-transform:none;letter-spacing:0}
+.md-body h3{margin:4px 0 0;font-size:12px;font-weight:650}
+.md-body p{margin:0}.md-body ul{margin:0;padding-left:16px;display:flex;flex-direction:column;gap:4px}
+.md-body li{color:var(--oms-text-muted)}.md-body li strong{color:var(--oms-text)}
+.md-body code{background:var(--oms-surface);border:1px solid var(--oms-border);border-radius:4px;padding:0 4px;font-family:var(--oms-font-data);font-size:11px}
+.md-body a,.ev-item a,.findings-head a{color:var(--oms-accent);text-decoration:none}
+.md-body a:hover,.ev-item a:hover,.findings-head a:hover{text-decoration:underline}
+.ev-item{background:var(--oms-surface);border:1px solid var(--oms-border);border-radius:6px;padding:8px 10px;margin-bottom:8px;font-size:11.5px;display:flex;flex-direction:column;gap:4px;overflow-wrap:anywhere}
+.ev-item:last-child{margin-bottom:0}
+.ev-chip{font-family:var(--oms-font-data);font-size:10px;padding:2px 6px;border-radius:4px;background:color-mix(in srgb,var(--oms-accent) 12%,transparent);color:var(--oms-accent)}
+.yaml-details summary{cursor:pointer;font-size:12px;font-weight:600;color:var(--oms-text-muted)}
+.yaml-pre{margin:8px 0 0;padding:8px 10px;background:var(--oms-surface);border:1px solid var(--oms-border);border-radius:6px;font-family:var(--oms-font-data);font-size:10.5px;line-height:1.45;overflow-x:auto;max-height:240px;white-space:pre;color:var(--oms-text-muted)}
 @media (max-width:760px){
   html,body{overflow:auto;height:auto}
   .app{grid-template-columns:1fr;grid-template-rows:360px auto;height:auto;min-height:100vh}
@@ -79,6 +101,7 @@ html,body{margin:0;height:100%;font-family:var(--oms-font-body);background:var(-
     </div>
     <div class="tabs" role="tablist" aria-label="Dashboard sections">
       <button role="tab" id="tab-analysis" aria-selected="true" aria-controls="panel-analysis" type="button">Analysis</button>
+      <button role="tab" id="tab-findings" aria-selected="false" aria-controls="panel-findings" type="button">Findings</button>
       <button role="tab" id="tab-map" aria-selected="false" aria-controls="panel-map" type="button">Map</button>
       <button role="tab" id="tab-provenance" aria-selected="false" aria-controls="panel-provenance" type="button">Provenance</button>
     </div>
@@ -96,6 +119,26 @@ html,body{margin:0;height:100%;font-family:var(--oms-font-body);background:var(-
         <div class="card" data-testid="warnings" id="warnings-card">
           <h2>Warnings &amp; Assumptions</h2>
           <div id="warnings-root"></div>
+        </div>
+      </section>
+      <section class="tabpanel" role="tabpanel" id="panel-findings" aria-labelledby="tab-findings" data-testid="findings" hidden>
+        <div class="card" id="findings-meta-card">
+          <h2>Findings Metadata</h2>
+          <div id="findings-meta"></div>
+        </div>
+        <div class="card" id="findings-report-card">
+          <h2>Findings Report</h2>
+          <article class="md-body" id="findings-markdown"></article>
+        </div>
+        <div class="card" id="findings-evidence-card" hidden>
+          <h2>Bound Evidence &amp; Hashes</h2>
+          <div id="findings-evidence"></div>
+        </div>
+        <div class="card" id="findings-yaml-card" hidden>
+          <details class="yaml-details">
+            <summary>Frontmatter (YAML)</summary>
+            <pre class="yaml-pre" id="findings-frontmatter"></pre>
+          </details>
         </div>
       </section>
       <section class="tabpanel" role="tabpanel" id="panel-map" aria-labelledby="tab-map" hidden>
@@ -132,6 +175,87 @@ html,body{margin:0;height:100%;font-family:var(--oms-font-body);background:var(-
   const SEM = META.semantics || {};
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
 
+  // Lightweight XSS-safe Markdown renderer and link sanitizers for canonical findings.md bodies
+  const safeRelPath = (raw) => {
+    const s = String(raw || "").trim();
+    if (!s || s.startsWith("/") || s.includes("\\") || /[\x00-\x1f\x7f]/.test(s)) return null;
+    const parts = s.split("/");
+    if (parts.some((p) => !p || p === "." || p === ".." || p.includes(":"))) return null;
+    return parts.map(encodeURIComponent).join("/");
+  };
+  const resolveRelToBase = (baseFile, rel) => {
+    const parts = String(baseFile || "").split("/").slice(0, -1).filter(Boolean).map(encodeURIComponent);
+    for (const seg of String(rel || "").split("/")) {
+      if (!seg || seg === ".") continue;
+      if (seg === "..") {
+        if (!parts.length) return "#";
+        parts.pop();
+      } else {
+        parts.push(seg);
+      }
+    }
+    return parts.length ? parts.join("/") : "#";
+  };
+  const safeMdHref = (raw, baseFile) => {
+    const s = String(raw || "").trim();
+    if (!s || /[\x00-\x1f\x7f\s\\]/.test(s)) return "#";
+    if (/^#[a-zA-Z0-9_.-]+$/.test(s)) return s;
+    if (/^https?:\/\/[^"'<>]+$/i.test(s)) return s;
+    if (s.startsWith("/") || /^[^/?#]*:/.test(s)) return "#";
+    if (!/^[a-zA-Z0-9_./%-]+(?:#[a-zA-Z0-9_.-]*)?$/.test(s)) return "#";
+    const hashIdx = s.indexOf("#");
+    const relPart = hashIdx === -1 ? s : s.slice(0, hashIdx);
+    const fragPart = hashIdx === -1 ? "" : s.slice(hashIdx);
+    const resolved = resolveRelToBase(baseFile, relPart);
+    return resolved === "#" ? "#" : resolved + fragPart;
+  };
+  const renderInlineMd = (raw, baseFile) => {
+    const text = String(raw ?? "");
+    const tokenRe = /`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\(([^)\s]+)\)/g;
+    let out = "";
+    let last = 0;
+    let m;
+    while ((m = tokenRe.exec(text)) !== null) {
+      out += esc(text.slice(last, m.index));
+      if (m[1] !== undefined) {
+        out += `<code>${esc(m[1])}</code>`;
+      } else if (m[2] !== undefined) {
+        out += `<strong>${esc(m[2])}</strong>`;
+      } else {
+        const href = safeMdHref(m[4], baseFile);
+        const ext = /^https?:\/\//i.test(href) ? ' target="_blank" rel="noopener noreferrer"' : "";
+        out += `<a href="${esc(href)}"${ext}>${esc(m[3])}</a>`;
+      }
+      last = tokenRe.lastIndex;
+    }
+    out += esc(text.slice(last));
+    return out;
+  };
+  const renderMarkdown = (md, baseFile) => {
+    const out = [];
+    let inList = false;
+    let para = [];
+    const flushPara = () => { if (para.length) { out.push(`<p>${renderInlineMd(para.join(" "), baseFile)}</p>`); para = []; } };
+    const closeList = () => { if (inList) { out.push("</ul>"); inList = false; } };
+    for (const rawLine of String(md || "").split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line) { flushPara(); closeList(); continue; }
+      const h = line.match(/^(#{1,3})\s+(.*)$/);
+      if (h) { flushPara(); closeList(); out.push(`<h${h[1].length}>${renderInlineMd(h[2], baseFile)}</h${h[1].length}>`); continue; }
+      if (line.startsWith("- ") || line.startsWith("* ")) {
+        flushPara();
+        if (!inList) { out.push("<ul>"); inList = true; }
+        out.push(`<li>${renderInlineMd(line.slice(2), baseFile)}</li>`);
+        continue;
+      }
+      closeList();
+      para.push(line);
+    }
+    flushPara();
+    closeList();
+    return out.join("");
+  };
+
   // Tabs (ARIA pattern required by design-language.md)
   const tabs = [...document.querySelectorAll('[role="tab"]')];
   tabs.forEach((tab) => tab.addEventListener("click", () => {
@@ -142,6 +266,57 @@ html,body{margin:0;height:100%;font-family:var(--oms-font-body);background:var(-
       if (panel) panel.hidden = !on;
     });
   }));
+
+  // Findings tab (structured YAML frontmatter + rendered Markdown from openmapstack.findings.read_findings)
+  const findings = DATA.findings;
+  const findingsMetaEl = document.getElementById("findings-meta");
+  const findingsMdEl = document.getElementById("findings-markdown");
+  const findingsReportCard = document.getElementById("findings-report-card");
+  if (findings && typeof findings === "object" && (findings.metadata || findings.markdown)) {
+    const fm = findings.metadata || {};
+    const valStatus = (fm.validation && fm.validation.status) || "unknown";
+    const pillClass = valStatus === "passed" ? "ok" : (valStatus === "failed" ? "err" : "warn");
+    const checkCount = (fm.validation && Array.isArray(fm.validation.checks)) ? fm.validation.checks.length : 0;
+    const rawPath = (typeof findings.path === "string" && findings.path.trim()) ? findings.path.trim() : "findings.md";
+    const rawHref = safeRelPath(rawPath) || "findings.md";
+    findingsMetaEl.innerHTML =
+      `<div class="findings-head">` +
+      `<span class="pill ${pillClass}">${esc(valStatus)}${checkCount ? ` · ${checkCount} check${checkCount === 1 ? "" : "s"}` : ""}</span>` +
+      `<a href="${esc(rawHref)}" style="font-size:11.5px;font-weight:600">Raw ${esc(rawPath)} &#8599;</a>` +
+      `</div>` +
+      `<dl class="kv">` +
+      (fm.schema ? `<dt>Schema</dt><dd class="mono">${esc(fm.schema)}</dd>` : "") +
+      (fm.run_id ? `<dt>Run ID</dt><dd class="mono">${esc(fm.run_id)}</dd>` : "") +
+      (fm.scope ? `<dt>Scope</dt><dd>${esc(fm.scope)}</dd>` : "") +
+      (fm.context_sha256 ? `<dt>Context</dt><dd class="mono">${esc(fm.context_sha256)}</dd>` : "") +
+      `</dl>`;
+    const hasMarkdown = Boolean(findings.markdown && String(findings.markdown).trim());
+    findingsReportCard.hidden = !hasMarkdown;
+    findingsMdEl.innerHTML = hasMarkdown ? renderMarkdown(findings.markdown, rawPath) : "";
+    const evEntries = Object.entries(fm.evidence || {});
+    if (evEntries.length) {
+      document.getElementById("findings-evidence-card").hidden = false;
+      document.getElementById("findings-evidence").innerHTML = evEntries.map(([key, entry]) => {
+        const def = (entry && entry.definition) || {};
+        const files = (entry && entry.files) || [];
+        const cols = (def.table && Array.isArray(def.table.columns))
+          ? `<div style="color:var(--oms-text-muted)">Columns: ${def.table.columns.map((c) => esc(c.name + (c.unit ? ` (${c.unit})` : ""))).join(", ")}</div>`
+          : "";
+        const fileHtml = files.map((f) => {
+          const safePath = safeRelPath(f.path) || "#";
+          return `<div><a href="${esc(safePath)}" class="mono">${esc(f.path)}</a><div class="mono" style="color:var(--oms-text-muted)">${esc(f.sha256)}</div></div>`;
+        }).join("");
+        return `<div class="ev-item"><div class="findings-head" style="margin:0"><strong>${esc(key)}</strong><span class="ev-chip">${esc(def.format || def.kind || "output")}</span></div>${cols}${fileHtml}</div>`;
+      }).join("");
+    }
+    if (findings.frontmatter_yaml) {
+      document.getElementById("findings-yaml-card").hidden = false;
+      document.getElementById("findings-frontmatter").textContent = findings.frontmatter_yaml;
+    }
+  } else {
+    findingsMetaEl.innerHTML = `<p style="margin:0;font-size:12px;color:var(--oms-text-muted)">No pipeline findings embedded in this view. Pass <code>openmapstack.findings.read_findings(root, project)</code> in <code>app_data.findings</code>.</p>`;
+    findingsReportCard.hidden = true;
+  }
 
   // Summary, metrics, warnings, provenance (auto-hydrated from #openmapstack-view metadata so providers/warnings never drift)
   document.getElementById("summary-text").textContent = DATA.summary || "";

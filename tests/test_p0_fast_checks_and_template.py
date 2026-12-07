@@ -189,6 +189,153 @@ class TemplateAndStaticHooksTests(unittest.TestCase):
         ):
             self.assertNotIn("collections.parquet", (REPO_ROOT / rel).read_text(encoding="utf-8"), rel)
 
+    def _render_findings_dashboard(
+        self,
+        *,
+        findings_path: str = "findings.md",
+        report_status: str = "passed",
+        statement: str = (
+            "Area covers 3.37 km² (<script>alert(1)</script> escaped), "
+            "see [docs](https://example.com/spec?a=1&b=2), "
+            "[xss](javascript:alert(1)), [proto](//evil.example/phish), "
+            "and `**literal**`."
+        ),
+        embed_findings: bool = True,
+    ) -> tuple[Path, str]:
+        from openmapstack import findings as findings_mod
+        import yaml
+
+        workspace = _build_template_project()
+        project = yaml.safe_load((workspace / "project.yaml").read_text(encoding="utf-8"))
+        project["findings"] = {"schema": "openmapstack-findings/v1", "output": "findings"}
+        project["outputs"]["findings"] = {
+            "path": findings_path,
+            "kind": "document",
+            "format": "Markdown",
+            "generated_by": "step1",
+        }
+        write_project(workspace, project)
+        report = {
+            "run_id": project["runs"]["latest"]["id"],
+            "status": report_status,
+            "checks": [{"id": "geometry_valid", "status": report_status}],
+        }
+        findings_mod.write_findings(
+            workspace,
+            project,
+            report=report,
+            scope="synthetic test area",
+            findings=[{
+                "id": "headline_result",
+                "statement": statement,
+                "evidence": ["result"],
+            }],
+        )
+        parsed = findings_mod.read_findings(workspace, project)
+        self.assertIsNotNone(parsed)
+        self.assertEqual(parsed["metadata"]["schema"], "openmapstack-findings/v1")
+
+        target = delivery_mod.targets(project)[0]
+        credits_html = credits_mod.html_credits(
+            credits_mod.credit_payload(project, completed_at="2026-12-03T10:00:00+00:00")
+        )
+        app_data = {
+            "title": project["project"]["title"],
+            "summary": "Template smoke test",
+            "layer_groups": project["presentation"]["map"]["layer_groups"],
+            "controls": project["presentation"]["controls"]["filters"],
+            "basemap": project["presentation"]["map"]["basemap"],
+            "layers": [],
+        }
+        if embed_findings:
+            app_data["findings"] = parsed
+        html = (
+            DASHBOARD_TEMPLATE.read_text(encoding="utf-8")
+            .replace("__TITLE__", project["project"]["title"])
+            .replace("__CREDITS_HTML__", credits_html)
+            .replace("__VIEW_METADATA__", delivery_mod.metadata_json(workspace, project, target))
+            .replace("__APP_DATA_JSON__", json.dumps(app_data).replace("<", "\\u003c"))
+        )
+        (workspace / "dashboard.html").write_text(html, encoding="utf-8")
+        delivery_mod.write_evidence(workspace, project)
+        return workspace, html
+
+    def test_dashboard_template_renders_findings_tab_metadata_and_markdown(self) -> None:
+        workspace, html = self._render_findings_dashboard()
+        self.assertEqual(presentation_checks.dashboard_hooks_static(workspace).status, "passed")
+        self.assertEqual(delivery_checks.evidence_matches(workspace, "dashboard").status, "passed")
+        self.assertEqual(credit_checks.rendered_matches(workspace).status, "passed")
+        self.assertIn('id="tab-findings"', html)
+        self.assertIn('data-testid="findings"', html)
+
+    def test_dashboard_template_findings_tab_in_browser(self) -> None:
+        try:
+            from playwright.sync_api import Error, sync_playwright
+        except ImportError:
+            self.skipTest("Playwright unavailable")
+
+        workspace, _ = self._render_findings_dashboard(
+            findings_path="reports/analysis findings.md",
+            report_status="failed",
+        )
+        fallback_workspace, _ = self._render_findings_dashboard(embed_findings=False)
+
+        with sync_playwright() as p:
+            try:
+                browser = p.chromium.launch(headless=True)
+            except Error as exc:
+                self.skipTest(f"Chromium unavailable: {exc}")
+            try:
+                page = browser.new_page(viewport={"width": 1200, "height": 800})
+                page.route("http*://**", lambda route: route.abort())
+                page_errors = []
+                page.on("pageerror", lambda err: page_errors.append(str(err)))
+                page.goto((workspace / "dashboard.html").as_uri(), wait_until="domcontentloaded")
+                page.click("#tab-findings")
+                panel = page.locator('[data-testid="findings"]')
+                self.assertTrue(panel.is_visible())
+
+                meta_text = page.locator("#findings-meta").inner_text()
+                self.assertIn("openmapstack-findings/v1", meta_text)
+                self.assertIn("run-20261203-100000", meta_text)
+                self.assertIn("synthetic test area", meta_text)
+                self.assertIn("1 check", meta_text.lower())
+                self.assertNotIn("1 checks", meta_text.lower())
+                self.assertTrue(page.locator("#findings-meta .pill.err").is_visible())
+                raw_link = page.locator("#findings-meta .findings-head a")
+                self.assertEqual(raw_link.get_attribute("href"), "reports/analysis%20findings.md")
+                self.assertIn("reports/analysis findings.md", raw_link.inner_text())
+
+                md_html = page.locator("#findings-markdown").inner_html()
+                self.assertIn("<h2>headline_result</h2>", md_html)
+                self.assertNotIn("<script>", md_html)
+                self.assertIn("&lt;script&gt;", md_html)
+                self.assertIn("<code>**literal**</code>", md_html)
+                docs_link = page.locator('#findings-markdown a:has-text("docs")')
+                self.assertEqual(docs_link.get_attribute("href"), "https://example.com/spec?a=1&b=2")
+                self.assertEqual(docs_link.get_attribute("rel"), "noopener noreferrer")
+                self.assertEqual(page.locator('#findings-markdown a:has-text("xss")').get_attribute("href"), "#")
+                self.assertEqual(page.locator('#findings-markdown a:has-text("proto")').get_attribute("href"), "#")
+                # Nested findings.md writes ../data/derived/final.json; dashboard resolves it to project root
+                self.assertEqual(
+                    page.locator('#findings-markdown a:has-text("result")').get_attribute("href"),
+                    "data/derived/final.json",
+                )
+
+                ev_text = page.locator("#findings-evidence").inner_text()
+                self.assertIn("data/derived/final.json", ev_text)
+                self.assertIn("sha256:", ev_text)
+                self.assertIn("schema: openmapstack-findings/v1", page.locator("#findings-frontmatter").text_content())
+
+                # Without app_data.findings, the tab shows the fallback hint and hides the report card
+                page.goto((fallback_workspace / "dashboard.html").as_uri(), wait_until="domcontentloaded")
+                page.click("#tab-findings")
+                self.assertIn("No pipeline findings embedded", page.locator("#findings-meta").inner_text())
+                self.assertFalse(page.locator("#findings-report-card").is_visible())
+                self.assertEqual(page_errors, [])
+            finally:
+                browser.close()
+
     def test_cli_verify_fast_rejects_rerun_combination(self) -> None:
         workspace = _build_template_project()
         err = io.StringIO()

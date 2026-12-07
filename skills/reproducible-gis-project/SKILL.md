@@ -60,6 +60,10 @@ browser verification and `verify --rerun`.
    Missing tools or unknown data semantics remain visible limitations. A stated
    intention to validate is not validation.
 5. Generate the findings artifact from pipeline results before output hashing.
+   In built-in dashboards, render both the structured `openmapstack-findings/v1`
+   frontmatter and Markdown body inside a dedicated **Findings** tab (via
+   `templates/dashboard.html` and `openmapstack.findings.read_findings`) rather
+   than linking only to raw `findings.md`.
    Declare the real author and toolkit, and render linked credits with the
    canonical run time in every delivered view (workflow credits requirement).
    Review the required attribution prose too; field checks cannot certify its meaning.

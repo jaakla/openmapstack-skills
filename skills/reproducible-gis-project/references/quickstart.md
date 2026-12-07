@@ -27,8 +27,8 @@ Copy and adapt `templates/project.yaml`, `templates/pipeline.py`, and `templates
 - `pipeline.py`:
   1. Never mutate `data/source/` or `data/overrides/`.
   2. Set explicit DuckDB axis order (`geometry_always_xy = true` and `always_xy := true` on `ST_Transform`).
-  3. Capture one UTC-offset `completed_at` timestamp; render `dashboard.html` using `openmapstack.credits.html_credits(credit_payload(project, completed_at=completed_at))` and `openmapstack.delivery.metadata_json(root, project, target)`.
-  4. Write findings Markdown and `openmapstack.delivery.write_evidence(root, project)`.
+  3. Capture one UTC-offset `completed_at` timestamp; write `findings.md` via `openmapstack.findings.write_findings(...)` and read it with `openmapstack.findings.read_findings(root, project)` so `templates/dashboard.html` renders both structured frontmatter and formatted Markdown in its **Findings** tab (`app_data["findings"]`).
+  4. Render `dashboard.html` using `openmapstack.credits.html_credits(credit_payload(project, completed_at=completed_at))` and `openmapstack.delivery.metadata_json(root, project, target)`, then write `openmapstack.delivery.write_evidence(root, project)`.
   5. Compute canonical hashes and update `runs/<run_id>.json`, `validation/latest-report.json`, and `project.yaml` (`runs.latest`, `project.status`) — never hand-patch `runs.latest`.
 
 ## 3. Unified Dashboard DOM Contract (`openmapstack-views/0.1`)
@@ -42,6 +42,7 @@ Copy and adapt `templates/project.yaml`, `templates/pipeline.py`, and `templates
 | Delivery credits | `[data-openmapstack-credits]` rendered via `openmapstack.credits.html_credits()` | `credits.rendered_matches` |
 | Map container | `[data-testid="map"]` or `#map` with non-zero height and ≥50% width at `390×844` | `visual.dashboard_loads_in_browser` |
 | Panels | `data-testid="legend"`, `data-testid="provenance"`, `data-testid="warnings"` (every warning `id` and `statement` visible) | `visual.dashboard_loads_in_browser` |
+| Findings tab | `data-testid="findings"` tab rendering structured frontmatter metadata, formatted Markdown narrative, bound evidence hashes, and raw `findings.md` link via `openmapstack.findings.read_findings()` | `findings.artifact_matches` (artifact) / `templates/dashboard.html` |
 | Layer groups | `[data-oms-layer-group="<group_id>"]` (checkbox or `aria-pressed` button) toggling map pixels | `visual.dashboard_loads_in_browser` |
 | Controls | `[data-oms-control="<control_id>"]` starting at manifest `canonical` value | `visual.dashboard_loads_in_browser` |
 | Exploratory state | `<html data-oms-state="canonical">` → `"exploratory"`, visible `[data-oms-exploratory]`, reachable `[data-oms-reset]` | `visual.dashboard_loads_in_browser` |

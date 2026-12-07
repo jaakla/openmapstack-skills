@@ -65,8 +65,12 @@ every file under `data/derived`, every selected deliverable, the run record, and
 manifest's `runs.latest` and `project.status`, never a one-off script or a
 hand edit: a rerun writes a new run record, so a hand-patched pointer breaks it. Missing
 validation capability is `not_testable`, never an implicit pass. Generate durable
-Markdown findings from pipeline results. Follow the referenced workflow's
-presentation obligations for the selected targets.
+Markdown findings from pipeline results; in built-in dashboards, render both the
+structured `openmapstack-findings/v1` frontmatter and Markdown body inside a
+dedicated **Findings** tab (using `templates/dashboard.html` and
+`openmapstack.findings.read_findings`) rather than linking only to raw
+`findings.md`. Follow the referenced workflow's presentation obligations for the
+selected targets.
 Declare the real author and toolkit; render linked credits with the canonical
 run time in every delivered view (see the workflow's credits requirement).
 Review the required attribution prose too; field checks cannot certify its meaning.

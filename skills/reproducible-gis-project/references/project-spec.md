@@ -695,6 +695,9 @@ presentation:
         - id: analysis
           title: Analysis
           sections: [summary, metrics, criteria, assumptions, warnings]
+        - id: findings
+          title: Findings
+          sections: [findings_metadata, findings_narrative, findings_evidence, findings_frontmatter]
         - id: map
           title: Map
           sections: [scenario_controls, filters, layer_controls, basemap]
@@ -1245,10 +1248,19 @@ Markdown file. Do not hash the run record/report into the findings: that creates
 a circular dependency. Generate again on every canonical execution.
 
 Selected delivery surfaces link to the findings artifact and its underlying
-results. For QGIS delivery, expose the findings in project metadata links and
-record the project-relative location in the abstract, so a moved project folder
-retains the reference. Do not embed an absolute local path or a findings hash in
-the view metadata; the view is generated before findings and final output hashes.
+results. In built-in web dashboards, render `findings.md` inside a dedicated
+**Findings** sidebar tab (`data-testid="findings"`, as provided by
+`templates/dashboard.html`) rather than exposing it only as a raw Markdown link:
+write `findings.md` via `write_findings(...)`, pass
+`openmapstack.findings.read_findings(root, project)` in the dashboard's
+`app_data.findings` payload so the tab presents structured frontmatter metadata
+(status, run ID, scope, context hash), formatted Markdown narrative, bound
+evidence files with hashes, a collapsible YAML frontmatter block, and a
+secondary link to raw `findings.md`. For QGIS delivery, expose the findings in
+project metadata links and record the project-relative location in the abstract,
+so a moved project folder retains the reference. Do not embed an absolute local
+path or a findings hash in the `#openmapstack-view` delivery metadata; keep
+`write_evidence(...)` and final output hashing separate from findings hashes.
 Embedded chat is optional future work, not a requirement of this format.
 
 ### Tabular results

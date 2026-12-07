@@ -234,6 +234,9 @@ presentation:
         - id: analysis
           title: Analysis
           sections: [summary, metrics, criteria, assumptions, warnings]
+        - id: findings
+          title: Findings
+          sections: [findings_metadata, findings_narrative, findings_evidence, findings_frontmatter]
         - id: map
           title: Map
           sections: [scenario_controls, filters, layer_controls, basemap]

@@ -17,7 +17,7 @@ import yaml
 from .delivery import shared_semantics
 from .integrity import declared_output_paths, file_inventory, sha256_file
 from .project import get_in, project_path
-from .schema import load_packaged_schema, validation_errors
+from .schema import _json_value, load_packaged_schema, validation_errors
 
 SCHEMA = "openmapstack-findings/v1"
 
@@ -133,6 +133,41 @@ def write_findings(root: Path, project: dict, *, report: dict, scope: str, findi
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
     return path
+
+
+def read_findings(root: Path, project: dict) -> dict | None:
+    """Parse a project's declared findings.md into structured metadata and Markdown.
+
+    Returns ``None`` when ``findings`` is not declared or the file has not been
+    written yet. Intended for embedding into ``templates/dashboard.html`` via
+    ``app_data["findings"]`` without duplicating findings hashes in
+    ``#openmapstack-view``.
+    """
+    if "findings" not in project:
+        return None
+    errors = declaration_errors(root, project)
+    if errors:
+        raise ValueError("; ".join(errors))
+    path = project_path(root, project["outputs"][project["findings"]["output"]]["path"])
+    if path is None or not path.is_file():
+        return None
+    rel = path.relative_to(root.resolve()).as_posix()
+    text = path.read_text(encoding="utf-8").replace("\r\n", "\n")
+    if not text.startswith("---\n") or "\n---\n" not in text[4:]:
+        raise ValueError(f"findings file {rel} must start with YAML frontmatter")
+    header, body = text[4:].split("\n---\n", 1)
+    try:
+        metadata = yaml.safe_load(header)
+    except yaml.YAMLError as exc:
+        raise ValueError(f"invalid findings YAML frontmatter: {exc}") from exc
+    if not isinstance(metadata, dict):
+        raise ValueError("findings YAML frontmatter must parse to a mapping")
+    return {
+        "path": rel,
+        "frontmatter_yaml": header.strip(),
+        "metadata": _json_value(metadata),
+        "markdown": body.strip(),
+    }
 
 
 def artifact_errors(root: Path, project: dict) -> list[str]:

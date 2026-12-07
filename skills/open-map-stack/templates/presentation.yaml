@@ -21,11 +21,14 @@ presentation:
       organization: tabs           # tabs | stacked
       section_state: collapsible   # collapsible | static
       tabs:                        # sections: summary | metrics | criteria |
-        - id: analysis             #   assumptions | warnings | filters |
-          title: Analysis          #   scenario_controls | layer_controls |
+        - id: analysis             #   assumptions | warnings | findings_* |
+          title: Analysis          #   filters | scenario_controls | layer_controls |
           sections: [summary, metrics, criteria, assumptions, warnings]
-        - id: map                  #   basemap | credits | provenance |
-          title: Map               #   overrides | validation | outputs | run_record
+        - id: findings             #   basemap | credits | provenance |
+          title: Findings          #   overrides | validation | outputs | run_record
+          sections: [findings_metadata, findings_narrative, findings_evidence, findings_frontmatter]
+        - id: map
+          title: Map
           sections: [scenario_controls, filters, layer_controls, basemap]
         - id: edit
           title: Edit
