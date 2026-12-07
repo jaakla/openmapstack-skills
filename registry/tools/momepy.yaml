@@ -12,6 +12,7 @@ aliases: [momepy]
 modules: [momepy]
 guidance:
   - skills/open-map-stack/references/analytics.md
+  - skills/open-map-stack/references/spatial-graphs.md
 upstream:
   checked: "2026-12-04"
   latest_version: "1.0.0"

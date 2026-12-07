@@ -1,0 +1,17 @@
+id: pandas
+name: pandas
+kind: python-package
+homepage: https://github.com/pandas-dev/pandas
+license: BSD-3-Clause
+purpose: Tabular DataFrame and Index library used alongside GeoPandas and spatial graph builders in Python pipelines.
+verdict: unreviewed
+aliases: [pandas]
+modules: [pandas]
+guidance:
+  - skills/open-map-stack/references/analytics.md
+  - skills/open-map-stack/references/spatial-graphs.md
+upstream:
+  checked: "2026-12-07"
+  latest_version: "3.1.2"
+  latest_release: "2026-11-30"
+  last_commit: "2026-12-07"

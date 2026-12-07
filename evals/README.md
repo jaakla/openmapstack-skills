@@ -26,6 +26,10 @@ automatically installed real GeoParquet-to-PMTiles CI integration check, see [ty
 For the manby engine-migration cases and the CI check that compares manby
 with a pinned Tippecanoe build tile by tile, see [manby parity review](manby.md).
 
+For the optional City2Graph runtime, executable spatial-graph guidance examples,
+independent edge/flow oracles and mutation controls, see
+[City2Graph example checks](city2graph.md).
+
 ## Execution modes and score types
 
 The 0.4.0 collection layout lives in `skills/`. Use `--collection` with live

@@ -1,0 +1,41 @@
+id: city2graph
+name: City2Graph
+kind: python-package
+homepage: https://github.com/c2g-dev/city2graph
+license: BSD-3-Clause
+purpose: Builds typed spatial graphs (proximity, origin-destination, urban morphology, GTFS transit) from GIS layers and converts between GeoPandas, NetworkX and PyG.
+verdict: situational
+use_when: Turning buildings, streets, OD flows or GTFS feeds into typed spatial graphs or converting GIS graphs cleanly between GeoPandas, NetworkX and PyTorch Geometric replaces substantial custom glue.
+avoid_when: An existing NetworkX graph, OSMnx/Pandana/momepy/PySAL workflow, or dedicated routing engine (Valhalla/OSRM/r5py) already fits the task directly.
+overlaps: [osmnx, momepy, pandana]
+aliases: [city2graph]
+modules: [city2graph]
+guidance:
+  - skills/open-map-stack/SKILL.md
+  - skills/open-map-stack/references/analytics.md
+  - skills/open-map-stack/references/spatial-graphs.md
+upstream:
+  checked: "2026-12-07"
+  latest_version: "1.2.0"
+  latest_release: "2026-11-29"
+  last_commit: "2026-12-06"
+review:
+  date: "2026-11-19"
+  version: "1.1.0"
+  tested: >-
+    Executed the two marked Python examples shipped in spatial-graphs.md against
+    synthetic EPSG:3301 inputs with independently known answers: fixed-radius
+    proximity graph construction (50 m and 60 m edges plus an isolated point),
+    NetworkX degree centrality and nx_to_gdf round-trip preserving source IDs
+    and CRS, and directed OD flow conversion preserving asymmetric values
+    (10, 3, 5) with negative controls rejecting lost source IDs and swapped
+    opposing flows.
+  evidence:
+    - evals/city2graph.md
+    - tests/test_city2graph_examples.py
+  traps:
+    - gdf_to_nx defaults to undirected even when the constructed OD graph is directed; pass directed=True explicitly.
+    - gdf_to_nx may relabel string source IDs to integer keys while retaining IDs in conversion metadata; convert back with nx_to_gdf rather than joining metric dicts directly to string indices.
+    - contiguity_graph edge weights default to centroid distances rather than binary or row-standardized PySAL spatial weights.
+    - travel_summary_graph defaults to undirected and aggregates service-weighted averages rather than departure-specific itineraries.
+  next_review: "2027-05-19"
