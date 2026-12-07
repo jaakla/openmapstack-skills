@@ -299,8 +299,11 @@ html,body{margin:0;height:100%;font-family:var(--oms-font-body);background:var(-
       document.getElementById("findings-evidence").innerHTML = evEntries.map(([key, entry]) => {
         const def = (entry && entry.definition) || {};
         const files = (entry && entry.files) || [];
-        const cols = (def.table && Array.isArray(def.table.columns))
-          ? `<div style="color:var(--oms-text-muted)">Columns: ${def.table.columns.map((c) => esc(c.name + (c.unit ? ` (${c.unit})` : ""))).join(", ")}</div>`
+        const colLabels = (def.table && Array.isArray(def.table.columns))
+          ? def.table.columns.map((c) => (typeof c === "string" ? c : (c && c.name ? c.name + (c.unit ? ` (${c.unit})` : "") : ""))).filter(Boolean)
+          : [];
+        const cols = colLabels.length
+          ? `<div style="color:var(--oms-text-muted)">Columns: ${colLabels.map(esc).join(", ")}</div>`
           : "";
         const fileHtml = files.map((f) => {
           const safePath = safeRelPath(f.path) || "#";

@@ -208,6 +208,15 @@ class TemplateAndStaticHooksTests(unittest.TestCase):
         workspace = _build_template_project()
         project = yaml.safe_load((workspace / "project.yaml").read_text(encoding="utf-8"))
         project["findings"] = {"schema": "openmapstack-findings/v1", "output": "findings"}
+        project["outputs"]["summary_table"] = {
+            "path": "data/derived/summary.csv",
+            "kind": "table",
+            "format": "CSV",
+            "generated_by": "step1",
+            "downloads": ["csv"],
+            "table": {"columns": ["id", {"name": "area_m2", "unit": "m²"}]},
+        }
+        (workspace / "data" / "derived" / "summary.csv").write_text("id,area_m2\np1,3370000\n", encoding="utf-8")
         project["outputs"]["findings"] = {
             "path": findings_path,
             "kind": "document",
@@ -228,7 +237,7 @@ class TemplateAndStaticHooksTests(unittest.TestCase):
             findings=[{
                 "id": "headline_result",
                 "statement": statement,
-                "evidence": ["result"],
+                "evidence": ["result", "summary_table"],
             }],
         )
         parsed = findings_mod.read_findings(workspace, project)
@@ -324,6 +333,9 @@ class TemplateAndStaticHooksTests(unittest.TestCase):
 
                 ev_text = page.locator("#findings-evidence").inner_text()
                 self.assertIn("data/derived/final.json", ev_text)
+                self.assertIn("data/derived/summary.csv", ev_text)
+                self.assertIn("Columns: id, area_m2 (m²)", ev_text)
+                self.assertNotIn("undefined", ev_text)
                 self.assertIn("sha256:", ev_text)
                 self.assertIn("schema: openmapstack-findings/v1", page.locator("#findings-frontmatter").text_content())
 
