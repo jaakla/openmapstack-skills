@@ -1,6 +1,6 @@
-# 0.6.0 release preparation
+# OpenMapStack 0.6.0 release notes
 
-Status: **0.6.0 release candidate prepared on `release/0.6.0`** (pending CI verification and maintainer tag publication). Changes cover `v0.5.0` through `main` at [`acb592bd2b1c6ee3019b1681d2fc1eff5ba38c53`](https://github.com/jaakla/openmapstack-skills/commit/acb592bd2b1c6ee3019b1681d2fc1eff5ba38c53). The coordinated CLI, collection, plugin, and four skill versions are `0.6.0`. No tag or PyPI release has been published yet.
+Status: **Published as [`v0.6.0`](https://github.com/jaakla/openmapstack-skills/releases/tag/v0.6.0) on 2026-12-07** from commit [`176c95b`](https://github.com/jaakla/openmapstack-skills/commit/176c95b) ([#155](https://github.com/jaakla/openmapstack-skills/pull/155)) and published to [PyPI (`openmapstack==0.6.0`)](https://pypi.org/project/openmapstack/0.6.0/). Changes cover `v0.5.0` through `main` at [`acb592bd2b1c6ee3019b1681d2fc1eff5ba38c53`](https://github.com/jaakla/openmapstack-skills/commit/acb592bd2b1c6ee3019b1681d2fc1eff5ba38c53). The coordinated CLI, collection, plugin, and four skill versions are `0.6.0`.
 
 OpenMapStack 0.6.0 focuses on faster authoring and verification loops, a ready-to-use canonical dashboard template with a built-in Findings tab, a reviewed-tool registry backing shipped tool guidance, `manby` as a Tippecanoe-compatible tiling option, and optional City2Graph spatial graph workflows. The four independently installable skills retain their identities (`open-map-stack`, `reproducible-gis-project`, `geospatial-data-discovery`, and `spatial-sql`). Install the CLI separately at the matching `0.6.0` version.
 
@@ -31,14 +31,13 @@ OpenMapStack 0.6.0 focuses on faster authoring and verification loops, a ready-t
 ## Upgrade notes
 
 1. **No breaking manifest or schema changes.** `openmapstack-project/v1`, `openmapstack-delivery/v1`, `openmapstack-integrations/v1`, `openmapstack-findings/v1`, `openmapstack-views/0.1`, and `openmapstack-check-api/v1` remain backward compatible.
-2. **`openmapstack[motherduck]` pins `duckdb>=1.5.3,<2`.** Core `[geo]` and other extras continue supporting both DuckDB 1.5.3 and 2.0.x.
+2. **`openmapstack[motherduck]` (and `[all]`, which includes it) pin `duckdb>=1.5.3,<2`.** `openmapstack[geo]` and other extras without MotherDuck continue supporting both DuckDB 1.5.3 and 2.0.x (DuckDB 2.0 support shipped in `v0.5.0`).
 3. **Refresh installed skills and CLI together at `0.6.0`** so `templates/dashboard.html`, `references/quickstart.md`, `openmapstack doctor`, `verify --fast`, and `openmapstack.findings.read_findings` match across the skill copy and installed package.
 
-## Prepublication verification
+## Release verification
 
-- Local checks executed on the `release/0.6.0` candidate (Python 3.12.16, Playwright Chromium):
-  - Coordinated version agreement (`tests/test_release.py`), collection packaging (`tests/test_collection.py`), check API (`tests/test_check_api.py`), tool registry (`scripts/tool_registry.py check`, `tests/test_tool_registry.py`), shared-asset synchronization (`scripts/sync_skill_assets.py --check`), Pages/package footer (`tests/test_project_pages.py`), site analytics (`tests/site_analytics.test.mjs`), findings & dashboard template Chromium tests (`tests/test_findings.py`, `tests/test_p0_fast_checks_and_template.py`), and skill ZIP builds (`scripts/build-claude-skill-package.sh`).
-  - DuckDB Spatial geodata unit tests, full fixture evals on DuckDB 1.5.3 and 2.0.x, worked-example validation, `manby-parity`, `tylertoo-integration`, and plugin manifest checks are verified by GitHub Actions CI on the release-prep pull request before tagging `v0.6.0`.
-  - No live or paid LLM benchmark was run for this release; scheduled `eval-benchmark.yml` failures remain tracked separately in [#112](https://github.com/jaakla/openmapstack-skills/issues/112).
+- **CI on PR #155** passed all executed checks: `fixture-evals` and `duckdb-compatibility` on both DuckDB **1.5.3 and 2.0.x** ([run `47826399409`](https://github.com/jaakla/openmapstack-skills/actions/runs/47826399409)), `worked-example` ([run `47826399461`](https://github.com/jaakla/openmapstack-skills/actions/runs/47826399461)), `city2graph-integration` ([run `47826399403`](https://github.com/jaakla/openmapstack-skills/actions/runs/47826399403)), `manby-parity`, `tylertoo-integration`, `validate-manifests` ([run `47826399445`](https://github.com/jaakla/openmapstack-skills/actions/runs/47826399445)), and Pages `build` ([run `47826399773`](https://github.com/jaakla/openmapstack-skills/actions/runs/47826399773)).
+- **Publication workflows** passed: `publish.yml` built, checked, and published `openmapstack==0.6.0` with digital attestations to PyPI ([run `47830926648`](https://github.com/jaakla/openmapstack-skills/actions/runs/47830926648)); `pages.yml` deployed the updated homepage ([run `47830871903`](https://github.com/jaakla/openmapstack-skills/actions/runs/47830871903)).
+- No live or paid LLM benchmark was run for this release; scheduled `eval-benchmark.yml` failures remain tracked separately in [#112](https://github.com/jaakla/openmapstack-skills/issues/112).
 
 Prior release evidence: [published 0.5.0 notes](https://github.com/jaakla/openmapstack-skills/releases/tag/v0.5.0), [0.5.0 preparation](release-0.5.0.md), and [0.5.0 acceptance record](acceptance-0.5.0-final.json).

@@ -6,15 +6,15 @@ no other skill or repository checkout is required to read them. Copy templates
 or the example into the user's project before modifying or executing them.
 
 Use the OpenMapStack CLI matching this skill's `metadata.version` (0.6.0).
-After 0.6.0 is published, install it in the project's Python environment:
+Install it in the project's Python environment:
 
 ```bash
 python -m pip install 'openmapstack[geo]==0.6.0'
 openmapstack --version
 ```
 
-Until publication, install a wheel built from the same repository revision,
-or install from a pinned Git commit supplied by the maintainer:
+For unreleased checkouts, install a wheel built from the same repository
+revision, or install from a pinned Git commit supplied by the maintainer:
 
 ```bash
 python -m pip install 'openmapstack[geo] @ git+https://github.com/jaakla/openmapstack-skills.git@<full-commit-sha>'
