@@ -39,10 +39,10 @@ The default protocol for raster discovery. Every major satellite imagery provide
 | Catalog | URL | Coverage |
 |---|---|---|
 | Microsoft Planetary Computer | `https://planetarycomputer.microsoft.com/api/stac/v1` | Sentinel, Landsat, MODIS, NAIP, climate, DEMs — broadest |
-| Element 84 Earth Search | `https://earth-search.aws.element84.com/v1` | Sentinel-2 on AWS |
-| Copernicus Data Space | `https://catalogue.dataspace.copernicus.eu/stac` | Official Sentinel access |
+| Element 84 Earth Search | `https://earth-search.aws.element84.com/v1` | Sentinel-2, Sentinel-1 GRD, Landsat Collection 2 Level-2, Copernicus DEM, NAIP on AWS; read `/collections` for the current set |
+| Copernicus Data Space | `https://stac.dataspace.copernicus.eu/v1` | Official Sentinel access; replaces the deprecated `catalogue.dataspace.copernicus.eu/stac` |
 | USGS LandsatLook | `https://landsatlook.usgs.gov/stac-server` | Landsat archive |
-| Overture Maps | `https://labs.overturemaps.org/stac/catalog.json` | Vector basemap themes |
+| Overture Maps | `https://stac.overturemaps.org/catalog.json` | Vector basemap themes |
 
 Read a collection's current bands, assets and item properties from the catalog rather than assuming them.
 

@@ -9,6 +9,7 @@ on:
       - 'skills/**/references/analytics.md'
       - 'skills/**/references/validation-and-ops.md'
       - 'tests/test_raster_access.py'
+      - 'tests/test_raster_reference_snippets.py'
       - 'scripts/sync_skill_assets.py'
       - 'evals/raster-access.md'
       - '.github/workflows/raster-examples.yml'
@@ -27,4 +28,4 @@ jobs:
       - name: Run local raster integration and mutation controls
         env:
           OPENMAPSTACK_RASTER_TESTS: '1'
-        run: python -m unittest -v tests.test_raster_access
+        run: python -m unittest -v tests.test_raster_access tests.test_raster_reference_snippets

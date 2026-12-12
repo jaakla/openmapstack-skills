@@ -39,6 +39,12 @@ Three additional loader regressions run without raster dependencies: postponed
 annotation dataclasses import successfully, a failed import removes a partial
 module, and a failed replacement restores the preceding module registration.
 
+The same workflow runs `tests.test_raster_reference_snippets` (#158). It executes
+the shipped `analytics.md` cloud-masking and time-series blocks on a synthetic
+cube: the composite must exclude a masked cloud and the NDVI trend must be per
+year. The v0.6.0 trend line, compositing before masking and a per-nanosecond
+slope must each fail that oracle.
+
 Core test runs skip the nine raster checks unless selected. When selected, missing
 packages and unavailable loopback sockets fail, so missing capability cannot
 produce green integration evidence. The PR workflow installs and explicitly
