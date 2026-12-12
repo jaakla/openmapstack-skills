@@ -1,0 +1,43 @@
+id: odc-stac
+name: odc-stac with odc-geo
+kind: python-package
+homepage: https://odc-stac.readthedocs.io/
+license: Apache-2.0
+purpose: Loads STAC items into lazy xarray datasets on an explicit grid (odc-stac), with odc-geo GeoBox grids and dask reprojection.
+verdict: recommended
+use_when: Multi-scene STAC imagery must become a lazy, aligned time series on a chosen grid, or a larger-than-memory reprojection must stay dask-backed.
+avoid_when: One known COG, where rasterio or rioxarray read it directly, or items that lack projection metadata.
+overlaps: [rioxarray]
+aliases: [odc-stac, odc.stac, odc-geo, odc.geo]
+modules: [odc]
+guidance:
+  - skills/open-map-stack/SKILL.md
+  - skills/open-map-stack/references/analytics.md
+  - skills/open-map-stack/references/data-sources.md
+  - skills/open-map-stack/references/processing.md
+upstream:
+  checked: "2026-12-12"
+  latest_version: "0.5.3"
+  latest_release: "2026-07-30"
+  last_commit: "2026-10-27"
+review:
+  date: "2026-12-12"
+  version: "0.5.3"
+  tested: >-
+    odc-stac 0.5.3 with odc-geo 0.5.4 on local items in the Earth Search and
+    Planetary Computer styles: common-name and band-name aliases, scale and
+    offset handling, dtype and nodata per catalogue, solar_day grouping across
+    UTC midnight, and the pixel grid against rasterio on aligned and
+    off-lattice sources. Live, the same Sentinel-2 scene from Earth Search and
+    Planetary Computer loads on the same grid with identical values.
+  evidence:
+    - registry/reviews/raster-stack.md
+    - tests/test_raster_stack_review.py
+    - evals/raster_stack_live_probe.py
+  traps:
+    - Scale and offset are never applied; the same Sentinel-2 values come with an offset of -0.1 from Earth Search and no offset metadata from Planetary Computer.
+    - Without raster:bands metadata a band loads as float32 with NaN nodata instead of its integer type.
+    - Items that do not declare the projection and eo extensions fail with "Failed to auto-guess CRS/resolution" or miss aliases.
+    - groupby="solar_day" labels each group with its first UTC timestamp, which can be the previous calendar day.
+    - An explicit crs and resolution snap an off-lattice source grid and resample it; use anchor="floating" or omit them to keep native pixels.
+  next_review: "2027-06-12"

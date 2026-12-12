@@ -1,0 +1,38 @@
+id: rasterio
+name: rasterio
+kind: python-package
+homepage: https://rasterio.readthedocs.io/
+license: BSD-3-Clause
+purpose: Pythonic GDAL raster I/O for windowed reads, writes, warping, masks and point sampling.
+verdict: recommended
+use_when: Python code reads or writes rasters, needs windowed or point access to a COG, or serves as the independent oracle for a higher-level raster stack.
+avoid_when: A single conversion or reprojection that a GDAL command does in one line, or labelled multi-band time series where xarray/rioxarray keep the dimensions.
+overlaps: [rioxarray]
+aliases: [rasterio]
+modules: [rasterio]
+guidance:
+  - skills/open-map-stack/references/processing.md
+  - skills/open-map-stack/references/services-and-scale.md
+  - skills/open-map-stack/references/validation-and-ops.md
+upstream:
+  checked: "2026-12-12"
+  latest_version: "1.5.2"
+  latest_release: "2026-09-30"
+  last_commit: "2026-12-09"
+review:
+  date: "2026-12-12"
+  version: "1.5.2"
+  tested: >-
+    Wheel with GDAL 3.12.2 on Python 3.13, synthetic int16 rasters: window
+    reads equal the array slice with the right window transform, boundless
+    reads fill with nodata, nodata and an internal per-dataset mask round-trip,
+    a driver="COG" write reopens with LAYOUT=COG, overviews and identical
+    values, and reproject carries the source nodata to the destination.
+  evidence:
+    - registry/reviews/raster-stack.md
+    - tests/test_raster_stack_review.py
+    - evals/requirements-raster-stack.txt
+  traps:
+    - A COG opened in r+ mode raises unless IGNORE_COG_LAYOUT_BREAK=YES; write a new COG instead of updating one.
+    - The wheel bundles its own GDAL, which can differ from the GDAL command line on the same host.
+  next_review: "2027-06-12"

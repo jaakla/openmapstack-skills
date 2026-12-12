@@ -1,0 +1,40 @@
+name: Optional raster stack review
+
+on:
+  pull_request:
+    paths:
+      - 'registry/tools/rasterio.yaml'
+      - 'registry/tools/rioxarray.yaml'
+      - 'registry/tools/odc-stac.yaml'
+      - 'registry/tools/pystac-client.yaml'
+      - 'registry/tools/exactextract.yaml'
+      - 'registry/tools/planetary-computer.yaml'
+      - 'registry/reviews/raster-stack.md'
+      - 'tests/test_raster_stack_review.py'
+      - 'evals/requirements-raster-stack.txt'
+      - '.github/workflows/raster-stack-review.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python-stack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      EXACTEXTRACT_IMAGE: isciences/exactextract:v0.3.0@sha256:23200dfcfe4c9d34bfd9a7ca197b7a32db85ba3274fc0407bdebd0e1cad8e206
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install the pinned review runtime
+        run: pip install -r evals/requirements-raster-stack.txt
+      - name: Pull the exactextract command-line image
+        run: docker pull "$EXACTEXTRACT_IMAGE"
+      - name: Offline review checks and controls
+        env:
+          OPENMAPSTACK_RASTER_STACK_TESTS: '1'
+          OPENMAPSTACK_EXACTEXTRACT_CLI_IMAGE: ${{ env.EXACTEXTRACT_IMAGE }}
+        run: python -m unittest -v tests.test_raster_stack_review
