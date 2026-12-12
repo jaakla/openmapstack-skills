@@ -1,0 +1,41 @@
+{
+ "recorded": "2026-12-12",
+ "url": "https://pypi.org/pypi/rasterio/json",
+ "final_url": "https://pypi.org/pypi/rasterio/json",
+ "status": 200,
+ "headers": {
+  "content-type": "application/json"
+ },
+ "body": {
+  "info": {
+   "name": "rasterio",
+   "version": "1.5.2",
+   "project_urls": {
+    "Documentation": "https://rasterio.readthedocs.io/",
+    "Repository": "https://github.com/rasterio/rasterio"
+   }
+  },
+  "releases": {
+   "1.5rc1": [
+    {
+     "upload_time_iso_8601": "2025-12-30T12:28:48.640096Z"
+    }
+   ],
+   "1.5.0": [
+    {
+     "upload_time_iso_8601": "2026-01-05T16:05:19.779757Z"
+    }
+   ],
+   "1.5.1": [
+    {
+     "upload_time_iso_8601": "2026-08-08T02:35:37.501317Z"
+    }
+   ],
+   "1.5.2": [
+    {
+     "upload_time_iso_8601": "2026-09-30T15:55:32.220850Z"
+    }
+   ]
+  }
+ }
+}

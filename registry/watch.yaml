@@ -1,0 +1,50 @@
+# Where scripts/version_watch.py looks. The weekly version-watch workflow runs
+# it; see registry/README.md.
+#
+# tools: only entries whose upstream cannot be found from the entry itself.
+# Without a line here, a python-package is looked up on PyPI under its id and
+# anything else in the GitHub repository of its homepage. A source is
+# "pypi:<distribution>" or "github:<owner>/<repo>".
+tools:
+  pyosmium: pypi:osmium
+  voxelcity: pypi:voxcity
+
+# sources: the catalogue and service roots that
+# skills/open-map-stack/references/data-sources.md names, one per entry, each
+# exactly as the guidance writes it. Change a URL here in the same pull request
+# that changes it in the guidance; tests/test_version_watch.py checks that both
+# agree.
+sources:
+  - id: planetary-computer-stac
+    name: Microsoft Planetary Computer STAC API
+    url: https://planetarycomputer.microsoft.com/api/stac/v1
+  - id: earth-search-stac
+    name: Element 84 Earth Search STAC API
+    url: https://earth-search.aws.element84.com/v1
+  - id: cdse-stac
+    name: Copernicus Data Space STAC catalogue
+    url: https://catalogue.dataspace.copernicus.eu/stac
+  - id: landsatlook-stac
+    name: USGS LandsatLook STAC server
+    url: https://landsatlook.usgs.gov/stac-server
+  - id: overture-stac
+    name: Overture Maps STAC catalog
+    url: https://labs.overturemaps.org/stac/catalog.json
+  - id: stac-index
+    name: STAC Index
+    url: https://stacindex.org/
+  - id: geofabrik
+    name: Geofabrik download server
+    url: https://download.geofabrik.de/
+  - id: mobility-database
+    name: Mobility Database (GTFS feeds)
+    url: https://mobilitydatabase.org/
+  - id: inspire-geoportal
+    name: INSPIRE Geoportal
+    url: https://inspire-geoportal.ec.europa.eu/
+  - id: data-europa
+    name: data.europa.eu
+    url: https://data.europa.eu/
+  - id: estonia-geoportal-catalogue
+    name: Estonian geoportal metadata catalogue
+    url: https://metadata.geoportaal.ee/geonetwork/srv/est/catalog.search

@@ -1,0 +1,41 @@
+name: version-watch
+
+# Looks up the live upstream version of every registry tool and checks the
+# data-source roots in registry/watch.yaml, then opens or updates one `pins`
+# issue per change. It only reports: a new version reaches the registry in the
+# pull request that closes the issue, after the entry's evidence passes
+# against it. The monthly tool-registry workflow still reports overdue
+# re-reviews.
+on:
+  schedule:
+    - cron: "23 5 * * 1"  # Monday
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Print what would be opened or updated, and write nothing
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install "jsonschema>=4,<5" "PyYAML>=6,<7" "packaging>=23"
+      - name: Look up versions and sources
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: |
+          args=(--summary "$GITHUB_STEP_SUMMARY")
+          if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          python scripts/version_watch.py "${args[@]}"

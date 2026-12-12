@@ -1,0 +1,27 @@
+{
+ "recorded": "2026-12-12",
+ "url": "https://earth-search.aws.element84.com/v1",
+ "final_url": "https://earth-search.aws.element84.com/v1",
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json; charset=utf-8"
+ },
+ "body": {
+  "type": "Catalog",
+  "id": "earth-search-aws",
+  "title": "Earth Search by Element 84",
+  "stac_version": "1.0.0",
+  "links": [
+   {
+    "rel": "self",
+    "type": "application/json",
+    "href": "https://earth-search.aws.element84.com/v1"
+   },
+   {
+    "rel": "root",
+    "type": "application/json",
+    "href": "https://earth-search.aws.element84.com/v1"
+   }
+  ]
+ }
+}
