@@ -1,0 +1,42 @@
+name: Optional raster tool reviews
+
+on:
+  pull_request:
+    paths:
+      - 'registry/tools/gdal-raster.yaml'
+      - 'registry/tools/titiler.yaml'
+      - 'registry/reviews/gdal-raster.md'
+      - 'registry/reviews/titiler.md'
+      - 'skills/open-map-stack/references/web-delivery.md'
+      - 'tests/test_gdal_raster_cli.py'
+      - 'tests/test_titiler_review.py'
+      - '.github/workflows/raster-tools-review.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gdal-cli:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container: ghcr.io/osgeo/gdal:ubuntu-small-3.13.4@sha256:8e046b5a136714258d371e3b6b56a231832654ed05bf101a116d92db1effa1bf
+    steps:
+      - uses: actions/checkout@v4
+      - name: GDAL raster utility checks
+        env:
+          OPENMAPSTACK_GDAL_CLI_TESTS: '1'
+        run: python3 -m unittest -v tests.test_gdal_raster_cli
+
+  titiler:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run the shipped TiTiler snippet against local COGs
+        env:
+          OPENMAPSTACK_TITILER_TESTS: '1'
+        run: python -m unittest -v tests.test_titiler_review

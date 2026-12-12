@@ -24,18 +24,27 @@ CLOUD = (3, 0, 0)  # (scene, y, x): one bright cloud, flagged SCL=9
 SCENES = 5
 
 
+MASKING, REDUCTIONS = "Cloud masking for Sentinel-2", "Time-series reductions"
+
+
 def python_block(heading, text=None):
-    """Return the only python block in the level-3 section with this heading.
+    """Return the only python block in the level-3 section with this heading."""
+    return located_block(heading, text)[1]
+
+
+def located_block(heading, text=None):
+    """Return (heading line number, the only python block) of a level-3 section.
 
     Fenced lines are never headings: a "# comment" inside a block stays code.
     """
     text = GUIDE.read_text(encoding="utf-8") if text is None else text
-    section, in_fence, found = [], False, False
-    for line in text.splitlines():
+    section, in_fence, found, position = [], False, False, None
+    for number, line in enumerate(text.splitlines()):
         if not in_fence and re.match(r"#{1,3} ", line):
             if found:
                 break
             found = line == f"### {heading}"
+            position = number if found else position
             continue
         if line.startswith("```"):
             in_fence = not in_fence
@@ -46,7 +55,7 @@ def python_block(heading, text=None):
     blocks = re.findall(r"^```python\n(.*?)\n```$", "\n".join(section), re.M | re.S)
     if len(blocks) != 1:
         raise AssertionError(f"Expected one python block under {heading!r}, found {len(blocks)}")
-    return blocks[0]
+    return position, blocks[0]
 
 
 def synthetic_scenes(time_unit):
@@ -72,8 +81,12 @@ def synthetic_scenes(time_unit):
     return scenes.chunk({"time": 1}), nir
 
 
-def run_snippets(scenes, reductions=None):
-    """Run the masking block, then the reduction block, in one namespace."""
+def run_snippets(scenes, reductions=None, text=None):
+    """Run the masking and reduction blocks in one namespace, in document order.
+
+    A reader copies the blocks top to bottom, so the harness does too: a
+    composite placed before the mask fails here exactly as it would for them.
+    """
     requested = []
 
     def load(items, bands, chunks):
@@ -85,10 +98,11 @@ def run_snippets(scenes, reductions=None):
         "items": ["synthetic-item"],
         "odc": SimpleNamespace(stac=SimpleNamespace(load=load)),
     }
-    masking = python_block("Cloud masking for Sentinel-2")
-    reductions = python_block("Time-series reductions") if reductions is None else reductions
-    exec(compile(masking, f"{GUIDE}:cloud-masking", "exec"), namespace)
-    exec(compile(reductions, f"{GUIDE}:time-series-reductions", "exec"), namespace)
+    blocks = {name: located_block(name, text) for name in (MASKING, REDUCTIONS)}
+    if reductions is not None:
+        blocks[REDUCTIONS] = (blocks[REDUCTIONS][0], reductions)
+    for name, (_position, code) in sorted(blocks.items(), key=lambda entry: entry[1][0]):
+        exec(compile(code, f"{GUIDE}:{name}", "exec"), namespace)
     namespace["requested_bands"] = requested
     return namespace
 
@@ -143,6 +157,17 @@ class AnalyticsTimeSeriesSnippetTests(unittest.TestCase):
                 with self.assertRaises(AssertionError):
                     assert_reductions(result, nir)
 
+    def test_reductions_placed_before_the_mask_fail(self):
+        """The v0.6.0 order: reductions first, masking further down."""
+        text = GUIDE.read_text(encoding="utf-8")
+        start, middle = text.index(f"### {MASKING}\n"), text.index(f"### {REDUCTIONS}\n")
+        end = text.index("\n### ", middle + 1) + 1
+        swapped = text[:start] + text[middle:end] + text[start:middle] + text[end:]
+        self.assertGreater(located_block(MASKING, swapped)[0], located_block(REDUCTIONS, swapped)[0])
+        scenes, _ = synthetic_scenes("ns")
+        with self.assertRaisesRegex(NameError, "clean"):
+            run_snippets(scenes, text=swapped)
+
     def test_v060_dataset_trend_line_fails(self):
         block = python_block("Time-series reductions")
         fit_lines = re.search(r"^fit = .*\nndvi_trend_per_year = .*$", block, re.M)
@@ -172,9 +197,12 @@ class SnippetExtractionTests(unittest.TestCase):
                 "## Two\n```python\nb = 2\n```\n")
         self.assertEqual(python_block("One", text), "# not a heading\na = 1")
 
-    def test_shipped_reference_has_both_blocks(self):
-        self.assertIn("clean = ds.where(mask)", python_block("Cloud masking for Sentinel-2"))
-        self.assertIn("_polyfit_coefficients", python_block("Time-series reductions"))
+    def test_shipped_reference_has_both_blocks_mask_first(self):
+        masking_at, masking = located_block(MASKING)
+        reductions_at, reductions = located_block(REDUCTIONS)
+        self.assertIn("clean = ds.where(mask)", masking)
+        self.assertIn("_polyfit_coefficients", reductions)
+        self.assertLess(masking_at, reductions_at, "mask, then composite")
 
 
 if __name__ == "__main__":
