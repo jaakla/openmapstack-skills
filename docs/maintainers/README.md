@@ -18,6 +18,7 @@ Prefer the narrowest durable home:
 - `architecture.md` — subsystem boundaries, evidence flows, invariants, and ownership seams;
 - `debugging.md` — recurring failure modes, environment traps, and diagnostic routes;
 - `decisions/` — significant choices where the rationale and rejected alternatives matter later;
+- `release.md` — the scheduled release procedure: version rule, calendar, checklist, the red checks that do not block, and the notes template;
 - owning code/tests/evals — executable behavior and guarantees;
 - root `AGENTS.md` — repository-wide workflow/routing rules that should be seen on every cold start.
 
