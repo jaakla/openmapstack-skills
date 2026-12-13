@@ -17,8 +17,8 @@ The highest of these wins:
 
 | In the release | Version |
 |---|---|
-| Only `pins` (version updates), `hint` (guidance from a learning) and corrections | patch: `0.6.0` → `0.6.1` |
-| At least one `capability` | minor: `0.6.x` → `0.7.0` |
+| Only `pins` (version updates), `hint` (guidance from a learning) and corrections | patch: `X.Y.Z` → `X.Y.(Z+1)` |
+| At least one `capability` | minor: `X.Y.Z` → `X.(Y+1).0` |
 | A breaking change to a manifest or schema (`openmapstack-project/v1`, `-delivery/v1`, `-integrations/v1`, `-findings/v1`, `-views/0.1`, `-check-api/v1`) | never in a scheduled release; it needs its own record in [decisions/](decisions/) first |
 
 A merged pull request without a linked, labelled issue counts as a
@@ -44,13 +44,14 @@ of `AGENTS.md`. `X.Y.Z` is the new version, `P` the previous one and `vP` its ta
    - `pyproject.toml` and `openmapstack/__init__.py`;
    - `collection.json` and `.claude-plugin/plugin.json`;
    - `metadata.version` of the four `skills/*/SKILL.md`;
-   - `skills/open-map-stack/references/installation.md`;
-   - the install pins and release links in `README.md`;
+   - `skills/*/references/installation.md`: edit the copy in `open-map-stack`, and step 3 copies it to the other skills;
+   - every mention in `README.md`: the release sentence, the install pins and the release links;
    - the version line in `site/index.html`.
 
    Then:
    - Commands:
-     - Before the bump, `git grep -nE '\bv?P\b' -- . ':!*package-lock.json' ':!docs/release-*' ':!docs/acceptance-*'` lists exactly the places above (escape the dots in `P`, as in `0\.6\.0`). After the bump the same command prints nothing.
+     - Before the bump, `git grep -nE '\bv?P\b' -- . ':!*package-lock.json' ':!docs/release-*' ':!docs/acceptance-*' ':!docs/maintainers/'` lists only the places above. Write `P` with its dots escaped (`\.`). The excluded paths keep past versions on purpose: lock files, release notes, acceptance records, and the maintainer notes and decision records. This page names no version, only placeholders. After the bump the same command prints nothing.
+     - `python -m unittest -v tests.test_release_checklist` runs that command for the current version and fails if it matches a file the list above does not name.
      - `python -m unittest -v tests.test_release` checks that the package, plugin, collection and skill versions agree.
 3. **Shared skill assets.**
    - Command: `python scripts/sync_skill_assets.py`, then `python scripts/sync_skill_assets.py --check`.
@@ -93,7 +94,7 @@ of `AGENTS.md`. `X.Y.Z` is the new version, `P` the previous one and `vP` its ta
     git fetch --tags && git show vX.Y.Z:skills/open-map-stack/SKILL.md | grep 'version:'
     ```
 
-    - Evidence: the output, in a follow-up pull request that turns the notes' status line into "Published" and adds the run links (as #156 did for 0.6.0).
+    - Evidence: the output, in a follow-up pull request that turns the notes' status line into "Published" and adds the run links (as #156 did for the previous release).
 
 Gaps found while following this page are fixed on this page, in the same release.
 
