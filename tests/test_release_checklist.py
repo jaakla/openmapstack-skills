@@ -42,6 +42,15 @@ def unlisted(paths, sites):
     return sorted(path for path in paths if not any(fnmatch(path, site) for site in sites))
 
 
+def in_git_work_tree():
+    """False where the suite runs from a copy without git, as in the offline eval image."""
+    try:
+        return subprocess.run(["git", "rev-parse", "--is-inside-work-tree"], cwd=ROOT,
+                              capture_output=True).returncode == 0
+    except FileNotFoundError:
+        return False
+
+
 def current_version():
     text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     return re.search(r'^version = "([^"]+)"', text, re.M).group(1)
@@ -65,9 +74,8 @@ class ReleaseChecklistTests(unittest.TestCase):
                 self.assertRegex(row, r"\[#\d+\]\(https://github\.com/jaakla/openmapstack-skills/issues/\d+\) \|$")
 
     def test_old_version_grep_matches_only_the_listed_bump_sites(self):
-        if subprocess.run(["git", "rev-parse", "--is-inside-work-tree"], cwd=ROOT,
-                          capture_output=True).returncode != 0:
-            self.skipTest("not a git work tree")
+        if not in_git_work_tree():
+            self.skipTest("needs git and a git work tree")
         text = CHECKLIST.read_text(encoding="utf-8")
         sites = bump_sites(text)
         self.assertGreaterEqual(len(sites), 8, sites)
