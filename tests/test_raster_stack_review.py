@@ -164,16 +164,40 @@ class RasterioReview(TempDirCase):
 
     def test_reproject_carries_source_nodata(self):
         import rasterio
+        from rasterio.transform import xy
         from rasterio.warp import Resampling, calculate_default_transform, reproject
+        from rasterio.warp import transform as transform_points
 
+        np = self.np
         with rasterio.open(self.src) as src:
             transform, width, height = calculate_default_transform(
                 src.crs, "EPSG:4326", src.width, src.height, *src.bounds)
-            out = self.np.full((height, width), -1, dtype="int16")
+            out = np.full((height, width), -1, dtype="int16")
             reproject(rasterio.band(src, 1), out, dst_transform=transform,
                       dst_crs="EPSG:4326", resampling=Resampling.nearest)
+            # Where each destination cell centre falls in the source, in fractional pixels.
+            rows, cols = np.mgrid[0:height, 0:width]
+            lon, lat = xy(transform, rows.ravel(), cols.ravel())
+            east, north = transform_points("EPSG:4326", src.crs, lon, lat)
+            col, row = ~src.transform @ (np.asarray(east), np.asarray(north))
+        row, col = row.reshape(height, width), col.reshape(height, width)
+        source = self.data[np.floor(row).astype(int).clip(0, 63), np.floor(col).astype(int).clip(0, 63)]
         self.assertFalse((out == -1).any(), "every destination cell is written")
-        self.assertTrue((out == -9999).any(), "outside and nodata cells use the source nodata")
+
+        # A centre at least a quarter pixel inside one source pixel gets that pixel's value.
+        inside = (row >= 0) & (row < 64) & (col >= 0) & (col < 64)
+        clear = inside & (abs(row % 1 - 0.5) < 0.25) & (abs(col % 1 - 0.5) < 0.25)
+        valid, masked = clear & (source != -9999), clear & (source == -9999)
+        self.assertGreater(valid.sum(), 500)
+        np.testing.assert_array_equal(out[valid], source[valid], "valid source pixels keep their values")
+        self.assertTrue(masked.any())
+        self.assertTrue((out[masked] == -9999).all(), "source nodata pixels stay nodata")
+
+        # More than a pixel outside the source footprint: the source nodata.
+        outside = (row < -1) | (row > 65) | (col < -1) | (col > 65)
+        self.assertLess(col[0, 0], -1, "the top-left destination cell lies outside the footprint")
+        self.assertEqual(out[0, 0], -9999)
+        self.assertTrue((out[outside] == -9999).all(), "outside the footprint is the source nodata")
 
 
 # --------------------------------------------------------------------------
