@@ -78,8 +78,9 @@ under its id, anything else in the GitHub repository of its homepage, unless
 service roots listed in `watch.yaml` still answer, do not move, and do not
 announce deprecation. For each change it opens one `pins` issue, or updates
 the open one for that tool or source. A failed lookup is listed in the run
-summary and opens nothing. Run it by hand with `--dry-run` to see what it
-would open.
+summary and opens nothing. An issue that cannot be written is named in the
+summary, the others are still written, and the run fails. Run it by hand with
+`--dry-run` to see what it would open.
 
 The watch never edits an entry. **Pre-test rule:** a new version is recorded
 in `review` and `upstream` only in the pull request that closes the `pins`

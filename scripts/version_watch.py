@@ -9,7 +9,9 @@ a new version is recorded only after the entry's evidence passes against it,
 in the pull request that closes the issue.
 
 A lookup that fails on the network is listed in the run summary and opens
-nothing; the other lookups go on. `--dry-run` prints what would be opened or
+nothing; the other lookups go on. An issue that cannot be listed or written is
+named in the summary too, the other issues are still written, and the run then
+exits 1 so that the failure is seen. `--dry-run` prints what would be opened or
 updated and writes nothing to GitHub.
 
 Where to look comes from `registry/watch.yaml`: a tool listed under `tools`
@@ -229,14 +231,26 @@ class GitHubIssues:
     def _headers(self):
         return {"Accept": "application/vnd.github+json", "Authorization": f"Bearer {self.token}"}
 
+    def _call(self, what, url, ok=(200,), **kwargs):
+        """One API call. Every failure, transport errors included, becomes a WatchError,
+        so the run reports it and carries on with the other issues."""
+        try:
+            response = self.fetch(url, headers={**self._headers(), **kwargs.pop("headers", {})}, **kwargs)
+        except NETWORK_ERRORS as error:
+            raise WatchError(f"{what}: {error}") from error
+        if response.status not in ok:
+            raise WatchError(f"{what}: HTTP {response.status}")
+        try:
+            return response, response.json()
+        except ValueError as error:
+            raise WatchError(f"{what}: the answer is not JSON") from error
+
     def open_pins(self):
         """{marker: issue number} for every open `pins` issue the watch wrote."""
         found, url = {}, f"{self.api}/issues?state=open&labels={LABEL}&per_page=100"
         while url:
-            response = self.fetch(url, headers=self._headers())
-            if response.status != 200:
-                raise WatchError(f"listing open {LABEL} issues: HTTP {response.status}")
-            for issue in response.json():
+            response, listed = self._call(f"listing open {LABEL} issues", url)
+            for issue in listed:
                 for mark in re.findall(r"<!-- version-watch: [^>]+ -->", issue.get("body") or ""):
                     found.setdefault(mark, issue["number"])
             match = re.search(r'<([^>]+)>;\s*rel="next"', response.header("Link") or "")
@@ -247,12 +261,13 @@ class GitHubIssues:
         payload = {"title": title, "body": body}
         if number is None:
             payload["labels"] = [LABEL]
-        response = self.fetch(f"{self.api}/issues" + (f"/{number}" if number else ""), method="PATCH" if number else "POST",
-                              headers={**self._headers(), "Content-Type": "application/json"},
-                              data=json.dumps(payload).encode())
-        if response.status not in (200, 201):
-            raise WatchError(f"{'updating #' + str(number) if number else 'opening an issue'}: HTTP {response.status}")
-        return response.json()["number"]
+        what = f"updating #{number}" if number else "opening an issue"
+        _, written = self._call(what, f"{self.api}/issues" + (f"/{number}" if number else ""), ok=(200, 201),
+                                method="PATCH" if number else "POST", headers={"Content-Type": "application/json"},
+                                data=json.dumps(payload).encode())
+        if not isinstance(written, dict) or "number" not in written:
+            raise WatchError(f"{what}: the answer names no issue number")
+        return written["number"]
 
 
 def tool_issue(entry, source, live, compared, run_url):
@@ -311,6 +326,7 @@ class Report:
     sources: list = field(default_factory=list)  # (id, url, status)
     errors: list = field(default_factory=list)   # (what, message)
     actions: list = field(default_factory=list)  # human-readable lines
+    issue_failures: int = 0                      # GitHub issue calls that failed
 
     def markdown(self, dry_run):
         out = ["# Version watch" + (" (dry run)" if dry_run else ""), "",
@@ -383,7 +399,9 @@ def run(fetch, *, entries, overrides, sources, issues=None, dry_run=True, token=
         try:
             existing = issues.open_pins()
         except WatchError as error:
-            report.errors.append(("issues", str(error)))
+            # Without the open issues a write could duplicate one; report the changes instead.
+            report.issue_failures += 1
+            report.actions += [f"- not written, {error}: {title}" for _, title, _ in pending]
             return report
     for mark, title, body in pending:
         number = existing.get(mark)
@@ -394,7 +412,8 @@ def run(fetch, *, entries, overrides, sources, issues=None, dry_run=True, token=
             written = issues.write(number, title, body)
             report.actions.append(f"- {'updated' if number else 'opened'} #{written}: {title}")
         except WatchError as error:
-            report.errors.append((title, str(error)))
+            report.issue_failures += 1
+            report.actions.append(f"- not written, {error}: {title}")
     return report
 
 
@@ -423,7 +442,7 @@ def main(argv=None, fetch=http_fetch, root=ROOT):
         with args.summary.open("a", encoding="utf-8") as handle:
             handle.write(text)
     checked = [t for t in report.tools if t[4] not in ("lookup failed", "no source")]
-    return 1 if (report.tools and not checked) else 0
+    return 1 if (report.tools and not checked) or report.issue_failures else 0
 
 
 if __name__ == "__main__":

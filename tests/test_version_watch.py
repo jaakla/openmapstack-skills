@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 from pathlib import Path
@@ -222,6 +223,76 @@ class RunTests(unittest.TestCase):
                         issues=vw.GitHubIssues(self.fetch, REPO, "token"), dry_run=True)
         self.assertEqual(report.actions, ["- would update #41: pins: behind 4.3.1 → 4.4.0"])
         self.assertEqual(self.fetch.writes(), [])
+
+
+    def listing(self, existing=()):
+        self.fetch.add(f"{ISSUES}?state=open&labels=pins&per_page=100",
+                       reply("", [{"number": n, "body": vw.marker("tool", tool)} for n, tool in existing]))
+
+    def test_a_transport_error_while_writing_one_issue_does_not_stop_the_next(self):
+        self.listing([(41, "behind")])
+        self.fetch.add(f"{ISSUES}/41", http.client.RemoteDisconnected("Remote end closed connection without response"), method="PATCH")
+        self.fetch.add(ISSUES, lambda url, data: reply(url, {"number": 77}, 201), method="POST")
+        report = vw.run(self.fetch, entries=self.entries, overrides=self.overrides, sources=self.sources,
+                        issues=vw.GitHubIssues(self.fetch, REPO, "token"), dry_run=False)
+        self.assertEqual([(m, u) for m, u, _ in self.fetch.writes()], [("PATCH", f"{ISSUES}/41"), ("POST", ISSUES)])
+        self.assertEqual(report.actions, [
+            "- not written, updating #41: Remote end closed connection without response: pins: behind 4.3.1 → 4.4.0",
+            "- opened #77: pins: data source cdse names `https://stac.dataspace.copernicus.eu/v1/` as its self"])
+        self.assertEqual(report.issue_failures, 1)
+
+    def test_a_timeout_while_opening_an_issue_is_reported(self):
+        self.listing()
+        calls = []
+
+        def post(url, data):
+            calls.append(data)
+            if len(calls) == 1:
+                raise TimeoutError("The read operation timed out")
+            return reply(url, {"number": 78}, 201)
+        self.fetch.add(ISSUES, post, method="POST")
+        report = vw.run(self.fetch, entries=self.entries, overrides=self.overrides, sources=self.sources,
+                        issues=vw.GitHubIssues(self.fetch, REPO, "token"), dry_run=False)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(report.actions[0], "- not written, opening an issue: The read operation timed out: pins: behind 4.3.1 → 4.4.0")
+        self.assertTrue(report.actions[1].startswith("- opened #78: pins: data source cdse"))
+        self.assertEqual(report.issue_failures, 1)
+
+    def test_a_transport_error_while_listing_issues_writes_nothing_and_names_every_change(self):
+        self.fetch.add(f"{ISSUES}?state=open&labels=pins&per_page=100", ConnectionResetError(104, "Connection reset by peer"))
+        report = vw.run(self.fetch, entries=self.entries, overrides=self.overrides, sources=self.sources,
+                        issues=vw.GitHubIssues(self.fetch, REPO, "token"), dry_run=False)
+        self.assertEqual(self.fetch.writes(), [])
+        self.assertEqual(report.issue_failures, 1)
+        self.assertEqual(len(report.actions), 2)
+        for action in report.actions:
+            self.assertTrue(action.startswith("- not written, listing open pins issues: [Errno 104] Connection reset by peer: pins: "), action)
+        # The lookups ran to the end and are all in the report.
+        self.assertEqual(len(report.tools), len(self.entries))
+        self.assertEqual(len(report.sources), len(self.sources))
+
+    def test_an_answer_without_json_is_a_failed_write(self):
+        self.listing()
+        self.fetch.add(ISSUES, reply(ISSUES, "<html>bad gateway</html>", 201), method="POST")
+        report = vw.run(self.fetch, entries=self.entries, overrides=self.overrides, sources=[],
+                        issues=vw.GitHubIssues(self.fetch, REPO, "token"), dry_run=False)
+        self.assertEqual(report.actions, ["- not written, opening an issue: the answer is not JSON: pins: behind 4.3.1 → 4.4.0"])
+
+    def test_main_writes_the_summary_and_then_fails_when_an_issue_was_not_written(self):
+        self.listing([(41, "behind")])
+        self.fetch.add(f"{ISSUES}/41", TimeoutError("The read operation timed out"), method="PATCH")
+        self.fetch.add(ISSUES, lambda url, data: reply(url, {"number": 77}, 201), method="POST")
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.dict(os.environ, {"GITHUB_TOKEN": "token", "GITHUB_REPOSITORY": REPO}, clear=True), \
+                mock.patch.object(vw.tool_registry, "load_entries", return_value=(self.entries, [])), \
+                mock.patch.object(vw, "load_watch", return_value=(self.overrides, self.sources, [])), \
+                mock.patch("sys.stdout"):
+            summary = Path(tmp) / "summary.md"
+            self.assertEqual(vw.main(["--summary", str(summary)], fetch=self.fetch), 1)
+            text = summary.read_text(encoding="utf-8")
+        self.assertIn("- not written, updating #41: The read operation timed out: pins: behind 4.3.1 → 4.4.0", text)
+        self.assertIn("- opened #77: pins: data source cdse", text)
+        self.assertIn("| current | `pypi:current` | 1.5.2 | 1.5.2 | current |", text)
 
 
 class MainTests(unittest.TestCase):
