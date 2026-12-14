@@ -234,17 +234,40 @@ ndvi_max = ndvi.max(dim="time")
 ndvi_max.rio.to_raster("ndvi_max.tif", driver="COG")
 ```
 
-### Time-series reductions
+### Cloud masking for Sentinel-2
+
+Use the SCL (Scene Classification Layer) band that comes with L2A products:
 
 ```python
-# Median over time (cloud-robust composite)
-median = ds.median(dim="time")
+ds = odc.stac.load(items, bands=["B04", "B08", "SCL"], chunks={"x": 1024})
+
+# SCL classes: 0=NoData, 1=Saturated, 3=CloudShadow, 8=CloudMedium, 9=CloudHigh, 10=ThinCirrus
+mask = ~ds.SCL.isin([0, 1, 3, 8, 9, 10])
+clean = ds.where(mask)
+```
+
+For higher quality, use `s2cloudless` masks where available.
+
+### Time-series reductions
+
+Mask first, then composite: a median of unmasked scenes keeps persistent cloud, shadow and NoData.
+
+```python
+bands = clean.drop_vars("SCL")      # masked scenes from above; class codes are not reflectance
+
+# Median over time of the masked scenes (cloud-robust composite)
+median = bands.median(dim="time")
 
 # Anomaly vs long-term mean
-anomaly = ds - ds.mean(dim="time")
+anomaly = bands - bands.mean(dim="time")
 
-# Linear trend per pixel (via polyfit)
-trend = ds.polyfit(dim="time", deg=1).polyfit_coefficients.sel(degree=1)
+# Linear trend per pixel. Dataset.polyfit names each output "<var>_polyfit_coefficients".
+# On a datetime coordinate xarray fits against nanoseconds since 1970, so the raw slope
+# is per nanosecond whatever the coordinate's resolution: rescale it.
+NS_PER_YEAR = 365.25 * 86400 * 1e9
+ndvi = ((bands.B08 - bands.B04) / (bands.B08 + bands.B04)).to_dataset(name="ndvi")
+fit = ndvi.polyfit(dim="time", deg=1)
+ndvi_trend_per_year = fit.ndvi_polyfit_coefficients.sel(degree=1) * NS_PER_YEAR
 ```
 
 ### Zonal statistics — use `exactextract`
@@ -274,20 +297,6 @@ SELECT z.id, (ST_SummaryStats(ST_Clip(r.rast, z.geom))).*
 FROM zones z, rasters r
 WHERE ST_Intersects(r.rast, z.geom);
 ```
-
-### Cloud masking for Sentinel-2
-
-Use the SCL (Scene Classification Layer) band that comes with L2A products:
-
-```python
-ds = odc.stac.load(items, bands=["B04", "B08", "SCL"], chunks={"x": 1024})
-
-# SCL classes: 0=NoData, 1=Saturated, 3=CloudShadow, 8=CloudMedium, 9=CloudHigh, 10=ThinCirrus
-mask = ~ds.SCL.isin([0, 1, 3, 8, 9, 10])
-clean = ds.where(mask)
-```
-
-For higher quality, use `s2cloudless` masks where available.
 
 ### Raster correctness checklist
 
@@ -331,7 +340,11 @@ For global elevation point queries, elevation profiles in apps, or 3D terrain re
 
 ### Quick terrain derivatives via GDAL
 
+`gdaldem` assumes horizontal and vertical units match. Reproject a DEM in a geographic CRS (degrees) to a projected metric CRS before deriving slope or hillshade. Without that, GDAL before 3.11, or a DEM whose CRS is missing, treats degrees as metres and returns near-vertical slopes. A fixed `-s 111120` is right only near the equator; at 58°N it halves east–west gradients. GDAL 3.11+ derives the ratio from a geographic CRS, but its manual warns that results at high latitudes may still be wrong.
+
 ```bash
+# A metric CRS for the area, here Estonia; nodata keeps the warped corners from becoming cliffs
+gdalwarp -t_srs EPSG:3301 -r bilinear -dstnodata -9999 dtm_wgs84.tif dtm.tif
 gdaldem slope dtm.tif slope.tif -compute_edges
 gdaldem aspect dtm.tif aspect.tif
 gdaldem hillshade dtm.tif hillshade.tif -z 1.0 -az 315 -alt 45
@@ -354,7 +367,7 @@ wbt.watershed("d8.tif", "outlets.shp", "watersheds.tif")
 
 ### GRASS for serious hydrology
 
-`r.watershed`, `r.terraflow`, `r.stream.extract` — all more rigorous than GDAL's basics. Run via `grass --tmp-location` for one-shot scripts, or via the `grass-session` Python package.
+`r.watershed`, `r.terraflow`, `r.stream.extract` — all more rigorous than GDAL's basics. Run one-shot scripts with `grass --tmp-project dtm.tif --exec script.py`, which creates a temporary project in the DEM's CRS, or via the `grass-session` Python package. `--tmp-project` needs GRASS 8.4+; on 8.3 and older use `--tmp-location`, which 8.4+ still accepts with a deprecation warning.
 
 ## Network analysis
 

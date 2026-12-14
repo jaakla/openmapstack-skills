@@ -1,0 +1,41 @@
+id: gdal-raster
+name: GDAL raster utilities
+kind: cli
+homepage: https://gdal.org/en/stable/programs/index.html
+license: MIT
+purpose: The reference command-line tools for raster conversion, warping, mosaics, COG writing and terrain derivatives, as legacy utilities and as gdal raster commands.
+verdict: recommended
+use_when: A one-shot conversion, reprojection, mosaic, COG write or terrain derivative, or a reference result to check a Python raster stack against.
+avoid_when: Multi-step labelled analysis over many scenes, where xarray with odc-stac keeps the time dimension and laziness.
+aliases: [gdalwarp, gdal_translate, gdaldem, gdalbuildvrt, gdal raster]
+guidance:
+  - skills/open-map-stack/SKILL.md
+  - skills/open-map-stack/references/analytics.md
+  - skills/open-map-stack/references/data-sources.md
+  - skills/open-map-stack/references/formats-and-crs.md
+  - skills/open-map-stack/references/processing.md
+  - skills/open-map-stack/references/services-and-scale.md
+upstream:
+  checked: "2026-12-12"
+  latest_version: "3.13.4"
+  latest_release: "2026-12-07"
+  last_commit: "2026-12-12"
+review:
+  date: "2026-12-12"
+  version: "3.13.4"
+  tested: >-
+    GDAL 3.13.4 container on synthetic rasters: gdalwarp and gdal raster
+    reproject give identical pixels, geotransform and nodata; gdal_translate
+    -of COG and gdal raster convert --of COG both pass the COG validator;
+    gdalbuildvrt and gdal raster mosaic rebuild a split source exactly. Slope of
+    a 0.5729 degree plane in EPSG:4326 at 58.4 N: 0.5729 with the automatic
+    ratio and after reprojection, 0.30 with -s 111120, 89.9 without a CRS.
+  evidence:
+    - registry/reviews/gdal-raster.md
+    - tests/test_gdal_raster_cli.py
+  traps:
+    - Since 3.13 LAYOUT=COG is a structural heuristic; a GeoTIFF with overviews appended by gdaladdo reports it but fails validate_cloud_optimized_geotiff.py.
+    - An unsupported creation option, such as TILED on the COG driver, only warns and exits 0.
+    - The gdal raster commands refuse an existing output without --overwrite, while gdal_translate overwrites silently.
+    - Slope on a geographic DEM is right only with a CRS on GDAL 3.11 or later; a fixed -s 111120 is wrong away from the equator. Reproject to a metric CRS.
+  next_review: "2027-06-12"

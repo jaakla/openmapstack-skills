@@ -1,0 +1,38 @@
+id: titiler
+name: TiTiler
+kind: service
+homepage: https://developmentseed.org/titiler/
+license: MIT
+purpose: FastAPI dynamic tile server that renders map tiles, previews and point values from COGs and STAC items on request, including band math.
+verdict: recommended
+use_when: Raster tiles must be served straight from COGs or STAC items with on-request band math, rescaling or colormaps, without pre-tiling.
+avoid_when: The tile set is fixed and can be pre-rendered to PMTiles or static tiles, or no server process may run.
+aliases: [titiler]
+guidance:
+  - skills/open-map-stack/SKILL.md
+  - skills/open-map-stack/references/processing.md
+  - skills/open-map-stack/references/web-delivery.md
+upstream:
+  checked: "2026-12-12"
+  latest_version: "2.5.1"
+  latest_release: "2026-12-04"
+  last_commit: "2026-12-07"
+review:
+  date: "2026-12-12"
+  version: "2.5.1"
+  tested: >-
+    The ghcr.io/developmentseed/titiler:2.5.1 image run with the docker flags
+    and tile URLs of the shipped web-delivery.md snippet, against local
+    COGs: the image reports version 2.5.1, the WebMercatorQuad tile URL
+    returns a PNG and the URL without a tile matrix set returns 404, the
+    URL-encoded NDVI expression returns a PNG and a point value of 0.5, and
+    a literal plus sign returns 400. The v0.6.0 snippet fails the same test.
+  evidence:
+    - registry/reviews/titiler.md
+    - tests/test_titiler_review.py
+  traps:
+    - The image listens on $PORT, default 80; publishing 8000:8000 without PORT=8000 gives connection resets.
+    - Tile URLs need the tile matrix set, /cog/tiles/{tileMatrixSetId}/{z}/{x}/{y}; the path without it returns 404.
+    - A literal + in the expression query parameter decodes as a space and returns 400; URL-encode the expression.
+    - A plain PNG tile of a COG with more bands than PNG holds returns 400; select bands with bidx or use an expression.
+  next_review: "2027-06-12"

@@ -314,13 +314,14 @@ Martin auto-generates MVT from any geometry column. For complex tiles, write a S
 ### TiTiler for COG / STAC
 
 ```bash
-docker run -d -p 8000:8000 ghcr.io/developmentseed/titiler:latest
+# Pin the release you tested, never `latest`; the image listens on $PORT (default 80)
+docker run -d -p 8000:8000 -e PORT=8000 ghcr.io/developmentseed/titiler:2.5.1
 
-# Serve a COG
-http://localhost:8000/cog/tiles/{z}/{x}/{y}.png?url=https://example.com/data.tif
+# Serve a COG: /cog/tiles/{tileMatrixSetId}/{z}/{x}/{y}[.{format}]
+http://localhost:8000/cog/tiles/WebMercatorQuad/{z}/{x}/{y}.png?url=https://example.com/data.tif
 
-# With band math
-http://localhost:8000/cog/tiles/{z}/{x}/{y}.png?url=...&expression=(b8-b4)/(b8+b4)
+# With band math: URL-encode the expression, a literal "+" in a query string is a space
+http://localhost:8000/cog/tiles/WebMercatorQuad/{z}/{x}/{y}.png?url=...&expression=%28b8-b4%29%2F%28b8%2Bb4%29&rescale=-1,1
 ```
 
 TiTiler supports STAC items directly — useful for serving satellite imagery without pre-tiling.
