@@ -68,3 +68,21 @@ release, whose upstream has been quiet for over a year, or which are archived;
 these notes reflect the recorded `upstream` block, not a live query, so refresh
 the block when re-reviewing. A re-review that changes nothing still updates
 `date`, `version`, `next_review` and `upstream`.
+
+## Version watch
+
+Every Monday the `version-watch` workflow runs `scripts/version_watch.py`. It
+looks up the live latest release of every tool: a `python-package` on PyPI
+under its id, anything else in the GitHub repository of its homepage, unless
+`watch.yaml` names another source. It also checks that the catalogue and
+service roots listed in `watch.yaml` still answer, do not move, and do not
+announce deprecation. For each change it opens one `pins` issue, or updates
+the open one for that tool or source. A failed lookup is listed in the run
+summary and opens nothing. An issue that cannot be written is named in the
+summary, the others are still written, and the run fails. Run it by hand with
+`--dry-run` to see what it would open.
+
+The watch never edits an entry. **Pre-test rule:** a new version is recorded
+in `review` and `upstream` only in the pull request that closes the `pins`
+issue, after the entry's `evidence` has been run against that version and
+passed.

@@ -1,0 +1,43 @@
+{
+ "recorded": "2026-12-12",
+ "url": "https://pypi.org/pypi/osmium/json",
+ "final_url": "https://pypi.org/pypi/osmium/json",
+ "status": 200,
+ "headers": {
+  "content-type": "application/json"
+ },
+ "body": {
+  "info": {
+   "name": "osmium",
+   "version": "4.4.0",
+   "project_urls": {
+    "Documentation": "https://docs.osmcode.org/pyosmium/latest/",
+    "Homepage": "https://osmcode.org/pyosmium",
+    "Issues": "https://github.com/osmcode/pyosmium/issues",
+    "Repository": "https://github.com/osmcode/pyosmium"
+   }
+  },
+  "releases": {
+   "4.3.0": [
+    {
+     "upload_time_iso_8601": "2026-01-31T20:23:20.009280Z"
+    }
+   ],
+   "4.3.1": [
+    {
+     "upload_time_iso_8601": "2026-04-02T09:14:20.877337Z"
+    }
+   ],
+   "4.3.2": [
+    {
+     "upload_time_iso_8601": "2026-10-18T19:21:46.497430Z"
+    }
+   ],
+   "4.4.0": [
+    {
+     "upload_time_iso_8601": "2026-12-10T13:47:53.634461Z"
+    }
+   ]
+  }
+ }
+}

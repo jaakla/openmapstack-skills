@@ -1,0 +1,29 @@
+{
+ "recorded": "2026-12-12",
+ "url": "https://catalogue.dataspace.copernicus.eu/stac",
+ "final_url": "https://catalogue.dataspace.copernicus.eu/stac",
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json"
+ },
+ "body": {
+  "type": "Catalog",
+  "id": "cdse-stac",
+  "title": "Copernicus Data Space Ecosystem (CDSE) asset-level STAC catalogue",
+  "stac_version": "1.0.0",
+  "links": [
+   {
+    "rel": "self",
+    "type": "application/json",
+    "title": "This document",
+    "href": "https://stac.dataspace.copernicus.eu/v1/"
+   },
+   {
+    "rel": "root",
+    "type": "application/json",
+    "title": "Root",
+    "href": "https://stac.dataspace.copernicus.eu/v1/"
+   }
+  ]
+ }
+}

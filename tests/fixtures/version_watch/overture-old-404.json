@@ -1,0 +1,10 @@
+{
+ "recorded": "2026-12-12",
+ "url": "https://labs.overturemaps.org/stac/catalog.json",
+ "final_url": "https://labs.overturemaps.org/stac/catalog.json",
+ "status": 404,
+ "headers": {
+  "Content-Type": "text/html; charset=utf-8"
+ },
+ "body": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <title>Overture STAC has moved</title>\n  <meta http-equiv=\"refresh\" content=\"0; url=https://stac.overturemaps.org/catalog.json\">\n  <link rel=\"canonical\" href=\"https://stac.overturemaps.org/catalog.json\">\n</head>\n<body>\n  <p>\n    This STAC catalog has moved. Redirecting to\n    <a href=\"https://stac.overturemaps.org/catalog.json\">https://stac.overturemaps.org/catalog.json</a>.\n  </p>\n</body>\n</html>\n"
+}

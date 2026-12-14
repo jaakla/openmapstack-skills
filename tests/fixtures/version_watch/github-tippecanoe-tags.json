@@ -1,0 +1,581 @@
+{
+ "recorded": "2026-12-12",
+ "url": "https://api.github.com/repos/felt/tippecanoe/git/matching-refs/tags",
+ "final_url": "https://api.github.com/repos/felt/tippecanoe/git/matching-refs/tags",
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json; charset=utf-8"
+ },
+ "body": [
+  {
+   "ref": "refs/tags/2.11.0"
+  },
+  {
+   "ref": "refs/tags/2.12.0"
+  },
+  {
+   "ref": "refs/tags/2.13.0"
+  },
+  {
+   "ref": "refs/tags/2.13.1"
+  },
+  {
+   "ref": "refs/tags/2.14.0"
+  },
+  {
+   "ref": "refs/tags/2.15.0"
+  },
+  {
+   "ref": "refs/tags/2.16.0"
+  },
+  {
+   "ref": "refs/tags/2.17.0"
+  },
+  {
+   "ref": "refs/tags/2.18.0"
+  },
+  {
+   "ref": "refs/tags/2.19.0"
+  },
+  {
+   "ref": "refs/tags/2.20.0"
+  },
+  {
+   "ref": "refs/tags/2.21.0"
+  },
+  {
+   "ref": "refs/tags/2.22.0"
+  },
+  {
+   "ref": "refs/tags/2.23.0"
+  },
+  {
+   "ref": "refs/tags/2.24.0"
+  },
+  {
+   "ref": "refs/tags/2.26.0"
+  },
+  {
+   "ref": "refs/tags/2.26.1"
+  },
+  {
+   "ref": "refs/tags/2.28.0"
+  },
+  {
+   "ref": "refs/tags/2.28.1"
+  },
+  {
+   "ref": "refs/tags/2.29.0"
+  },
+  {
+   "ref": "refs/tags/2.30.0"
+  },
+  {
+   "ref": "refs/tags/2.30.1"
+  },
+  {
+   "ref": "refs/tags/2.31.0"
+  },
+  {
+   "ref": "refs/tags/2.32.0"
+  },
+  {
+   "ref": "refs/tags/2.32.1"
+  },
+  {
+   "ref": "refs/tags/2.33.0"
+  },
+  {
+   "ref": "refs/tags/2.34.0"
+  },
+  {
+   "ref": "refs/tags/2.34.1"
+  },
+  {
+   "ref": "refs/tags/2.35.0"
+  },
+  {
+   "ref": "refs/tags/2.36.0"
+  },
+  {
+   "ref": "refs/tags/2.37.0"
+  },
+  {
+   "ref": "refs/tags/2.37.1"
+  },
+  {
+   "ref": "refs/tags/2.38.0"
+  },
+  {
+   "ref": "refs/tags/2.39.0"
+  },
+  {
+   "ref": "refs/tags/2.4.1"
+  },
+  {
+   "ref": "refs/tags/2.40.0"
+  },
+  {
+   "ref": "refs/tags/2.41.0"
+  },
+  {
+   "ref": "refs/tags/2.41.1"
+  },
+  {
+   "ref": "refs/tags/2.41.2"
+  },
+  {
+   "ref": "refs/tags/2.41.3"
+  },
+  {
+   "ref": "refs/tags/2.42.0"
+  },
+  {
+   "ref": "refs/tags/2.43.0"
+  },
+  {
+   "ref": "refs/tags/2.44.0"
+  },
+  {
+   "ref": "refs/tags/2.45.0"
+  },
+  {
+   "ref": "refs/tags/2.46.0"
+  },
+  {
+   "ref": "refs/tags/2.47.0"
+  },
+  {
+   "ref": "refs/tags/2.48.0"
+  },
+  {
+   "ref": "refs/tags/2.49.0"
+  },
+  {
+   "ref": "refs/tags/2.5.0"
+  },
+  {
+   "ref": "refs/tags/2.50.0"
+  },
+  {
+   "ref": "refs/tags/2.51.0"
+  },
+  {
+   "ref": "refs/tags/2.52.0"
+  },
+  {
+   "ref": "refs/tags/2.53.0"
+  },
+  {
+   "ref": "refs/tags/2.55.0"
+  },
+  {
+   "ref": "refs/tags/2.56.0"
+  },
+  {
+   "ref": "refs/tags/2.57.0"
+  },
+  {
+   "ref": "refs/tags/2.58.0"
+  },
+  {
+   "ref": "refs/tags/2.59.0"
+  },
+  {
+   "ref": "refs/tags/2.6.0"
+  },
+  {
+   "ref": "refs/tags/2.6.2"
+  },
+  {
+   "ref": "refs/tags/2.6.3"
+  },
+  {
+   "ref": "refs/tags/2.60.0"
+  },
+  {
+   "ref": "refs/tags/2.62.0"
+  },
+  {
+   "ref": "refs/tags/2.62.1"
+  },
+  {
+   "ref": "refs/tags/2.62.2"
+  },
+  {
+   "ref": "refs/tags/2.62.3"
+  },
+  {
+   "ref": "refs/tags/2.62.4"
+  },
+  {
+   "ref": "refs/tags/2.62.5"
+  },
+  {
+   "ref": "refs/tags/2.63.0"
+  },
+  {
+   "ref": "refs/tags/2.64.0"
+  },
+  {
+   "ref": "refs/tags/2.65.0"
+  },
+  {
+   "ref": "refs/tags/2.66.0"
+  },
+  {
+   "ref": "refs/tags/2.67.0"
+  },
+  {
+   "ref": "refs/tags/2.68.0"
+  },
+  {
+   "ref": "refs/tags/2.69.0"
+  },
+  {
+   "ref": "refs/tags/2.70.0"
+  },
+  {
+   "ref": "refs/tags/2.70.1"
+  },
+  {
+   "ref": "refs/tags/2.71.0"
+  },
+  {
+   "ref": "refs/tags/2.72.0"
+  },
+  {
+   "ref": "refs/tags/2.73.0"
+  },
+  {
+   "ref": "refs/tags/2.74.0"
+  },
+  {
+   "ref": "refs/tags/2.75.0"
+  },
+  {
+   "ref": "refs/tags/2.75.1"
+  },
+  {
+   "ref": "refs/tags/2.77.0"
+  },
+  {
+   "ref": "refs/tags/2.78.0"
+  },
+  {
+   "ref": "refs/tags/2.79.0"
+  },
+  {
+   "ref": "refs/tags/2.8.1"
+  },
+  {
+   "ref": "refs/tags/2.9.0"
+  },
+  {
+   "ref": "refs/tags/2.9.1"
+  },
+  {
+   "ref": "refs/tags/test-0123e9bd"
+  },
+  {
+   "ref": "refs/tags/test-01f14a42"
+  },
+  {
+   "ref": "refs/tags/test-02efa9f1"
+  },
+  {
+   "ref": "refs/tags/test-03647fb"
+  },
+  {
+   "ref": "refs/tags/test-049b082"
+  },
+  {
+   "ref": "refs/tags/test-08addd39"
+  },
+  {
+   "ref": "refs/tags/test-0aea9dc"
+  },
+  {
+   "ref": "refs/tags/test-114e7f2a"
+  },
+  {
+   "ref": "refs/tags/test-115cf1d"
+  },
+  {
+   "ref": "refs/tags/test-12f828e"
+  },
+  {
+   "ref": "refs/tags/test-143f5c8"
+  },
+  {
+   "ref": "refs/tags/test-157e935f"
+  },
+  {
+   "ref": "refs/tags/test-172f7382"
+  },
+  {
+   "ref": "refs/tags/test-17c52d0b"
+  },
+  {
+   "ref": "refs/tags/test-1e9be2f7"
+  },
+  {
+   "ref": "refs/tags/test-1eb49860"
+  },
+  {
+   "ref": "refs/tags/test-1f9be23a"
+  },
+  {
+   "ref": "refs/tags/test-21bf4472"
+  },
+  {
+   "ref": "refs/tags/test-285d1931"
+  },
+  {
+   "ref": "refs/tags/test-29934401"
+  },
+  {
+   "ref": "refs/tags/test-2a699f5c"
+  },
+  {
+   "ref": "refs/tags/test-2ad90812"
+  },
+  {
+   "ref": "refs/tags/test-2b545582"
+  },
+  {
+   "ref": "refs/tags/test-2b5e5181"
+  },
+  {
+   "ref": "refs/tags/test-3456fa75"
+  },
+  {
+   "ref": "refs/tags/test-355cc31d"
+  },
+  {
+   "ref": "refs/tags/test-399c7f0780"
+  },
+  {
+   "ref": "refs/tags/test-3e8c8e2a"
+  },
+  {
+   "ref": "refs/tags/test-42509055"
+  },
+  {
+   "ref": "refs/tags/test-42c4426e"
+  },
+  {
+   "ref": "refs/tags/test-459aef11"
+  },
+  {
+   "ref": "refs/tags/test-466da595"
+  },
+  {
+   "ref": "refs/tags/test-467a7c59"
+  },
+  {
+   "ref": "refs/tags/test-4bdb8edd"
+  },
+  {
+   "ref": "refs/tags/test-4eb41a1e"
+  },
+  {
+   "ref": "refs/tags/test-4f8c7b8268b0f"
+  },
+  {
+   "ref": "refs/tags/test-51848dd"
+  },
+  {
+   "ref": "refs/tags/test-527a764b"
+  },
+  {
+   "ref": "refs/tags/test-591dd5d1"
+  },
+  {
+   "ref": "refs/tags/test-5a7b8e73"
+  },
+  {
+   "ref": "refs/tags/test-5c8f154"
+  },
+  {
+   "ref": "refs/tags/test-5e98b63c"
+  },
+  {
+   "ref": "refs/tags/test-62d6556"
+  },
+  {
+   "ref": "refs/tags/test-65fc99c9"
+  },
+  {
+   "ref": "refs/tags/test-66c8005cb54e"
+  },
+  {
+   "ref": "refs/tags/test-6f8273a4"
+  },
+  {
+   "ref": "refs/tags/test-71cf446a"
+  },
+  {
+   "ref": "refs/tags/test-7469a29"
+  },
+  {
+   "ref": "refs/tags/test-75511a74"
+  },
+  {
+   "ref": "refs/tags/test-7670174"
+  },
+  {
+   "ref": "refs/tags/test-7cef6473"
+  },
+  {
+   "ref": "refs/tags/test-8108bef8"
+  },
+  {
+   "ref": "refs/tags/test-8193c71"
+  },
+  {
+   "ref": "refs/tags/test-82329933"
+  },
+  {
+   "ref": "refs/tags/test-8265594b"
+  },
+  {
+   "ref": "refs/tags/test-82e8d96"
+  },
+  {
+   "ref": "refs/tags/test-8425e0e"
+  },
+  {
+   "ref": "refs/tags/test-893489ac"
+  },
+  {
+   "ref": "refs/tags/test-89514fd8"
+  },
+  {
+   "ref": "refs/tags/test-8b46199b"
+  },
+  {
+   "ref": "refs/tags/test-8bd955ae"
+  },
+  {
+   "ref": "refs/tags/test-9037920"
+  },
+  {
+   "ref": "refs/tags/test-96f33d25"
+  },
+  {
+   "ref": "refs/tags/test-9827fa0"
+  },
+  {
+   "ref": "refs/tags/test-99f7ce11"
+  },
+  {
+   "ref": "refs/tags/test-a26e4130"
+  },
+  {
+   "ref": "refs/tags/test-a2adb6063"
+  },
+  {
+   "ref": "refs/tags/test-a4b8668"
+  },
+  {
+   "ref": "refs/tags/test-a4f5433c"
+  },
+  {
+   "ref": "refs/tags/test-ae22015b"
+  },
+  {
+   "ref": "refs/tags/test-b07e04a"
+  },
+  {
+   "ref": "refs/tags/test-b1466547"
+  },
+  {
+   "ref": "refs/tags/test-b1e7e7c3"
+  },
+  {
+   "ref": "refs/tags/test-b6ba448a"
+  },
+  {
+   "ref": "refs/tags/test-b87d8e45"
+  },
+  {
+   "ref": "refs/tags/test-b9b55db5"
+  },
+  {
+   "ref": "refs/tags/test-bb2513c"
+  },
+  {
+   "ref": "refs/tags/test-bc59c6ba"
+  },
+  {
+   "ref": "refs/tags/test-c1ca367"
+  },
+  {
+   "ref": "refs/tags/test-c3fa99bc"
+  },
+  {
+   "ref": "refs/tags/test-c7649e39"
+  },
+  {
+   "ref": "refs/tags/test-cd466e63"
+  },
+  {
+   "ref": "refs/tags/test-cfd87726"
+  },
+  {
+   "ref": "refs/tags/test-d207d26"
+  },
+  {
+   "ref": "refs/tags/test-db3ca59"
+  },
+  {
+   "ref": "refs/tags/test-db55813"
+  },
+  {
+   "ref": "refs/tags/test-dbe4965c"
+  },
+  {
+   "ref": "refs/tags/test-dd50cf8"
+  },
+  {
+   "ref": "refs/tags/test-dda13b3c"
+  },
+  {
+   "ref": "refs/tags/test-e33a52bf"
+  },
+  {
+   "ref": "refs/tags/test-e452b584"
+  },
+  {
+   "ref": "refs/tags/test-e4b16fc6"
+  },
+  {
+   "ref": "refs/tags/test-e60ca595"
+  },
+  {
+   "ref": "refs/tags/test-e6c79e5b"
+  },
+  {
+   "ref": "refs/tags/test-ea83a9d"
+  },
+  {
+   "ref": "refs/tags/test-eb72311"
+  },
+  {
+   "ref": "refs/tags/test-ecf01f22"
+  },
+  {
+   "ref": "refs/tags/test-ef70af09"
+  },
+  {
+   "ref": "refs/tags/test-f7fb068"
+  },
+  {
+   "ref": "refs/tags/test-fc40c66"
+  },
+  {
+   "ref": "refs/tags/test-fee56eaa"
+  }
+ ]
+}

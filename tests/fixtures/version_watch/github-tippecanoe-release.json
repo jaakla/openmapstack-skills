@@ -1,0 +1,16 @@
+{
+ "recorded": "2026-12-12",
+ "url": "https://api.github.com/repos/felt/tippecanoe/releases/latest",
+ "final_url": "https://api.github.com/repos/felt/tippecanoe/releases/latest",
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json; charset=utf-8"
+ },
+ "body": {
+  "tag_name": "2.79.0",
+  "published_at": "2025-07-24T20:22:00Z",
+  "html_url": "https://github.com/felt/tippecanoe/releases/tag/2.79.0",
+  "prerelease": false,
+  "draft": false
+ }
+}
