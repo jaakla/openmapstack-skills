@@ -74,7 +74,8 @@ the block when re-reviewing. A re-review that changes nothing still updates
 Every Monday the `version-watch` workflow runs `scripts/version_watch.py`. It
 looks up the live latest release of every tool: a `python-package` on PyPI
 under its id, anything else in the GitHub repository of its homepage, unless
-`watch.yaml` names another source. It also checks that the catalogue and
+`watch.yaml` names another source. An entry whose homepage is not on GitHub
+needs a line there; a test fails until it has one. It also checks that the catalogue and
 service roots listed in `watch.yaml` still answer, do not move, and do not
 announce deprecation. For each change it opens one `pins` issue, or updates
 the open one for that tool or source. A failed lookup is listed in the run
