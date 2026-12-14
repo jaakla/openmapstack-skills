@@ -1,0 +1,38 @@
+id: planetary-computer
+name: planetary-computer
+kind: python-package
+homepage: https://github.com/microsoft/planetary-computer-sdk-for-python
+license: MIT
+purpose: Signs Microsoft Planetary Computer asset URLs with short-lived SAS tokens so they can be read.
+verdict: situational
+use_when: Reading assets from the Planetary Computer STAC API, which refuses unsigned reads.
+avoid_when: Any other catalogue, or a run long enough to outlive a token without signing again close to each read.
+overlaps: [pystac-client]
+aliases: [planetary-computer, planetary_computer]
+modules: [planetary_computer]
+guidance:
+  - skills/open-map-stack/references/data-sources.md
+  - skills/open-map-stack/references/processing.md
+upstream:
+  checked: "2026-12-12"
+  latest_version: "1.0.0"
+  latest_release: "2023-07-05"
+  last_commit: "2026-11-02"
+review:
+  date: "2026-12-12"
+  version: "1.0.0"
+  tested: >-
+    Live: an unsigned read got 409 PublicAccessNotPermitted, a fresh token
+    lasted 45 minutes, a signed window read worked, and an expired or tampered
+    token got 403 AuthenticationFailed. Against loopback token and blob
+    endpoints: token caching and renewal, re-signing a signed href, unsigned and
+    expired reads through GDAL, and a lazy read that outlives its token.
+  evidence:
+    - registry/reviews/raster-stack.md
+    - tests/test_raster_stack_review.py
+    - evals/raster_stack_live_probe.py
+  traps:
+    - Tokens last about 45 minutes; sign() returns an already signed href unchanged even after it expired, so sign the unsigned href again.
+    - A lazy graph that outlives its token fails mid-run with a TIFF read error, not an HTTP 403.
+    - No release since July 2023; it uses a Pydantic config style that Pydantic 3 removes.
+  next_review: "2027-06-12"

@@ -1,0 +1,39 @@
+id: pystac-client
+name: pystac-client
+kind: python-package
+homepage: https://pystac-client.readthedocs.io/
+license: Apache-2.0
+purpose: Python client for STAC APIs that searches, pages through and returns items as pystac objects.
+verdict: recommended
+use_when: Searching a STAC API by collection, area, time, properties or pinned item ids in Python.
+avoid_when: A static STAC catalog without a search endpoint, which pystac reads directly.
+aliases: [pystac-client, pystac_client]
+modules: [pystac_client]
+guidance:
+  - skills/open-map-stack/references/data-sources.md
+  - skills/open-map-stack/references/processing.md
+upstream:
+  checked: "2026-12-12"
+  latest_version: "0.9.1"
+  latest_release: "2026-10-20"
+  last_commit: "2026-12-07"
+review:
+  date: "2026-12-12"
+  version: "0.9.1"
+  tested: >-
+    Against a loopback STAC API: paging to completeness with and without
+    numberMatched, query versus CQL2 filter, a filter sent to a server that
+    does not conform, ids with and without collections, and 429 retries. Live
+    on Earth Search, Planetary Computer and CDSE for one area and season: query
+    returned 10 of 73, 10 of 69 and 10 of 73 items; filter matched query on the
+    two that support it.
+  evidence:
+    - registry/reviews/raster-stack.md
+    - tests/test_raster_stack_review.py
+    - evals/raster_stack_live_probe.py
+  traps:
+    - A CQL2 filter sent to a server without the filter conformance class only warns; Earth Search ignored it and returned every item.
+    - Some APIs return no numberMatched, so matched() is None and completeness cannot be checked against a count.
+    - Planetary Computer and CDSE refuse an ids search without collections.
+    - The default retries do not cover HTTP 429, and a status retry still skips POST searches unless allowed_methods=None.
+  next_review: "2027-06-12"

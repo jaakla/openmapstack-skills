@@ -1,0 +1,37 @@
+id: exactextract
+name: exactextract
+kind: python-package
+homepage: https://isciences.github.io/exactextract/
+license: Apache-2.0
+purpose: Zonal statistics weighted by the exact fraction of each cell a polygon covers, from Python, R or a command line.
+verdict: recommended
+use_when: Statistics of a raster within polygons, especially small zones where partial cells matter.
+avoid_when: Zones and raster already live in PostGIS and the statistics are simple, or point sampling, which rasterio does directly.
+aliases: [exactextract, exact_extract]
+modules: [exactextract]
+guidance:
+  - skills/open-map-stack/references/analytics.md
+upstream:
+  checked: "2026-12-12"
+  latest_version: "0.3.0"
+  latest_release: "2025-12-01"
+  last_commit: "2026-10-21"
+review:
+  date: "2026-12-12"
+  version: "0.3.0"
+  tested: >-
+    A 3x3 raster with a hand-computed fixture: mean 3.0 and count 2.7 from
+    coverage fractions 0.5, 1.0, 0.4 and 0.8; nodata excluded (3.588, 1.7);
+    categorical frac per class; output types and join alignment; zones in
+    another CRS. The 0.3.0 command line in the official image gave the same
+    values and was checked for output formats and the id column.
+  evidence:
+    - registry/reviews/raster-stack.md
+    - tests/test_raster_stack_review.py
+  traps:
+    - The PyPI wheel has no command line; the command line comes from the isciences/exactextract image or conda-forge.
+    - The command line has no GeoPackage writer and drops the zone id unless -f names it.
+    - Pandas output is indexed 0..n-1, so zones.join(result) misaligns silently on any other index; use include_cols.
+    - frac values follow the order of unique, not sorted class codes.
+    - Zones in another CRS only warn and give wrong statistics; reproject them to the raster CRS.
+  next_review: "2027-06-12"

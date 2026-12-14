@@ -1,0 +1,42 @@
+id: rioxarray
+name: rioxarray with xarray
+kind: python-package
+homepage: https://corteva.github.io/rioxarray/
+license: Apache-2.0
+purpose: Labelled, dask-backed raster arrays (xarray) with CRS, transform, nodata and rasterio I/O attached (rioxarray).
+verdict: recommended
+use_when: Band math, reductions and time series over georeferenced rasters, with lazy dask chunks and CRS-aware writing.
+avoid_when: Warping larger than memory, because rio.reproject is eager; use odc-geo there. Also a single conversion that a GDAL command does directly.
+overlaps: [rasterio, odc-stac]
+aliases: [rioxarray, xarray]
+modules: [rioxarray, xarray]
+guidance:
+  - skills/open-map-stack/SKILL.md
+  - skills/open-map-stack/references/analytics.md
+  - skills/open-map-stack/references/data-sources.md
+  - skills/open-map-stack/references/formats-and-crs.md
+  - skills/open-map-stack/references/processing.md
+upstream:
+  checked: "2026-12-12"
+  latest_version: "0.25.2"
+  latest_release: "2026-12-01"
+  last_commit: "2026-12-08"
+review:
+  date: "2026-12-12"
+  version: "0.25.2"
+  tested: >-
+    rioxarray 0.25.2 with xarray 2026.12.0 and dask on Python 3.13: CRS and
+    transform survive band math on a chunked two-band raster; nodata after
+    band math was checked with and without masked=True; rio.reproject was
+    checked for laziness; an NDVI COG written after declaring NaN nodata
+    reopens with CRS, nodata, a masked corner and exact values.
+  evidence:
+    - registry/reviews/raster-stack.md
+    - tests/test_raster_stack_review.py
+    - evals/requirements-raster-stack.txt
+  traps:
+    - Band math keeps a stale nodata (0 still marks nodata in a float NDVI where 0 is valid) or, with masked=True, drops it; declare nodata again before writing.
+    - rio.reproject computes the dask graph and returns NumPy, whatever the chunks.
+    - The .rio accessor exists only after import rioxarray; importing odc.geo does not register it.
+    - rioxarray 0.25 requires Python 3.13.
+  next_review: "2027-06-12"
