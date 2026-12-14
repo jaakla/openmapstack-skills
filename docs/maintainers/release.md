@@ -51,6 +51,7 @@ of `AGENTS.md`. `X.Y.Z` is the new version, `P` the previous one and `vP` its ta
    Then:
    - Commands:
      - Before the bump, `git grep -nE '\bv?P\b' -- . ':!*package-lock.json' ':!docs/release-*' ':!docs/acceptance-*' ':!docs/maintainers/'` lists only the places above. Write `P` with its dots escaped (`\.`). The excluded paths keep past versions on purpose: lock files, release notes, acceptance records, and the maintainer notes and decision records. This page names no version, only placeholders. After the bump the same command prints nothing.
+     - A match outside the list is a missed bump site, or history. Write history elsewhere with the issue or commit ("the snippet shipped before #158"), not the release version.
      - `python -m unittest -v tests.test_release_checklist` runs that command for the current version and fails if it matches a file the list above does not name.
      - `python -m unittest -v tests.test_release` checks that the package, plugin, collection and skill versions agree.
 3. **Shared skill assets.**

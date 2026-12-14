@@ -26,7 +26,7 @@ review:
     COGs: the image reports version 2.5.1, the WebMercatorQuad tile URL
     returns a PNG and the URL without a tile matrix set returns 404, the
     URL-encoded NDVI expression returns a PNG and a point value of 0.5, and
-    a literal plus sign returns 400. The v0.6.0 snippet fails the same test.
+    a literal plus sign returns 400. The snippet shipped before #158 fails the same test.
   evidence:
     - registry/reviews/titiler.md
     - tests/test_titiler_review.py
