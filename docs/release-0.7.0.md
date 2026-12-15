@@ -6,7 +6,10 @@ OpenMapStack 0.7.0 adds a mobility-analysis reference for comparable origin–de
 
 ## Skills and guidance
 
-- **Mobility analysis reference.** <`mobility-analysis.md`: named methodology presets checked against their sources, OpenMapStack's proposed defaults, time profiles, travel-time metrics and the rules for unreachable trips. It does not recommend a new routing engine.> ([#n](...), [#171](https://github.com/jaakla/openmapstack-skills/issues/171))
+- **Mobility analysis reference.** `mobility-analysis.md` covers origin–destination travel times and accessibility by walking, cycling and public transport that compare across places, times and runs. It recommends no new routing engine. ([#183](https://github.com/jaakla/openmapstack-skills/pull/183), [#171](https://github.com/jaakla/openmapstack-skills/issues/171))
+  - Three named methodology presets: EC 2020, the OECD Local Data Portal and Tallinn 2024. Each is checked against its source, and parameters the source leaves open are marked as not stated.
+  - OpenMapStack's own proposals, labelled as such: walking and cycling speeds, public transport limits, every-minute requested departures and nine time profiles.
+  - Travel-time metrics, conditional and unconditional quantiles among them, and rules for trips that do not arrive within the horizon. A standard-library function in the reference computes them, and a test runs it on synthetic timetables.
 
 - **Raster and EO snippets corrected.** Every snippet is checked by a test that runs it, and the version before each fix fails the same test. ([#160](https://github.com/jaakla/openmapstack-skills/pull/160), [#158](https://github.com/jaakla/openmapstack-skills/issues/158))
   - `analytics.md`: the NDVI trend now fits a Dataset and rescales the slope to a year. `polyfit` on a datetime coordinate gives a per-nanosecond slope named `<var>_polyfit_coefficients`.
@@ -34,6 +37,7 @@ OpenMapStack 0.7.0 adds a mobility-analysis reference for comparable origin–de
 
 - **Release checklist and version rule** in `docs/maintainers/release.md`, used for this release. ([#167](https://github.com/jaakla/openmapstack-skills/pull/167), [#163](https://github.com/jaakla/openmapstack-skills/issues/163))
 - **`main` green again after the 2026-12-14 merges.** The watch checks the current STAC roots, and `gdal-raster` and `titiler` have a lookup source. A test now fails when a registry entry has none. The shipped files describe earlier snippets by issue ("shipped before #158"), not by release version, so the release checklist's old-version check finds only the version bump sites. ([#170](https://github.com/jaakla/openmapstack-skills/pull/170), [#169](https://github.com/jaakla/openmapstack-skills/issues/169))
+- **The live benchmark runs only when started by hand.** `eval-benchmark.yml` no longer runs weekly: there is no live-eval budget, and the scheduled run was red on unconfigured providers and expired credentials. It keeps its manual trigger, and a test checks that it has no other. The release checklist no longer lists it among the red checks that do not block. ([#184](https://github.com/jaakla/openmapstack-skills/pull/184), [#112](https://github.com/jaakla/openmapstack-skills/issues/112))
 - **`claude-review` runs on pull requests from the team bot.** ([#166](https://github.com/jaakla/openmapstack-skills/pull/166), [#161](https://github.com/jaakla/openmapstack-skills/issues/161))
 - Documentation and homepage wording after the 0.6.0 publication. ([#156](https://github.com/jaakla/openmapstack-skills/pull/156))
 
