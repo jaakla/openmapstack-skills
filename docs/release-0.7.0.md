@@ -1,10 +1,12 @@
-# OpenMapStack 0.6.1 release notes
+# OpenMapStack 0.7.0 release notes
 
-Status: **Draft for the release on 2026-12-21.** Freeze on 2026-12-17 from `main` at `<sha>`. Changes cover `v0.6.0` through that commit. The coordinated CLI, collection, plugin and four skill versions are `0.6.1`. Version rule: patch, because the issues in the release are labelled `pins` or carry no version-rule label (corrections), and none is labelled `capability`.
+Status: **Draft for the release on 2026-12-21.** Freeze on 2026-12-17 from `main` at `<sha>`. Changes cover `v0.6.0` through that commit. The coordinated CLI, collection, plugin and four skill versions are `0.7.0`. Version rule: minor, because [#171](https://github.com/jaakla/openmapstack-skills/issues/171) is labelled `capability`. The other issues are labelled `pins` or are corrections.
 
-OpenMapStack 0.6.1 corrects raster and earth-observation snippets in the shipped guidance, and adds reviewed registry entries for the core raster stack, GDAL's raster utilities and TiTiler. A weekly watch now opens a `pins` issue when a reviewed tool has a newer upstream release or a listed data source moves. No manifest or schema changes.
+OpenMapStack 0.7.0 adds a mobility-analysis reference for comparable origin–destination travel times and accessibility. It also corrects raster and earth-observation snippets in the shipped guidance, and adds reviewed registry entries for the core raster stack, GDAL's raster utilities and TiTiler. A weekly watch now opens a `pins` issue when a reviewed tool has a newer upstream release or a listed data source moves. No manifest or schema changes.
 
 ## Skills and guidance
+
+- **Mobility analysis reference.** <`mobility-analysis.md`: named methodology presets checked against their sources, OpenMapStack's proposed defaults, time profiles, travel-time metrics and the rules for unreachable trips. It does not recommend a new routing engine.> ([#n](...), [#171](https://github.com/jaakla/openmapstack-skills/issues/171))
 
 - **Raster and EO snippets corrected.** Every snippet is checked by a test that runs it, and the version before each fix fails the same test. ([#160](https://github.com/jaakla/openmapstack-skills/pull/160), [#158](https://github.com/jaakla/openmapstack-skills/issues/158))
   - `analytics.md`: the NDVI trend now fits a Dataset and rescales the slope to a year. `polyfit` on a datetime coordinate gives a per-nanosecond slope named `<var>_polyfit_coefficients`.
@@ -38,7 +40,7 @@ OpenMapStack 0.6.1 corrects raster and earth-observation snippets in the shipped
 ## Upgrade notes
 
 1. **No breaking manifest or schema changes.** Projects made with 0.6.0 need no changes.
-2. Refresh the installed skills and the CLI together at `0.6.1`.
+2. Refresh the installed skills and the CLI together at `0.7.0`.
 
 ## Release verification
 
@@ -50,7 +52,7 @@ OpenMapStack 0.6.1 corrects raster and earth-observation snippets in the shipped
   - `worked-example` ([run](...));
   - `city2graph-integration` ([run](...));
   - `validate-manifests` ([run](...)).
-- Publication: `publish.yml` ([run](...)) and `pages.yml` ([run](...)). The post-release install reports `0.6.1`.
+- Publication: `publish.yml` ([run](...)) and `pages.yml` ([run](...)). The post-release install reports `0.7.0`.
 - Known red checks that did not block: <rows of the release checklist table, or none>.
 - No live or paid model evaluation was run for this release.
 

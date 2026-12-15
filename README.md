@@ -158,7 +158,7 @@ Some my local Estonia-specific guidance (Maa- ja Ruumiamet, ETAK, EPSG:3301 / L-
 
 ## Install
 
-The 0.6.0 release provides four independently installable skills. The
+The 0.7.0 release provides four independently installable skills. The
 OpenMapStack CLI is a separate installation for project execution and validation.
 From a checkout, install the generalist and CLI for project work:
 
@@ -177,11 +177,11 @@ installed sibling. Generated example outputs and downloaded source data are
 omitted; the example pipeline needs network access and its documented GIS
 environment.
 
-To pin both parts of the coordinated `0.6.0` release:
+To pin both parts of the coordinated `0.7.0` release:
 
 ```bash
-npx skills@1.5.26 add https://github.com/jaakla/openmapstack-skills/tree/v0.6.0/skills/open-map-stack -a codex -y
-python -m pip install 'openmapstack[geo]==0.6.0'
+npx skills@1.5.26 add https://github.com/jaakla/openmapstack-skills/tree/v0.7.0/skills/open-map-stack -a codex -y
+python -m pip install 'openmapstack[geo]==0.7.0'
 ```
 
 For a floating install use `npx skills@1.5.26 add jaakla/openmapstack-skills
@@ -234,8 +234,8 @@ does not require a project; material multi-stage analyses retain the complete
 reproducibility contract. Casual place lookups and ordinary non-spatial coding
 are outside the collection's scope.
 
-See the [0.6.0 release notes](docs/release-0.6.0.md) and
-[published GitHub release](https://github.com/jaakla/openmapstack-skills/releases/tag/v0.6.0)
+See the [0.7.0 release notes](docs/release-0.7.0.md) and
+[published GitHub release](https://github.com/jaakla/openmapstack-skills/releases/tag/v0.7.0)
 for current changes and verification. The published [0.5.0 release notes](https://github.com/jaakla/openmapstack-skills/releases/tag/v0.5.0)
 and [0.5.0 acceptance record](docs/acceptance-0.5.0-final.json) retain the
 previous release's validation and installation evidence.
