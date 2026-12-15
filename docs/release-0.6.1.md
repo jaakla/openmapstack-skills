@@ -14,6 +14,8 @@ OpenMapStack 0.6.1 corrects raster and earth-observation snippets in the shipped
   - `web-delivery.md`: TiTiler is pinned at 2.5.1. Tile URLs need the tile matrix set, the image listens on `$PORT` (default 80), and band-math expressions must be URL-encoded.
   - `data-sources.md`: the current CDSE (`https://stac.dataspace.copernicus.eu/v1`) and Overture (`https://stac.overturemaps.org/catalog.json`) STAC roots. Earth Search serves more than Sentinel-2.
 
+- **Decommissioned INSPIRE Geoportal dropped.** The Commission decommissioned the INSPIRE Geoportal by 2026-07-01. `data-sources.md` now names data.europa.eu as the pan-European catalogue and mentions the old host so that agents recognise it in older code. The version watch no longer checks the old host. ([#182](https://github.com/jaakla/openmapstack-skills/pull/182), [#178](https://github.com/jaakla/openmapstack-skills/issues/178))
+
 ## Tool registry and version updates
 
 - **New reviewed entries for raster work:**
@@ -24,7 +26,7 @@ OpenMapStack 0.6.1 corrects raster and earth-observation snippets in the shipped
   - **City2Graph** 1.1.0 → 1.2.0, re-reviewed with the shipped `spatial-graphs.md` examples (`tests.test_city2graph_examples`). ([#179](https://github.com/jaakla/openmapstack-skills/pull/179), [#172](https://github.com/jaakla/openmapstack-skills/issues/172))
   - **pyosmium** 4.3.1 → 4.4.0 in the registry, re-reviewed with the routing evidence tests. The worked example still pins 4.3.1 until it is regenerated ([#164](https://github.com/jaakla/openmapstack-skills/issues/164)). ([#180](https://github.com/jaakla/openmapstack-skills/pull/180), [#176](https://github.com/jaakla/openmapstack-skills/issues/176))
   - **manby** 0.2.10 → 0.2.20, re-reviewed with the Tippecanoe 2.82.0 parity test. Since 0.2.11, manby reprojects a FlatGeobuf file from its header CRS. ([#181](https://github.com/jaakla/openmapstack-skills/pull/181), [#173](https://github.com/jaakla/openmapstack-skills/issues/173))
-  - Left for the next release: tylertoo 0.9.2, a minor step below 1.0 with breaking default-output changes ([#177](https://github.com/jaakla/openmapstack-skills/issues/177)); osmium-tool 1.19.1, which needs a new install method ([#174](https://github.com/jaakla/openmapstack-skills/issues/174)); and overturemaps, which needs a full review ([#175](https://github.com/jaakla/openmapstack-skills/issues/175)). The unreachable INSPIRE Geoportal host waits for a decision on the guidance ([#178](https://github.com/jaakla/openmapstack-skills/issues/178)).
+  - Left for the next release: tylertoo 0.9.2, a minor step below 1.0 with breaking default-output changes ([#177](https://github.com/jaakla/openmapstack-skills/issues/177)); osmium-tool 1.19.1, which needs a new install method ([#174](https://github.com/jaakla/openmapstack-skills/issues/174)); and overturemaps, which needs a full review ([#175](https://github.com/jaakla/openmapstack-skills/issues/175)).
 
 ## Examples, evals and maintenance
 
