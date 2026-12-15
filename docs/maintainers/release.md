@@ -107,7 +107,6 @@ until it is fixed, or until it is added here with its issue.
 
 | Check | Why it does not block | Tracked in |
 |---|---|---|
-| `eval-benchmark.yml`, scheduled | live and paid model runs; no scheduled release includes them | [#112](https://github.com/jaakla/openmapstack-skills/issues/112) |
 | `example.yml`, scheduled (worked example against live sources) | the drift is in third-party data; the PR leg of the same job gates the code | [#164](https://github.com/jaakla/openmapstack-skills/issues/164) |
 | `claude-review` on pull requests opened by the team bot | an extra reader; the independent review decides the merge | [#161](https://github.com/jaakla/openmapstack-skills/issues/161) |
 
