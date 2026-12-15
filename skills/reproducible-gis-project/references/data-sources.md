@@ -178,8 +178,21 @@ Run `openmapstack doctor --json` first to see which tools and memory envelope ar
 | Tag- and area-filtered GeoParquet from a local extract, Python only | `quackosm` | Pip-installable DuckDB-based converter; writes nodes, ways and assembled multipolygon relations to one GeoParquet table (see below). |
 | Routable graph for one shot | `osmnx` | Convenient for quick city-scale graphs; prefers Overpass unless fed a local extract. |
 | Small bbox, ad-hoc query (non-reproducible) | Overpass API | Rate-limited; prefer pinned Geofabrik/STAC extracts for reproducible projects. |
-| Country / region extract | [Geofabrik](https://download.geofabrik.de/), BBBike, NextGIS | Pin dated snapshot URL and verify SHA-256. |
+| Country / region extract | [Geofabrik](https://download.geofabrik.de/), BBBike, NextGIS | Pin a dated extract the provider keeps, or keep your own copy (see below); verify SHA-256 either way. |
 | Whole planet | planet.osm.pbf | Use `osmium-tool` or pre-partitioned GeoParquet. |
+
+**A dated extract is reproducible only while the provider keeps it.** A URL
+and a SHA-256 do not help once the file is deleted. Before pinning, read the
+region's directory listing to see which dated files the provider still holds.
+Geofabrik states no retention policy. Its raw directory index, linked from
+each region page, has kept the 1 January extract of every year, while other
+dated extracts disappeared after a few months.
+
+- Pin a 1 January extract when its date suits the question.
+- When the project needs a newer snapshot, keep your own copy of the file with
+  its SHA-256 in storage you control. Record the provider's URL and extract
+  date as provenance, and where your copy is kept.
+- Never pin a `-latest` file: its content changes daily.
 
 ```sql
 -- Fast local PBF POI lookup or bbox extraction directly in DuckDB Spatial:
