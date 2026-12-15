@@ -25,6 +25,7 @@ OpenMapStack 0.6.1 corrects raster and earth-observation snippets in the shipped
 ## Examples, evals and maintenance
 
 - **Release checklist and version rule** in `docs/maintainers/release.md`, used for this release. ([#167](https://github.com/jaakla/openmapstack-skills/pull/167), [#163](https://github.com/jaakla/openmapstack-skills/issues/163))
+- **`main` green again after the 2026-12-14 merges.** The watch checks the current STAC roots, and `gdal-raster` and `titiler` have a lookup source. A test now fails when a registry entry has none. The shipped files describe earlier snippets by issue ("shipped before #158"), not by release version, so the release checklist's old-version check finds only the version bump sites. ([#170](https://github.com/jaakla/openmapstack-skills/pull/170), [#169](https://github.com/jaakla/openmapstack-skills/issues/169))
 - **`claude-review` runs on pull requests from the team bot.** ([#166](https://github.com/jaakla/openmapstack-skills/pull/166), [#161](https://github.com/jaakla/openmapstack-skills/issues/161))
 - Documentation and homepage wording after the 0.6.0 publication. ([#156](https://github.com/jaakla/openmapstack-skills/pull/156))
 
@@ -39,7 +40,9 @@ OpenMapStack 0.6.1 corrects raster and earth-observation snippets in the shipped
 - Unit suite: <N tests, result>.
 - CI on the release pull request #n:
   - `fixture-evals` and `duckdb-compatibility` on DuckDB 1.5.3 and 2.0.x ([run](...));
+  - `tylertoo-integration` and `manby-parity` ([run](...));
   - `worked-example` ([run](...));
+  - `city2graph-integration` ([run](...));
   - `validate-manifests` ([run](...)).
 - Publication: `publish.yml` ([run](...)) and `pages.yml` ([run](...)). The post-release install reports `0.6.1`.
 - Known red checks that did not block: <rows of the release checklist table, or none>.
