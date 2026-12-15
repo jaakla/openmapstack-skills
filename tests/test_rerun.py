@@ -3,6 +3,8 @@ from __future__ import annotations
 import importlib.util
 import json
 import random
+import shutil
+import sqlite3
 import sys
 import tempfile
 import time
@@ -503,6 +505,152 @@ class RerunNormalizationTests(unittest.TestCase):
         self.assertEqual(result.data.get("code"), "output_semantically_changed")
         self.assertEqual(snapshot_spy.call_count, 2)
 
+    def test_geopackage_wal_change_with_byte_identical_main_file_fails(self) -> None:
+        orig_gpkg = self.original / "candidates.gpkg"
+        rerun_gpkg = self.rerun / "candidates.gpkg"
+
+        conn_orig = sqlite3.connect(orig_gpkg)
+        try:
+            conn_orig.execute("PRAGMA journal_mode=WAL")
+            conn_orig.execute(
+                "CREATE TABLE gpkg_contents (table_name TEXT, data_type TEXT, srs_id INTEGER,"
+                " min_x REAL, min_y REAL, max_x REAL, max_y REAL, last_change TEXT)"
+            )
+            conn_orig.execute(
+                "INSERT INTO gpkg_contents VALUES ('candidates', 'features', 3301, 0, 0, 1, 1, 't1')"
+            )
+            conn_orig.execute(
+                "CREATE TABLE gpkg_geometry_columns (table_name TEXT, column_name TEXT,"
+                " geometry_type_name TEXT, srs_id INTEGER, z INTEGER, m INTEGER)"
+            )
+            conn_orig.execute(
+                "INSERT INTO gpkg_geometry_columns VALUES ('candidates', 'geom', 'POLYGON', 3301, 0, 0)"
+            )
+            conn_orig.execute("CREATE TABLE candidates (fid INTEGER PRIMARY KEY, id TEXT, geom BLOB)")
+            conn_orig.execute("INSERT INTO candidates VALUES (1, 'P1', ?)", (b"GP\x00\x01",))
+            conn_orig.commit()
+            conn_orig.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        finally:
+            conn_orig.close()
+
+        shutil.copy2(orig_gpkg, rerun_gpkg)
+
+        conn_rerun = sqlite3.connect(rerun_gpkg)
+        try:
+            conn_rerun.execute("PRAGMA wal_autocheckpoint=0")
+            conn_rerun.execute("UPDATE candidates SET id = 'P2' WHERE fid = 1")
+            conn_rerun.commit()
+
+            # Main .gpkg files are byte-identical while the committed update sits in the WAL sidecar.
+            self.assertEqual(orig_gpkg.read_bytes(), rerun_gpkg.read_bytes())
+            self.assertTrue(rerun_gpkg.with_name("candidates.gpkg-wal").is_file())
+
+            result = rerun_assertions.outputs_semantically_equal(
+                self.original, str(self.rerun), ["candidates.gpkg"]
+            )
+        finally:
+            conn_rerun.close()
+
+        self.assertEqual(result.status, "failed", result.detail)
+        self.assertEqual(result.data.get("code"), "output_semantically_changed")
+
+    def test_byte_equal_fast_path_skipped_for_sqlite_suffixes_and_sidecars(self) -> None:
+        # Byte-identical GeoPackage with no sidecar still runs full snapshot.
+        self.write_geopackage(self.original, last_change="t1")
+        shutil.copy2(self.original / "candidates.gpkg", self.rerun / "candidates.gpkg")
+        self.assertEqual(
+            (self.original / "candidates.gpkg").read_bytes(),
+            (self.rerun / "candidates.gpkg").read_bytes(),
+        )
+        with patch.object(
+            rerun_assertions, "_semantic_snapshot", wraps=rerun_assertions._semantic_snapshot
+        ) as snapshot_spy:
+            result = rerun_assertions.outputs_semantically_equal(
+                self.original, str(self.rerun), ["candidates.gpkg"]
+            )
+        self.assertEqual(result.status, "passed", result.detail)
+        self.assertEqual(snapshot_spy.call_count, 2)
+
+        # Every guarded SQLite suffix (case-insensitive) declines the byte-equal shortcut.
+        for filename in ("a.gpkg", "A.GPKG", "b.sqlite", "c.sqlite3", "d.db"):
+            left = self.original / filename
+            right = self.rerun / filename
+            left.write_bytes(b"same-bytes")
+            right.write_bytes(b"same-bytes")
+            self.assertFalse(rerun_assertions._files_byte_equal(left, right), filename)
+
+        # A -wal or -journal sidecar next to either file disables the shortcut for outputs and tables.
+        for sidecar_suffix in ("-wal", "-journal"):
+            for sidecar_root in (self.original, self.rerun):
+                geojson_name = f"out_{sidecar_suffix}_{sidecar_root.name}.geojson"
+                csv_name = f"tbl_{sidecar_suffix}_{sidecar_root.name}.csv"
+                payload = {"type": "FeatureCollection", "features": []}
+                self.write_json_pair(geojson_name, payload, payload)
+                for root in (self.original, self.rerun):
+                    (root / csv_name).write_text("id,val\n1,2\n", encoding="utf-8")
+
+                (sidecar_root / f"{geojson_name}{sidecar_suffix}").write_bytes(b"sidecar")
+                (sidecar_root / f"{csv_name}{sidecar_suffix}").write_bytes(b"sidecar")
+
+                with patch.object(
+                    rerun_assertions, "_semantic_snapshot", wraps=rerun_assertions._semantic_snapshot
+                ) as out_spy:
+                    out_res = rerun_assertions.outputs_semantically_equal(
+                        self.original, str(self.rerun), [geojson_name]
+                    )
+                self.assertEqual(out_res.status, "passed", out_res.detail)
+                self.assertEqual(out_spy.call_count, 2)
+
+                with patch.object(
+                    rerun_assertions, "_table_snapshot", wraps=rerun_assertions._table_snapshot
+                ) as tbl_spy:
+                    tbl_res = rerun_assertions.tables_semantically_equal(
+                        self.original, str(self.rerun), [csv_name]
+                    )
+                self.assertEqual(tbl_res.status, "passed", tbl_res.detail)
+                self.assertEqual(tbl_spy.call_count, 2)
+
+    def test_byte_identical_malformed_files_pass_and_differing_malformed_are_not_testable(self) -> None:
+        # Identical malformed GeoJSON passes without normalization.
+        for root in (self.original, self.rerun):
+            (root / "bad.geojson").write_text("{not valid json", encoding="utf-8")
+        same_bad_geo = rerun_assertions.outputs_semantically_equal(
+            self.original, str(self.rerun), ["bad.geojson"]
+        )
+        self.assertEqual(same_bad_geo.status, "passed", same_bad_geo.detail)
+
+        # Differing malformed GeoJSON attempts normalization and reports not_testable(normalize_error).
+        (self.rerun / "bad.geojson").write_text("{still not valid json", encoding="utf-8")
+        diff_bad_geo = rerun_assertions.outputs_semantically_equal(
+            self.original, str(self.rerun), ["bad.geojson"]
+        )
+        self.assertEqual(diff_bad_geo.status, "not_testable", diff_bad_geo.detail)
+        self.assertEqual(diff_bad_geo.data.get("code"), "normalize_error")
+
+        # Identical empty CSV passes without normalization.
+        for root in (self.original, self.rerun):
+            (root / "empty.csv").write_text("", encoding="utf-8")
+        same_empty_csv = rerun_assertions.tables_semantically_equal(
+            self.original, str(self.rerun), ["empty.csv"]
+        )
+        self.assertEqual(same_empty_csv.status, "passed", same_empty_csv.detail)
+
+        # Differing malformed/empty tables attempt normalization and report not_testable(normalize_error).
+        (self.rerun / "empty.csv").write_text("id\n1\n", encoding="utf-8")
+        diff_empty_csv = rerun_assertions.tables_semantically_equal(
+            self.original, str(self.rerun), ["empty.csv"]
+        )
+        self.assertEqual(diff_empty_csv.status, "not_testable", diff_empty_csv.detail)
+        self.assertEqual(diff_empty_csv.data.get("code"), "normalize_error")
+
+        (self.original / "bad_table.json").write_text("{bad 1", encoding="utf-8")
+        (self.rerun / "bad_table.json").write_text("{bad 2", encoding="utf-8")
+        diff_bad_table = rerun_assertions.tables_semantically_equal(
+            self.original, str(self.rerun), ["bad_table.json"]
+        )
+        self.assertEqual(diff_bad_table.status, "not_testable", diff_bad_table.detail)
+        self.assertEqual(diff_bad_table.data.get("code"), "normalize_error")
+
 
 def _canonical_ring_reference(coordinates: list[Any]) -> list[Any]:
     if not coordinates:
@@ -597,6 +745,40 @@ class CanonicalRingTests(unittest.TestCase):
             if rng.random() < 0.5:
                 ring = ring + [ring[0]]
             self.assertMatchesReference(ring, f"mixed-num trial {idx}")
+
+    def test_least_rotation_index_returns_smallest_index_on_periodic_and_equal_sequences(self) -> None:
+        cases = [
+            ([], 0),
+            (["a,"], 0),
+            (["a,", "a,", "a,", "a,"], 0),
+            (["a,", "b,", "a,", "b,"], 0),
+            (["b,", "a,", "b,", "a,"], 1),
+            (["c,", "b,", "a,", "c,", "b,", "a,"], 2),
+            (["b,", "a,", "a,", "b,", "a,", "a,"], 1),
+            (["b,", "b,", "a,", "b,", "b,", "a,", "b,", "b,", "a,"], 2),
+        ]
+        for seq, expected in cases:
+            with self.subTest(seq=seq):
+                self.assertEqual(rerun_assertions._least_rotation_index(seq), expected)
+
+    def test_canonical_ring_tie_breaking_preserves_tuple_and_list_order_after_normalize_json(self) -> None:
+        # _normalize_json only recurses into dicts and lists, so tuple coordinates
+        # passed in-memory reach _canonical_ring intact.
+        polygon = {"type": "Polygon", "coordinates": [[[0, 0], (0, 0)]]}
+        normalized = rerun_assertions._normalize_json(polygon, set())
+        expected_ring = _canonical_ring_reference([[0, 0], (0, 0)])
+        self.assertEqual(normalized["coordinates"][0], expected_ring)
+        self.assertEqual(
+            [type(item) for item in normalized["coordinates"][0]],
+            [type(item) for item in expected_ring],
+        )
+
+        for ring in (
+            [[0, 0], (0, 0)],
+            [(0, 0), [0, 0]],
+            [[1, 1], [0, 0], [1, 1], (0, 0)],
+        ):
+            self.assertMatchesReference(ring)
 
     def test_canonical_ring_5000_vertices_performance(self) -> None:
         rng = random.Random(157000)

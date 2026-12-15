@@ -49,9 +49,18 @@ def _canonical_sequence(values: list[Any], *, reversible: bool) -> list[Any]:
 
 
 _BYTE_COMPARE_CHUNK_SIZE = 65536
+_SQLITE_SUFFIXES = frozenset({".gpkg", ".sqlite", ".sqlite3", ".db"})
+_SQLITE_SIDECAR_SUFFIXES = ("-wal", "-journal")
+
+
+def _has_sqlite_sidecar(path: Path) -> bool:
+    return any(path.with_name(path.name + suffix).exists() for suffix in _SQLITE_SIDECAR_SUFFIXES)
 
 
 def _files_byte_equal(left: Path, right: Path) -> bool:
+    for path in (left, right):
+        if path.suffix.lower() in _SQLITE_SUFFIXES or _has_sqlite_sidecar(path):
+            return False
     if left.stat().st_size != right.stat().st_size:
         return False
     with left.open("rb") as left_fh, right.open("rb") as right_fh:
