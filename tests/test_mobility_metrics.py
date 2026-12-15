@@ -125,34 +125,51 @@ class TransferTests(unittest.TestCase):
 
 
 class ServiceCalendarTests(unittest.TestCase):
-    """A Monday-Sunday profile, 07:00-09:00; service runs Mon-Fri except a holiday."""
+    """07:00-09:00 profiles. Service runs Monday to Friday; the calendar decides each date."""
 
-    SERVICE_DAYS = {"Mon", "Tue", "Thu", "Fri"}  # Wednesday is a public holiday
-
-    def samples(self, walking_fallback=None):
+    def day(self, service, walking_fallback=None):
         result = []
-        for day in ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"):
-            for t in requested(7 * 3600, 9 * 3600, MIN):
-                ride = travel_time(t, **HEADLINE) if day in self.SERVICE_DAYS else None
-                options = [x for x in (ride, walking_fallback) if x is not None]
-                result.append(min(options) if options else None)
+        for t in requested(7 * 3600, 9 * 3600, MIN):
+            ride = travel_time(t, **HEADLINE) if service else None
+            options = [x for x in (ride, walking_fallback) if x is not None]
+            result.append(min(options) if options else None)
         return result
 
+    def week(self, walking_fallback=None):
+        return [sample
+                for day in ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+                for sample in self.day(day not in ("Sat", "Sun"), walking_fallback)]
+
     def test_days_without_service_are_unreachable_not_dropped(self):
-        result = od_summary(self.samples(), HORIZON)
+        result = od_summary(self.week(), HORIZON)
         self.assertEqual(result["sample_count"], 7 * 120)
-        self.assertEqual(result["reachable_fraction"], 4 / 7)
+        self.assertEqual(result["reachable_fraction"], 5 / 7)
         self.assertEqual(result["mean_reachable"], 29.5 * MIN)  # conditional on arriving
-        self.assertAlmostEqual(result["capped_mean"], (4 * 29.5 + 3 * 120) / 7 * MIN)
-        self.assertEqual(result["p50"], 37 * MIN)  # still a reachable sample
-        self.assertEqual(result["p90"], math.inf)
-        self.assertAlmostEqual(result["share_within"][30 * MIN], 4 / 7 * 11 / 20)
+        self.assertAlmostEqual(result["capped_mean"], (5 * 29.5 + 2 * 120) / 7 * MIN)
+        self.assertAlmostEqual(result["share_within"][30 * MIN], 5 / 7 * 11 / 20)
+
+    def test_conditional_quantiles_differ_from_unconditional_ones(self):
+        result = od_summary(self.week(), HORIZON)
+        # Each of 20..39 min occurs 30 times, then 240 unreachable samples.
+        self.assertEqual((result["p25_reachable"], result["p25"]), (24 * MIN, 26 * MIN))
+        self.assertEqual((result["p50_reachable"], result["p50"]), (29 * MIN, 33 * MIN))
+        self.assertEqual((result["p90_reachable"], result["p90"]), (37 * MIN, math.inf))
+
+    def test_a_holiday_without_service_is_its_own_profile(self):
+        result = od_summary(self.day(service=False), HORIZON)
+        self.assertEqual(result["reachable_fraction"], 0)
+        for key in ("mean_reachable", "p25_reachable", "p50_reachable", "p90_reachable"):
+            with self.subTest(key=key):
+                self.assertIsNone(result[key])
+        self.assertEqual(result["p50"], math.inf)
+        self.assertEqual(result["capped_mean"], HORIZON)
 
     def test_a_declared_walking_fallback_changes_the_result(self):
-        result = od_summary(self.samples(walking_fallback=95 * MIN), HORIZON)
+        result = od_summary(self.week(walking_fallback=95 * MIN), HORIZON)
         self.assertEqual(result["reachable_fraction"], 1)
         self.assertEqual(result["max"], 95 * MIN)
         self.assertEqual(result["mean_reachable"], result["capped_mean"])
+        self.assertEqual(result["p90_reachable"], result["p90"])
 
 
 class UnreachableTests(unittest.TestCase):
@@ -167,9 +184,32 @@ class UnreachableTests(unittest.TestCase):
         self.assertEqual(result["p25"], 30 * MIN)
         self.assertEqual(result["p50"], math.inf)
         self.assertEqual(result["p90"], math.inf)
+        self.assertEqual(result["p50_reachable"], 20 * MIN)
+        self.assertEqual(result["p90_reachable"], 30 * MIN)
         self.assertEqual((result["min"], result["max"]), (20 * MIN, math.inf))
         self.assertEqual(result["share_within"][30 * MIN], 0.4)
         self.assertEqual(result["share_within"][15 * MIN], 0)
+
+    def test_nan_is_unreachable_not_a_travel_time(self):
+        result = od_summary([20 * MIN, math.nan, float("nan")], HORIZON)
+        self.assertEqual(result["reachable_count"], 1)
+        self.assertEqual(result["mean_reachable"], 20 * MIN)
+        self.assertEqual(result["capped_mean"], (20 + 2 * 120) / 3 * MIN)
+        self.assertEqual((result["p25"], result["p50"]), (20 * MIN, math.inf))
+        self.assertEqual(result["max"], math.inf)
+        for key in ("min", "p25", "p50", "p90", "max", "mean_reachable", "capped_mean"):
+            with self.subTest(key=key):
+                self.assertFalse(math.isnan(result[key]))
+
+    def test_a_trip_of_exactly_the_horizon_arrives(self):
+        horizon = 45 * MIN  # not the default, so a hard-coded horizon fails
+        result = od_summary([horizon - 1, horizon, horizon + 1], horizon)
+        self.assertEqual(result["horizon"], horizon)
+        self.assertEqual(result["reachable_count"], 2)
+        self.assertEqual(result["p50"], horizon)
+        self.assertEqual(result["max"], math.inf)
+        self.assertEqual(result["capped_mean"], (3 * horizon - 1) / 3)
+        self.assertEqual(result["share_within"][45 * MIN], 2 / 3)
 
     def test_dropping_unreachable_samples_would_be_caught(self):
         """Negative control: a summary that silently drops failures differs."""
@@ -183,6 +223,7 @@ class UnreachableTests(unittest.TestCase):
     def test_nothing_reachable(self):
         result = od_summary([None, None], HORIZON)
         self.assertIsNone(result["mean_reachable"])
+        self.assertIsNone(result["p50_reachable"])
         self.assertEqual(result["capped_mean"], HORIZON)
         self.assertEqual(result["min"], math.inf)
         self.assertEqual(result["reachable_fraction"], 0)

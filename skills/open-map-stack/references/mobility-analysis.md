@@ -94,9 +94,11 @@ local time, over the requested departure time:
 | `weekly_general` (default) | Mon–Sun | 07:00–21:00 | Overall urban accessibility |
 | `weekly_24h` | Mon–Sun | 00:00–24:00 | Full service coverage |
 
-- Declare one representative service week and the reference dates. Read
-  `calendar.txt` and `calendar_dates.txt`; a weekday that is a public holiday
-  runs a different service.
+- Declare one representative service week and the reference dates. Resolve the
+  service that runs on each reference date from `calendar.txt` and
+  `calendar_dates.txt`; some feeds define service only in `calendar_dates.txt`.
+  Check the exceptions on public holidays: some operators run a Sunday or
+  holiday timetable, others keep the weekday one.
 - Treat holidays and seasonal timetables as their own profiles, never as noise
   in a normal week.
 - Use the agency time zone. On a daylight-saving change day the local clock
@@ -130,12 +132,16 @@ needs real-time or vehicle-location data.
 
 ## Unreachable trips
 
-A sample is unreachable when no trip arrives within the horizon H. Never drop
-such samples silently.
+A sample is unreachable when no trip arrives within the horizon H; a trip that
+takes exactly H arrives. Never drop such samples silently.
 
+- A missing travel time, such as None or NaN in a table, counts as unreachable:
+  routing tools commonly write one when no trip arrives within their limit.
+  First check that it means no trip, not a failed join or an origin that could
+  not be placed on the network; count those apart, not as unreachable.
 - Always report the reachable fraction next to any statistic.
 - A mean or quantile over reachable samples only is conditional. Label it as
-  such, for example `mean_reachable`.
+  such, for example `mean_reachable` or `p50_reachable`.
 - For a finite headline figure when some samples fail, report the capped mean
   E[min(T, H)] with unreachable samples counted as H, and report H with it.
 - Unconditional quantiles use all samples, with unreachable ones as infinite.
@@ -146,9 +152,9 @@ such samples silently.
 ## Metric definitions in code
 
 The function below is the reference implementation of these definitions. It
-uses only the Python standard library and works in seconds. Quantiles are nearest-rank: P_q is the
-smallest sample with at least q % of the samples at or below it, so a quantile is
-always an observed travel time or infinite.
+uses only the Python standard library and works in seconds. Quantiles are
+nearest-rank: P_q is the smallest sample with at least q % of the samples at or
+below it, so a quantile is always an observed travel time, or infinite.
 
 ```python
 # mobility-metric: od-summary
@@ -158,42 +164,57 @@ import math
 THRESHOLDS = tuple(minutes * 60 for minutes in (5, 10, 15, 30, 45, 60))
 
 
+def travel_time_or_inf(sample, horizon):
+    """One sample in seconds, or math.inf if it did not arrive within the horizon."""
+    if sample is None:
+        return math.inf
+    sample = float(sample)
+    if math.isnan(sample) or sample > horizon:
+        return math.inf
+    return sample
+
+
+def nearest_rank(ordered, percent):
+    """The smallest value with at least percent % of the values at or below it."""
+    if not ordered:
+        return None
+    return ordered[-(-percent * len(ordered) // 100) - 1]
+
+
 def od_summary(samples, horizon, thresholds=THRESHOLDS):
     """Summarise one OD pair's travel times, one per requested departure.
 
-    Times, the horizon and the thresholds are in seconds. None, math.inf or a
-    value above the horizon means the sample did not arrive within it.
+    Times, the horizon and the thresholds are in seconds. None, NaN, math.inf
+    or a value above the horizon means the sample did not arrive within it.
     """
-    times = sorted(
-        math.inf if t is None or t > horizon else float(t) for t in samples
-    )
+    times = sorted(travel_time_or_inf(t, horizon) for t in samples)
     if not times:
         raise ValueError("no requested departures")
     n = len(times)
     reached = [t for t in times if t != math.inf]
-
-    def nearest_rank(percent):
-        return times[-(-percent * n // 100) - 1]
-
     return {
         "sample_count": n,
         "reachable_count": len(reached),
         "reachable_fraction": len(reached) / n,
         "horizon": horizon,
         "min": times[0],
-        "p25": nearest_rank(25),
-        "p50": nearest_rank(50),
-        "p90": nearest_rank(90),
+        "p25": nearest_rank(times, 25),
+        "p50": nearest_rank(times, 50),
+        "p90": nearest_rank(times, 90),
         "max": times[-1],
         "mean_reachable": sum(reached) / len(reached) if reached else None,
+        "p25_reachable": nearest_rank(reached, 25),
+        "p50_reachable": nearest_rank(reached, 50),
+        "p90_reachable": nearest_rank(reached, 90),
         "capped_mean": sum(min(t, horizon) for t in times) / n,
         "share_within": {x: sum(t <= x for t in times) / n for x in thresholds},
     }
 ```
 
-When every sample is reachable, `mean_reachable` is the unconditional mean. A
-value of `math.inf` in the result means beyond the horizon; write it as such in
-outputs, not as a number.
+When every sample is reachable, each `_reachable` statistic equals its
+unconditional counterpart; when none is, they are `None`. A value of `math.inf`
+in the result means beyond the horizon; write it as such in outputs, not as a
+number.
 
 Worked check: a 20 min walk and ride with a bus every 20 min gives, for a
 uniformly random requested departure, a mean and P50 of 30 min, a P25 of 25 min
@@ -209,7 +230,8 @@ Write one row per OD pair, mode and profile with these fields:
 - `methodology_id` and its version, for example `oms_general_v1` or
   `oecd_local_data` with the date the method page was read;
 - `time_profile`, the reference dates and the time zone;
-- `min`, `mean_reachable`, `capped_mean`, `p25`, `p50`, `p90` and `max`, in
+- `min`, `mean_reachable`, `capped_mean`, `p25`, `p50`, `p90` and `max`, and
+  the conditional `p25_reachable`, `p50_reachable` and `p90_reachable`, in
   seconds;
 - the threshold shares P(T ≤ X);
 - `sample_count`, `reachable_count`, `reachable_fraction` and the horizon;
