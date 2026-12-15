@@ -158,7 +158,7 @@ class AnalyticsTimeSeriesSnippetTests(unittest.TestCase):
                     assert_reductions(result, nir)
 
     def test_reductions_placed_before_the_mask_fail(self):
-        """The v0.6.0 order: reductions first, masking further down."""
+        """The order shipped before #158: reductions first, masking further down."""
         text = GUIDE.read_text(encoding="utf-8")
         start, middle = text.index(f"### {MASKING}\n"), text.index(f"### {REDUCTIONS}\n")
         end = text.index("\n### ", middle + 1) + 1

@@ -6,7 +6,9 @@
 # anything else in the GitHub repository of its homepage. A source is
 # "pypi:<distribution>" or "github:<owner>/<repo>".
 tools:
+  gdal-raster: github:OSGeo/gdal
   pyosmium: pypi:osmium
+  titiler: github:developmentseed/titiler
   voxelcity: pypi:voxcity
 
 # sources: the catalogue and service roots that
@@ -23,13 +25,13 @@ sources:
     url: https://earth-search.aws.element84.com/v1
   - id: cdse-stac
     name: Copernicus Data Space STAC catalogue
-    url: https://catalogue.dataspace.copernicus.eu/stac
+    url: https://stac.dataspace.copernicus.eu/v1
   - id: landsatlook-stac
     name: USGS LandsatLook STAC server
     url: https://landsatlook.usgs.gov/stac-server
   - id: overture-stac
     name: Overture Maps STAC catalog
-    url: https://labs.overturemaps.org/stac/catalog.json
+    url: https://stac.overturemaps.org/catalog.json
   - id: stac-index
     name: STAC Index
     url: https://stacindex.org/

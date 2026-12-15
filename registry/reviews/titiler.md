@@ -14,7 +14,7 @@ reporting rasterio 1.5.1 and GDAL 3.12.4. `tests/test_titiler_review.py` reads
 the image, the `docker run` flags and both tile URLs from the shipped snippet
 and runs them against an 8-band uint16 COG and a 3-band uint8 COG near Tartu,
 written inside the same image. `.github/workflows/raster-tools-review.yml` runs
-it. Against the v0.6.0 snippet the same test fails: the container published as
+it. Against the snippet shipped before #158 the same test fails: the container published as
 `-p 8000:8000` without `PORT` never answers.
 
 ## Results

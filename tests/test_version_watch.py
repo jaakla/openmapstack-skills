@@ -323,6 +323,13 @@ class WatchFileTests(unittest.TestCase):
             with self.subTest(row=url):
                 self.assertIn(url, [s["url"] for s in sources], "every STAC endpoint in the table is watched")
 
+    def test_every_registry_entry_has_a_lookup_source(self):
+        import tool_registry
+        entries, _ = tool_registry.load_entries()
+        overrides, _, _ = vw.load_watch(entries=entries)
+        missing = sorted(tool_id for tool_id, entry in entries.items() if vw.source_for(entry, overrides) is None)
+        self.assertEqual(missing, [], "add these to `tools` in registry/watch.yaml")
+
     def test_unknown_tool_and_bad_source_are_problems(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "watch.yaml"
