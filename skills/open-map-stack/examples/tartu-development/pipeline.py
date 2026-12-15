@@ -91,6 +91,11 @@ def _round_geometry(geom: dict, ndigits: int = 6) -> dict:
 
     Applied only to browser-bound copies and to the exploratory catchment
     variants. The canonical GPKG/Parquet/GeoJSON outputs keep full precision.
+
+    Rounding can collapse a polygon ring narrower than the grid to fewer than
+    four distinct points, which is invalid. Such a ring is smaller than the
+    rounding itself, so it is dropped: a collapsed hole goes, and a collapsed
+    exterior takes its polygon with it. Every other ring is kept unchanged.
     """
 
     def walk(c):
@@ -98,7 +103,21 @@ def _round_geometry(geom: dict, ndigits: int = 6) -> dict:
             return [round(v, ndigits) for v in c]
         return [walk(sub_c) for sub_c in c]
 
-    geom["coordinates"] = walk(geom["coordinates"])
+    def collapsed(ring):
+        distinct = sum(1 for i, point in enumerate(ring) if i == 0 or point != ring[i - 1])
+        return distinct < 4
+
+    def polygon(rings):
+        if not rings or collapsed(rings[0]):
+            return None
+        return [ring for ring in rings if not collapsed(ring)]
+
+    coordinates = walk(geom["coordinates"]) if geom["coordinates"] else geom["coordinates"]
+    if geom["type"] == "Polygon":
+        coordinates = polygon(coordinates) or []
+    elif geom["type"] == "MultiPolygon":
+        coordinates = [part for part in map(polygon, coordinates) if part is not None]
+    geom["coordinates"] = coordinates
     return geom
 
 

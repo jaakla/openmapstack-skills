@@ -39,9 +39,11 @@ Platforms without a compatible wheel need Valhalla's native build prerequisites;
 see the [upstream Python instructions](https://github.com/valhalla/valhalla/blob/3.9.0/src/bindings/python/README.md).
 
 The first run downloads the official cadastral/road/education data and a
-checksum-pinned Geofabrik Estonia OSM snapshot (about 117 MiB). It extracts a
-buffered Tartu network, builds routing tiles with one worker and calculates
-catchments. Subsequent runs reuse the verified graph in `data/cache/routing/`.
+checksum-pinned Geofabrik Estonia OSM snapshot of 1 January 2026 (about 113 MiB).
+Geofabrik's directory keeps its 1 January extracts; the September 2026 extract
+the example pinned before was deleted. The pipeline extracts a buffered Tartu
+network, builds routing tiles with one worker and calculates catchments.
+Subsequent runs reuse the verified graph in `data/cache/routing/`.
 The extract is cached separately in `data/cache/extracts/`, keyed by the
 snapshot checksum and the bounds, so changing routing settings or code rebuilds
 the graph without reading the country file again. If
@@ -175,7 +177,7 @@ not exact journey times or surveyed access. The road and kindergarten changes
 remain hypothetical, and the education-source license remains unresolved.
 
 The checked-in findings are an explicitly dated replay of the coherent local
-source snapshots captured on **2026-09-28**, including the pinned **2026-09-01** OSM
+source snapshots captured on **2026-12-03**, with the pinned **2026-01-01** OSM
 network. They do not claim fresh source acquisition or present-day suitability.
 This replay reuses the verified local routing cache; a clean `verify --rerun`
 rebuilds the graph from the pinned network because the cache is disposable.

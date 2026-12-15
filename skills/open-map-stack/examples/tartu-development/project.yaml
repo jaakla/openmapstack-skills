@@ -6,7 +6,7 @@ project:
     walking distance to city-owned kindergarten and school), and land-use criteria in Tartu, and show
     them on an interactive map with education POIs and catchment areas.
   created_at: 2026-08-25 08:15:03+03:00
-  updated_at: '2026-12-03T07:00:40.873966+00:00'
+  updated_at: '2026-12-15T14:08:23.023697+00:00'
   status: warning
   aoi:
     bbox:
@@ -232,16 +232,16 @@ sources:
   pedestrian_network:
     role: routing_input
     provider: OpenStreetMap contributors / Geofabrik
-    dataset: Estonia OSM network, September 2026 snapshot
-    source_url: https://download.geofabrik.de/europe/estonia-260901.osm.pbf
+    dataset: Estonia OSM network, 1 January 2026 snapshot
+    source_url: https://download.geofabrik.de/europe/estonia/estonia-260101.osm.pbf
     portal_page: https://download.geofabrik.de/europe/estonia.html
     access:
       method: http(s) bulk download
-      retrieved_at: '2026-12-03T06:53:08.144838+00:00'
-      downloaded_at: '2026-12-03T06:53:08.144838+00:00'
+      retrieved_at: '2026-12-15T14:03:21.056046+00:00'
+      downloaded_at: '2026-12-15T14:03:21.056046+00:00'
     version:
-      identifier: estonia-260901.osm.pbf
-      published_at: '2026-09-04'
+      identifier: estonia-260101.osm.pbf
+      published_at: '2026-01-02'
     selection:
       note: Complete ways touching the buffered Tartu bbox, their nodes and applicable restriction relations.
     license:
@@ -249,11 +249,12 @@ sources:
       url: https://www.openstreetmap.org/copyright
     pin:
       class: local_snapshot
-      path: data/source/estonia-260901.osm.pbf
-      sha256: sha256:fe293a62a1e1d1ff713be0976bb746c3e5a8adbeae8a42fd3bf7c328ced04fbe
-      captured_at: '2026-09-27T08:09:16.480163+00:00'
+      path: data/source/estonia-260101.osm.pbf
+      sha256: sha256:bd8eae01f1dceca4c5db74448309080e8bbca2ee7521da563c5fe62035062c9b
+      captured_at: '2026-12-15T14:03:21+00:00'
     rationale: A separate pedestrian graph is needed; the primary-road screening layer is not a walkable
-      network.
+      network. Pinned to a 1 January extract, which Geofabrik's directory keeps; its September 2026 extract
+      was deleted by 2026-12-15 (#186).
 overrides:
 - id: OVERRIDE-001
   action: modify_attribute
@@ -790,14 +791,14 @@ runtime:
     osmium: 4.3.1
 runs:
   latest:
-    id: run-20261203-070028
-    started_at: '2026-12-03T07:00:28.929805+00:00'
-    completed_at: '2026-12-03T07:00:40.873966+00:00'
+    id: run-20261215-140813
+    started_at: '2026-12-15T14:08:13.439613+00:00'
+    completed_at: '2026-12-15T14:08:23.023697+00:00'
     status: warning
-    inputs_hash: sha256:569285b378c9e15366d5b91c835ccb238f4301827cdd202824df30f648ef0548
-    outputs_hash: sha256:23c553c4acd1660ae10ad7980ba4e4fc5fbd8c876826ab9ca03d8e23cd094ec7
+    inputs_hash: sha256:67e0bbbf5224dee65a185d79a6065a4d10edee8298846edf044d35201555ed4e
+    outputs_hash: sha256:ed7a068c434a6f2abd379d934c76d47369204816b76996bab4cb821f80e16d1e
     record:
-      path: runs/run-20261203-070028.json
+      path: runs/run-20261215-140813.json
     validation_report:
       path: validation/latest-report.json
 findings:
