@@ -41,9 +41,6 @@ sources:
   - id: mobility-database
     name: Mobility Database (GTFS feeds)
     url: https://mobilitydatabase.org/
-  - id: inspire-geoportal
-    name: INSPIRE Geoportal
-    url: https://inspire-geoportal.ec.europa.eu/
   - id: data-europa
     name: data.europa.eu
     url: https://data.europa.eu/
