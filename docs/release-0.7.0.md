@@ -59,14 +59,13 @@ OpenMapStack 0.7.0 adds a mobility-analysis reference for comparable origin–de
   - osmpythontools, whose upstream has been quiet since 2025-07-05.
 - The old-version check prints nothing.
 - Unit suite, run as the CI gate under coverage on Python 3.12.14: 1360 tests, OK (158 skipped). Coverage 82 %; the floor is 70 %.
-- CI on the release pull request #n:
-  - `fixture-evals` and `duckdb-compatibility` on DuckDB 1.5.3 and 2.0.x ([run](...));
-  - `tylertoo-integration` and `manby-parity` ([run](...));
-  - `worked-example` ([run](...));
-  - `city2graph-integration` ([run](...));
-  - `validate-manifests` ([run](...)).
+- CI on the release pull request [#189](https://github.com/jaakla/openmapstack-skills/pull/189), at `42d1895`, all passed:
+  - `fixture-evals` and `duckdb-compatibility` on DuckDB 1.5.3 and 2.0.x, plus `tylertoo-integration` and `manby-parity` ([run](https://github.com/jaakla/openmapstack-skills/actions/runs/49917632158));
+  - `worked-example` ([run](https://github.com/jaakla/openmapstack-skills/actions/runs/49917632123)): `validate` 43 passed, 0 failed; `verify` 58 passed, 5 not testable, 0 failed; the QGIS render passed;
+  - `city2graph-integration` ([run](https://github.com/jaakla/openmapstack-skills/actions/runs/49917631974));
+  - `validate-manifests` ([run](https://github.com/jaakla/openmapstack-skills/actions/runs/49917632085)).
 - Publication: `publish.yml` ([run](...)) and `pages.yml` ([run](...)). The post-release install reports `0.7.0`.
-- Known red checks that did not block: <rows of the release checklist table, or none>.
+- Known red checks that did not block: the scheduled `example.yml` run ([#164](https://github.com/jaakla/openmapstack-skills/issues/164)). Its last run, on 2026-12-14, failed before #188 re-pinned the extract.
 - No live or paid model evaluation was run for this release.
 
 Prior release: [v0.6.0 notes](release-0.6.0.md).
