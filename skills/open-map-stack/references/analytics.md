@@ -271,17 +271,19 @@ def reflectance_coefficients(item, key):
 **Long series.** Removing the offset does not make scenes from different
 processing baselines comparable in every other respect. For a trend that
 crosses January 2022, prefer a reprocessed collection such as ESA's
-Collection 1 (Earth Search `sentinel-2-c1-l2a`: the archive before 2022
-reprocessed with baseline 05.00, and the same declared offset on every scene).
+Collection 1 (Earth Search `sentinel-2-c1-l2a`; in the items sampled on
+2026-12-16, scenes before 2022 were reprocessed with baseline 05.00, and every
+item declared the same offset).
 Prefer NASA's Harmonized Landsat and Sentinel-2 (HLS), at 30 m, when the series
 also needs Landsat or a denser revisit.
 
 ### Cloud masking for Sentinel-2
 
-Mask with the Scene Classification Layer (SCL) of the L2A product, then
-convert the remaining pixels to reflectance. Load the items that share
-coefficients together, all on one explicit grid, so that each load converts
-with one scale and offset:
+Mask with the Scene Classification Layer (SCL) of the L2A product and with
+each band's own NoData (digital number 0, which a clear SCL class does not
+rule out), then convert the remaining pixels to reflectance. Load the items
+that share coefficients together, all on one explicit grid, so that each load
+converts with one scale and offset:
 
 ```python
 import xarray as xr
@@ -302,7 +304,8 @@ for coefficients, group in groups.items():
     ds = odc.stac.load(group, bands=BANDS + ["scl"], chunks={"x": 1024}, **grid)
     clear = ds[BANDS].where(~ds.scl.isin(NOT_CLEAR))  # mask first: SCL holds class codes
     for band, (scale, offset) in zip(BANDS, coefficients):
-        clear[band] = clear[band] * scale + offset  # then convert to reflectance
+        valid = clear[band].where(ds[band] != 0)  # the band's NoData, whatever SCL says
+        clear[band] = valid * scale + offset  # then convert to reflectance
     scenes.append(clear)
 clean = xr.concat(scenes, dim="time").sortby("time")  # masked reflectance
 ```
@@ -313,14 +316,23 @@ For higher quality, use `s2cloudless` masks where available.
 
 Compute indices on masked reflectance (`clean`, above), never on digital
 numbers. xarray makes this trivial — no need for `gdal_calc.py` for anything
-Python-side:
+Python-side. Reflectance can be slightly negative over dark surfaces, so a sum
+of two bands near zero gives a huge index that wins any maximum composite: mask
+those pixels. The threshold below is a choice; report it with the results.
 
 ```python
-ndvi = (clean.nir - clean.red) / (clean.nir + clean.red)                # vegetation
-ndwi = (clean.green - clean.nir) / (clean.green + clean.nir)            # open water (McFeeters)
-mndwi = (clean.green - clean.swir16) / (clean.green + clean.swir16)     # open water, urban-resistant
-ndmi = (clean.nir - clean.swir16) / (clean.nir + clean.swir16)          # vegetation moisture (Gao NDWI)
-ndbi = (clean.swir16 - clean.nir) / (clean.swir16 + clean.nir)          # built-up
+MIN_BAND_SUM = 0.01  # reflectance; a choice to report, not a standard
+
+def normalized_difference(a, b):
+    """(a - b) / (a + b), masked where a + b is below MIN_BAND_SUM."""
+    total = a + b
+    return ((a - b) / total).where(total >= MIN_BAND_SUM)
+
+ndvi = normalized_difference(clean.nir, clean.red)        # vegetation
+ndwi = normalized_difference(clean.green, clean.nir)      # open water (McFeeters)
+mndwi = normalized_difference(clean.green, clean.swir16)  # open water, urban-resistant
+ndmi = normalized_difference(clean.nir, clean.swir16)     # vegetation moisture (Gao NDWI)
+ndbi = normalized_difference(clean.swir16, clean.nir)     # built-up
 
 ndvi_max = ndvi.max(dim="time")
 ndvi_max.rio.to_raster("ndvi_max.tif", driver="COG")
@@ -341,7 +353,7 @@ anomaly = clean - clean.mean(dim="time")
 # On a datetime coordinate xarray fits against nanoseconds since 1970, so the raw slope
 # is per nanosecond whatever the coordinate's resolution: rescale it.
 NS_PER_YEAR = 365.25 * 86400 * 1e9
-ndvi = ((clean.nir - clean.red) / (clean.nir + clean.red)).to_dataset(name="ndvi")
+ndvi = normalized_difference(clean.nir, clean.red).to_dataset(name="ndvi")  # helper above
 fit = ndvi.polyfit(dim="time", deg=1)
 ndvi_trend_per_year = fit.ndvi_polyfit_coefficients.sel(degree=1) * NS_PER_YEAR
 ```

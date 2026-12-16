@@ -81,11 +81,17 @@ ds = odc.stac.load(
 # Now ds is lazy — only computes when .compute() or .to_zarr() is called
 ```
 
-The loaded values are digital numbers. Convert them to reflectance with the
-scale and offset from each item's metadata before computing indices or
-comparing scenes across dates: since processing baseline 04.00 (January 2022),
-Sentinel-2 L2A digital numbers carry an offset, and catalogs record it
-differently.
+The loaded values are digital numbers. Convert them to reflectance before
+computing indices or comparing scenes across dates: since processing baseline
+04.00 (January 2022), Sentinel-2 L2A digital numbers carry an offset, and
+catalogs record it differently. Reflectance = DN × scale + offset, from each
+item's asset metadata (`raster:bands`, or `raster:scale` and `raster:offset` in
+STAC 1.1). When the asset declares neither, use the item's processing baseline:
+DN / 10000, minus 0.1 from baseline 04.00 on. Never apply an offset the item
+says is already applied: on 2026-12-16, Earth Search's `sentinel-2-l2a` marked
+those scenes `earthsearch:boa_offset_applied: true` and had already subtracted
+the offset from the pixels, although `raster:bands` still declared −0.1.
+Applying it again lowers every reflectance by 0.1.
 
 `stackstac` is an alternative; `odc-stac` is generally more featureful.
 
