@@ -12,6 +12,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import re
+import tempfile
 import unittest
 
 
@@ -19,8 +20,50 @@ ROOT = Path(__file__).resolve().parents[1]
 GUIDE = ROOT / "skills/open-map-stack/references/processing.md"
 ANALYTICS = ROOT / "skills/open-map-stack/references/analytics.md"
 
+RESAMPLING_SECTION = "Resampling method selection"
 COUNTS_SECTION = "Regridding counts"
 CLASS_AREA_SECTION = "Class area"
+MOBILITY_SECTION = "Mobility / accessibility analysis"
+
+
+def section_lines(heading, level, text=None, *, stop_at_deeper=False):
+    """Return (heading line number, lines) for a markdown section of this level.
+
+    Fenced lines are never headings: a "# comment" inside a block stays code.
+    When stop_at_deeper is True, stops at any heading (including deeper levels),
+    returning only the section's own intro before subsections.
+    """
+    text = GUIDE.read_text(encoding="utf-8") if text is None else text
+    prefix = "#" * level + " "
+    stop_pattern = r"#{1,6} " if stop_at_deeper else rf"#{{1,{level}}} "
+    section, in_fence, found, position = [], False, False, None
+    for number, line in enumerate(text.splitlines()):
+        if not in_fence and re.match(stop_pattern, line):
+            if found:
+                break
+            found = line == f"{prefix}{heading}"
+            position = number if found else position
+            continue
+        if line.startswith("```"):
+            in_fence = not in_fence
+        if found:
+            section.append(line)
+    if not found:
+        raise AssertionError(f"No level-{level} section {heading!r}")
+    return position, section
+
+
+def section_prose(heading, level, text=None, *, stop_at_deeper=False):
+    """Return prose lines (excluding fenced code blocks) of a section."""
+    _, lines = section_lines(heading, level, text, stop_at_deeper=stop_at_deeper)
+    prose, in_fence = [], False
+    for line in lines:
+        if line.startswith("```"):
+            in_fence = not in_fence
+            continue
+        if not in_fence:
+            prose.append(line)
+    return "\n".join(prose)
 
 
 def python_block(heading, text=None):
@@ -33,25 +76,28 @@ def located_block(heading, text=None):
 
     Fenced lines are never headings: a "# comment" inside a block stays code.
     """
-    text = GUIDE.read_text(encoding="utf-8") if text is None else text
-    section, in_fence, found, position = [], False, False, None
-    for number, line in enumerate(text.splitlines()):
-        if not in_fence and re.match(r"#{1,4} ", line):
-            if found:
-                break
-            found = line == f"#### {heading}"
-            position = number if found else position
-            continue
-        if line.startswith("```"):
-            in_fence = not in_fence
-        if found:
-            section.append(line)
-    if not found:
-        raise AssertionError(f"{GUIDE.name} has no section {heading!r}")
+    position, section = section_lines(heading, 4, text)
     blocks = re.findall(r"^```python\n(.*?)\n```$", "\n".join(section), re.M | re.S)
     if len(blocks) != 1:
         raise AssertionError(f"Expected one python block under {heading!r}, found {len(blocks)}")
     return position, blocks[0]
+
+
+def write_test_geotiff(path, data, transform, crs, nodata=None, mask=None):
+    """Write a small synthetic GeoTIFF, optionally with an internal validity mask."""
+    import rasterio
+
+    env_opts = {"GDAL_TIFF_INTERNAL_MASK": True} if mask is not None else {}
+    with rasterio.Env(**env_opts):
+        with rasterio.open(
+            path, "w", driver="GTiff",
+            height=data.shape[0], width=data.shape[1], count=1,
+            dtype=str(data.dtype), crs=crs, transform=transform, nodata=nodata,
+        ) as ds:
+            ds.write(data, 1)
+            if mask is not None:
+                ds.write_mask(mask)
+    return path
 
 
 def run_counts_snippet(
@@ -63,20 +109,23 @@ def run_counts_snippet(
     dst_transform,
     dst_crs,
     code=None,
+    *,
+    mask=None,
 ):
-    """Execute the shipped Regridding counts block in a fresh namespace."""
+    """Write a synthetic GeoTIFF and execute the shipped Regridding counts block."""
     snippet = python_block(COUNTS_SECTION) if code is None else code
-    namespace = {
-        "__name__": "__processing_counts_reference__",
-        "src_counts": src_counts,
-        "src_transform": src_transform,
-        "src_crs": src_crs,
-        "src_nodata": src_nodata,
-        "dst_shape": dst_shape,
-        "dst_transform": dst_transform,
-        "dst_crs": dst_crs,
-    }
-    exec(compile(snippet, f"{GUIDE}:{COUNTS_SECTION}", "exec"), namespace)
+    with tempfile.TemporaryDirectory() as tmp:
+        src_path = write_test_geotiff(
+            Path(tmp) / "src.tif", src_counts, src_transform, src_crs, nodata=src_nodata, mask=mask,
+        )
+        namespace = {
+            "__name__": "__processing_counts_reference__",
+            "src_path": str(src_path),
+            "dst_shape": dst_shape,
+            "dst_transform": dst_transform,
+            "dst_crs": dst_crs,
+        }
+        exec(compile(snippet, f"{GUIDE}:{COUNTS_SECTION}", "exec"), namespace)
     return namespace
 
 
@@ -100,9 +149,7 @@ def expected_overlap_counts(src, src_transform, src_nodata, dst_shape, dst_trans
     dst_y = dst_transform.f + np.arange(dst_h + 1) * dst_transform.e
     src_cell_area = abs(src_transform.a * src_transform.e)
 
-    if src_nodata is None:
-        valid = np.isfinite(src)
-    elif np.isnan(src_nodata):
+    if src_nodata is None or np.isnan(src_nodata):
         valid = np.isfinite(src)
     else:
         valid = np.isfinite(src) & (src != src_nodata)
@@ -293,6 +340,113 @@ class RasterTotalsSnippetTests(unittest.TestCase):
                 expected = expected_overlap_counts(src, src_transform, np.nan, dst_shape, dst_transform)
                 assert_counts_match_oracle(result, expected, expected_total)
 
+    def test_mask_only_geotiff_without_nodata_preserves_counts_and_class_area(self):
+        """A GeoTIFF with an internal validity mask and no nodata must give 20 (not 40) and 200 m^2 (not 400)."""
+        import numpy as np
+        import rasterio
+        from rasterio.transform import from_origin
+
+        src_t = from_origin(0.0, 20.0, 10.0, 10.0)
+        dst_t = from_origin(0.0, 20.0, 20.0, 20.0)
+        mask = np.array([[255, 255], [0, 0]], dtype=np.uint8)
+
+        # 1. Population counts: 4 pixels of 10, 2 valid -> 20 (not 40).
+        pop = np.full((2, 2), 10, dtype=np.uint16)
+        res = run_counts_snippet(pop, src_t, "EPSG:3035", None, (1, 1), dst_t, "EPSG:3035", mask=mask)
+        self.assertEqual(res["src_total"], 20.0)
+        self.assertEqual(res["dst_total"], 20.0)
+        self.assertEqual(res["diff"], 0.0)
+
+        # Mutation control: reading without masked=True silently gives 40 with diff == 0.
+        block = python_block(COUNTS_SECTION)
+        self.assertEqual(block.count("read(1, masked=True)"), 1, "masked read target drifted")
+        unmasked_code = block.replace("read(1, masked=True)", "read(1)")
+        wrong = run_counts_snippet(
+            pop, src_t, "EPSG:3035", None, (1, 1), dst_t, "EPSG:3035", code=unmasked_code, mask=mask,
+        )
+        self.assertEqual(wrong["src_total"], 40.0)
+        self.assertEqual(wrong["dst_total"], 40.0)
+        self.assertEqual(wrong["diff"], 0.0)
+
+        # 2. Class area on a mask-only GeoTIFF: 4 cells of 100 m^2, 2 valid -> 200 m^2 (not 400 m^2).
+        ns = load_class_area_snippet()
+        cls = np.full((2, 2), 1, dtype=np.uint8)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = write_test_geotiff(Path(tmp) / "cls.tif", cls, src_t, "EPSG:3035", nodata=None, mask=mask)
+            with rasterio.open(path) as ds:
+                self.assertIsNone(ds.nodata)
+                masked_arr = ds.read(1, masked=True)
+                self.assertEqual(
+                    ns["class_area_m2"](masked_arr, ds.transform, ds.crs, equal_area=True),
+                    {1: 200.0},
+                )
+                filled_nan = np.ma.filled(masked_arr.astype("float64"), np.nan)
+                self.assertEqual(
+                    ns["class_area_m2"](filled_nan, ds.transform, ds.crs, equal_area=True),
+                    {1: 200.0},
+                )
+                # Raw read(1) without mask inflates area to 400 m^2.
+                self.assertEqual(
+                    ns["class_area_m2"](ds.read(1), ds.transform, ds.crs, equal_area=True),
+                    {1: 400.0},
+                )
+
+        # 3. MaskedArray where class 0 and class 1 appear in both valid and masked pixels.
+        mixed_ma = np.ma.array(
+            np.array([[0, 1], [0, 1]], dtype=np.uint8),
+            mask=np.array([[False, False], [True, True]]),
+        )
+        self.assertEqual(
+            ns["class_area_m2"](mixed_ma, src_t, "EPSG:3035", equal_area=True),
+            {0: 100.0, 1: 100.0},
+        )
+
+    def test_same_crs_aligned_geographic_grid_loses_counts_and_diff_exposes_it(self):
+        """Aligned EPSG:4326 100x100->10x10 drops half-pixels (9,984 vs 10,000), exposed by diff."""
+        import numpy as np
+        from rasterio.transform import Affine, from_origin
+
+        src = np.ones((100, 100), dtype=np.float64)
+
+        # 1. Exact case reported in review: EPSG:4326 (24, 59) 0.01 -> 0.1 gives 9,984 instead of 10,000.
+        res_geo = run_counts_snippet(
+            src, from_origin(24.0, 59.0, 0.01, 0.01), "EPSG:4326", None,
+            (10, 10), from_origin(24.0, 59.0, 0.1, 0.1), "EPSG:4326",
+        )
+        self.assertEqual(res_geo["src_total"], 10_000.0)
+        self.assertEqual(res_geo["dst_total"], 9_984.0)
+        self.assertEqual(res_geo["diff"], -16.0)
+
+        # 2. Still drops half-pixels even with exact binary steps (0.125 -> 1.25) in EPSG:4326,
+        # while the identical transform in projected EPSG:3035 stays exact.
+        res_bin_geo = run_counts_snippet(
+            src, from_origin(0.0, 60.0, 0.125, 0.125), "EPSG:4326", None,
+            (10, 10), from_origin(0.0, 60.0, 1.25, 1.25), "EPSG:4326",
+        )
+        self.assertEqual(res_bin_geo["dst_total"], 9_980.0)
+        self.assertEqual(res_bin_geo["diff"], -20.0)
+
+        res_bin_proj = run_counts_snippet(
+            src, from_origin(0.0, 60.0, 0.125, 0.125), "EPSG:3035", None,
+            (10, 10), from_origin(0.0, 60.0, 1.25, 1.25), "EPSG:3035",
+        )
+        self.assertEqual(res_bin_proj["dst_total"], 10_000.0)
+        self.assertEqual(res_bin_proj["diff"], 0.0)
+
+        # 3. Unpadded projected extent with decimal steps at large coordinates spills a small sliver;
+        # padding by 1 cell recovers it.
+        x0, y0 = 4_616_819.8312003175, 4_728_116.508941611
+        dt_proj = from_origin(x0, y0, 0.1, 0.1)
+        unpadded_proj = run_counts_snippet(
+            src, from_origin(x0, y0, 0.01, 0.01), "EPSG:3035", None, (10, 10), dt_proj, "EPSG:3035",
+        )
+        self.assertLess(unpadded_proj["diff"], 0.0)
+        padded_proj = run_counts_snippet(
+            src, from_origin(x0, y0, 0.01, 0.01), "EPSG:3035", None,
+            (12, 12), dt_proj @ Affine.translation(-1, -1), "EPSG:3035",
+        )
+        self.assertAlmostEqual(padded_proj["diff"], 0.0, places=9)
+
     def test_padded_cross_crs_warp_is_approximate_and_diff_exposes_loss(self):
         """Even a padded cross-CRS warp with an all-NaN border can lose counts."""
         import numpy as np
@@ -359,10 +513,14 @@ class RasterTotalsSnippetTests(unittest.TestCase):
         self.assertEqual(result["dst_total"], 33_554_432.0)
         self.assertEqual(result["diff"], -2.0)
 
-        # Mutation control: summing in native float32 hides the loss (diff == 0.0).
+        # Mutation control: keeping float32 hides the loss (diff == 0.0).
         block = python_block(COUNTS_SECTION)
-        self.assertEqual(block.count('.sum(dtype="float64")'), 1, "float64 source sum target drifted")
-        mutated = block.replace('.sum(dtype="float64")', ".sum()")
+        self.assertEqual(block.count('.astype("float64")'), 1, "float64 cast target drifted")
+        self.assertEqual(block.count('np.nansum(src_counts, dtype="float64")'), 1, "float64 sum target drifted")
+        mutated = (
+            block.replace('.astype("float64")', '.astype("float32")')
+            .replace('np.nansum(src_counts, dtype="float64")', "np.nansum(src_counts)")
+        )
         hidden = run_counts_snippet(
             src_f32, src_t, "EPSG:3035", None, (3, 4), src_t, "EPSG:3035", code=mutated,
         )
@@ -430,7 +588,6 @@ class RasterTotalsSnippetTests(unittest.TestCase):
 
         # 2. Integer destination rounds partial overlaps and drifts totals.
         block = python_block(COUNTS_SECTION)
-        self.assertEqual(block.count('dtype="float64"'), 3)
         int_block = block.replace('np.full(dst_shape, np.nan, dtype="float64")',
                                   'np.zeros(dst_shape, dtype="int32")').replace("dst_nodata=np.nan", "dst_nodata=0")
         src_int = np.arange(1, 17, dtype=np.int32).reshape(4, 4)
@@ -448,16 +605,20 @@ class RasterTotalsSnippetTests(unittest.TestCase):
         assert_counts_match_oracle(res_clip, expected_clip, float(arr.sum()))
         self.assertLess(res_clip["diff"], 0.0)
 
-        # 4. Omitting src_nodata propagates NaN or sums sentinel values.
+        # 4. Omitting src_nodata propagates NaN; reading sentinel nodata without masked=True sums sentinels.
         src_nan, src_t, expected_total = self._sample_counts(np.nan)
+        no_src_nd = block.replace("src_nodata=np.nan", "src_nodata=None")
         res_nan_omitted = run_counts_snippet(
-            src_nan, src_t, "EPSG:3035", None, (2, 2), from_origin(0.0, 40.0, 20.0, 20.0), "EPSG:3035",
+            src_nan, src_t, "EPSG:3035", np.nan, (2, 2), from_origin(0.0, 40.0, 20.0, 20.0),
+            "EPSG:3035", code=no_src_nd,
         )
         self.assertLess(res_nan_omitted["dst_total"], expected_total)
 
         src_sent, src_t, expected_total = self._sample_counts(-9999.0)
+        unmasked_code = block.replace("read(1, masked=True)", "read(1)")
         res_sent_omitted = run_counts_snippet(
-            src_sent, src_t, "EPSG:3035", None, (2, 2), from_origin(0.0, 40.0, 20.0, 20.0), "EPSG:3035",
+            src_sent, src_t, "EPSG:3035", -9999.0, (2, 2), from_origin(0.0, 40.0, 20.0, 20.0),
+            "EPSG:3035", code=unmasked_code,
         )
         self.assertLess(res_sent_omitted["dst_total"], 0.0)
         self.assertNotAlmostEqual(res_sent_omitted["dst_total"], expected_total)
@@ -542,7 +703,7 @@ class RasterTotalsSnippetTests(unittest.TestCase):
         self.assertEqual(ea_areas, {10: 2 * 62_500.0, 20: 1 * 62_500.0, 30: 2 * 62_500.0})
 
         # Resampling geographic classes to EPSG:3035 with nearest or mode keeps codes valid
-        # while changing class areas slightly relative to the native geographic grid.
+        # while changing class areas relative to the native geographic grid.
         classes, src_t, lat_edges, dlon = synthetic_geographic_classes()
         dt, w, h = calculate_default_transform(
             "EPSG:4326", "EPSG:3035", classes.shape[1], classes.shape[0],
@@ -643,10 +804,10 @@ class RasterTotalsSnippetTests(unittest.TestCase):
 
 
 class TotalsSnippetStructureTests(unittest.TestCase):
-    """Run without raster dependencies: verify snippet extraction and guidance links."""
+    """Run without raster dependencies: verify snippet extraction and section-scoped rules."""
 
     def test_missing_section_and_ambiguous_blocks_fail(self):
-        with self.assertRaisesRegex(AssertionError, "no section"):
+        with self.assertRaisesRegex(AssertionError, "No level-4 section"):
             python_block("Absent", "#### Present\n```python\nx = 1\n```\n")
         two = "#### Twice\n```python\na = 1\n```\n```python\nb = 2\n```\n#### Next\n"
         with self.assertRaisesRegex(AssertionError, "found 2"):
@@ -657,22 +818,89 @@ class TotalsSnippetStructureTests(unittest.TestCase):
                 "### Two\n```python\nb = 2\n```\n")
         self.assertEqual(python_block("One", text), "# not a heading\na = 1")
 
-    def test_shipped_references_have_counts_row_snippets_and_pointer(self):
+    def _assert_table_row_contract(self, text):
+        table_section = section_prose(RESAMPLING_SECTION, 3, text, stop_at_deeper=True)
+        counts_rows = [line for line in table_section.splitlines() if line.startswith("| Counts per cell")]
+        self.assertEqual(len(counts_rows), 1, "expected exactly one Counts per cell row in resampling table")
+        self.assertIn("Resampling.sum", counts_rows[0])
+        self.assertIn("gdalwarp -ovr NONE -ot Float64 -r sum", counts_rows[0])
+
+    def _assert_counts_section_contract(self, text):
+        prose = section_prose(COUNTS_SECTION, 4, text)
+        code = python_block(COUNTS_SECTION, text)
+
+        # Mask-first guidance and density conversion order (mask -> convert in density's own unit -> regrid).
+        self.assertRegex(prose, r"read\(1,\s*masked=True\).*NaN")
+        self.assertRegex(
+            prose,
+            r"after masking invalid cells to `NaN`, multiply by source cell area in the density's own unit before regridding",
+        )
+        # Overview flag warning inside Regridding counts prose.
+        self.assertIn("gdalwarp -ovr NONE -ot Float64 -r sum", prose)
+        self.assertIn("-ovr NONE", prose)
+        # Material difference stop-and-explain warning.
+        self.assertIn("do not use the result until any material difference is explained", prose)
+        # Qualified conservation claim (must not promise exactness on all same-CRS grids).
+        self.assertNotIn("exact on axis-aligned grids in the same CRS", prose)
+        self.assertIn("not guaranteed exact", prose)
+        self.assertIn("geographic CRS", prose)
+
+        # Code block invariants.
+        self.assertIn("read(1, masked=True)", code)
+        self.assertIn("np.ma.filled", code)
+        self.assertIn("Resampling.sum", code)
+        self.assertIn('dtype="float64"', code)
+
+    def test_resampling_table_counts_row_includes_overview_and_dtype_flags(self):
+        self._assert_table_row_contract(GUIDE.read_text(encoding="utf-8"))
+
+    def test_regridding_counts_section_has_mask_density_order_caveat_and_diff_warning(self):
+        self._assert_counts_section_contract(GUIDE.read_text(encoding="utf-8"))
+
+    def test_section_rule_mutations_fail(self):
+        """Removing table flags, material-diff warning, or density order must fail section checks."""
         processing = GUIDE.read_text(encoding="utf-8")
-        analytics = ANALYTICS.read_text(encoding="utf-8")
-        self.assertIn("| Counts per cell", processing)
-        self.assertIn("gdalwarp -ovr NONE -ot Float64 -r sum", processing)
-        self.assertIn("approximate across CRSs", processing)
-        self.assertIn("density's own unit", processing)
-        counts_at, counts_code = located_block(COUNTS_SECTION, processing)
+
+        # 1. Remove -ovr NONE -ot Float64 from the table row only (leaving it in Regridding counts prose).
+        table_old = "| Counts per cell (population, events, volume) | `sum` (`Resampling.sum` / `gdalwarp -ovr NONE -ot Float64 -r sum`) |"
+        table_new = "| Counts per cell (population, events, volume) | `sum` (`Resampling.sum` / `gdalwarp -r sum`) |"
+        self.assertEqual(processing.count(table_old), 1)
+        with self.assertRaises(AssertionError):
+            self._assert_table_row_contract(processing.replace(table_old, table_new, 1))
+
+        # 2. Remove the warning about material differences.
+        diff_warn = "do not use the result until any material difference is explained"
+        self.assertEqual(processing.count(diff_warn), 1)
+        with self.assertRaises(AssertionError):
+            self._assert_counts_section_contract(processing.replace(diff_warn, "report the result"))
+
+        # 3. Break the order of density conversion (before regridding -> after regridding, or drop mask-first).
+        with self.assertRaises(AssertionError):
+            self._assert_counts_section_contract(processing.replace("before regridding", "after regridding"))
+        with self.assertRaises(AssertionError):
+            self._assert_counts_section_contract(processing.replace("after masking invalid cells to `NaN`, ", ""))
+
+    def test_class_area_section_has_native_grid_mask_and_resampling_tradeoff(self):
+        processing = GUIDE.read_text(encoding="utf-8")
+        counts_at, _ = located_block(COUNTS_SECTION, processing)
         area_at, area_code = located_block(CLASS_AREA_SECTION, processing)
         self.assertLess(counts_at, area_at)
-        self.assertIn("Resampling.sum", counts_code)
-        self.assertIn('dtype="float64"', counts_code)
+
+        prose = section_prose(CLASS_AREA_SECTION, 4, processing)
+        self.assertIn("native grid", prose)
+        self.assertIn("read(1, masked=True)", prose)
+        self.assertRegex(prose, r"`near` or `mode`.*keeps the codes valid.*changes the class areas")
+
         self.assertNotIn("regrid_classes", area_code)
         self.assertIn("equal_area=False", area_code)
         self.assertIn("is_geographic", area_code)
-        self.assertIn("processing.md#regridding-counts", analytics)
+        self.assertIn("np.ma.getmaskarray", area_code)
+        self.assertIn("np.ma.getdata", area_code)
+
+    def test_analytics_mobility_section_points_to_counts_rule(self):
+        analytics = ANALYTICS.read_text(encoding="utf-8")
+        mobility = section_prose(MOBILITY_SECTION, 2, analytics)
+        self.assertIn("processing.md#regridding-counts", mobility)
 
 
 if __name__ == "__main__":

@@ -29,13 +29,17 @@ review:
     a driver="COG" write reopens with LAYOUT=COG, overviews and identical
     values, and reproject carries the source nodata to the destination.
     Resampling.sum in warp.reproject was also checked on synthetic count grids
-    (coarser aligned, shifted covering, clipping and padded cross-CRS, with NaN
-    and sentinel nodata): totals are exact on axis-aligned grids in the same CRS
-    that cover the source and approximate across CRSs (where a padded warp can
-    still lose counts), DatasetReader.read() raises ResamplingAlgorithmError,
-    build_overviews() raises ValueError, WarpedVRT conserves the aligned sum,
-    integer destinations drift by rounding partial overlaps, and omitting
-    src_nodata propagates NaN or sums sentinel values.
+    (coarser aligned, shifted covering, clipping, mask-only GeoTIFF, aligned
+    100x100->10x10 EPSG:4326, unpadded projected float-origin and padded
+    cross-CRS, with NaN and sentinel nodata): totals matched on tested
+    projected axis-aligned covering grids, dropped on aligned geographic
+    same-CRS grids (9,984 vs 10,000 in EPSG:4326 as GDAL drops half-pixels on
+    coinciding geographic cell edges), spilled a small sliver on unpadded
+    projected edges, and dropped on padded cross-CRS warps;
+    DatasetReader.read() raises ResamplingAlgorithmError, build_overviews()
+    raises ValueError, WarpedVRT conserves the aligned sum, integer
+    destinations drift by rounding partial overlaps, and omitting src_nodata
+    or reading a mask-only GeoTIFF without masked=True corrupts totals.
   evidence:
     - registry/reviews/raster-stack.md
     - tests/test_raster_stack_review.py
@@ -45,5 +49,5 @@ review:
     - A COG opened in r+ mode raises unless IGNORE_COG_LAYOUT_BREAK=YES; write a new COG instead of updating one.
     - The wheel bundles its own GDAL, which can differ from the GDAL command line on the same host.
     - Resampling.sum works only in warp operations (reproject, WarpedVRT), not DatasetReader.read() or build_overviews().
-    - Resampling.sum is exact on axis-aligned grids in the same CRS that cover the source and approximate across CRSs (even padded cross-CRS warps can lose counts, so check the total difference in float64). Use a float64 destination and explicit src_nodata/dst_nodata as safeguards; integer destinations round partial overlaps, unpadded calculate_default_transform can clip edge counts, and omitted nodata propagates NaN or sums sentinel values.
+    - Resampling.sum is not guaranteed exact; totals can drop across CRSs (even on padded grids), on aligned geographic same-CRS grids (GDAL drops half-pixels on coinciding geographic cell edges, e.g. 9,984 vs 10,000 in EPSG:4326), or by small slivers on unpadded projected edges. Always check the float64 total difference, load with read(1, masked=True) to honour internal validity masks, and use a float64 destination and explicit src_nodata/dst_nodata as safeguards.
   next_review: "2027-06-12"

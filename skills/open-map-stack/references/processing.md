@@ -126,24 +126,27 @@ Never use `bilinear` on categorical data — it invents interpolated class value
 
 #### Regridding counts
 
-Regrid counts per cell with `Resampling.sum` or `gdalwarp -ovr NONE -ot Float64 -r sum` (never `average` or `bilinear`; without `-ovr NONE`, `gdalwarp` can read averaged overviews and drop counts). Compare the `float64` valid total before and after, report the difference, and do not use the result until any material difference is explained. Density (such as people per km²) is not a count: multiply by source cell area in the density's own unit to convert it to counts before regridding, or resample it as a continuous rate. `Resampling.sum` splits partly overlapping cells proportionally by area: the total is exact on axis-aligned grids in the same CRS that cover the source, and approximate across CRSs. It is warp-only (not `DatasetReader.read()` or `build_overviews()`); use a `float64` destination and explicit `src_nodata`/`dst_nodata` as safeguards so partial overlaps do not round and nodata neither propagates `NaN` nor adds sentinels into the sum.
+Load count rasters with their mask (`read(1, masked=True)`) and turn invalid cells into `NaN` before summing, regridding, or converting density; `read(1)` ignores internal validity masks when no nodata value is set and silently inflates totals while `diff` stays 0. Density (such as people per km²) is not a count: after masking invalid cells to `NaN`, multiply by source cell area in the density's own unit before regridding, or resample it as a continuous rate. Regrid counts with `Resampling.sum` or `gdalwarp -ovr NONE -ot Float64 -r sum` (never `average` or `bilinear`; without `-ovr NONE`, `gdalwarp` can read averaged overviews and drop counts). Compare the `float64` valid total before and after, report the difference, and do not use the result until any material difference is explained: `Resampling.sum` splits partly overlapping cells proportionally by area, but is not guaranteed exact — totals can drop across CRSs (even on padded grids), on aligned grids in a geographic CRS where GDAL drops half-pixels on coinciding cell edges, or by tiny slivers at unpadded projected edges. It is warp-only (not `DatasetReader.read()` or `build_overviews()`); use a `float64` destination and explicit `src_nodata`/`dst_nodata` as safeguards.
 
 ```python
 import numpy as np
+import rasterio
 from rasterio.warp import Resampling, reproject
 
+with rasterio.open(src_path) as src:
+    src_counts = np.ma.filled(src.read(1, masked=True).astype("float64"), np.nan)
+    src_transform, src_crs = src.transform, src.crs
 dst_counts = np.full(dst_shape, np.nan, dtype="float64")
-reproject(src_counts, dst_counts, src_transform=src_transform, src_crs=src_crs, src_nodata=src_nodata,
+reproject(src_counts, dst_counts, src_transform=src_transform, src_crs=src_crs, src_nodata=np.nan,
           dst_transform=dst_transform, dst_crs=dst_crs, dst_nodata=np.nan, resampling=Resampling.sum)
-valid = np.isfinite(src_counts) if src_nodata is None or np.isnan(src_nodata) else np.isfinite(src_counts) & (src_counts != src_nodata)
-src_total = float(src_counts[valid].sum(dtype="float64"))
+src_total = float(np.nansum(src_counts, dtype="float64"))
 dst_total = float(np.nansum(dst_counts, dtype="float64"))
 diff = dst_total - src_total
 ```
 
 #### Class area
 
-Compute class area on the native grid: counting pixels gives wrong areas and shares in a geographic CRS or any non-equal-area projection. Resampling classes with `near` or `mode` keeps the codes valid but changes the class areas.
+Compute class area on the native grid after loading with the validity mask (`read(1, masked=True)`, or turning invalid cells into `NaN`): counting pixels gives wrong areas and shares in a geographic CRS or any non-equal-area projection, and ignoring an internal mask counts invalid cells as area. Resampling classes with `near` or `mode` keeps the codes valid but changes the class areas.
 
 ```python
 import numpy as np
@@ -162,8 +165,11 @@ def class_area_m2(classes, transform, crs, nodata=None, *, equal_area=False):
         row_area = np.full(classes.shape[0], abs(transform.determinant))
     else:
         raise ValueError("non-geographic CRS requires equal_area=True after verifying the projection is equal-area")
-    valid = np.isfinite(classes) if nodata is None or np.isnan(nodata) else np.isfinite(classes) & (classes != nodata)
-    return {int(c): float((classes == c).sum(axis=1) @ row_area) for c in np.unique(classes[valid])}
+    data = np.ma.getdata(classes)
+    valid = ~np.ma.getmaskarray(classes) & np.isfinite(data)
+    if nodata is not None and not np.isnan(nodata):
+        valid &= data != nodata
+    return {int(c): float(((data == c) & valid).sum(axis=1) @ row_area) for c in np.unique(data[valid])}
 ```
 
 ## Python — GeoPandas and Shapely 2
