@@ -81,10 +81,15 @@ ds = odc.stac.load(
 # Now ds is lazy — only computes when .compute() or .to_zarr() is called
 ```
 
-The loaded values are digital numbers. Convert them to reflectance before
-computing indices or comparing scenes across dates: since processing baseline
-04.00 (January 2022), Sentinel-2 L2A digital numbers carry an offset, and
-catalogs record it differently. Reflectance = DN × scale + offset, from each
+The loaded values are digital numbers. Before computing indices or comparing
+scenes across dates, mask them, then convert them to reflectance. Mask before
+converting: load the scene classification band (`scl` in Earth Search) with the
+others and drop pixels whose class is missing, NoData, saturated, cloud shadow,
+cloud or cirrus (classes 0, 1, 3, 8, 9 and 10). Also drop each band's own
+NoData (digital number 0), which a clear class does not rule out. Since
+processing baseline 04.00 (January 2022), Sentinel-2 L2A digital numbers carry
+an offset, and catalogs record it differently.
+Reflectance = DN × scale + offset, from each
 item's asset metadata (`raster:bands`, or `raster:scale` and `raster:offset` in
 STAC 1.1). When the asset declares neither, use the item's processing baseline:
 DN / 10000, minus 0.1 from baseline 04.00 on. Never apply an offset the item

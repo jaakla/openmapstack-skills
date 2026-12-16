@@ -302,7 +302,8 @@ for item in items:
 scenes = []
 for coefficients, group in groups.items():
     ds = odc.stac.load(group, bands=BANDS + ["scl"], chunks={"x": 1024}, **grid)
-    clear = ds[BANDS].where(~ds.scl.isin(NOT_CLEAR))  # mask first: SCL holds class codes
+    clear_sky = ds.scl.notnull() & ~ds.scl.isin(NOT_CLEAR)  # a missing class is not clear
+    clear = ds[BANDS].where(clear_sky)  # mask first: SCL holds class codes
     for band, (scale, offset) in zip(BANDS, coefficients):
         valid = clear[band].where(ds[band] != 0)  # the band's NoData, whatever SCL says
         clear[band] = valid * scale + offset  # then convert to reflectance
@@ -316,17 +317,21 @@ For higher quality, use `s2cloudless` masks where available.
 
 Compute indices on masked reflectance (`clean`, above), never on digital
 numbers. xarray makes this trivial — no need for `gdal_calc.py` for anything
-Python-side. Reflectance can be slightly negative over dark surfaces, so a sum
-of two bands near zero gives a huge index that wins any maximum composite: mask
-those pixels. The threshold below is a choice; report it with the results.
+Python-side. Reflectance can be negative over dark surfaces: a negative band
+gives an index outside −1 to 1, and a band sum near zero gives a huge one, and
+either can win a maximum composite. Mask both, which also drops some very dark
+pixels, such as deep water and shadow. The threshold below is a choice; report
+it with the results.
 
 ```python
+import rioxarray  # registers .rio, used for the write below
+
 MIN_BAND_SUM = 0.01  # reflectance; a choice to report, not a standard
 
 def normalized_difference(a, b):
-    """(a - b) / (a + b), masked where a + b is below MIN_BAND_SUM."""
+    """(a - b) / (a + b), masked where a band is negative or a + b < MIN_BAND_SUM."""
     total = a + b
-    return ((a - b) / total).where(total >= MIN_BAND_SUM)
+    return ((a - b) / total).where((a >= 0) & (b >= 0) & (total >= MIN_BAND_SUM))
 
 ndvi = normalized_difference(clean.nir, clean.red)        # vegetation
 ndwi = normalized_difference(clean.green, clean.nir)      # open water (McFeeters)
@@ -335,6 +340,8 @@ ndmi = normalized_difference(clean.nir, clean.swir16)     # vegetation moisture 
 ndbi = normalized_difference(clean.swir16, clean.nir)     # built-up
 
 ndvi_max = ndvi.max(dim="time")
+# The bands' NoData attribute (0) travels to ndvi_max, but 0 is a valid index value.
+ndvi_max = ndvi_max.rio.write_nodata(float("nan"), encoded=False)
 ndvi_max.rio.to_raster("ndvi_max.tif", driver="COG")
 ```
 

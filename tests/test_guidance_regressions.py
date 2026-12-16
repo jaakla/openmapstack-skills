@@ -166,6 +166,9 @@ class AcceptanceGuidanceTests(GuidanceCase):
         for path, text in _shipped_copies("data-sources.md").items():
             with self.subTest(path=path):
                 self.assertShips(text, "The loaded values are digital numbers", path)
+                self.assertShips(text, "Mask before\nconverting: load the scene classification band", path)
+                self.assertShips(text, "(classes 0, 1, 3, 8, 9 and 10)", path)
+                self.assertShips(text, "drop each band's own\nNoData (digital number 0)", path)
                 self.assertShips(text, "minus 0.1 from baseline 04.00 on", path)
                 self.assertShips(text, "`earthsearch:boa_offset_applied: true`", path)
                 self.assertShips(text, "Never apply an offset the item\nsays is already applied", path)

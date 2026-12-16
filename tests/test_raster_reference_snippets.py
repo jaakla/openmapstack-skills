@@ -147,7 +147,8 @@ def synthetic_item(name, when, encoding, surface, scl):
     else:
         extra = {}
     digital = {band: encode(surface[band], *encoding["pixels"]) for band in BANDS}
-    digital["scl"] = np.asarray(scl, "uint8")
+    scl = np.asarray(scl)
+    digital["scl"] = scl if scl.dtype.kind == "f" else scl.astype("uint8")  # float: NaN is missing
     assets = {band: SimpleNamespace(extra_fields=dict(extra)) for band in BANDS}
     assets["scl"] = SimpleNamespace(extra_fields={})
     return SimpleNamespace(id=name, datetime=when, properties=dict(encoding["properties"]),
@@ -195,7 +196,9 @@ def fake_load(time_unit, calls):
         times = np.array([np.datetime64(item.datetime.replace(tzinfo=None), time_unit)
                           for item in ordered])
         dims = ("time", "y", "x")
-        data = {band: (dims, np.stack([item.digital[band] for item in ordered])) for band in bands}
+        # odc-stac sets each band's declared NoData as an attribute (see test_raster_stack_review).
+        data = {band: (dims, np.stack([item.digital[band] for item in ordered]), {"nodata": 0})
+                for band in bands}
         return xr.Dataset(data, coords={"time": times,
                                         "y": [6470020.0, 6470010.0, 6470000.0],
                                         "x": [650000.0, 650010.0, 650020.0]}).chunk({"time": 1})
@@ -206,7 +209,7 @@ WRITE = 'ndvi_max.rio.to_raster("ndvi_max.tif", driver="COG")'
 SECTIONS = (REFLECTANCE, MASKING, INDICES, REDUCTIONS)
 
 
-def run_snippets(items, time_unit="ns", replace=None, text=None, sections=SECTIONS):
+def run_snippets(items, time_unit="ns", replace=None, text=None, sections=SECTIONS, write=False):
     """Run the named blocks in one namespace, in document order.
 
     A reader copies the blocks top to bottom, so the harness does too: a
@@ -222,7 +225,7 @@ def run_snippets(items, time_unit="ns", replace=None, text=None, sections=SECTIO
         "odc": SimpleNamespace(stac=SimpleNamespace(load=fake_load(time_unit, calls))),
     }
     blocks = {name: located_block(name, text) for name in sections}
-    if INDICES in blocks:
+    if INDICES in blocks and not write:
         position, code = blocks[INDICES]
         if code.count(WRITE) != 1:
             raise AssertionError(f"{WRITE!r} drifted in {INDICES!r}")
@@ -456,19 +459,84 @@ class AnalyticsIndexSnippetTests(unittest.TestCase):
                 with self.assertRaisesRegex(AssertionError, index):
                     assert_indices(result, truth)
 
-    def test_a_near_zero_band_sum_cannot_win_the_maximum(self):
-        """Collection 1 keeps negative reflectance: red -0.0366 was seen on a live scene."""
+    GUARD = "((a - b) / total).where((a >= 0) & (b >= 0) & (total >= MIN_BAND_SUM))"
+
+    def dark_scene_against_ndvi_half(self, red, nir, guard=None):
         import numpy as np
 
-        dark = same_surface_pair(WITH_OFFSET, red=-0.0366, nir=0.0400)[1]  # sum 0.0034
-        bright = same_surface_pair(WITH_OFFSET)[0]                        # NDVI 0.5
-        result = run_snippets([bright, dark], sections=(REFLECTANCE, MASKING, INDICES))
-        self.assertTrue(bool(np.isnan(result["ndvi"].compute().values[1]).all()))
-        np.testing.assert_allclose(result["ndvi_max"].compute().values, 0.5, rtol=F32)
-        guard = ("((a - b) / total).where(total >= MIN_BAND_SUM)", "((a - b) / total)")
-        result = run_snippets([bright, dark], sections=(REFLECTANCE, MASKING, INDICES),
-                              replace={INDICES: guard})
-        self.assertGreater(float(result["ndvi_max"].compute().max()), 20, "unguarded: 0.0766 / 0.0034")
+        dark = same_surface_pair(WITH_OFFSET, red=red, nir=nir)[1]
+        bright = same_surface_pair(WITH_OFFSET)[0]  # NDVI 0.5
+        replace = {INDICES: (self.GUARD, guard)} if guard else None
+        result = run_snippets([bright, dark], sections=(REFLECTANCE, MASKING, INDICES), replace=replace)
+        return result["ndvi"].compute().values[1], result["ndvi_max"].compute().values
+
+    def test_a_negative_band_cannot_win_the_maximum(self):
+        """The live Collection 1 pixel: red -0.0366 under NIR 0.35 gives NDVI 1.236."""
+        import numpy as np
+
+        dark, best = self.dark_scene_against_ndvi_half(-0.0366, 0.35)
+        self.assertTrue(bool(np.isnan(dark).all()))
+        np.testing.assert_allclose(best, 0.5, rtol=F32)
+        _, best = self.dark_scene_against_ndvi_half(
+            -0.0366, 0.35, "((a - b) / total).where(total >= MIN_BAND_SUM)")
+        np.testing.assert_allclose(best, (0.35 + 0.0366) / (0.35 - 0.0366), rtol=F32,
+                                   err_msg="without the sign test the live pixel wins")
+
+    def test_a_near_zero_band_sum_is_masked(self):
+        import numpy as np
+
+        dark, best = self.dark_scene_against_ndvi_half(0.0030, 0.0040)  # sum 0.007
+        self.assertTrue(bool(np.isnan(dark).all()))
+        dark, _ = self.dark_scene_against_ndvi_half(
+            0.0030, 0.0040, "((a - b) / total).where((a >= 0) & (b >= 0))")
+        # float32 cancellation at reflectance 0.003 costs a few 1e-6: this only shows it is kept.
+        np.testing.assert_allclose(dark, 0.001 / 0.007, rtol=1e-4, err_msg="kept without the sum test")
+
+    def test_written_index_keeps_zero_as_a_value(self):
+        """The bands carry nodata=0; NDVI 0 must survive the file round trip."""
+        import datetime as dt
+        import math
+        import tempfile
+        import numpy as np
+        import rasterio
+
+        surface = {band: np.full((3, 3), SURFACE.get(band, 0.30)) for band in BANDS}
+        surface["nir"][0, 0] = SURFACE["red"]  # NDVI exactly 0
+        item = synthetic_item("zero", dt.datetime(2023, 7, 30, 9, 30, tzinfo=dt.timezone.utc),
+                              CATALOGS[WITH_OFFSET][1], surface, np.full((3, 3), 4))
+        drop = ('ndvi_max = ndvi_max.rio.write_nodata(float("nan"), encoded=False)', "")
+        for name, replace in (("shipped", None), ("without write_nodata", {INDICES: drop})):
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+                cwd = os.getcwd()
+                os.chdir(tmp)
+                try:
+                    run_snippets([item], sections=(REFLECTANCE, MASKING, INDICES), write=True,
+                                 replace=replace)
+                    with rasterio.open("ndvi_max.tif") as src:
+                        nodata, read = src.nodata, src.read(1, masked=True)
+                finally:
+                    os.chdir(cwd)
+                if replace is None:
+                    self.assertTrue(math.isnan(nodata), nodata)
+                    self.assertFalse(bool(read.mask[0, 0]), "NDVI 0 read back as NoData")
+                    self.assertEqual(float(read[0, 0]), 0.0)
+                else:
+                    self.assertEqual(nodata, 0.0, "the bands' nodata=0 reaches the file")
+                    self.assertTrue(bool(read.mask[0, 0]))
+
+    def test_a_missing_scene_class_is_not_clear(self):
+        import numpy as np
+
+        items, truth = series(WITH_OFFSET)
+        scl = items[1].digital["scl"].astype("float32")
+        scl[1, 1] = np.nan  # SCL missing here, the bands are valid
+        items[1].digital["scl"] = scl
+        for band in BANDS:
+            truth[band][1, 1, 1] = np.nan
+        assert_reflectance(run_snippets(items)["clean"], truth)
+        unguarded = run_snippets(items, replace={MASKING: ("ds.scl.notnull() & ~ds.scl.isin", "~ds.scl.isin")})
+        with self.assertRaisesRegex(AssertionError, "masked reflectance"):
+            assert_reflectance(unguarded["clean"], truth)
 
 
 @raster_tests
@@ -484,8 +552,7 @@ class AnalyticsTimeSeriesSnippetTests(unittest.TestCase):
 
     def test_mutations_fail_the_oracle(self):
         mutations = {
-            "composite of unmasked scenes": (MASKING, "ds[BANDS].where(~ds.scl.isin(NOT_CLEAR))",
-                                             "ds[BANDS]"),
+            "composite of unmasked scenes": (MASKING, "ds[BANDS].where(clear_sky)", "ds[BANDS]"),
             "slope left per nanosecond": (REDUCTIONS, ".sel(degree=1) * NS_PER_YEAR", ".sel(degree=1)"),
             "digital numbers, not reflectance": (MASKING, "valid * scale + offset", "valid"),
         }
@@ -579,6 +646,21 @@ class ProcessingIngestSnippetTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "too many values to unpack"):
             self.run_block(same_surface_pair("planetary-computer sentinel-2-l2a"))
 
+    def test_a_missing_scene_class_is_not_clear(self):
+        import numpy as np
+        from numpy.testing import assert_allclose
+
+        bright, dark = same_surface_pair("planetary-computer sentinel-2-l2a")[1], \
+            same_surface_pair("planetary-computer sentinel-2-l2a", red=0.40, nir=0.30)[1]
+        dark.datetime = dark.datetime.replace(day=31)
+        scl = np.full((3, 3), np.nan, "float32")  # SCL missing for the NDVI 0.5 scene
+        scl[0, 0] = 4
+        bright.digital["scl"] = scl
+        result = self.run_block([bright, dark])
+        expected = np.full((3, 3), (0.30 - 0.40) / (0.30 + 0.40))
+        expected[0, 0] = 0.5
+        assert_allclose(result["ndvi_max"].values, expected, rtol=F32)
+
 
 class SnippetExtractionTests(unittest.TestCase):
     """Run without raster dependencies: the extractor must not guess."""
@@ -601,7 +683,7 @@ class SnippetExtractionTests(unittest.TestCase):
         indices_at, indices = located_block(INDICES)
         reductions_at, reductions = located_block(REDUCTIONS)
         self.assertIn("def reflectance_coefficients(item, key):", reflectance)
-        self.assertLess(masking.index(".where(~ds.scl.isin(NOT_CLEAR))"),
+        self.assertLess(masking.index(".where(clear_sky)"),
                         masking.index("* scale + offset"), "mask, then convert")
         self.assertLess(masking.index(".where(ds[band] != 0)"),
                         masking.index("* scale + offset"), "band NoData, then convert")
