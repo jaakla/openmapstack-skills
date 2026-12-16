@@ -120,8 +120,53 @@ gdal_translate -of COG mosaic.vrt mosaic_cog.tif
 | Continuous (elevation, temperature, reflectance) | `bilinear` (default), `cubic`, `cubicspline`, `lanczos` |
 | Categorical (land cover classes, masks) | `near` or `mode` |
 | Aggregating (high-res → low-res continuous) | `average` |
+| Counts per cell (population, events, volume) | `sum` (`Resampling.sum` / `gdalwarp -r sum`) |
 
 Never use `bilinear` on categorical data — it invents interpolated class values that don't exist.
+
+#### Regridding counts
+
+Regrid counts per cell with `Resampling.sum` (or `gdalwarp -r sum`), never `average` or `bilinear`; compare the valid total before and after and report the difference. Density (such as people per km²) is not a count: multiply by source cell area to convert it to counts before summing, or resample it as a continuous rate. `Resampling.sum` splits partly overlapping cells proportionally by area, with three limits: it is warp-only (not `DatasetReader.read()` or `build_overviews()`), totals match only into a floating-point destination covering the full source footprint (integer destinations round or saturate, and unpadded `calculate_default_transform` or clipping loses edge counts), and `src_nodata`/`dst_nodata` must be explicit (nodata source cells then add 0 to mixed cells and all-nodata cells become `dst_nodata`, whereas omitted nodata propagates `NaN` or adds sentinel values into the sum).
+
+```python
+import numpy as np
+from rasterio.warp import Resampling, reproject
+
+dst_counts = np.full(dst_shape, np.nan, dtype="float64")
+reproject(src_counts, dst_counts, src_transform=src_transform, src_crs=src_crs, src_nodata=src_nodata,
+          dst_transform=dst_transform, dst_crs=dst_crs, dst_nodata=np.nan, resampling=Resampling.sum)
+valid = np.isfinite(src_counts) if src_nodata is None or np.isnan(src_nodata) else src_counts != src_nodata
+src_total, dst_total = float(src_counts[valid].sum()), float(np.nansum(dst_counts))
+diff = dst_total - src_total
+```
+
+#### Class area
+
+Counting pixels gives wrong class areas and shares in a geographic CRS or any non-equal-area projection; resample categorical grids only with `Resampling.nearest` or `Resampling.mode`, then sum pixel area in an equal-area CRS or per-row WGS84 ellipsoidal area on an unrotated geographic grid:
+
+```python
+import numpy as np
+from rasterio.crs import CRS
+from rasterio.warp import Resampling, reproject
+
+def regrid_classes(src, src_transform, src_crs, dst_shape, dst_transform, dst_crs, nodata=0):
+    dst = np.full(dst_shape, 0 if nodata is None else nodata, dtype=src.dtype)
+    reproject(src, dst, src_transform=src_transform, src_crs=src_crs, src_nodata=nodata,
+              dst_transform=dst_transform, dst_crs=dst_crs, dst_nodata=nodata, resampling=Resampling.nearest)
+    return dst
+
+def class_area_m2(classes, transform, crs, nodata=None):
+    if CRS.from_user_input(crs).is_geographic:  # unrotated WGS84 grid
+        a, f = 6_378_137.0, 1 / 298.257223563
+        e2 = f * (2 - f)
+        s = np.sin(np.deg2rad(transform.f + np.arange(classes.shape[0] + 1) * transform.e))
+        q = s / (1 - e2 * s**2) + np.arctanh(np.sqrt(e2) * s) / np.sqrt(e2)
+        row_area = 0.5 * a**2 * (1 - e2) * np.deg2rad(abs(transform.a)) * np.abs(np.diff(q))
+    else:  # equal-area CRS in metres
+        row_area = np.full(classes.shape[0], abs(transform.determinant))
+    valid = np.ones(classes.shape, bool) if nodata is None else classes != nodata
+    return {int(c): float((classes == c).sum(axis=1) @ row_area) for c in np.unique(classes[valid])}
+```
 
 ## Python — GeoPandas and Shapely 2
 
