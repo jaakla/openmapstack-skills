@@ -1,6 +1,6 @@
 name: OpenMapStack live agent benchmark
 
-# Live benchmarks are scheduled/manual and deliberately non-blocking for PRs.
+# Live benchmarks are manual and deliberately non-blocking for PRs.
 # Each matrix leg gets only its own credential and retains the complete audit
 # bundle produced by evals/run.py.
 on:
@@ -48,8 +48,10 @@ on:
       price_catalog_date:
         description: "YYYY-MM-DD of the price list behind the cost estimates (recorded in arm provenance)"
         required: false
-  schedule:
-    - cron: "0 3 * * 1" # weekly, Monday 03:00 UTC
+  # No schedule: live and paid model runs need an agreed budget, model and
+  # spend cap (AGENTS.md), and there is no live-eval budget. The weekly run was
+  # red on unconfigured providers and expired credentials. Start a run by hand
+  # when one is agreed. See https://github.com/jaakla/openmapstack-skills/issues/112
 
 jobs:
   live-benchmark:

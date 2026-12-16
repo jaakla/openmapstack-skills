@@ -212,7 +212,9 @@ and summary aggregation before computing centrality or accessibility. Pass
 defaults to undirected. Its `travel_time_sec` is a service-weighted average, not
 a departure-specific duration; `frequency` counts service traversals over the
 selected dates, not passengers. A static summary graph does not guarantee a
-feasible itinerary with waiting and transfers.
+feasible itinerary with waiting and transfers. For departure-specific travel
+times with waits and transfers, and the metrics that summarise them, follow
+[mobility analysis](mobility-analysis.md).
 
 `load_osm_transport` can construct a synthetic GTFS feed from OSM route data.
 Treat this as a modeled scenario: route completeness, stop order, speeds,

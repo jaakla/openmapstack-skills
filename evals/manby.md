@@ -78,7 +78,10 @@ GDAL/PROJ followed by Tippecanoe in 128 of 2,707 building tiles. In dense zoom
 9–10 tiles, the same number of features was kept, but up to about 29% of them
 were different features. A FlatGeobuf file in EPSG:3301 was not reprojected
 without `-s`, while a GeoPackage was. These findings shaped the reprojection and
-CRS rules in the guidance.
+CRS rules in the guidance. manby 0.2.11 and later reproject a FlatGeobuf file
+from the CRS its header names: on 2026-12-15, 0.2.20 put an EPSG:3301 point in
+Tartu's tiles, where 0.2.10 wrote an empty archive. The guidance still asks for
+an explicit CRS or a prior reprojection, because this differs by release.
 
 This is a case study of one host, two releases and one regional dataset. It does
 not cover MLT output, remote reads, sharding, manby-only output options, ARM,

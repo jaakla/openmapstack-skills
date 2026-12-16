@@ -76,9 +76,15 @@ class BenchmarkPreflightTests(unittest.TestCase):
 class BenchmarkWorkflowTests(unittest.TestCase):
     def setUp(self):
         workflow = Path(__file__).resolve().parents[1] / '.github/workflows/eval-benchmark.yml'
-        self.job = yaml.safe_load(workflow.read_text())['jobs']['live-benchmark']
+        self.workflow = yaml.safe_load(workflow.read_text())
+        self.job = self.workflow['jobs']['live-benchmark']
         self.qgis_step = next(step for step in self.job['steps']
                               if step.get('name') == 'Prepare QGIS-capable Python environment')
+
+    def test_the_benchmark_is_started_only_by_hand(self):
+        # No schedule until a live-eval budget exists (#112). PyYAML reads `on` as True.
+        triggers = self.workflow.get('on', self.workflow.get(True))
+        self.assertEqual(list(triggers), ['workflow_dispatch'])
 
     def test_qgis_setup_budget_fits_the_bounded_benchmark_job(self):
         self.assertEqual(self.job['timeout-minutes'], 90)
