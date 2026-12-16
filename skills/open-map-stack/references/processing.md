@@ -289,8 +289,15 @@ ds = odc.stac.load(
     bbox=[24.5, 59.3, 25.0, 59.5],
 )
 
+# odc.stac.load returns digital numbers: convert them to reflectance with each item's
+# scale and offset (reflectance_coefficients in analytics.md, "Sentinel-2 reflectance
+# from item metadata"). One pair per band must fit every item; if not, load in groups.
+(coefficients,) = {tuple(reflectance_coefficients(item, band) for band in ("B04", "B08"))
+                   for item in items}
+red, nir = (ds[band] * scale + offset for band, (scale, offset) in zip(("B04", "B08"), coefficients))
+
 # Lazy NDVI per timestep
-ndvi = (ds.B08 - ds.B04) / (ds.B08 + ds.B04)
+ndvi = (nir - red) / (nir + red)
 # Explicit eager boundary: this selected AOI/output must fit the memory budget.
 # For larger outputs use a verified chunked/streaming write path above.
 ndvi_max = ndvi.max(dim="time").compute()

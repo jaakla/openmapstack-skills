@@ -50,19 +50,22 @@ Read a collection's current bands, assets and item properties from the catalog r
 
 ```python
 from pystac_client import Client
-import planetary_computer  # for MS PC, signs asset URLs
 
-client = Client.open(
-    "https://planetarycomputer.microsoft.com/api/stac/v1",
-    modifier=planetary_computer.sign_inplace,
-)
+bbox = [24.5, 59.3, 25.0, 59.5]   # Tallinn area
+client = Client.open("https://earth-search.aws.element84.com/v1")  # no account, no URL signing
 items = client.search(
     collections=["sentinel-2-l2a"],
-    bbox=[24.5, 59.3, 25.0, 59.5],   # Tallinn area
+    bbox=bbox,
     datetime="2025-06-01/2025-08-31",
     query={"eo:cloud_cover": {"lt": 20}},
 ).item_collection()
 ```
+
+Asset keys differ by catalog: the red band was `red` in Earth Search, `B04` in
+Planetary Computer and `B04_10m` in the Copernicus Data Space Ecosystem on
+2026-12-16. Print one item's `assets` before you choose band names. Planetary
+Computer signs asset URLs: open it with
+`modifier=planetary_computer.sign_inplace`.
 
 ### Lazy load to xarray (preferred over manual download)
 
@@ -77,6 +80,12 @@ ds = odc.stac.load(
 )
 # Now ds is lazy — only computes when .compute() or .to_zarr() is called
 ```
+
+The loaded values are digital numbers. Convert them to reflectance with the
+scale and offset from each item's metadata before computing indices or
+comparing scenes across dates: since processing baseline 04.00 (January 2022),
+Sentinel-2 L2A digital numbers carry an offset, and catalogs record it
+differently.
 
 `stackstac` is an alternative; `odc-stac` is generally more featureful.
 

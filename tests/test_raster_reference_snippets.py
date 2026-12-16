@@ -1,9 +1,15 @@
-"""Execute the shipped analytics.md raster snippets against a synthetic cube.
+"""Execute the shipped analytics.md raster snippets against synthetic items.
 
 Opt in with OPENMAPSTACK_RASTER_TESTS=1 after installing
 examples/raster-access/requirements.txt. Missing dependencies then fail, never
-skip. The snippet's odc.stac.load call is replaced by a synthetic Sentinel-2-like
-Dataset, so no STAC catalogue, network service or model account is required.
+skip. The snippets' odc.stac.load call is replaced by one that builds a
+Sentinel-2-like Dataset from synthetic STAC items, so no STAC catalogue,
+network service or model account is required.
+
+The items copy how four catalogs encoded Sentinel-2 L2A on live items checked
+on 2026-12-16 (#191): where scale and offset are declared, which property holds
+the processing baseline, and what the pixels really hold. Every item uses the
+snippets' asset keys: only the metadata conventions vary.
 """
 
 from __future__ import annotations
@@ -11,20 +17,24 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import re
+import sys
 from types import SimpleNamespace
 import unittest
 
 
-GUIDE = (
-    Path(__file__).resolve().parents[1]
-    / "skills/open-map-stack/references/analytics.md"
-)
+REFERENCES = Path(__file__).resolve().parents[1] / "skills/open-map-stack/references"
+GUIDE = REFERENCES / "analytics.md"
+PROCESSING = REFERENCES / "processing.md"
 NDVI_START, NDVI_PER_YEAR = 0.30, 0.02
 CLOUD = (3, 0, 0)  # (scene, y, x): one bright cloud, flagged SCL=9
 SCENES = 5
 
 
-MASKING, REDUCTIONS = "Cloud masking for Sentinel-2", "Time-series reductions"
+REFLECTANCE = "Sentinel-2 reflectance from item metadata"
+MASKING, INDICES = "Cloud masking for Sentinel-2", "Vegetation indices and band math"
+REDUCTIONS = "Time-series reductions"
+BANDS = ("green", "red", "nir", "swir16")
+SURFACE = {"green": 0.08, "red": 0.10, "swir16": 0.20}  # nir follows the NDVI trend
 
 
 def python_block(heading, text=None):
@@ -32,12 +42,12 @@ def python_block(heading, text=None):
     return located_block(heading, text)[1]
 
 
-def located_block(heading, text=None):
+def located_block(heading, text=None, guide=GUIDE):
     """Return (heading line number, the only python block) of a level-3 section.
 
     Fenced lines are never headings: a "# comment" inside a block stays code.
     """
-    text = GUIDE.read_text(encoding="utf-8") if text is None else text
+    text = guide.read_text(encoding="utf-8") if text is None else text
     section, in_fence, found, position = [], False, False, None
     for number, line in enumerate(text.splitlines()):
         if not in_fence and re.match(r"#{1,3} ", line):
@@ -51,83 +61,284 @@ def located_block(heading, text=None):
         if found:
             section.append(line)
     if not found:
-        raise AssertionError(f"{GUIDE.name} has no section {heading!r}")
+        raise AssertionError(f"{guide.name} has no section {heading!r}")
     blocks = re.findall(r"^```python\n(.*?)\n```$", "\n".join(section), re.M | re.S)
     if len(blocks) != 1:
         raise AssertionError(f"Expected one python block under {heading!r}, found {len(blocks)}")
     return position, blocks[0]
 
 
-def synthetic_scenes(time_unit):
-    """Clear-sky NDVI rises exactly NDVI_PER_YEAR per 365.25-day year."""
+# How each catalog encoded the same reflectance, before and after processing
+# baseline 04.00 (25 January 2022). "declared" is where the item puts scale and
+# offset ("raster:bands" for STAC 1.0, "asset" for STAC 1.1, None for nowhere);
+# "pixels" is the (scale, offset) the digital numbers really hold.
+CATALOGS = {
+    # S2A_35VME_20210730_0_L2A / S2A_35VME_20230730_0_L2A: the 2023 pixels are exactly
+    # 1000 below Collection 1's for the same product, yet raster:bands says -0.1.
+    "earth-search sentinel-2-l2a": (
+        dict(declared="raster:bands", scale=1e-4, offset=0.0, pixels=(1e-4, 0.0),
+             properties={"s2:processing_baseline": "03.01", "earthsearch:boa_offset_applied": False}),
+        dict(declared="raster:bands", scale=1e-4, offset=-0.1, pixels=(1e-4, 0.0),
+             properties={"s2:processing_baseline": "05.09", "earthsearch:boa_offset_applied": True}),
+    ),
+    "earth-search sentinel-2-c1-l2a": (
+        dict(declared="raster:bands", scale=1e-4, offset=-0.1, pixels=(1e-4, -0.1),
+             properties={"s2:processing_baseline": "05.00"}),
+        dict(declared="raster:bands", scale=1e-4, offset=-0.1, pixels=(1e-4, -0.1),
+             properties={"s2:processing_baseline": "05.09"}),
+    ),
+    "planetary-computer sentinel-2-l2a": (
+        dict(declared=None, pixels=(1e-4, 0.0), properties={"s2:processing_baseline": "03.00"}),
+        dict(declared=None, pixels=(1e-4, -0.1), properties={"s2:processing_baseline": "05.10"}),
+    ),
+    "cdse sentinel-2-l2a": (
+        dict(declared="asset", scale=1e-4, offset=-0.1, pixels=(1e-4, -0.1),
+             properties={"processing:version": "05.00"}),
+        dict(declared="asset", scale=1e-4, offset=-0.1, pixels=(1e-4, -0.1),
+             properties={"processing:version": "05.10"}),
+    ),
+    # Hypothetical: a catalog that declares another scale. A scale written into the
+    # snippet instead of read from the item gets this one wrong.
+    "a catalog declaring another scale": (
+        dict(declared="raster:bands", scale=2e-5, offset=-0.1, pixels=(2e-5, -0.1),
+             properties={"s2:processing_baseline": "05.00"}),
+        dict(declared="raster:bands", scale=2e-5, offset=-0.1, pixels=(2e-5, -0.1),
+             properties={"s2:processing_baseline": "05.10"}),
+    ),
+}
+BASELINE_04 = (2022, 1, 25)
+
+
+def synthetic_item(name, when, encoding, surface, scl):
+    """A STAC-item stand-in: id, datetime, properties, assets[key].extra_fields, plus
+    the digital numbers the fake loader serves."""
     import numpy as np
-    import xarray as xr
 
-    step = np.timedelta64(int(365.25 * 86400), "s")
-    times = (np.datetime64("2020-01-01T00:00:00", "s") + np.arange(SCENES) * step)
+    if encoding["declared"] == "raster:bands":
+        extra = {"raster:bands": [{"nodata": 0, "data_type": "uint16",
+                                   "scale": encoding["scale"], "offset": encoding["offset"]}]}
+    elif encoding["declared"] == "asset":
+        extra = {"nodata": 0, "data_type": "uint16",
+                 "raster:scale": encoding["scale"], "raster:offset": encoding["offset"]}
+    else:
+        extra = {}
+    scale, offset = encoding["pixels"]
+    digital = {band: (np.asarray(surface[band], float) - offset) / scale for band in BANDS}
+    digital["scl"] = np.asarray(scl, "uint8")
+    assets = {band: SimpleNamespace(extra_fields=dict(extra)) for band in BANDS}
+    assets["scl"] = SimpleNamespace(extra_fields={})
+    return SimpleNamespace(id=name, datetime=when, properties=dict(encoding["properties"]),
+                           assets=assets, digital=digital)
+
+
+def series(catalog, time_unit="ns"):
+    """SCENES yearly scenes from 2020; clear-sky NDVI rises NDVI_PER_YEAR a year.
+
+    Scenes before 25 January 2022 use the catalog's old encoding, later ones the
+    new. Returns (items, surface reflectance per band as (time, y, x) arrays).
+    """
+    import datetime as dt
+    import numpy as np
+
+    start = dt.datetime(2020, 1, 1, tzinfo=dt.timezone.utc)
     ndvi = NDVI_START + NDVI_PER_YEAR * np.arange(SCENES, dtype=float)
-    red = np.full((SCENES, 3, 3), 1000.0)
-    nir = red * ((1 + ndvi) / (1 - ndvi))[:, None, None]
-    scl = np.full((SCENES, 3, 3), 4, dtype="uint8")  # 4 = vegetation
-    red[CLOUD] = nir[CLOUD] = 8000.0  # bright, flat cloud: NDVI 0
+    truth = {band: np.full((SCENES, 3, 3), value) for band, value in SURFACE.items()}
+    truth["nir"] = truth["red"] * ((1 + ndvi) / (1 - ndvi))[:, None, None]
+    scl = np.full((SCENES, 3, 3), 4, "uint8")  # 4 = vegetation
+    for band in BANDS:
+        truth[band][CLOUD] = 0.8  # bright, flat cloud: NDVI 0
     scl[CLOUD] = 9  # cloud, high probability
-    dims = ("time", "y", "x")
-    scenes = xr.Dataset(
-        {"B04": (dims, red), "B08": (dims, nir), "SCL": (dims, scl)},
-        coords={"time": times.astype(f"datetime64[{time_unit}]"),
-                "y": [6470020.0, 6470010.0, 6470000.0],
-                "x": [650000.0, 650010.0, 650020.0]},
-    )
-    return scenes.chunk({"time": 1}), nir
+    items = []
+    for scene in range(SCENES):
+        when = start + dt.timedelta(days=365.25 * scene)
+        encoding = CATALOGS[catalog][when >= dt.datetime(*BASELINE_04, tzinfo=dt.timezone.utc)]
+        surface = {band: truth[band][scene] for band in BANDS}
+        items.append(synthetic_item(f"{catalog}-{scene}", when, encoding, surface, scl[scene]))
+    return items, truth
 
 
-def run_snippets(scenes, reductions=None, text=None):
-    """Run the masking and reduction blocks in one namespace, in document order.
+def fake_load(time_unit, calls):
+    def load(items, bands, chunks, **grid):
+        import numpy as np
+        import xarray as xr
+
+        calls.append({"bands": tuple(bands), "grid": grid, "ids": [item.id for item in items]})
+        ordered = sorted(items, key=lambda item: item.datetime)
+        times = np.array([np.datetime64(item.datetime.replace(tzinfo=None), time_unit)
+                          for item in ordered])
+        dims = ("time", "y", "x")
+        data = {band: (dims, np.stack([item.digital[band] for item in ordered])) for band in bands}
+        return xr.Dataset(data, coords={"time": times,
+                                        "y": [6470020.0, 6470010.0, 6470000.0],
+                                        "x": [650000.0, 650010.0, 650020.0]}).chunk({"time": 1})
+    return load
+
+
+def run_snippets(items, time_unit="ns", replace=None, text=None, sections=(REFLECTANCE, MASKING, REDUCTIONS)):
+    """Run the named blocks in one namespace, in document order.
 
     A reader copies the blocks top to bottom, so the harness does too: a
     composite placed before the mask fails here exactly as it would for them.
+    replace maps a section to (old, new) applied to its block, or to new code.
     """
-    requested = []
-
-    def load(items, bands, chunks):
-        requested.append(tuple(bands))
-        return scenes[list(bands)]
-
+    calls = []
     namespace = {
         "__name__": "__analytics_reference__",
-        "items": ["synthetic-item"],
-        "odc": SimpleNamespace(stac=SimpleNamespace(load=load)),
+        "items": items,
+        "bbox": [26.70, 58.36, 26.75, 58.39],
+        "odc": SimpleNamespace(stac=SimpleNamespace(load=fake_load(time_unit, calls))),
     }
-    blocks = {name: located_block(name, text) for name in (MASKING, REDUCTIONS)}
-    if reductions is not None:
-        blocks[REDUCTIONS] = (blocks[REDUCTIONS][0], reductions)
+    blocks = {name: located_block(name, text) for name in sections}
+    for name, change in (replace or {}).items():
+        position, code = blocks[name]
+        if isinstance(change, tuple):
+            old, new = change
+            if code.count(old) != 1:
+                raise AssertionError(f"mutation target {old!r} drifted in {name!r}")
+            code = code.replace(old, new)
+        else:
+            code = change
+        blocks[name] = (position, code)
     for name, (_position, code) in sorted(blocks.items(), key=lambda entry: entry[1][0]):
         exec(compile(code, f"{GUIDE}:{name}", "exec"), namespace)
-    namespace["requested_bands"] = requested
+    namespace["load_calls"] = calls
     return namespace
 
 
-def assert_reductions(result, nir):
+def assert_reflectance(clean, truth):
+    """The masked cube holds the surface reflectance, and the cloud is gone."""
+    import numpy as np
+    from numpy.testing import assert_allclose
+
+    clean = clean.compute()
+    assert set(clean.data_vars) == set(BANDS), sorted(clean.data_vars)
+    for band in BANDS:
+        values = clean[band].values
+        assert bool(np.isnan(values[CLOUD])), f"{band}: the cloud must be masked"
+        expected = truth[band].copy()
+        expected[CLOUD] = np.nan
+        assert_allclose(values, expected, rtol=1e-9, atol=1e-12, equal_nan=True,
+                        err_msg=f"{band}: masked reflectance")
+
+
+def assert_reductions(result, truth):
     """Independent oracle; raises AssertionError on any wrong value."""
     import numpy as np
     from numpy.testing import assert_allclose
 
     scene, y, x = CLOUD
+    nir = truth["nir"]
     median = result["median"].compute()
-    assert "SCL" not in median, "class codes must not be composited"
+    assert "scl" not in median, "class codes must not be composited"
     clear = np.delete(nir[:, y, x], scene)
-    assert_allclose(float(median.B08[y, x]), np.median(clear), rtol=1e-12,
+    assert_allclose(float(median.nir[y, x]), np.median(clear), rtol=1e-9,
                     err_msg="composite must exclude the masked cloud")
-    assert_allclose(median.B08[1:, 1:].values, np.median(nir[:, 1, 1]), rtol=1e-12)
+    assert_allclose(median.nir[1:, 1:].values, np.median(nir[:, 1, 1]), rtol=1e-9)
 
     anomaly = result["anomaly"].compute()
-    assert bool(np.isnan(anomaly.B04[scene, y, x])), "masked scene must stay masked"
-    assert_allclose(anomaly.B04[:, 1, 1].values, 0.0, atol=1e-9)
+    assert bool(np.isnan(anomaly.red[scene, y, x])), "masked scene must stay masked"
+    assert_allclose(anomaly.red[:, 1, 1].values, 0.0, atol=1e-9)
 
     trend = result["ndvi_trend_per_year"].compute()
     assert trend.dims == ("y", "x"), trend.dims
-    assert_allclose(trend.values, NDVI_PER_YEAR, rtol=1e-9,
-                    err_msg="slope must be per year and fitted on masked scenes")
+    assert_allclose(trend.values, NDVI_PER_YEAR, rtol=1e-6,
+                    err_msg="slope must be per year, fitted on masked reflectance")
+
+
+def same_surface_pair(catalog):
+    """One scene before and one after the offset change, of the same surface."""
+    import datetime as dt
+    import numpy as np
+
+    surface = {band: np.full((3, 3), SURFACE.get(band, 0.30)) for band in BANDS}
+    scl = np.full((3, 3), 4, "uint8")
+    old, new = CATALOGS[catalog]
+    return [synthetic_item(f"{catalog}-2021", dt.datetime(2021, 7, 30, 9, 30, tzinfo=dt.timezone.utc),
+                           old, surface, scl),
+            synthetic_item(f"{catalog}-2023", dt.datetime(2023, 7, 30, 9, 30, tzinfo=dt.timezone.utc),
+                           new, surface, scl)]
+
+
+def assert_same_ndvi(result):
+    import numpy as np
+    from numpy.testing import assert_allclose
+
+    clean = result["clean"].compute()
+    ndvi = ((clean.nir - clean.red) / (clean.nir + clean.red)).values
+    expected = (0.30 - SURFACE["red"]) / (0.30 + SURFACE["red"])
+    assert_allclose(ndvi, expected, rtol=1e-9, err_msg="NDVI before and after 2022")
+    assert_allclose(clean.red.values, SURFACE["red"], rtol=1e-9, err_msg="red reflectance")
+
+
+MUTATIONS = {
+    # (section, old, new): which catalogs' pairs must then fail.
+    "offset skipped": (MASKING, "clear[band] * scale + offset", "clear[band] * scale",
+                       {"earth-search sentinel-2-c1-l2a", "planetary-computer sentinel-2-l2a",
+                        "cdse sentinel-2-l2a", "a catalog declaring another scale"}),
+    "offset applied twice where already applied": (
+        REFLECTANCE,
+        "offset = 0.0  # the pixels are already shifted: never apply the offset twice",
+        "pass", {"earth-search sentinel-2-l2a"}),
+    "hard-coded scale replaces the metadata": (
+        REFLECTANCE, 'scale = asset.get("raster:scale", band.get("scale"))', "scale = 1e-4",
+        {"planetary-computer sentinel-2-l2a", "a catalog declaring another scale"}),
+}
+
+
+@unittest.skipUnless(
+    os.environ.get("OPENMAPSTACK_RASTER_TESTS") == "1",
+    "optional raster runtime; set OPENMAPSTACK_RASTER_TESTS=1",
+)
+class Sentinel2ReflectanceSnippetTests(unittest.TestCase):
+    def test_coefficients_follow_each_catalogs_metadata(self):
+        namespace = run_snippets([], sections=(REFLECTANCE,))
+        coefficients = namespace["reflectance_coefficients"]
+        expected = {
+            "earth-search sentinel-2-l2a": ((1e-4, 0.0), (1e-4, 0.0)),
+            "earth-search sentinel-2-c1-l2a": ((1e-4, -0.1), (1e-4, -0.1)),
+            "planetary-computer sentinel-2-l2a": ((1e-4, 0.0), (1e-4, -0.1)),
+            "cdse sentinel-2-l2a": ((1e-4, -0.1), (1e-4, -0.1)),
+            "a catalog declaring another scale": ((2e-5, -0.1), (2e-5, -0.1)),
+        }
+        for catalog, pair in expected.items():
+            with self.subTest(catalog=catalog):
+                items = same_surface_pair(catalog)
+                self.assertEqual(tuple(coefficients(item, "red") for item in items), pair)
+
+    def test_no_metadata_at_all_is_an_error_not_a_guess(self):
+        coefficients = run_snippets([], sections=(REFLECTANCE,))["reflectance_coefficients"]
+        bare = same_surface_pair("planetary-computer sentinel-2-l2a")[1]
+        bare.properties = {}
+        with self.assertRaisesRegex(ValueError, "no scale, offset or processing baseline"):
+            coefficients(bare, "red")
+
+    def test_same_surface_gives_the_same_ndvi_before_and_after_the_offset_change(self):
+        for catalog in CATALOGS:
+            with self.subTest(catalog=catalog):
+                result = run_snippets(same_surface_pair(catalog), sections=(REFLECTANCE, MASKING))
+                assert_same_ndvi(result)
+
+    def test_each_mutation_fails_the_catalogs_it_breaks(self):
+        for name, (section, old, new, breaks) in MUTATIONS.items():
+            with self.subTest(mutation=name):
+                failed = set()
+                for catalog in CATALOGS:
+                    result = run_snippets(same_surface_pair(catalog), sections=(REFLECTANCE, MASKING),
+                                          replace={section: (old, new)})
+                    try:
+                        assert_same_ndvi(result)
+                    except AssertionError:
+                        failed.add(catalog)
+                self.assertEqual(failed, breaks)
+
+    def test_each_load_has_one_set_of_coefficients_and_one_grid(self):
+        items, _ = series("planetary-computer sentinel-2-l2a")
+        calls = run_snippets(items)["load_calls"]
+        self.assertEqual(sorted(len(call["ids"]) for call in calls), [2, 3], "before and after 04.00")
+        self.assertEqual({call["bands"] for call in calls}, {BANDS + ("scl",)})
+        grids = [call["grid"] for call in calls]
+        self.assertEqual(grids[0], grids[1])
+        self.assertEqual(set(grids[0]), {"bbox", "crs", "resolution"})
 
 
 @unittest.skipUnless(
@@ -136,26 +347,43 @@ def assert_reductions(result, nir):
 )
 class AnalyticsTimeSeriesSnippetTests(unittest.TestCase):
     def test_masked_composite_anomaly_and_trend_match_oracle(self):
-        for unit in ("ns", "s"):
-            with self.subTest(time_resolution=unit):
-                scenes, nir = synthetic_scenes(unit)
-                result = run_snippets(scenes)
-                self.assertEqual(result["requested_bands"], [("B04", "B08", "SCL")])
-                assert_reductions(result, nir)
+        for catalog in CATALOGS:
+            for unit in ("ns", "s"):
+                with self.subTest(catalog=catalog, time_resolution=unit):
+                    items, truth = series(catalog, unit)
+                    result = run_snippets(items, unit)
+                    assert_reflectance(result["clean"], truth)
+                    assert_reductions(result, truth)
+
+    def test_indices_run_on_masked_reflectance(self):
+        import numpy as np
+        from numpy.testing import assert_allclose
+
+        items, truth = series("cdse sentinel-2-l2a")
+        block = python_block(INDICES)
+        write = 'ndvi_max.rio.to_raster("ndvi_max.tif", driver="COG")'
+        self.assertEqual(block.count(write), 1)
+        result = run_snippets(items, sections=(REFLECTANCE, MASKING, INDICES),
+                              replace={INDICES: (write, "")})
+        expected = (truth["nir"] - truth["red"]) / (truth["nir"] + truth["red"])
+        expected[CLOUD] = np.nan
+        assert_allclose(result["ndvi"].compute().values, expected, rtol=1e-9, equal_nan=True)
+        assert_allclose(result["ndvi_max"].compute().values, np.nanmax(expected, axis=0), rtol=1e-9)
 
     def test_mutations_fail_the_oracle(self):
-        block = python_block("Time-series reductions")
         mutations = {
-            "composite before masking": ('clean.drop_vars("SCL")', 'ds.drop_vars("SCL")'),
-            "slope left per nanosecond": (".sel(degree=1) * NS_PER_YEAR", ".sel(degree=1)"),
+            "composite of unmasked scenes": (MASKING, "ds[BANDS].where(~ds.scl.isin(NOT_CLEAR))",
+                                             "ds[BANDS]"),
+            "slope left per nanosecond": (REDUCTIONS, ".sel(degree=1) * NS_PER_YEAR", ".sel(degree=1)"),
+            "digital numbers, not reflectance": (MASKING, "clear[band] * scale + offset", "clear[band]"),
         }
-        scenes, nir = synthetic_scenes("ns")
-        for name, (old, new) in mutations.items():
+        items, truth = series("planetary-computer sentinel-2-l2a")
+        for name, (section, old, new) in mutations.items():
             with self.subTest(mutation=name):
-                self.assertEqual(block.count(old), 1, f"mutation target {old!r} drifted")
-                result = run_snippets(scenes, block.replace(old, new))
+                result = run_snippets(items, replace={section: (old, new)})
                 with self.assertRaises(AssertionError):
-                    assert_reductions(result, nir)
+                    assert_reflectance(result["clean"], truth)
+                    assert_reductions(result, truth)
 
     def test_reductions_placed_before_the_mask_fail(self):
         """The order shipped before #158: reductions first, masking further down."""
@@ -164,12 +392,12 @@ class AnalyticsTimeSeriesSnippetTests(unittest.TestCase):
         end = text.index("\n### ", middle + 1) + 1
         swapped = text[:start] + text[middle:end] + text[start:middle] + text[end:]
         self.assertGreater(located_block(MASKING, swapped)[0], located_block(REDUCTIONS, swapped)[0])
-        scenes, _ = synthetic_scenes("ns")
+        items, _ = series("cdse sentinel-2-l2a")
         with self.assertRaisesRegex(NameError, "clean"):
-            run_snippets(scenes, text=swapped)
+            run_snippets(items, text=swapped)
 
     def test_v060_dataset_trend_line_fails(self):
-        block = python_block("Time-series reductions")
+        block = python_block(REDUCTIONS)
         fit_lines = re.search(r"^fit = .*\nndvi_trend_per_year = .*$", block, re.M)
         self.assertIsNotNone(fit_lines)
         v060 = block.replace(
@@ -177,9 +405,69 @@ class AnalyticsTimeSeriesSnippetTests(unittest.TestCase):
             'ndvi_trend_per_year = ndvi.polyfit(dim="time", deg=1)'
             ".polyfit_coefficients.sel(degree=1)",
         )
-        scenes, _ = synthetic_scenes("ns")
+        items, _ = series("cdse sentinel-2-l2a")
         with self.assertRaisesRegex(AttributeError, "polyfit_coefficients"):
-            run_snippets(scenes, v060)
+            run_snippets(items, replace={REDUCTIONS: v060})
+
+
+@unittest.skipUnless(
+    os.environ.get("OPENMAPSTACK_RASTER_TESTS") == "1",
+    "optional raster runtime; set OPENMAPSTACK_RASTER_TESTS=1",
+)
+class ProcessingIngestSnippetTests(unittest.TestCase):
+    """processing.md's STAC-to-xarray block converts before its NDVI."""
+
+    def run_block(self, items):
+        import numpy as np
+        import xarray as xr
+
+        reflectance = run_snippets([], sections=(REFLECTANCE,))["reflectance_coefficients"]
+        block = located_block("STAC → xarray (the canonical satellite ingest pattern)", guide=PROCESSING)[1]
+        write = 'ndvi_max.rio.to_raster("ndvi_max.tif", driver="COG")'
+        self.assertEqual(block.count(write), 1)
+        keys = {"red": "B04", "nir": "B08"}
+        for item in items:  # Planetary Computer keys
+            item.assets = {keys.get(band, band): asset for band, asset in item.assets.items()}
+            item.digital = {keys.get(band, band): data for band, data in item.digital.items()}
+        calls = []
+        load = fake_load("ns", calls)
+        search = SimpleNamespace(item_collection=lambda: items)
+        client = SimpleNamespace(search=lambda **query: search)
+        modules = {
+            "pystac_client": SimpleNamespace(Client=SimpleNamespace(open=lambda *a, **k: client)),
+            "planetary_computer": SimpleNamespace(sign_inplace=object()),
+            "odc": SimpleNamespace(stac=SimpleNamespace(load=lambda items, bands, chunks, **grid:
+                                                        load(items, bands, chunks, **grid))),
+        }
+        modules["odc.stac"] = modules["odc"].stac
+        namespace = {"__name__": "__processing_reference__", "reflectance_coefficients": reflectance}
+        # Swap in only the stubbed names: patch.dict would also drop every module
+        # that dask or xarray imports lazily inside the block, and the next test
+        # would then get a second, inconsistent copy of them.
+        saved = {name: sys.modules.get(name) for name in modules}
+        sys.modules.update(modules)
+        try:
+            exec(compile(block.replace(write, ""), f"{PROCESSING}:ingest", "exec"), namespace)
+        finally:
+            for name, module in saved.items():
+                if module is None:
+                    sys.modules.pop(name, None)
+                else:
+                    sys.modules[name] = module
+        return namespace
+
+    def test_ndvi_is_computed_on_reflectance(self):
+        import numpy as np
+        from numpy.testing import assert_allclose
+
+        items = same_surface_pair("planetary-computer sentinel-2-l2a")[1:]
+        result = self.run_block(items)
+        expected = (0.30 - SURFACE["red"]) / (0.30 + SURFACE["red"])
+        assert_allclose(result["ndvi_max"].values, expected, rtol=1e-9)
+
+    def test_items_with_different_offsets_are_refused(self):
+        with self.assertRaisesRegex(ValueError, "too many values to unpack"):
+            self.run_block(same_surface_pair("planetary-computer sentinel-2-l2a"))
 
 
 class SnippetExtractionTests(unittest.TestCase):
@@ -197,12 +485,19 @@ class SnippetExtractionTests(unittest.TestCase):
                 "## Two\n```python\nb = 2\n```\n")
         self.assertEqual(python_block("One", text), "# not a heading\na = 1")
 
-    def test_shipped_reference_has_both_blocks_mask_first(self):
+    def test_shipped_reference_masks_then_converts_then_composites(self):
+        reflectance_at, reflectance = located_block(REFLECTANCE)
         masking_at, masking = located_block(MASKING)
+        indices_at, indices = located_block(INDICES)
         reductions_at, reductions = located_block(REDUCTIONS)
-        self.assertIn("clean = ds.where(mask)", masking)
+        self.assertIn("def reflectance_coefficients(item, key):", reflectance)
+        self.assertLess(masking.index(".where(~ds.scl.isin(NOT_CLEAR))"),
+                        masking.index("* scale + offset"), "mask, then convert")
         self.assertIn("_polyfit_coefficients", reductions)
-        self.assertLess(masking_at, reductions_at, "mask, then composite")
+        self.assertNotIn("ds.", indices, "indices come from masked reflectance")
+        self.assertLess(reflectance_at, masking_at)
+        self.assertLess(masking_at, indices_at)
+        self.assertLess(indices_at, reductions_at, "mask, convert, then composite")
 
 
 if __name__ == "__main__":
