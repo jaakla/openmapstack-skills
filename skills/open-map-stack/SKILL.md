@@ -102,6 +102,7 @@ evidence. Do not duplicate their SQL, ingestion or scheduler definitions.
 | Running GDAL/OGR, GeoPandas, xarray, DuckDB, PostGIS, or PDAL — the actual processing | `references/processing.md` |
 | Writing or reviewing spatial SQL / GeoSQL in DuckDB Spatial, PostGIS, BigQuery GIS, Snowflake, or Sedona | `references/spatial-sql.md` |
 | Vector analytics, raster analytics, terrain/hydrology, network analysis, point cloud workflows | `references/analytics.md` |
+| Comparable OD travel times and accessibility by walking, cycling or public transport: methodology presets, time profiles, metrics, unreachable trips | `references/mobility-analysis.md` |
 | Constructing GIS graphs, composing typed spatial relations or GeoPandas–NetworkX–PyG interchange; optional City2Graph workflows | `references/spatial-graphs.md` |
 | Tile generation (PMTiles, MVT), tile servers (Martin, TiTiler), delivered rendering (MapLibre, deck.gl), or exploration rendering (kepler.gl, lonboard) | `references/web-delivery.md` |
 | Designing a project's dashboard or report pages: archetypes, components, tokens and the state hooks the checks use | `references/design-language.md` |

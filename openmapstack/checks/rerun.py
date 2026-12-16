@@ -48,6 +48,58 @@ def _canonical_sequence(values: list[Any], *, reversible: bool) -> list[Any]:
     return min(candidates, key=_stable_json)
 
 
+_BYTE_COMPARE_CHUNK_SIZE = 65536
+_SQLITE_SUFFIXES = frozenset({".gpkg", ".sqlite", ".sqlite3", ".db"})
+_SQLITE_SIDECAR_SUFFIXES = ("-wal", "-journal")
+
+
+def _has_sqlite_sidecar(path: Path) -> bool:
+    return any(path.with_name(path.name + suffix).exists() for suffix in _SQLITE_SIDECAR_SUFFIXES)
+
+
+def _files_byte_equal(left: Path, right: Path) -> bool:
+    for path in (left, right):
+        if path.suffix.lower() in _SQLITE_SUFFIXES or _has_sqlite_sidecar(path):
+            return False
+    if left.stat().st_size != right.stat().st_size:
+        return False
+    with left.open("rb") as left_fh, right.open("rb") as right_fh:
+        while True:
+            left_chunk = left_fh.read(_BYTE_COMPARE_CHUNK_SIZE)
+            right_chunk = right_fh.read(_BYTE_COMPARE_CHUNK_SIZE)
+            if left_chunk != right_chunk:
+                return False
+            if not left_chunk:
+                return True
+
+
+def _least_rotation_index(keys: list[str]) -> int:
+    """Return the smallest starting index achieving the least rotation of ``keys`` in O(N)."""
+    n = len(keys)
+    if n <= 1:
+        return 0
+    doubled = keys + keys
+    i = 0
+    j = 1
+    k = 0
+    while i < n and j < n and k < n:
+        a = doubled[i + k]
+        b = doubled[j + k]
+        if a == b:
+            k += 1
+        elif a > b:
+            i += k + 1
+            if i == j:
+                i += 1
+            k = 0
+        else:
+            j += k + 1
+            if j == i:
+                j += 1
+            k = 0
+    return i if i < j else j
+
+
 def _canonical_ring(coordinates: list[Any]) -> list[Any]:
     if not coordinates:
         return []
@@ -56,10 +108,28 @@ def _canonical_ring(coordinates: list[Any]) -> list[Any]:
         points = points[:-1]
     if not points:
         return []
-    rotations: list[list[Any]] = []
-    for sequence in (points, list(reversed(points))):
-        rotations.extend(sequence[index:] + sequence[:index] for index in range(len(sequence)))
-    canonical = min(rotations, key=_stable_json)
+    if len(points) == 1:
+        return [points[0], points[0]]
+
+    # Append the JSON array separator "," to each point's serialized form.
+    # Because every serialized JSON value followed by "," is prefix-free (no
+    # valid JSON value can begin with a complete JSON value followed by ","),
+    # and every rotation has the same multiset of point keys (hence equal total
+    # length and identical leading "[" / trailing "]"), lexicographical tuple
+    # order over these keys matches whole-rotation _stable_json string order
+    # identically, including ties.
+    fwd_keys = [_stable_json(point) + "," for point in points]
+    rev_keys = fwd_keys[::-1]
+    fwd_start = _least_rotation_index(fwd_keys)
+    rev_start = _least_rotation_index(rev_keys)
+
+    fwd_rot_keys = fwd_keys[fwd_start:] + fwd_keys[:fwd_start]
+    rev_rot_keys = rev_keys[rev_start:] + rev_keys[:rev_start]
+    if rev_rot_keys < fwd_rot_keys:
+        rev_points = points[::-1]
+        canonical = rev_points[rev_start:] + rev_points[:rev_start]
+    else:
+        canonical = points[fwd_start:] + points[:fwd_start]
     return canonical + [canonical[0]]
 
 
@@ -279,6 +349,8 @@ def outputs_semantically_equal(
             missing.append(relative)
             continue
         try:
+            if _files_byte_equal(original, rerun):
+                continue
             if _semantic_snapshot(original, ignored) != _semantic_snapshot(rerun, ignored):
                 mismatches.append(relative)
         except Exception as exc:  # noqa: BLE001
@@ -323,6 +395,8 @@ def tables_semantically_equal(
             missing.append(relative)
             continue
         try:
+            if _files_byte_equal(original, rerun):
+                continue
             if _table_snapshot(original) != _table_snapshot(rerun):
                 mismatches.append(relative)
         except Exception as exc:  # noqa: BLE001
