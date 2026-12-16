@@ -375,6 +375,10 @@ For building–street relations, GTFS and OD graphs, proximity networks, or
 GeoPandas–NetworkX–PyG conversion, read [spatial graphs with City2Graph](spatial-graphs.md).
 Keep graph semantics, source IDs, direction and cost units explicit; use the
 routing engines below when the task requires route serving or scheduled journeys.
+For OD travel times and accessibility that must compare across modes, places or
+times of day, follow [mobility analysis](mobility-analysis.md): it fixes the
+presets, time windows, metrics and unreachable-trip rules, and the engines below
+compute the trips.
 
 ### Choosing a routing engine
 
