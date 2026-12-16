@@ -311,7 +311,7 @@ Each entry says what the source is and where to start. Check the provider page f
 * **GHSL / WorldPop** — population grids for exposure and accessibility analysis: https://human-settlement.emergency.copernicus.eu/, https://www.worldpop.org/. Record vintage and resolution.
 * **ESA WorldCover / Copernicus Land Monitoring Service** — land cover: https://esa-worldcover.org/, https://land.copernicus.eu/. Record the class schema and year.
 * **GTFS feeds** — transit schedules for accessibility and routing; find feeds through the [Mobility Database](https://mobilitydatabase.org/). Terms vary by operator, so record feed URL, download date and terms.
-* **Pan-European catalogs** — the [INSPIRE Geoportal](https://inspire-geoportal.ec.europa.eu/) and [data.europa.eu](https://data.europa.eu/) index national datasets and services across the EU.
+* **Pan-European catalog** — [data.europa.eu](https://data.europa.eu/) indexes national datasets and services across the EU. The INSPIRE Geoportal (`inspire-geoportal.ec.europa.eu`, still found in older code) was decommissioned by 2026-07-01; find its datasets through data.europa.eu.
 
 ### Place identifiers and global addressing
 
