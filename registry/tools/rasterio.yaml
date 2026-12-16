@@ -29,11 +29,13 @@ review:
     a driver="COG" write reopens with LAYOUT=COG, overviews and identical
     values, and reproject carries the source nodata to the destination.
     Resampling.sum in warp.reproject was also checked on synthetic count grids
-    (coarser aligned, shifted covering, rotated and cross-CRS, with NaN and
-    sentinel nodata): totals are conserved into float64 when the destination
-    covers the source and nodata is explicit, while DatasetReader.read() raises
-    ResamplingAlgorithmError, integer targets drift or saturate, and clipping
-    destinations lose edge counts.
+    (coarser aligned, shifted covering, clipping and padded cross-CRS, with NaN
+    and sentinel nodata): totals are exact on axis-aligned grids in the same CRS
+    that cover the source and approximate across CRSs (where a padded warp can
+    still lose counts), DatasetReader.read() raises ResamplingAlgorithmError,
+    build_overviews() raises ValueError, WarpedVRT conserves the aligned sum,
+    integer destinations drift by rounding partial overlaps, and omitting
+    src_nodata propagates NaN or sums sentinel values.
   evidence:
     - registry/reviews/raster-stack.md
     - tests/test_raster_stack_review.py
@@ -43,5 +45,5 @@ review:
     - A COG opened in r+ mode raises unless IGNORE_COG_LAYOUT_BREAK=YES; write a new COG instead of updating one.
     - The wheel bundles its own GDAL, which can differ from the GDAL command line on the same host.
     - Resampling.sum works only in warp operations (reproject, WarpedVRT), not DatasetReader.read() or build_overviews().
-    - Resampling.sum requires a float destination covering the full source footprint and explicit src_nodata/dst_nodata; integer targets round or saturate, unpadded calculate_default_transform can clip edge counts, and omitted nodata propagates NaN or sums sentinel values.
+    - Resampling.sum is exact on axis-aligned grids in the same CRS that cover the source and approximate across CRSs (even padded cross-CRS warps can lose counts, so check the total difference in float64). Use a float64 destination and explicit src_nodata/dst_nodata as safeguards; integer destinations round partial overlaps, unpadded calculate_default_transform can clip edge counts, and omitted nodata propagates NaN or sums sentinel values.
   next_review: "2027-06-12"

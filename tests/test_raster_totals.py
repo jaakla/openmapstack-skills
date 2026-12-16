@@ -101,11 +101,11 @@ def expected_overlap_counts(src, src_transform, src_nodata, dst_shape, dst_trans
     src_cell_area = abs(src_transform.a * src_transform.e)
 
     if src_nodata is None:
-        valid = np.ones(src.shape, dtype=bool)
+        valid = np.isfinite(src)
     elif np.isnan(src_nodata):
         valid = np.isfinite(src)
     else:
-        valid = src != src_nodata
+        valid = np.isfinite(src) & (src != src_nodata)
 
     out = np.full(dst_shape, np.nan, dtype=np.float64)
     for dr in range(dst_h):
@@ -198,7 +198,8 @@ def class_shares(areas):
     return {cls: area / total for cls, area in areas.items()}
 
 
-def assert_geographic_shares_match_oracle(computed_areas, expected_areas, *, rtol=1e-12, share_atol=1e-12):
+def assert_class_areas_match_oracle(computed_areas, expected_areas, *, rtol=1e-12, share_atol=1e-12):
+    """Check absolute class areas, total classified area, and class shares."""
     from numpy.testing import assert_allclose
 
     assert set(computed_areas) == set(expected_areas), (
@@ -206,12 +207,13 @@ def assert_geographic_shares_match_oracle(computed_areas, expected_areas, *, rto
     )
     computed_shares = class_shares(computed_areas)
     expected_shares = class_shares(expected_areas)
+    assert_allclose(sum(computed_areas.values()), sum(expected_areas.values()), rtol=rtol,
+                    err_msg="total classified area disagrees with analytical oracle")
     for cls in sorted(expected_areas):
         assert_allclose(computed_shares[cls], expected_shares[cls], atol=share_atol,
                         err_msg=f"class {cls} share disagrees with analytical cell areas")
-        if rtol is not None:
-            assert_allclose(computed_areas[cls], expected_areas[cls], rtol=rtol,
-                            err_msg=f"class {cls} area disagrees with analytical cell areas")
+        assert_allclose(computed_areas[cls], expected_areas[cls], rtol=rtol,
+                        err_msg=f"class {cls} absolute area disagrees with analytical cell areas")
 
 
 def assert_valid_classes(regridded, allowed_classes, nodata=0):
@@ -291,40 +293,123 @@ class RasterTotalsSnippetTests(unittest.TestCase):
                 expected = expected_overlap_counts(src, src_transform, np.nan, dst_shape, dst_transform)
                 assert_counts_match_oracle(result, expected, expected_total)
 
-    def test_counts_preserved_across_crs_when_destination_covers_source(self):
+    def test_padded_cross_crs_warp_is_approximate_and_diff_exposes_loss(self):
+        """Even a padded cross-CRS warp with an all-NaN border can lose counts."""
         import numpy as np
         from numpy.testing import assert_allclose
         from rasterio.transform import Affine, from_origin
-        from rasterio.warp import calculate_default_transform
+        from rasterio.warp import calculate_default_transform, transform_bounds
 
-        src = np.arange(1.0, 101.0, dtype=np.float64).reshape(10, 10)
-        src[2, 3] = np.nan
-        expected_total = float(np.nansum(src))
-        src_transform = from_origin(26.0, 59.0, 0.1, 0.1)
+        src = np.full((10, 10), 10.0, dtype=np.float64)
+        # Case 1: EPSG:4326 -> EPSG:3857 padded by 2 cells; border is all NaN yet counts drop.
+        src_t = from_origin(-20.0, 80.0, 6.0, 5.0)
         dt, width, height = calculate_default_transform(
-            "EPSG:4326", "EPSG:3035", 10, 10, 26.0, 58.0, 27.0, 59.0,
+            "EPSG:4326", "EPSG:3857", 10, 10, -20.0, 30.0, 40.0, 80.0,
         )
-        padded = run_counts_snippet(
-            src, src_transform, "EPSG:4326", np.nan,
-            (height + 2, width + 2), dt @ Affine.translation(-1, -1), "EPSG:3035",
+        res_merc = run_counts_snippet(
+            src, src_t, "EPSG:4326", None,
+            (height + 4, width + 4), dt @ Affine.translation(-2, -2), "EPSG:3857",
         )
-        assert_allclose(padded["dst_total"], expected_total, rtol=1e-12)
-        assert_allclose(padded["diff"], 0.0, atol=1e-9)
+        dst = res_merc["dst_counts"]
+        self.assertTrue(np.all(np.isnan(dst[0, :])) and np.all(np.isnan(dst[-1, :])))
+        self.assertTrue(np.all(np.isnan(dst[:, 0])) and np.all(np.isnan(dst[:, -1])))
+        self.assertLess(res_merc["dst_total"], 1000.0 - 1.0)
+        assert_allclose(res_merc["diff"], res_merc["dst_total"] - 1000.0, atol=1e-12)
+        self.assertLess(res_merc["diff"], -1.0)
 
-        # Unpadded calculate_default_transform rounds slightly short and loses edge counts.
+        # Case 2: EPSG:4326 -> equal-area EPSG:6933 padded by 2 cells around transform_bounds.
+        src_t2 = from_origin(0.0, 80.0, 6.0, 6.0)
+        minx, miny, maxx, maxy = transform_bounds("EPSG:4326", "EPSG:6933", 0.0, 20.0, 60.0, 80.0, densify_pts=64)
+        res_m = 200_000.0
+        pad = 2
+        dw = int(np.ceil((maxx - minx) / res_m)) + 2 * pad
+        dh = int(np.ceil((maxy - miny) / res_m)) + 2 * pad
+        res_ea = run_counts_snippet(
+            src, src_t2, "EPSG:4326", None,
+            (dh, dw), from_origin(minx - pad * res_m, maxy + pad * res_m, res_m, res_m), "EPSG:6933",
+        )
+        dst_ea = res_ea["dst_counts"]
+        self.assertTrue(np.all(np.isnan(dst_ea[0, :])) and np.all(np.isnan(dst_ea[-1, :])))
+        self.assertTrue(np.all(np.isnan(dst_ea[:, 0])) and np.all(np.isnan(dst_ea[:, -1])))
+        self.assertLess(res_ea["diff"], -0.1)
+        assert_allclose(res_ea["diff"], res_ea["dst_total"] - 1000.0, atol=1e-12)
+
+        # Unpadded calculate_default_transform also loses edge counts.
+        src_small = np.arange(1.0, 101.0, dtype=np.float64).reshape(10, 10)
+        dt_s, ws, hs = calculate_default_transform("EPSG:4326", "EPSG:3035", 10, 10, 26.0, 58.0, 27.0, 59.0)
         unpadded = run_counts_snippet(
-            src, src_transform, "EPSG:4326", np.nan, (height, width), dt, "EPSG:3035",
+            src_small, from_origin(26.0, 59.0, 0.1, 0.1), "EPSG:4326", None, (hs, ws), dt_s, "EPSG:3035",
         )
         self.assertLess(unpadded["diff"], -1.0)
+
+    def test_float32_source_summed_in_float64_exposes_real_loss(self):
+        """A float32 total hides a 2-unit loss at 2**25; float64 summation exposes it."""
+        import numpy as np
+        from rasterio.transform import from_origin
+
+        src_f32 = np.zeros((4, 4), dtype=np.float32)
+        src_f32[0, 0] = np.float32(2**25)  # 33,554,432.0 (float32 ULP = 4.0)
+        src_f32[3, 3] = np.float32(2.0)    # true sum = 33,554,434.0
+        src_t = from_origin(0.0, 40.0, 10.0, 10.0)
+        # Clip bottom row so the 2.0 count is genuinely lost.
+        result = run_counts_snippet(
+            src_f32, src_t, "EPSG:3035", None, (3, 4), src_t, "EPSG:3035",
+        )
+        self.assertEqual(result["src_total"], 33_554_434.0)
+        self.assertEqual(result["dst_total"], 33_554_432.0)
+        self.assertEqual(result["diff"], -2.0)
+
+        # Mutation control: summing in native float32 hides the loss (diff == 0.0).
+        block = python_block(COUNTS_SECTION)
+        self.assertEqual(block.count('.sum(dtype="float64")'), 1, "float64 source sum target drifted")
+        mutated = block.replace('.sum(dtype="float64")', ".sum()")
+        hidden = run_counts_snippet(
+            src_f32, src_t, "EPSG:3035", None, (3, 4), src_t, "EPSG:3035", code=mutated,
+        )
+        self.assertEqual(hidden["diff"], 0.0)
+
+    def test_averaged_overviews_drop_counts_without_ovr_none(self):
+        """Reading a 4x averaged overview drops 4,096 counts to 256; OVERVIEW_LEVEL=NONE keeps 4,096."""
+        import numpy as np
+        import rasterio
+        from rasterio.io import MemoryFile
+        from rasterio.transform import from_origin
+        from rasterio.warp import Resampling, reproject
+
+        arr = np.ones((64, 64), dtype=np.float64)
+        src_t = from_origin(0.0, 640.0, 10.0, 10.0)
+        dst_t = from_origin(0.0, 640.0, 40.0, 40.0)
+        with MemoryFile() as mf:
+            with mf.open(
+                driver="GTiff", height=64, width=64, count=1, dtype="float64",
+                crs="EPSG:3035", transform=src_t,
+            ) as ds:
+                ds.write(arr, 1)
+                ds.build_overviews([2, 4, 8], Resampling.average)
+            with mf.open(overview_level=1) as ds_ovr:
+                dst_ovr = np.full((16, 16), np.nan, dtype=np.float64)
+                reproject(
+                    rasterio.band(ds_ovr, 1), dst_ovr, dst_transform=dst_t, dst_crs="EPSG:3035",
+                    dst_nodata=np.nan, resampling=Resampling.sum,
+                )
+                self.assertEqual(float(np.nansum(dst_ovr)), 256.0)
+            with mf.open(OVERVIEW_LEVEL="NONE") as ds_full:
+                dst_full = np.full((16, 16), np.nan, dtype=np.float64)
+                reproject(
+                    rasterio.band(ds_full, 1), dst_full, dst_transform=dst_t, dst_crs="EPSG:3035",
+                    dst_nodata=np.nan, resampling=Resampling.sum,
+                )
+                self.assertEqual(float(np.nansum(dst_full)), 4096.0)
 
     def test_documented_resampling_sum_limits(self):
         import numpy as np
         from rasterio.errors import ResamplingAlgorithmError
         from rasterio.io import MemoryFile
         from rasterio.transform import from_origin
+        from rasterio.vrt import WarpedVRT
         from rasterio.warp import Resampling
 
-        # 1. Warp-only: DatasetReader.read rejects Resampling.sum.
+        # 1. Warp-only: DatasetReader.read and build_overviews reject Resampling.sum; WarpedVRT supports it.
         arr = np.arange(1.0, 17.0, dtype=np.float64).reshape(4, 4)
         with MemoryFile() as mf:
             with mf.open(
@@ -332,13 +417,20 @@ class RasterTotalsSnippetTests(unittest.TestCase):
                 crs="EPSG:3035", transform=from_origin(0.0, 40.0, 10.0, 10.0),
             ) as ds:
                 ds.write(arr, 1)
+                with self.assertRaises(ValueError):
+                    ds.build_overviews([2], Resampling.sum)
             with mf.open() as ds:
                 with self.assertRaises(ResamplingAlgorithmError):
                     ds.read(1, out_shape=(2, 2), resampling=Resampling.sum)
+                with WarpedVRT(
+                    ds, crs="EPSG:3035", transform=from_origin(0.0, 40.0, 20.0, 20.0),
+                    width=2, height=2, resampling=Resampling.sum,
+                ) as vrt:
+                    self.assertEqual(float(vrt.read(1).sum()), float(arr.sum()))
 
         # 2. Integer destination rounds partial overlaps and drifts totals.
         block = python_block(COUNTS_SECTION)
-        self.assertEqual(block.count('dtype="float64"'), 1)
+        self.assertEqual(block.count('dtype="float64"'), 3)
         int_block = block.replace('np.full(dst_shape, np.nan, dtype="float64")',
                                   'np.zeros(dst_shape, dtype="int32")').replace("dst_nodata=np.nan", "dst_nodata=0")
         src_int = np.arange(1, 17, dtype=np.int32).reshape(4, 4)
@@ -350,23 +442,27 @@ class RasterTotalsSnippetTests(unittest.TestCase):
 
         # 3. Clipping destination loses edge counts, matching the partial-coverage oracle.
         src_t = from_origin(0.0, 40.0, 10.0, 10.0)
-        clip_t = from_origin(5.0, 35.0, 15.0, 15.0)  # covers [5, 35] x [5, 35]
+        clip_t = from_origin(5.0, 35.0, 15.0, 15.0)
         res_clip = run_counts_snippet(arr, src_t, "EPSG:3035", None, (2, 2), clip_t, "EPSG:3035")
         expected_clip = expected_overlap_counts(arr, src_t, None, (2, 2), clip_t)
         assert_counts_match_oracle(res_clip, expected_clip, float(arr.sum()))
         self.assertLess(res_clip["diff"], 0.0)
 
-        # 4. Omitting src_nodata on sentinel values sums the sentinels into the total.
+        # 4. Omitting src_nodata propagates NaN or sums sentinel values.
+        src_nan, src_t, expected_total = self._sample_counts(np.nan)
+        res_nan_omitted = run_counts_snippet(
+            src_nan, src_t, "EPSG:3035", None, (2, 2), from_origin(0.0, 40.0, 20.0, 20.0), "EPSG:3035",
+        )
+        self.assertLess(res_nan_omitted["dst_total"], expected_total)
+
         src_sent, src_t, expected_total = self._sample_counts(-9999.0)
-        res_omitted = run_counts_snippet(
+        res_sent_omitted = run_counts_snippet(
             src_sent, src_t, "EPSG:3035", None, (2, 2), from_origin(0.0, 40.0, 20.0, 20.0), "EPSG:3035",
         )
-        self.assertLess(res_omitted["dst_total"], 0.0)
-        self.assertNotAlmostEqual(res_omitted["dst_total"], expected_total)
+        self.assertLess(res_sent_omitted["dst_total"], 0.0)
+        self.assertNotAlmostEqual(res_sent_omitted["dst_total"], expected_total)
 
     def test_geographic_class_areas_and_shares_match_analytical_oracle(self):
-        import numpy as np
-
         classes, transform, lat_edges, dlon = synthetic_geographic_classes()
         ns = load_class_area_snippet()
         computed = ns["class_area_m2"](classes, transform, "EPSG:4326", nodata=0)
@@ -375,46 +471,101 @@ class RasterTotalsSnippetTests(unittest.TestCase):
         expected_quad = {
             c: float((classes == c).sum(axis=1) @ quad_rows) for c in (10, 20, 30)
         }
-        assert_geographic_shares_match_oracle(computed, expected_quad, rtol=1e-12, share_atol=1e-12)
+        assert_class_areas_match_oracle(computed, expected_quad, rtol=1e-12, share_atol=1e-12)
 
         geod_rows = geod_wgs84_row_areas(lat_edges, dlon)
         expected_geod = {
             c: float((classes == c).sum(axis=1) @ geod_rows) for c in (10, 20, 30)
         }
-        assert_geographic_shares_match_oracle(computed, expected_geod, rtol=1e-7, share_atol=1e-7)
+        assert_class_areas_match_oracle(computed, expected_geod, rtol=1e-7, share_atol=1e-7)
+
+    def test_class_area_accepts_nan_nodata_and_counts_valid_class_zero(self):
+        import numpy as np
+        from rasterio.transform import from_origin
+
+        ns = load_class_area_snippet()
+        transform = from_origin(10.0, 62.0, 1.0, 1.0)
+        lat_edges = np.array([62.0, 61.0, 60.0])
+        quad_rows = analytical_wgs84_row_areas(lat_edges, 1.0)
+
+        # Float raster with valid class 0 and NaN nodata.
+        f_classes = np.array([[0.0, 1.0], [np.nan, 0.0]], dtype=np.float32)
+        computed_nan = ns["class_area_m2"](f_classes, transform, "EPSG:4326", nodata=np.nan)
+        expected_nan = {0: float(quad_rows[0] + quad_rows[1]), 1: float(quad_rows[0])}
+        assert_class_areas_match_oracle(computed_nan, expected_nan, rtol=1e-12, share_atol=1e-12)
+
+        # Integer raster with valid class 0 and sentinel nodata=255.
+        i_classes = np.array([[0, 1], [255, 0]], dtype=np.uint8)
+        computed_255 = ns["class_area_m2"](i_classes, transform, "EPSG:4326", nodata=255)
+        assert_class_areas_match_oracle(computed_255, expected_nan, rtol=1e-12, share_atol=1e-12)
+
+        # Integer raster with valid class 0 and nodata=None (all 4 cells valid).
+        i_all = np.array([[0, 1], [2, 0]], dtype=np.uint8)
+        computed_none = ns["class_area_m2"](i_all, transform, "EPSG:4326", nodata=None)
+        expected_none = {0: float(quad_rows[0] + quad_rows[1]), 1: float(quad_rows[0]), 2: float(quad_rows[1])}
+        assert_class_areas_match_oracle(computed_none, expected_none, rtol=1e-12, share_atol=1e-12)
+
+    def test_class_area_rejects_unconfirmed_projected_crs_and_rotated_geographic_grid(self):
+        import numpy as np
+        from rasterio.transform import Affine, from_origin
+
+        ns = load_class_area_snippet()
+        classes = np.array([[10, 20], [20, 30]], dtype=np.uint8)
+        proj_t = from_origin(5_000_000.0, 4_000_000.0, 250.0, 250.0)
+
+        # Non-geographic CRSs must not be accepted silently.
+        for crs in ("EPSG:3857", "EPSG:3301", "EPSG:3035"):
+            with self.subTest(crs=crs):
+                with self.assertRaises(ValueError):
+                    ns["class_area_m2"](classes, proj_t, crs)
+
+        # Rotated geographic grid must raise ValueError.
+        rot_t = from_origin(10.0, 60.0, 1.0, 1.0) @ Affine.rotation(15.0)
+        with self.subTest(case="rotated_geographic"):
+            with self.assertRaises(ValueError):
+                ns["class_area_m2"](classes, rot_t, "EPSG:4326")
+
+        # Explicit equal_area=True succeeds on an equal-area CRS.
+        ea_areas = ns["class_area_m2"](classes, proj_t, "EPSG:3035", equal_area=True)
+        self.assertEqual(ea_areas, {10: 62_500.0, 20: 125_000.0, 30: 62_500.0})
 
     def test_equal_area_class_areas_and_nearest_or_mode_regridding(self):
         import numpy as np
         from rasterio.transform import from_origin
-        from rasterio.warp import calculate_default_transform
+        from rasterio.warp import Resampling, calculate_default_transform, reproject
 
         ns = load_class_area_snippet()
-        # Direct equal-area CRS pixel area check (250m x 250m cells in EPSG:3035).
+        # Direct native equal-area CRS pixel area check (250m x 250m cells in EPSG:3035).
         ea_classes = np.array([[10, 10, 0], [20, 30, 30]], dtype=np.uint8)
         ea_t = from_origin(5_000_000.0, 4_000_000.0, 250.0, 250.0)
-        ea_areas = ns["class_area_m2"](ea_classes, ea_t, "EPSG:3035", nodata=0)
+        ea_areas = ns["class_area_m2"](ea_classes, ea_t, "EPSG:3035", nodata=0, equal_area=True)
         self.assertEqual(ea_areas, {10: 2 * 62_500.0, 20: 1 * 62_500.0, 30: 2 * 62_500.0})
 
-        # Regrid geographic classes to equal-area EPSG:3035 with shipped Resampling.nearest.
+        # Resampling geographic classes to EPSG:3035 with nearest or mode keeps codes valid
+        # while changing class areas slightly relative to the native geographic grid.
         classes, src_t, lat_edges, dlon = synthetic_geographic_classes()
         dt, w, h = calculate_default_transform(
             "EPSG:4326", "EPSG:3035", classes.shape[1], classes.shape[0],
             10.0, 40.0, 16.0, 70.0, resolution=10_000.0,
         )
-        warped = ns["regrid_classes"](classes, src_t, "EPSG:4326", (h, w), dt, "EPSG:3035", nodata=0)
-        assert_valid_classes(warped, allowed_classes={10, 20, 30}, nodata=0)
-
-        warped_areas = ns["class_area_m2"](warped, dt, "EPSG:3035", nodata=0)
         quad_rows = analytical_wgs84_row_areas(lat_edges, dlon)
         expected = {c: float((classes == c).sum(axis=1) @ quad_rows) for c in (10, 20, 30)}
-        assert_geographic_shares_match_oracle(warped_areas, expected, rtol=None, share_atol=5e-3)
-
-        # Resampling.mode is also valid for categorical grids.
-        mode_block = python_block(CLASS_AREA_SECTION).replace("Resampling.nearest", "Resampling.mode")
-        mode_warped = load_class_area_snippet(mode_block)["regrid_classes"](
-            classes, src_t, "EPSG:4326", (h, w), dt, "EPSG:3035", nodata=0,
-        )
-        assert_valid_classes(mode_warped, allowed_classes={10, 20, 30}, nodata=0)
+        for method in (Resampling.nearest, Resampling.mode):
+            with self.subTest(method=method.name):
+                warped = np.full((h, w), 0, dtype=classes.dtype)
+                reproject(
+                    classes, warped, src_transform=src_t, src_crs="EPSG:4326", src_nodata=0,
+                    dst_transform=dt, dst_crs="EPSG:3035", dst_nodata=0, resampling=method,
+                )
+                assert_valid_classes(warped, allowed_classes={10, 20, 30}, nodata=0)
+                warped_areas = ns["class_area_m2"](warped, dt, "EPSG:3035", nodata=0, equal_area=True)
+                self.assertNotEqual(warped_areas, expected)
+                if method is Resampling.nearest:
+                    assert_class_areas_match_oracle(warped_areas, expected, rtol=1e-2, share_atol=5e-3)
+                else:
+                    # Mode expands valid classes into boundary nodata, shifting absolute classified area.
+                    rel_total_shift = abs(sum(warped_areas.values()) - sum(expected.values())) / sum(expected.values())
+                    self.assertGreater(rel_total_shift, 0.01)
 
     def test_mutation_average_instead_of_sum_fails_counts_oracle(self):
         import numpy as np
@@ -442,18 +593,15 @@ class RasterTotalsSnippetTests(unittest.TestCase):
     def test_mutation_bilinear_for_classes_fails_categorical_oracle(self):
         import numpy as np
         from rasterio.transform import from_origin
-        from rasterio.warp import calculate_default_transform
-
-        block = python_block(CLASS_AREA_SECTION)
-        self.assertEqual(block.count("Resampling.nearest"), 1, "mutation target drifted")
-        mutated = block.replace("Resampling.nearest", "Resampling.bilinear")
-        ns = load_class_area_snippet(mutated)
+        from rasterio.warp import Resampling, calculate_default_transform, reproject
 
         # Case 1: shifted same-CRS grid with non-adjacent classes {10, 30}.
         src = np.array([[10, 10, 30, 30]] * 4, dtype=np.uint8)
-        shifted = ns["regrid_classes"](
-            src, from_origin(0.0, 40.0, 10.0, 10.0), "EPSG:3035",
-            (5, 5), from_origin(-5.0, 45.0, 10.0, 10.0), "EPSG:3035", nodata=0,
+        shifted = np.full((5, 5), 0, dtype=src.dtype)
+        reproject(
+            src, shifted, src_transform=from_origin(0.0, 40.0, 10.0, 10.0), src_crs="EPSG:3035", src_nodata=0,
+            dst_transform=from_origin(-5.0, 45.0, 10.0, 10.0), dst_crs="EPSG:3035", dst_nodata=0,
+            resampling=Resampling.bilinear,
         )
         with self.assertRaisesRegex(AssertionError, "invented class codes"):
             assert_valid_classes(shifted, allowed_classes={10, 30}, nodata=0)
@@ -464,7 +612,11 @@ class RasterTotalsSnippetTests(unittest.TestCase):
             "EPSG:4326", "EPSG:3035", classes.shape[1], classes.shape[0],
             10.0, 40.0, 16.0, 70.0, resolution=25_000.0,
         )
-        warped = ns["regrid_classes"](classes, src_t, "EPSG:4326", (h, w), dt, "EPSG:3035", nodata=0)
+        warped = np.full((h, w), 0, dtype=classes.dtype)
+        reproject(
+            classes, warped, src_transform=src_t, src_crs="EPSG:4326", src_nodata=0,
+            dst_transform=dt, dst_crs="EPSG:3035", dst_nodata=0, resampling=Resampling.bilinear,
+        )
         with self.assertRaisesRegex(AssertionError, "invented class codes"):
             assert_valid_classes(warped, allowed_classes={10, 20, 30}, nodata=0)
 
@@ -473,21 +625,21 @@ class RasterTotalsSnippetTests(unittest.TestCase):
         quad_rows = analytical_wgs84_row_areas(lat_edges, dlon)
         expected = {c: float((classes == c).sum(axis=1) @ quad_rows) for c in (10, 20, 30)}
 
-        # Mutation 1: disable geographic branch in shipped snippet (uniform cell area = pixel count shares).
+        # Mutation 1: disable geographic branch in shipped snippet (uniform cell weight = pixel count shares).
         block = python_block(CLASS_AREA_SECTION)
         target = "if CRS.from_user_input(crs).is_geographic:"
         self.assertEqual(block.count(target), 1, "mutation target drifted")
         mutated = block.replace(target, "if False:")
         uniform_areas = load_class_area_snippet(mutated)["class_area_m2"](
-            classes, transform, "EPSG:4326", nodata=0,
+            classes, transform, "EPSG:4326", nodata=0, equal_area=True,
         )
         with self.assertRaises(AssertionError):
-            assert_geographic_shares_match_oracle(uniform_areas, expected, rtol=None, share_atol=1e-2)
+            assert_class_areas_match_oracle(uniform_areas, expected, rtol=1e-2, share_atol=1e-2)
 
         # Mutation 2: plain pixel counts directly as area proxy.
         plain_counts = {c: float((classes == c).sum()) for c in (10, 20, 30)}
         with self.assertRaises(AssertionError):
-            assert_geographic_shares_match_oracle(plain_counts, expected, rtol=None, share_atol=1e-2)
+            assert_class_areas_match_oracle(plain_counts, expected, rtol=1e-2, share_atol=1e-2)
 
 
 class TotalsSnippetStructureTests(unittest.TestCase):
@@ -509,11 +661,16 @@ class TotalsSnippetStructureTests(unittest.TestCase):
         processing = GUIDE.read_text(encoding="utf-8")
         analytics = ANALYTICS.read_text(encoding="utf-8")
         self.assertIn("| Counts per cell", processing)
+        self.assertIn("gdalwarp -ovr NONE -ot Float64 -r sum", processing)
+        self.assertIn("approximate across CRSs", processing)
+        self.assertIn("density's own unit", processing)
         counts_at, counts_code = located_block(COUNTS_SECTION, processing)
         area_at, area_code = located_block(CLASS_AREA_SECTION, processing)
         self.assertLess(counts_at, area_at)
         self.assertIn("Resampling.sum", counts_code)
-        self.assertIn("Resampling.nearest", area_code)
+        self.assertIn('dtype="float64"', counts_code)
+        self.assertNotIn("regrid_classes", area_code)
+        self.assertIn("equal_area=False", area_code)
         self.assertIn("is_geographic", area_code)
         self.assertIn("processing.md#regridding-counts", analytics)
 
