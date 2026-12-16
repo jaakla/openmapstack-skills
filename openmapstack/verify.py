@@ -53,6 +53,10 @@ SCHEMA = "openmapstack-verify-result/v1"
 # format is reported as unchecked rather than silently skipped.
 GEODATA_SUFFIXES = {".parquet", ".gpkg", ".geojson", ".json", ".fgb", ".shp"}
 
+# Raster formats compared on clean rerun by pixels and georeferencing.
+# Kept out of GEODATA_SUFFIXES so vector checks still report them unsupported.
+RASTER_SUFFIXES = {".tif", ".tiff"}
+
 _EPSG = re.compile(r"\bEPSG:\s*(\d{4,6})\b", re.IGNORECASE)
 
 
@@ -546,6 +550,20 @@ def _verify_clean_rerun(
                 root,
                 rerun_workspace=str(rerun_root),
                 paths=outputs,
+            )
+        rasters = [
+            path
+            for _, path, _ in _declared_output_paths(manifest)
+            if Path(path).suffix.lower() in RASTER_SUFFIXES
+        ]
+        if rasters:
+            _run(
+                runs,
+                "rerun.rasters_semantically_equal",
+                rerun_checks.rasters_semantically_equal,
+                root,
+                rerun_workspace=str(rerun_root),
+                paths=rasters,
             )
         # Tables are not geodata: compare them, and their downloads, by value.
         outputs_spec = manifest.get("outputs") if isinstance(manifest.get("outputs"), dict) else {}

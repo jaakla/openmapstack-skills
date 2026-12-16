@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import shlex
 import sqlite3
 from pathlib import Path
@@ -408,6 +409,195 @@ def tables_semantically_equal(
     if mismatches:
         return failed(f"table values changed across clean rerun: {mismatches}", mismatches=mismatches, code="output_semantically_changed")
     return passed(f"all {len(paths)} tables hold the same values across the clean rerun")
+
+
+def _is_nan(value: Any) -> bool:
+    try:
+        return math.isnan(value)
+    except TypeError:
+        return False
+
+
+def _values_equal(left: tuple[Any, ...], right: tuple[Any, ...]) -> bool:
+    if len(left) != len(right):
+        return False
+    for left_val, right_val in zip(left, right, strict=True):
+        if left_val is None or right_val is None:
+            if left_val is not None or right_val is not None:
+                return False
+        elif _is_nan(left_val) and _is_nan(right_val):
+            continue
+        elif left_val != right_val:
+            return False
+    return True
+
+
+def _json_values(values: tuple[Any, ...]) -> list[Any]:
+    return ["NaN" if _is_nan(value) else value for value in values]
+
+
+def _crs_label(crs: Any) -> str | None:
+    if crs is None:
+        return None
+    return crs.to_string() or crs.to_wkt()
+
+
+def _compare_rasters(original: Path, rerun: Path, rasterio: Any, np: Any) -> dict[str, Any] | None:
+    """Return evidence for the first semantic difference between two rasters, or None.
+
+    Reads whole bands into memory one band at a time.
+    """
+    with rasterio.open(original) as left, rasterio.open(rerun) as right:
+        if left.crs != right.crs:
+            return {
+                "property": "crs",
+                "original": _crs_label(left.crs),
+                "rerun": _crs_label(right.crs),
+            }
+        if left.transform != right.transform:
+            return {
+                "property": "transform",
+                "original": list(left.transform)[:6],
+                "rerun": list(right.transform)[:6],
+            }
+        if left.width != right.width:
+            return {"property": "width", "original": left.width, "rerun": right.width}
+        if left.height != right.height:
+            return {"property": "height", "original": left.height, "rerun": right.height}
+        if left.count != right.count:
+            return {"property": "count", "original": left.count, "rerun": right.count}
+        if left.dtypes != right.dtypes:
+            return {"property": "dtypes", "original": list(left.dtypes), "rerun": list(right.dtypes)}
+        if not _values_equal(left.nodatavals, right.nodatavals):
+            return {
+                "property": "nodatavals",
+                "original": _json_values(left.nodatavals),
+                "rerun": _json_values(right.nodatavals),
+            }
+        if not _values_equal(left.scales, right.scales):
+            return {
+                "property": "scales",
+                "original": _json_values(left.scales),
+                "rerun": _json_values(right.scales),
+            }
+        if not _values_equal(left.offsets, right.offsets):
+            return {
+                "property": "offsets",
+                "original": _json_values(left.offsets),
+                "rerun": _json_values(right.offsets),
+            }
+        for band in range(1, left.count + 1):
+            left_pixels = left.read(band)
+            right_pixels = right.read(band)
+            if np.issubdtype(left_pixels.dtype, np.floating):
+                if not np.array_equal(left_pixels, right_pixels, equal_nan=True):
+                    diff_mask = (left_pixels != right_pixels) & ~(
+                        np.isnan(left_pixels) & np.isnan(right_pixels)
+                    )
+                    return {
+                        "property": "pixels",
+                        "band": band,
+                        "differing_pixels": int(np.count_nonzero(diff_mask)),
+                    }
+            else:
+                differing = int(np.count_nonzero(left_pixels != right_pixels))
+                if differing:
+                    return {
+                        "property": "pixels",
+                        "band": band,
+                        "differing_pixels": differing,
+                    }
+            left_mask = left.read_masks(band)
+            right_mask = right.read_masks(band)
+            differing_mask = int(np.count_nonzero(left_mask != right_mask))
+            if differing_mask:
+                return {
+                    "property": "mask",
+                    "band": band,
+                    "differing_pixels": differing_mask,
+                }
+    return None
+
+
+def _format_raster_diff(relative: str, diff: dict[str, Any]) -> str:
+    prop = diff["property"]
+    if prop in {"pixels", "mask"}:
+        return f"{relative} ({prop} band {diff['band']}: {diff['differing_pixels']} differing)"
+    return f"{relative} ({prop})"
+
+
+def rasters_semantically_equal(
+    workspace: Path,
+    rerun_workspace: str,
+    paths: list[str],
+    project_dir: str = ".",
+) -> Any:
+    """Compare GeoTIFF outputs across a clean rerun by georeferencing, metadata, masks, and pixels.
+
+    Byte-identical files pass without opening rasterio. Otherwise rasterio
+    compares CRS, affine transform, dimensions, band count, per-band dtypes,
+    nodata values, band scales, band offsets, per-band validity masks, and
+    whole-band pixels read into memory one band at a time.
+    """
+    root = project_root(workspace, project_dir)
+    rerun_root = Path(rerun_workspace)
+    if not rerun_root.exists():
+        return not_testable(f"rerun workspace {rerun_workspace} does not exist", code="rerun_workspace_missing")
+    missing: list[str] = []
+    to_compare: list[tuple[str, Path, Path]] = []
+    errors: dict[str, str] = {}
+    for relative in paths:
+        original = root / relative
+        rerun = rerun_root / relative
+        if not original.is_file() or not rerun.is_file():
+            missing.append(relative)
+            continue
+        try:
+            if _files_byte_equal(original, rerun):
+                continue
+        except Exception as exc:  # noqa: BLE001
+            errors[relative] = f"{type(exc).__name__}: {exc}"
+            continue
+        to_compare.append((relative, original, rerun))
+    if missing:
+        return failed(f"rasters missing in one of the two runs: {missing}", missing=missing, code="output_missing")
+    if to_compare:
+        try:
+            import rasterio
+            import numpy as np
+        except ImportError:
+            return not_testable(
+                "rasterio is not installed; install openmapstack[raster] (needs Python 3.12 or newer) "
+                "to compare GeoTIFF outputs across reruns",
+                code="raster_reader_missing",
+            )
+    mismatches: list[str] = []
+    evidence: dict[str, dict[str, Any]] = {}
+    for relative, original, rerun in to_compare:
+        try:
+            diff = _compare_rasters(original, rerun, rasterio, np)
+        except Exception as exc:  # noqa: BLE001
+            errors[relative] = f"{type(exc).__name__}: {exc}"
+            continue
+        if diff is not None:
+            mismatches.append(relative)
+            evidence[relative] = diff
+    if errors:
+        error_summary = ", ".join(f"{path}: {msg}" for path, msg in errors.items())
+        return not_testable(
+            f"could not read one or more rasters ({error_summary})",
+            errors=errors,
+            code="normalize_error",
+        )
+    if mismatches:
+        summary = ", ".join(_format_raster_diff(path, evidence[path]) for path in mismatches)
+        return failed(
+            f"raster outputs changed across clean rerun: {summary}",
+            mismatches=mismatches,
+            evidence=evidence,
+            code="output_semantically_changed",
+        )
+    return passed(f"all {len(paths)} rasters are semantically equal across the clean rerun")
 
 
 def outputs_hash_stable(
