@@ -116,7 +116,7 @@ Every reproducible pipeline should write a small manifest next to outputs:
 }
 ```
 
-Pin STAC item IDs, Overture release versions, OSM extract timestamps, portal download dates, and GTFS feed dates. For Overture, mirror releases needed beyond the public retention window.
+Pin STAC item IDs, Overture release versions, OSM extract timestamps, portal download dates, and GTFS feed dates. A pin lasts only as long as the provider keeps the file. Check the retention of Overture releases and dated OSM extracts when you pin. Pin a snapshot the provider keeps long term, or keep your own checksummed copy in storage you control and record the provider's URL as provenance.
 
 ## Validation commands
 

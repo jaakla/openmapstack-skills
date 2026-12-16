@@ -178,7 +178,7 @@ Run `openmapstack doctor --json` first to see which tools and memory envelope ar
 | Tag- and area-filtered GeoParquet from a local extract, Python only | `quackosm` | Pip-installable DuckDB-based converter; writes nodes, ways and assembled multipolygon relations to one GeoParquet table (see below). |
 | Routable graph for one shot | `osmnx` | Convenient for quick city-scale graphs; prefers Overpass unless fed a local extract. |
 | Small bbox, ad-hoc query (non-reproducible) | Overpass API | Rate-limited; prefer pinned Geofabrik/STAC extracts for reproducible projects. |
-| Country / region extract | [Geofabrik](https://download.geofabrik.de/), BBBike, NextGIS | Pin dated snapshot URL and verify SHA-256. |
+| Country / region extract | [Geofabrik](https://download.geofabrik.de/), BBBike, NextGIS | Pin a dated extract the provider keeps, or keep your own copy ([pinning a dated extract](#pinning-a-dated-extract)); verify SHA-256 either way. |
 | Whole planet | planet.osm.pbf | Use `osmium-tool` or pre-partitioned GeoParquet. |
 
 ```sql
@@ -188,6 +188,27 @@ SELECT kind, id, lon, lat, tags['name'] AS name
 FROM ST_ReadOSM('data/source/estonia-pinned.osm.pbf')
 WHERE tags['amenity'] = 'townhall';
 ```
+
+### Pinning a dated extract
+
+A dated extract is reproducible only while the provider keeps it: a URL and a
+SHA-256 do not help once the file is deleted. Before pinning, read the region's
+directory listing to see which dated files the provider still holds.
+
+Geofabrik states no retention policy. Its raw directory index, linked from each
+region page, showed this on 2026-12-15 for Estonia:
+
+- the 1 January extract of every year since 2014;
+- the first-of-month extracts of the last three months only;
+- the daily extracts of the last week only.
+
+That is one observation, not a promise; check the live listing when you pin.
+
+- Pin a 1 January extract when its date suits the question.
+- When the project needs a newer snapshot, keep your own copy of the file with
+  its SHA-256 in storage you control. Record the provider's URL and extract
+  date as provenance, and where your copy is kept.
+- Never pin a `-latest` file: its content changes daily.
 
 ### Overpass via Python
 
@@ -385,7 +406,7 @@ When the bbox and time window are already known and the task is purely batch ing
 
 * Overture: pin release version, not `latest`; public buckets retain only recent releases, so mirror anything needed long term.
 * STAC: pin item IDs in the manifest you save with the pipeline, not just (collection, bbox, time).
-* OSM extracts: record the extract file timestamp.
+* OSM extracts: record the extract date and SHA-256, and pin an extract the provider keeps or your own copy; see [pinning a dated extract](#pinning-a-dated-extract).
 * National data: record download date, the dataset page or catalog record, and the SHA-256 of the bytes.
 
 A `data-manifest.json` next to outputs is enough; full DVC / lakeFS is overkill for most pipelines but useful for production.
