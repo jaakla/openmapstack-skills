@@ -6,7 +6,7 @@ project:
     walking distance to city-owned kindergarten and school), and land-use criteria in Tartu, and show
     them on an interactive map with education POIs and catchment areas.
   created_at: 2026-08-25 08:15:03+03:00
-  updated_at: '2026-12-15T14:08:23.023697+00:00'
+  updated_at: '2026-12-16T12:51:31.890785+00:00'
   status: warning
   aoi:
     bbox:
@@ -791,14 +791,14 @@ runtime:
     osmium: 4.3.1
 runs:
   latest:
-    id: run-20261215-140813
-    started_at: '2026-12-15T14:08:13.439613+00:00'
-    completed_at: '2026-12-15T14:08:23.023697+00:00'
+    id: run-20261216-125121
+    started_at: '2026-12-16T12:51:21.568136+00:00'
+    completed_at: '2026-12-16T12:51:31.890785+00:00'
     status: warning
-    inputs_hash: sha256:67e0bbbf5224dee65a185d79a6065a4d10edee8298846edf044d35201555ed4e
-    outputs_hash: sha256:ed7a068c434a6f2abd379d934c76d47369204816b76996bab4cb821f80e16d1e
+    inputs_hash: sha256:cc3312e4c64bc39d0348a9c94f3ef8c11411ca332bcbbabfe0d9aa5a0682cf42
+    outputs_hash: sha256:c96e69f26ad6aff5323650229db0c2b096dbab42b79254e63274ec3d62f8ce7f
     record:
-      path: runs/run-20261215-140813.json
+      path: runs/run-20261216-125121.json
     validation_report:
       path: validation/latest-report.json
 findings:
