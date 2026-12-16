@@ -1,5 +1,5 @@
 {
-  "run_id": "run-20261203-070028",
+  "run_id": "run-20261216-125121",
   "schema": "openmapstack-project/v1",
   "status": "warning",
   "checks": [
@@ -179,15 +179,7 @@
       "reason": "Reverse Valhalla pedestrian isochrones; positive-area parcel intersection; 25-minute accepted threshold",
       "facility_contours": 310,
       "evidence": "validation/routing-evidence.json",
-      "topology_repairs": [
-        {
-          "source_id": "school:2EDAF563-D685-4EE1-89EF-DE2A21AD5AF4",
-          "minutes": 40,
-          "area_before_m2": 18244885.93114644,
-          "area_after_m2": 18244885.931146447,
-          "method": "ST_CollectionExtract(ST_MakeValid(geometry), 3)"
-        }
-      ],
+      "topology_repairs": [],
       "limitations": "OSM completeness, approximate contour boundaries and unverified parcel/facility entrances"
     }
   ],
@@ -197,7 +189,7 @@
     "cadastral_parcels": "https://s3.pilw.io/rp-kemit-kataster/ANDMED/Tartu_maakond_KATASTER_GPKG.zip",
     "roads": "https://gsavalik.envir.ee/geoserver/etak/wfs",
     "education_pois": "https://gis.tartulv.ee/arcgis/rest/services/Haridus",
-    "pedestrian_network": "https://download.geofabrik.de/europe/estonia-260901.osm.pbf"
+    "pedestrian_network": "https://download.geofabrik.de/europe/estonia/estonia-260101.osm.pbf"
   },
   "overrides": [
     {
@@ -216,6 +208,6 @@
       "detail": "1 scenario road geometry loaded from data/overrides/planned-road.geojson"
     }
   ],
-  "inputs_hash": "sha256:569285b378c9e15366d5b91c835ccb238f4301827cdd202824df30f648ef0548",
-  "outputs_hash": "sha256:23c553c4acd1660ae10ad7980ba4e4fc5fbd8c876826ab9ca03d8e23cd094ec7"
+  "inputs_hash": "sha256:cc3312e4c64bc39d0348a9c94f3ef8c11411ca332bcbbabfe0d9aa5a0682cf42",
+  "outputs_hash": "sha256:c96e69f26ad6aff5323650229db0c2b096dbab42b79254e63274ec3d62f8ce7f"
 }

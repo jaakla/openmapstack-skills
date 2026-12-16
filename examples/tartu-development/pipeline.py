@@ -91,14 +91,39 @@ def _round_geometry(geom: dict, ndigits: int = 6) -> dict:
 
     Applied only to browser-bound copies and to the exploratory catchment
     variants. The canonical GPKG/Parquet/GeoJSON outputs keep full precision.
+
+    Rounding can collapse a polygon ring narrower than the grid to no area at
+    all: one or two points, or three or more on a line. Such a ring is invalid
+    and smaller than the rounding itself, so it is dropped: a collapsed hole
+    goes, and a collapsed exterior takes its polygon with it. Every other ring
+    is kept unchanged. Rounding can also produce other invalid shapes, such as
+    a hole that touches its exterior. Those are not repaired here; validate's
+    geodata.geometry_all_valid check reports them.
     """
+    scale = 10 ** ndigits
 
     def walk(c):
         if isinstance(c[0], (int, float)):
             return [round(v, ndigits) for v in c]
         return [walk(sub_c) for sub_c in c]
 
-    geom["coordinates"] = walk(geom["coordinates"])
+    def collapsed(ring):
+        # Twice the shoelace area on the rounding grid, in integers, so that a
+        # ring whose points round onto one line gives exactly zero.
+        grid = [(round(point[0] * scale), round(point[1] * scale)) for point in ring]
+        return sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(grid, grid[1:] + grid[:1])) == 0
+
+    def polygon(rings):
+        if not rings or collapsed(rings[0]):
+            return None
+        return [ring for ring in rings if not collapsed(ring)]
+
+    coordinates = walk(geom["coordinates"]) if geom["coordinates"] else geom["coordinates"]
+    if geom["type"] == "Polygon":
+        coordinates = polygon(coordinates) or []
+    elif geom["type"] == "MultiPolygon":
+        coordinates = [part for part in map(polygon, coordinates) if part is not None]
+    geom["coordinates"] = coordinates
     return geom
 
 
