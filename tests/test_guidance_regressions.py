@@ -151,6 +151,11 @@ class AcceptanceGuidanceTests(GuidanceCase):
                 self.assertShips(text, "Pin a 1 January extract", path)
                 self.assertShips(text, "in storage you control", path)
                 self.assertShips(text, "check the live listing", path)
+                # Dailies and first-of-month extracts are kept for different times.
+                self.assertShips(text, "daily extracts of the last week", path)
+                self.assertShips(text, "first-of-month extracts of the last three months", path)
+                # An own copy reproduces only with its checksum.
+                self.assertShips(text, "its SHA-256 in storage you control", path)
                 self.assertRetracted(text, "Pin dated snapshot URL and verify SHA-256", path)
                 self.assertRetracted(text, "record the extract file timestamp.", path)
 
