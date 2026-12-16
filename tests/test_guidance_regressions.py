@@ -143,6 +143,30 @@ class AcceptanceGuidanceTests(GuidanceCase):
                 self.assertRetracted(text, "Most data is open under CC-BY 4.0", path)
                 self.assertRetracted(text, "require `ehr_gid IS NOT NULL` to drop", path)
 
+    def test_dated_osm_extracts_are_pinned_where_the_provider_keeps_them(self) -> None:
+        # #186: Geofabrik deleted the dated extract the worked example pinned, so
+        # "pin the URL and its SHA-256" alone could not reproduce the run.
+        for path, text in _shipped_copies("data-sources.md").items():
+            with self.subTest(path=path):
+                self.assertShips(text, "Pin a 1 January extract", path)
+                self.assertShips(text, "in storage you control", path)
+                self.assertShips(text, "check the live listing", path)
+                self.assertRetracted(text, "Pin dated snapshot URL and verify SHA-256", path)
+                self.assertRetracted(text, "record the extract file timestamp.", path)
+
+    def test_every_pinning_rule_names_retention_and_an_own_copy(self) -> None:
+        copies = {**_shipped_copies("validation-and-ops.md"), **_shipped_copies("project-spec.md")}
+        for path, text in copies.items():
+            with self.subTest(path=path):
+                self.assertShips(text, "the provider keeps the file", path)
+                self.assertShips(text, "checksummed copy in storage you control", path)
+
+    def test_skill_md_does_not_trust_a_file_that_is_available_today(self) -> None:
+        path = "skills/open-map-stack/SKILL.md"
+        text = (REPO_ROOT / path).read_text(encoding="utf-8")
+        self.assertShips(text, "the 1 January extract", path)
+        self.assertRetracted(text, "verify the pinned file is still available", path)
+
     def test_licenses_are_read_from_the_provider_not_recorded_here(self) -> None:
         # A live discovery trial repeated two wrong footprint licenses from this
         # file. Licenses change per dataset, theme and release, so the guidance

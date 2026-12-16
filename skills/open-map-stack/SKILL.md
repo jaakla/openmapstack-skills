@@ -171,7 +171,7 @@ For simple one-shot questions (single CRS conversion, one `ogr2ogr` invocation),
 * Using GeoTIFF when COG is one flag away (`-of COG`)
 * Mixing CRS silently — every join must assert matching CRS
 * Hand-rolling routing or geocoding when OSRM, Valhalla, or Nominatim are one Docker pull away
-* Pinning data to "latest" in a reproducible pipeline — pin Overture release version and STAC item IDs, not just collections. For Overture releases and dated OSM extracts, verify the pinned file is still available, or keep your own checksummed copy.
+* Pinning data to "latest" in a reproducible pipeline — pin Overture release version and STAC item IDs, not just collections. For Overture releases and dated OSM extracts, pin a snapshot the provider keeps (for Geofabrik, the 1 January extract) or keep your own checksummed copy: a file available today can be deleted tomorrow.
 
 ## Quick triage — recognize the request type
 
