@@ -154,7 +154,7 @@ The live adapters (`claude_code`, `codex`, `openai_compatible`) are compatibilit
 The repository deliberately uses different environments for different evidence:
 
 - `.github/workflows/evals.yml` — ordinary PR/push deterministic unit + fixture CI; its unit-test stage installs Playwright/Chromium, and the same workflow later runs a separate Docker fixture gate with runtime networking disabled;
-- `.github/workflows/eval-benchmark.yml` — scheduled/manual live agent benchmark, non-blocking for ordinary PRs;
+- `.github/workflows/eval-benchmark.yml` — manual live agent benchmark, non-blocking for ordinary PRs; it has no schedule until a live-eval budget exists ([#112](https://github.com/jaakla/openmapstack-skills/issues/112));
 - `.github/workflows/eval-visual.yml` — scheduled/manual QGIS + browser integration in a QGIS container;
 - `.github/workflows/plugin.yml` — Claude Code plugin-manifest compatibility only; it is not the generic project CI contract.
 
