@@ -13,11 +13,16 @@ from contextlib import nullcontext, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
+import yaml
+
 from openmapstack import api
+from openmapstack.checks import passed
 from openmapstack.checks import rerun as rerun_checks
 from openmapstack.cli import main
-from openmapstack.verify import RASTER_SUFFIXES, GEODATA_SUFFIXES, verify_project
+from openmapstack.verify import CheckRun, GEODATA_SUFFIXES, RASTER_SUFFIXES, VerifyResult, verify_project
 from tests.evals.helpers import make_workspace, minimal_project, write_project
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 class RerunRasterNoDependencyTests(unittest.TestCase):
@@ -56,6 +61,37 @@ class RerunRasterNoDependencyTests(unittest.TestCase):
                 self.original, str(self.rerun), ["dem.tif"]
             )
         self.assertEqual(result.status, "passed", result.detail)
+
+    def test_byte_identical_files_with_gdal_sidecar_skip_shortcut_without_rasterio(self) -> None:
+        payload = b"identical-geotiff-bytes"
+        for suffix in (".msk", ".aux.xml"):
+            for side_name, side_dir in (("original", self.original), ("rerun", self.rerun)):
+                with self.subTest(suffix=suffix, side=side_name):
+                    name = f"sidecar_{side_name}_{suffix.strip('.').replace('.', '_')}.tif"
+                    (self.original / name).write_bytes(payload)
+                    (self.rerun / name).write_bytes(payload)
+                    (side_dir / f"{name}{suffix}").write_bytes(b"sidecar-data")
+                    with patch.dict(sys.modules, {"rasterio": None}):
+                        result = rerun_checks.rasters_semantically_equal(
+                            self.original, str(self.rerun), [name]
+                        )
+                    self.assertEqual(result.status, "not_testable", result.detail)
+                    self.assertEqual(result.data.get("code"), "raster_reader_missing")
+
+    def test_raster_ci_workflow_triggers_on_packaging_and_api_changes(self) -> None:
+        workflow = yaml.safe_load(
+            (REPO_ROOT / ".github/workflows/raster-examples.yml").read_text(encoding="utf-8")
+        )
+        on_block = workflow.get("on") or workflow.get(True) or {}
+        paths = set(on_block["pull_request"]["paths"])
+        for required in (
+            "pyproject.toml",
+            "openmapstack/api.py",
+            "openmapstack/checks/rerun.py",
+            "openmapstack/verify.py",
+            "tests/test_rerun_raster.py",
+        ):
+            self.assertIn(required, paths)
 
     def test_missing_rerun_workspace_is_not_testable(self) -> None:
         (self.original / "dem.tif").write_bytes(b"tif")
@@ -301,6 +337,31 @@ class RerunRasterTests(unittest.TestCase):
         result = self._check("cal.tif")
         self.assertEqual(result.status, "passed", result.detail)
 
+    def test_different_stored_values_under_masked_invalid_pixels_pass(self) -> None:
+        mask = np.full((8, 8), 255, dtype="uint8")
+        mask[0:2, 0:2] = 0
+        int_left = np.arange(64, dtype="int16").reshape((1, 8, 8))
+        int_right = int_left.copy()
+        int_right[0, 0:2, 0:2] = 999
+        flt_left = (np.arange(64, dtype="float32").reshape((1, 8, 8)) * 0.5)
+        flt_right = flt_left.copy()
+        flt_right[0, 0:2, 0:2] = 999.25
+
+        for label, left_arr, right_arr in (
+            ("int16", int_left, int_right),
+            ("float32", flt_left, flt_right),
+        ):
+            with self.subTest(dtype=label):
+                name = f"masked_invalid_{label}.tif"
+                self._write_tif(
+                    self.original / name, left_arr, nodata=None, mask=mask, internal_mask=True
+                )
+                self._write_tif(
+                    self.rerun / name, right_arr, nodata=None, mask=mask, internal_mask=True
+                )
+                result = self._check(name)
+                self.assertEqual(result.status, "passed", result.detail)
+
     # -- fail cases (each compared property has its own test)
 
     def test_one_changed_pixel_fails_for_int_and_float_with_band_and_count(self) -> None:
@@ -332,7 +393,7 @@ class RerunRasterTests(unittest.TestCase):
             {"flt.tif": {"property": "pixels", "band": 2, "differing_pixels": 1}},
         )
 
-        # float32 where a NaN pixel becomes finite (while another NaN pixel stays NaN)
+        # float32 where a NaN nodata pixel becomes finite -> validity mask changed
         nan_rerun = flt_orig.copy()
         nan_rerun[0, 1, 2] = 0.0
         self._write_tif(self.original / "nan_diff.tif", flt_orig, nodata=np.nan)
@@ -341,7 +402,68 @@ class RerunRasterTests(unittest.TestCase):
         self.assertEqual(nan_res.status, "failed", nan_res.detail)
         self.assertEqual(
             nan_res.data.get("evidence"),
-            {"nan_diff.tif": {"property": "pixels", "band": 1, "differing_pixels": 1}},
+            {"nan_diff.tif": {"property": "mask", "band": 1, "differing_pixels": 1}},
+        )
+
+        # float32 where a valid NaN pixel (nodata=-9999.0) becomes finite while another valid NaN stays NaN
+        valid_nan_orig = flt_orig.copy()
+        valid_nan_orig[0, 2, 2] = np.nan
+        valid_nan_rerun = valid_nan_orig.copy()
+        valid_nan_rerun[0, 1, 2] = 0.0
+        self._write_tif(self.original / "nan_valid_diff.tif", valid_nan_orig, nodata=-9999.0)
+        self._write_tif(self.rerun / "nan_valid_diff.tif", valid_nan_rerun, nodata=-9999.0)
+        valid_nan_res = self._check("nan_valid_diff.tif")
+        self.assertEqual(valid_nan_res.status, "failed", valid_nan_res.detail)
+        self.assertEqual(
+            valid_nan_res.data.get("evidence"),
+            {"nan_valid_diff.tif": {"property": "pixels", "band": 1, "differing_pixels": 1}},
+        )
+
+    def test_valid_pixel_change_ignores_differing_values_under_invalid_mask(self) -> None:
+        mask = np.full((8, 8), 255, dtype="uint8")
+        mask[0:2, 0:2] = 0  # 4 invalid pixels
+        left = np.arange(64, dtype="int16").reshape((1, 8, 8))
+        right = left.copy()
+        right[0, 0:2, 0:2] = 999  # 4 differing stored values under invalid mask
+        right[0, 5, 6] += 1  # 1 differing valid pixel
+        self._write_tif(self.original / "valid_diff.tif", left, nodata=None, mask=mask, internal_mask=True)
+        self._write_tif(self.rerun / "valid_diff.tif", right, nodata=None, mask=mask, internal_mask=True)
+        result = self._check("valid_diff.tif")
+        self.assertEqual(result.status, "failed", result.detail)
+        self.assertEqual(result.data.get("code"), "output_semantically_changed")
+        self.assertEqual(
+            result.data.get("evidence"),
+            {"valid_diff.tif": {"property": "pixels", "band": 1, "differing_pixels": 1}},
+        )
+
+    def test_smallest_float32_step_fails_with_zero_tolerance(self) -> None:
+        left = np.ones((1, 8, 8), dtype="float32")
+        right = left.copy()
+        right[0, 3, 4] = np.nextafter(np.float32(1.0), np.float32(2.0))
+        self.assertNotEqual(left[0, 3, 4], right[0, 3, 4])
+        self._write_tif(self.original / "ulp.tif", left, nodata=-9999.0)
+        self._write_tif(self.rerun / "ulp.tif", right, nodata=-9999.0)
+        result = self._check("ulp.tif")
+        self.assertEqual(result.status, "failed", result.detail)
+        self.assertEqual(result.data.get("code"), "output_semantically_changed")
+        self.assertEqual(
+            result.data.get("evidence"),
+            {"ulp.tif": {"property": "pixels", "band": 1, "differing_pixels": 1}},
+        )
+
+    def test_several_changed_pixels_in_later_integer_band_reports_exact_band_and_count(self) -> None:
+        left = self._int16_grid(bands=3)
+        right = left.copy()
+        for row, col in ((1, 1), (2, 3), (4, 5), (6, 2), (7, 7)):
+            right[2, row, col] += 10
+        self._write_tif(self.original / "multi_int.tif", left, nodata=-9999)
+        self._write_tif(self.rerun / "multi_int.tif", right, nodata=-9999)
+        result = self._check("multi_int.tif")
+        self.assertEqual(result.status, "failed", result.detail)
+        self.assertEqual(result.data.get("code"), "output_semantically_changed")
+        self.assertEqual(
+            result.data.get("evidence"),
+            {"multi_int.tif": {"property": "pixels", "band": 3, "differing_pixels": 5}},
         )
 
     def test_shifted_origin_fails_with_transform_property(self) -> None:
@@ -418,6 +540,28 @@ class RerunRasterTests(unittest.TestCase):
                 # Evidence must be strict JSON (no bare NaN token).
                 json.dumps(result.data["evidence"], allow_nan=False)
 
+    def test_infinite_nodata_encodes_as_strict_json_strings(self) -> None:
+        data = np.arange(64, dtype="float32").reshape((1, 8, 8))
+        # Equal infinite nodata with different compression passes.
+        left_eq = self._write_tif(self.original / "inf_eq.tif", data, nodata=float("inf"))
+        right_eq = self._write_tif(
+            self.rerun / "inf_eq.tif", data, nodata=float("inf"), compress="DEFLATE"
+        )
+        self.assertNotEqual(left_eq.read_bytes(), right_eq.read_bytes())
+        self.assertEqual(self._check("inf_eq.tif").status, "passed")
+
+        # Differing infinite nodata produces strict JSON strings, never bare Infinity/-Infinity.
+        self._write_tif(self.original / "inf_diff.tif", data, nodata=float("inf"))
+        self._write_tif(self.rerun / "inf_diff.tif", data, nodata=float("-inf"))
+        result = self._check("inf_diff.tif")
+        self.assertEqual(result.status, "failed", result.detail)
+        self.assertEqual(result.data.get("code"), "output_semantically_changed")
+        self.assertEqual(
+            result.data.get("evidence"),
+            {"inf_diff.tif": {"property": "nodatavals", "original": ["Infinity"], "rerun": ["-Infinity"]}},
+        )
+        json.dumps(result.data["evidence"], allow_nan=False)
+
     def test_different_band_scale_with_same_pixels_fails_with_scales_property(self) -> None:
         data = np.arange(64, dtype="int16").reshape((1, 8, 8))
         self._write_tif(self.original / "scale.tif", data, nodata=-9999, scales=(1.0,))
@@ -485,6 +629,106 @@ class RerunRasterTests(unittest.TestCase):
         self.assertEqual(result.status, "not_testable", result.detail)
         self.assertEqual(result.data.get("code"), "normalize_error")
         self.assertIn("dem.tif", result.data.get("errors", {}))
+
+    def test_unreadable_raster_does_not_hide_confirmed_difference_in_another_raster(self) -> None:
+        orig_arr = self._int16_grid(bands=1)
+        changed_arr = orig_arr.copy()
+        changed_arr[0, 3, 3] += 1
+        self._write_tif(self.original / "corrupt.tif", orig_arr)
+        (self.rerun / "corrupt.tif").write_bytes(b"not a valid geotiff")
+        self._write_tif(self.original / "changed.tif", orig_arr)
+        self._write_tif(self.rerun / "changed.tif", changed_arr)
+
+        for paths in (["corrupt.tif", "changed.tif"], ["changed.tif", "corrupt.tif"]):
+            with self.subTest(paths=paths):
+                result = rerun_checks.rasters_semantically_equal(
+                    self.original, str(self.rerun), paths
+                )
+                self.assertEqual(result.status, "failed", result.detail)
+                self.assertEqual(result.data.get("code"), "output_semantically_changed")
+                self.assertEqual(result.data.get("mismatches"), ["changed.tif"])
+                self.assertEqual(
+                    result.data.get("evidence"),
+                    {"changed.tif": {"property": "pixels", "band": 1, "differing_pixels": 1}},
+                )
+                self.assertIn("corrupt.tif", result.data.get("errors", {}))
+
+        # Through verify --rerun, aggregate status must be failed (never warning).
+        workspace = make_workspace()
+        project = minimal_project()
+        project["outputs"] = {
+            "corrupt": {"path": "data/derived/corrupt.tif", "format": "GeoTIFF (EPSG:3301)", "generated_by": "export"},
+            "changed": {"path": "data/derived/changed.tif", "format": "GeoTIFF (EPSG:3301)", "generated_by": "export"},
+        }
+        write_project(workspace, project)
+        self._write_tif(workspace / "data/derived/corrupt.tif", orig_arr)
+        self._write_tif(workspace / "data/derived/changed.tif", orig_arr)
+
+        def mixed_rerun(project_root: Path, rerun_root: Path, timeout_s: float, **kwargs) -> dict[str, str]:
+            shutil.copytree(project_root, rerun_root, dirs_exist_ok=True)
+            (rerun_root / "data/derived/corrupt.tif").write_bytes(b"not a valid geotiff")
+            self._write_tif(rerun_root / "data/derived/changed.tif", changed_arr)
+            return {"status": "passed"}
+
+        with patch("openmapstack.verify.perform_clean_rerun", side_effect=mixed_rerun):
+            verify_res = verify_project(workspace / "project.yaml", rerun=True)
+
+        self.assertEqual(verify_res.status, "failed")
+        raster_run = next(run for run in verify_res.checks if run.name == "rerun.rasters_semantically_equal")
+        self.assertEqual(raster_run.result.status, "failed")
+        self.assertEqual(
+            VerifyResult(workspace / "project.yaml", [CheckRun("project.parses", passed()), raster_run]).status,
+            "failed",
+        )
+        self.assertIn("data/derived/corrupt.tif", raster_run.result.data.get("errors", {}))
+        self.assertEqual(
+            raster_run.result.data.get("evidence"),
+            {"data/derived/changed.tif": {"property": "pixels", "band": 1, "differing_pixels": 1}},
+        )
+        self.assertEqual(api.validate_verify_result(verify_res.to_dict()), [])
+
+    def test_byte_identical_geotiff_with_external_msk_or_aux_xml_sidecar_detects_change(self) -> None:
+        data = np.arange(64, dtype="int16").reshape((1, 8, 8))
+
+        with self.subTest(sidecar=".msk"):
+            orig_msk = self._write_tif(self.original / "ext_msk.tif", data, nodata=None)
+            masked_four = np.full((8, 8), 255, dtype="uint8")
+            masked_four[0:2, 0:2] = 0
+            donor = Path(self.temp.name) / "donor_msk.tif"
+            with rasterio.Env(GDAL_TIFF_INTERNAL_MASK=False):
+                self._write_tif(donor, data, nodata=None, mask=masked_four, internal_mask=False)
+            donor_sidecar = Path(f"{donor}.msk")
+            self.assertTrue(donor_sidecar.is_file(), "GDAL did not write external .msk sidecar")
+            rerun_msk = self.rerun / "ext_msk.tif"
+            shutil.copyfile(orig_msk, rerun_msk)
+            shutil.copyfile(donor_sidecar, Path(f"{rerun_msk}.msk"))
+            self.assertEqual(orig_msk.read_bytes(), rerun_msk.read_bytes())
+
+            msk_res = self._check("ext_msk.tif")
+            self.assertEqual(msk_res.status, "failed", msk_res.detail)
+            self.assertEqual(msk_res.data.get("code"), "output_semantically_changed")
+            self.assertEqual(
+                msk_res.data.get("evidence"),
+                {"ext_msk.tif": {"property": "mask", "band": 1, "differing_pixels": 4}},
+            )
+
+        with self.subTest(sidecar=".aux.xml"):
+            orig_aux = self._write_tif(self.original / "ext_aux.tif", data, nodata=None)
+            rerun_aux = self.rerun / "ext_aux.tif"
+            shutil.copyfile(orig_aux, rerun_aux)
+            Path(f"{rerun_aux}.aux.xml").write_text(
+                "<PAMDataset><PAMRasterBand band='1'><Scale>0.5</Scale></PAMRasterBand></PAMDataset>\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(orig_aux.read_bytes(), rerun_aux.read_bytes())
+
+            aux_res = self._check("ext_aux.tif")
+            self.assertEqual(aux_res.status, "failed", aux_res.detail)
+            self.assertEqual(aux_res.data.get("code"), "output_semantically_changed")
+            self.assertEqual(
+                aux_res.data.get("evidence"),
+                {"ext_aux.tif": {"property": "scales", "original": [1.0], "rerun": [0.5]}},
+            )
 
     # -- verify integration with real GeoTIFFs
 

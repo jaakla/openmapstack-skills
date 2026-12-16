@@ -8,6 +8,8 @@ on:
       - 'skills/**/references/processing.md'
       - 'skills/**/references/analytics.md'
       - 'skills/**/references/validation-and-ops.md'
+      - 'pyproject.toml'
+      - 'openmapstack/api.py'
       - 'openmapstack/checks/rerun.py'
       - 'openmapstack/verify.py'
       - 'tests/test_raster_access.py'

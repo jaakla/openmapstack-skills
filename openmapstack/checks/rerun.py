@@ -432,8 +432,28 @@ def _values_equal(left: tuple[Any, ...], right: tuple[Any, ...]) -> bool:
     return True
 
 
+def _json_scalar(value: Any) -> Any:
+    if value is None or isinstance(value, bool):
+        return value
+    try:
+        if math.isnan(value):
+            return "NaN"
+        if math.isinf(value):
+            return "Infinity" if value > 0 else "-Infinity"
+    except TypeError:
+        pass
+    return value
+
+
 def _json_values(values: tuple[Any, ...]) -> list[Any]:
-    return ["NaN" if _is_nan(value) else value for value in values]
+    return [_json_scalar(value) for value in values]
+
+
+_RASTER_SIDECAR_SUFFIXES = (".msk", ".MSK", ".aux.xml", ".AUX.XML")
+
+
+def _has_raster_sidecar(path: Path) -> bool:
+    return any(path.with_name(path.name + suffix).exists() for suffix in _RASTER_SIDECAR_SUFFIXES)
 
 
 def _crs_label(crs: Any) -> str | None:
@@ -487,26 +507,6 @@ def _compare_rasters(original: Path, rerun: Path, rasterio: Any, np: Any) -> dic
                 "rerun": _json_values(right.offsets),
             }
         for band in range(1, left.count + 1):
-            left_pixels = left.read(band)
-            right_pixels = right.read(band)
-            if np.issubdtype(left_pixels.dtype, np.floating):
-                if not np.array_equal(left_pixels, right_pixels, equal_nan=True):
-                    diff_mask = (left_pixels != right_pixels) & ~(
-                        np.isnan(left_pixels) & np.isnan(right_pixels)
-                    )
-                    return {
-                        "property": "pixels",
-                        "band": band,
-                        "differing_pixels": int(np.count_nonzero(diff_mask)),
-                    }
-            else:
-                differing = int(np.count_nonzero(left_pixels != right_pixels))
-                if differing:
-                    return {
-                        "property": "pixels",
-                        "band": band,
-                        "differing_pixels": differing,
-                    }
             left_mask = left.read_masks(band)
             right_mask = right.read_masks(band)
             differing_mask = int(np.count_nonzero(left_mask != right_mask))
@@ -516,6 +516,29 @@ def _compare_rasters(original: Path, rerun: Path, rasterio: Any, np: Any) -> dic
                     "band": band,
                     "differing_pixels": differing_mask,
                 }
+            left_pixels = left.read(band)
+            right_pixels = right.read(band)
+            valid = left_mask != 0
+            left_valid = left_pixels[valid]
+            right_valid = right_pixels[valid]
+            if np.issubdtype(left_pixels.dtype, np.floating):
+                if not np.array_equal(left_valid, right_valid, equal_nan=True):
+                    diff_mask = (left_valid != right_valid) & ~(
+                        np.isnan(left_valid) & np.isnan(right_valid)
+                    )
+                    return {
+                        "property": "pixels",
+                        "band": band,
+                        "differing_pixels": int(np.count_nonzero(diff_mask)),
+                    }
+            else:
+                differing = int(np.count_nonzero(left_valid != right_valid))
+                if differing:
+                    return {
+                        "property": "pixels",
+                        "band": band,
+                        "differing_pixels": differing,
+                    }
     return None
 
 
@@ -534,10 +557,11 @@ def rasters_semantically_equal(
 ) -> Any:
     """Compare GeoTIFF outputs across a clean rerun by georeferencing, metadata, masks, and pixels.
 
-    Byte-identical files pass without opening rasterio. Otherwise rasterio
-    compares CRS, affine transform, dimensions, band count, per-band dtypes,
-    nodata values, band scales, band offsets, per-band validity masks, and
-    whole-band pixels read into memory one band at a time.
+    Byte-identical files without `.msk` or `.aux.xml` sidecars pass without
+    opening rasterio. Otherwise rasterio compares CRS, affine transform,
+    dimensions, band count, per-band dtypes, nodata values, band scales, band
+    offsets, per-band validity masks, and whole-band pixel values at valid
+    pixels read into memory one band at a time.
     """
     root = project_root(workspace, project_dir)
     rerun_root = Path(rerun_workspace)
@@ -553,7 +577,11 @@ def rasters_semantically_equal(
             missing.append(relative)
             continue
         try:
-            if _files_byte_equal(original, rerun):
+            if (
+                not _has_raster_sidecar(original)
+                and not _has_raster_sidecar(rerun)
+                and _files_byte_equal(original, rerun)
+            ):
                 continue
         except Exception as exc:  # noqa: BLE001
             errors[relative] = f"{type(exc).__name__}: {exc}"
@@ -582,20 +610,27 @@ def rasters_semantically_equal(
         if diff is not None:
             mismatches.append(relative)
             evidence[relative] = diff
+    if mismatches:
+        summary = ", ".join(_format_raster_diff(path, evidence[path]) for path in mismatches)
+        detail = f"raster outputs changed across clean rerun: {summary}"
+        extra: dict[str, Any] = {}
+        if errors:
+            error_summary = ", ".join(f"{path}: {msg}" for path, msg in errors.items())
+            detail += f"; also could not read: {error_summary}"
+            extra["errors"] = errors
+        return failed(
+            detail,
+            mismatches=mismatches,
+            evidence=evidence,
+            code="output_semantically_changed",
+            **extra,
+        )
     if errors:
         error_summary = ", ".join(f"{path}: {msg}" for path, msg in errors.items())
         return not_testable(
             f"could not read one or more rasters ({error_summary})",
             errors=errors,
             code="normalize_error",
-        )
-    if mismatches:
-        summary = ", ".join(_format_raster_diff(path, evidence[path]) for path in mismatches)
-        return failed(
-            f"raster outputs changed across clean rerun: {summary}",
-            mismatches=mismatches,
-            evidence=evidence,
-            code="output_semantically_changed",
         )
     return passed(f"all {len(paths)} rasters are semantically equal across the clean rerun")
 
