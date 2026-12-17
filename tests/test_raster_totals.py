@@ -1055,6 +1055,7 @@ class TotalsSnippetStructureTests(unittest.TestCase):
         self.assertIn("geographic CRS", prose)
         self.assertIn("degrees, not ground area", prose)
         self.assertIn("rasterio can ignore an alpha band", prose)
+        self.assertIn("set cells invalid in any mask to `NaN`, and continue with the snippet", prose)
         self.assertIn("`gdalwarp` ignores an internal mask when a nodata value is also set", prose)
         self.assertIn("without `-dstnodata`, areas masked only by an internal mask become real zeros", prose)
         # gdalwarp ignores scale/offset, and unscaling to a file can collide with nodata.
@@ -1080,7 +1081,8 @@ class TotalsSnippetStructureTests(unittest.TestCase):
         self.assertIn("read(1, masked=True)", prose)
         self.assertIn("-ovr NONE", prose)
         self.assertRegex(prose, r"`near` or `mode`.*-ovr NONE.*keeps the codes valid.*changes the class areas")
-        self.assertIn("`-dstnodata` with an unused code so cells hidden by an internal mask do not become class 0", prose)
+        self.assertIn("`-dstnodata` with an unused code that fits the output data type (widen it with `-ot` if none is free) so cells hidden by an internal mask do not become class 0", prose)
+        self.assertIn("ignoring an internal mask or alpha band counts invalid cells as area", prose)
 
         self.assertNotIn("regrid_classes", area_code)
         self.assertIn("equal_area=False", area_code)
@@ -1155,8 +1157,14 @@ class TotalsSnippetStructureTests(unittest.TestCase):
             (" -dstnodata nan", "", self._assert_table_row_contract),
             ("without `-dstnodata`, areas masked only by an internal mask become real zeros; ", "",
              self._assert_counts_section_contract),
-            (", and `-dstnodata` with an unused code so cells hidden by an internal mask do not become class 0", "",
+            (", and `-dstnodata` with an unused code that fits the output data type (widen it with `-ot` if none is"
+             " free) so cells hidden by an internal mask do not become class 0", "",
              self._assert_class_area_section_contract),
+            (" that fits the output data type (widen it with `-ot` if none is free)", "",
+             self._assert_class_area_section_contract),
+            (" or alpha band counts invalid", " counts invalid", self._assert_class_area_section_contract),
+            (" For such files, read the array, set cells invalid in any mask to `NaN`, and continue with the snippet.", "",
+             self._assert_counts_section_contract),
         ):
             self.assertIn(rule, processing)
             with self.subTest(rule=rule), self.assertRaises(AssertionError):
@@ -1169,6 +1177,8 @@ class TotalsSnippetStructureTests(unittest.TestCase):
         analytics = ANALYTICS.read_text(encoding="utf-8")
         mobility = section_prose(MOBILITY_SECTION, 2, analytics)
         self.assertIn("processing.md#regridding-counts", mobility)
+        self.assertIn("Always load the population raster by the mask and scale/offset rules", mobility)
+        self.assertIn("also when you do not regrid", mobility)
         self.assertIn("Sum population on its native grid", mobility)
         self.assertIn("compare the inside and outside totals too", mobility)
 

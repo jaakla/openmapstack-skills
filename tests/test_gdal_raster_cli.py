@@ -200,15 +200,27 @@ class GdalRasterCliReview(unittest.TestCase):
             run("gdalwarp", "-q", "-overwrite", "-ovr", "NONE", "-tr", "20", "20", *options, path, out)
             ds = self.gdal.Open(out)
             band = ds.GetRasterBand(1)
-            return (band.GetMaskBand().ReadAsArray() > 0).tolist(), band.ReadAsArray()[0].tolist()
+            return (band.GetMaskBand().ReadAsArray() > 0).tolist(), band.ReadAsArray().tolist()
 
         for options, top_row in ((("-dstnodata", "255", "-r", "near"), [0, 1]),
                                  (("-dstnodata", "255", "-r", "mode"), [0, 1]),
                                  (("-dstnodata", "nan", "-ot", "Float64", "-r", "sum"), [0, 4])):
             with self.subTest(options=options):
-                self.assertEqual(warped(*options), ([[True, True], [False, False]], top_row))
-                self.assertEqual(warped(*options[2:]), ([[True, True], [True, True]], top_row),
-                                 "without -dstnodata the mask is lost")
+                mask, values = warped(*options)
+                self.assertEqual((mask, values[0]), ([[True, True], [False, False]], top_row))
+                self.assertEqual(warped(*options[2:]), ([[True, True], [True, True]], [top_row, [0, 0]]),
+                                 "without -dstnodata the mask is lost and the cells become zeros")
+
+    def test_dstnodata_outside_the_data_type_changes_a_valid_class(self):
+        src, out = str(self.tmp / "byte.tif"), str(self.tmp / "out.tif")
+        data = self.np.tile(self.np.array([0, 0, 2, 2], dtype="int16"), (4, 1))
+        path = self.write("int16.tif", data, epsg=3301, origin=(650000, 6470640), res=10)
+        run("gdal_translate", "-q", "-ot", "Byte", path, src)
+        warp = ("gdalwarp", "-q", "-overwrite", "-ovr", "NONE", "-tr", "20", "20", "-r", "near")
+        run(*warp, "-dstnodata", "-9999", src, out)
+        self.assertEqual(self.read(out)[0].tolist(), [[1, 2], [1, 2]], "class 0 became class 1")
+        run(*warp, "-dstnodata", "255", src, out)
+        self.assertEqual(self.read(out)[0].tolist(), [[0, 2], [0, 2]])
 
 
 if __name__ == "__main__":
