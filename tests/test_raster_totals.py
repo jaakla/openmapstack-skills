@@ -1001,13 +1001,14 @@ class TotalsSnippetStructureTests(unittest.TestCase):
         self.assertIn("`near`", cat_rows[0])
         self.assertIn("`mode`", cat_rows[0])
         self.assertIn("-ovr NONE", cat_rows[0])
+        self.assertIn("-dstnodata <unused code>", cat_rows[0])
         self.assertNotIn("bilinear", cat_rows[0].lower())
         self.assertIn("Never use `bilinear` on categorical data", table_section)
 
         counts_rows = [line for line in table_section.splitlines() if line.startswith("| Counts per cell")]
         self.assertEqual(len(counts_rows), 1, "expected exactly one Counts per cell row in resampling table")
         self.assertIn("Resampling.sum", counts_rows[0])
-        self.assertIn("gdalwarp -ovr NONE -ot Float64 -r sum", counts_rows[0])
+        self.assertIn("gdalwarp -ovr NONE -ot Float64 -dstnodata nan -r sum", counts_rows[0])
 
     def _assert_counts_section_contract(self, text):
         prose = section_prose(COUNTS_SECTION, 4, text)
@@ -1020,7 +1021,7 @@ class TotalsSnippetStructureTests(unittest.TestCase):
             r"for totals, mask invalid cells to `NaN` and multiply by source cell area in the density's own unit on the source grid before regridding.*only for rate outputs",
         )
         # Overview flag warning inside Regridding counts prose.
-        self.assertIn("gdalwarp -ovr NONE -ot Float64 -r sum", prose)
+        self.assertIn("gdalwarp -ovr NONE -ot Float64 -dstnodata nan -r sum", prose)
         self.assertIn("-ovr NONE", prose)
         # Material difference stop-and-explain warning.
         self.assertIn("do not use the result until any material difference is explained", prose)
@@ -1030,6 +1031,7 @@ class TotalsSnippetStructureTests(unittest.TestCase):
         self.assertIn("across CRSs", prose)
         self.assertIn("geographic CRS", prose)
         self.assertIn("degrees, not ground area", prose)
+        self.assertIn("without `-dstnodata`, areas masked only by an internal mask become real zeros", prose)
         # gdalwarp ignores scale/offset, and unscaling to a file can collide with nodata.
         self.assertIn("sums raw values, so use the snippet below for a band with a scale or offset", prose)
         self.assertNotIn("-unscale", prose)
@@ -1053,6 +1055,7 @@ class TotalsSnippetStructureTests(unittest.TestCase):
         self.assertIn("read(1, masked=True)", prose)
         self.assertIn("-ovr NONE", prose)
         self.assertRegex(prose, r"`near` or `mode`.*-ovr NONE.*keeps the codes valid.*changes the class areas")
+        self.assertIn("`-dstnodata` with an unused code so cells hidden by an internal mask do not become class 0", prose)
 
         self.assertNotIn("regrid_classes", area_code)
         self.assertIn("equal_area=False", area_code)
@@ -1072,14 +1075,14 @@ class TotalsSnippetStructureTests(unittest.TestCase):
         processing = GUIDE.read_text(encoding="utf-8")
 
         # 1. Remove -ovr NONE -ot Float64 from the counts table row only (leaving it in Regridding counts prose).
-        table_old = "| Counts per cell (population, events, volume) | `sum` (`Resampling.sum` / `gdalwarp -ovr NONE -ot Float64 -r sum`) |"
+        table_old = "| Counts per cell (population, events, volume) | `sum` (`Resampling.sum` / `gdalwarp -ovr NONE -ot Float64 -dstnodata nan -r sum`) |"
         table_new = "| Counts per cell (population, events, volume) | `sum` (`Resampling.sum` / `gdalwarp -r sum`) |"
         self.assertEqual(processing.count(table_old), 1)
         with self.assertRaises(AssertionError):
             self._assert_table_row_contract(processing.replace(table_old, table_new, 1))
 
         # 2. Change the shipped categorical table row to bilinear or drop -ovr NONE from it.
-        cat_old = "| Categorical (land cover classes, masks) | `near` or `mode` (`gdalwarp -ovr NONE -r near` or `mode`) |"
+        cat_old = "| Categorical (land cover classes, masks) | `near` or `mode` (`gdalwarp -ovr NONE -dstnodata <unused code> -r near` or `mode`) |"
         self.assertEqual(processing.count(cat_old), 1)
         with self.assertRaises(AssertionError):
             self._assert_table_row_contract(
@@ -1118,8 +1121,21 @@ class TotalsSnippetStructureTests(unittest.TestCase):
         # 5. Drop -ovr NONE from the Class area prose.
         with self.assertRaises(AssertionError):
             self._assert_class_area_section_contract(
-                processing.replace(" (pass `-ovr NONE` to `gdalwarp` so it skips averaged overviews)", ""),
+                processing.replace("pass `-ovr NONE` to `gdalwarp` so it skips averaged overviews, and ", ""),
             )
+
+        # 6. Drop -dstnodata from the table rows or from either section's prose.
+        for rule, replacement, check in (
+            (" -dstnodata <unused code>", "", self._assert_table_row_contract),
+            (" -dstnodata nan", "", self._assert_table_row_contract),
+            ("without `-dstnodata`, areas masked only by an internal mask become real zeros; ", "",
+             self._assert_counts_section_contract),
+            (", and `-dstnodata` with an unused code so cells hidden by an internal mask do not become class 0", "",
+             self._assert_class_area_section_contract),
+        ):
+            self.assertIn(rule, processing)
+            with self.subTest(rule=rule), self.assertRaises(AssertionError):
+                check(processing.replace(rule, replacement))
 
     def test_class_area_section_has_native_grid_mask_and_resampling_tradeoff(self):
         self._assert_class_area_section_contract(GUIDE.read_text(encoding="utf-8"))

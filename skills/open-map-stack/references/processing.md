@@ -118,15 +118,15 @@ gdal_translate -of COG mosaic.vrt mosaic_cog.tif
 | Data type | Method |
 |---|---|
 | Continuous (elevation, temperature, reflectance) | `bilinear` (default), `cubic`, `cubicspline`, `lanczos` |
-| Categorical (land cover classes, masks) | `near` or `mode` (`gdalwarp -ovr NONE -r near` or `mode`) |
+| Categorical (land cover classes, masks) | `near` or `mode` (`gdalwarp -ovr NONE -dstnodata <unused code> -r near` or `mode`) |
 | Aggregating (high-res → low-res continuous) | `average` |
-| Counts per cell (population, events, volume) | `sum` (`Resampling.sum` / `gdalwarp -ovr NONE -ot Float64 -r sum`) |
+| Counts per cell (population, events, volume) | `sum` (`Resampling.sum` / `gdalwarp -ovr NONE -ot Float64 -dstnodata nan -r sum`) |
 
 Never use `bilinear` on categorical data — it invents interpolated class values that don't exist.
 
 #### Regridding counts
 
-Load count rasters with their mask (`read(1, masked=True)`), turn invalid cells into `NaN`, and apply band `scales`/`offsets` before summing, regridding, or converting density; `read(1)` ignores internal validity masks when no nodata value is set and silently inflates totals while `diff` stays 0. Density (such as people per km²) is not a count: for totals, mask invalid cells to `NaN` and multiply by source cell area in the density's own unit on the source grid before regridding (resample density as a continuous rate only for rate outputs). Regrid counts with `Resampling.sum` or `gdalwarp -ovr NONE -ot Float64 -r sum` (never `average` or `bilinear`; without `-ovr NONE`, `gdalwarp` can read averaged overviews and drop counts; it also sums raw values, so use the snippet below for a band with a scale or offset). Compare the `float64` valid total before and after, report the difference, and do not use the result until any material difference is explained: `Resampling.sum` splits partly overlapping cells by their overlap in grid coordinates (in a geographic CRS that is degrees, not ground area) and is not guaranteed exact — totals can drop across CRSs (even on padded grids), on aligned grids in a geographic CRS where GDAL drops half-pixels on coinciding cell edges, or by tiny slivers at unpadded projected edges. It is warp-only (not `DatasetReader.read()` or `build_overviews()`); use a `float64` destination and explicit `src_nodata`/`dst_nodata` as safeguards.
+Load count rasters with their mask (`read(1, masked=True)`), turn invalid cells into `NaN`, and apply band `scales`/`offsets` before summing, regridding, or converting density; `read(1)` ignores internal validity masks when no nodata value is set and silently inflates totals while `diff` stays 0. Density (such as people per km²) is not a count: for totals, mask invalid cells to `NaN` and multiply by source cell area in the density's own unit on the source grid before regridding (resample density as a continuous rate only for rate outputs). Regrid counts with `Resampling.sum` or `gdalwarp -ovr NONE -ot Float64 -dstnodata nan -r sum` (never `average` or `bilinear`; without `-ovr NONE`, `gdalwarp` can read averaged overviews and drop counts; without `-dstnodata`, areas masked only by an internal mask become real zeros; it also sums raw values, so use the snippet below for a band with a scale or offset). Compare the `float64` valid total before and after, report the difference, and do not use the result until any material difference is explained: `Resampling.sum` splits partly overlapping cells by their overlap in grid coordinates (in a geographic CRS that is degrees, not ground area) and is not guaranteed exact — totals can drop across CRSs (even on padded grids), on aligned grids in a geographic CRS where GDAL drops half-pixels on coinciding cell edges, or by tiny slivers at unpadded projected edges. It is warp-only (not `DatasetReader.read()` or `build_overviews()`); use a `float64` destination and explicit `src_nodata`/`dst_nodata` as safeguards.
 
 ```python
 import numpy as np
@@ -148,7 +148,7 @@ diff = dst_total - src_total
 
 #### Class area
 
-Compute class area on the native grid after loading with the validity mask (`read(1, masked=True)`, or turning invalid cells into `NaN`): counting pixels gives wrong areas and shares in a geographic CRS or any non-equal-area projection, and ignoring an internal mask counts invalid cells as area. Resampling classes with `near` or `mode` (pass `-ovr NONE` to `gdalwarp` so it skips averaged overviews) keeps the codes valid but changes the class areas.
+Compute class area on the native grid after loading with the validity mask (`read(1, masked=True)`, or turning invalid cells into `NaN`): counting pixels gives wrong areas and shares in a geographic CRS or any non-equal-area projection, and ignoring an internal mask counts invalid cells as area. Resampling classes with `near` or `mode` (pass `-ovr NONE` to `gdalwarp` so it skips averaged overviews, and `-dstnodata` with an unused code so cells hidden by an internal mask do not become class 0) keeps the codes valid but changes the class areas.
 
 ```python
 import numpy as np

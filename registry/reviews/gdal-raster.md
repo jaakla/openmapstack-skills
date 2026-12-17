@@ -41,3 +41,11 @@ Slope of a plane with a true slope of 0.5729°, DEM in EPSG:4326 at 58.4°N:
   only warns and exits 0.
 - The `gdal raster` commands refuse to overwrite an existing output without
   `--overwrite`; `gdal_translate` overwrites silently.
+- `gdalwarp` reads averaged overviews by default. On a 64 × 64 raster of ones
+  with averaged overviews, a 4 times coarser `-r sum` gives 256 instead of
+  4,096, and `-r near` or `-r mode` on classes 10 and 30 can return 20.
+  `-ovr NONE` fixes both.
+- When only an internal validity mask hides cells and no nodata value is set,
+  `gdalwarp` writes them as valid zeros. `-dstnodata` keeps them invalid.
+  Both points were checked on GDAL 3.12.2 and are tested in
+  `tests/test_gdal_raster_cli.py`.
