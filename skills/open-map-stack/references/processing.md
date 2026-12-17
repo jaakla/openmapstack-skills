@@ -331,6 +331,7 @@ behavior already meets the need.
 from pystac_client import Client
 import odc.stac
 import planetary_computer
+import rioxarray  # registers .rio, used for the write below
 
 client = Client.open(
     "https://planetarycomputer.microsoft.com/api/stac/v1",
@@ -345,18 +346,29 @@ items = client.search(
 
 ds = odc.stac.load(
     items,
-    bands=["B04", "B08"],         # red, nir
+    bands=["B04", "B08", "SCL"],  # red, nir, scene classification
     chunks={"x": 1024, "y": 1024},
     resolution=10,
     crs="EPSG:3301",
     bbox=[24.5, 59.3, 25.0, 59.5],
 )
 
+# Mask, then convert, then composite, as in analytics.md ("Cloud masking for
+# Sentinel-2"): cloud, shadow and NoData classes in SCL, then each band's NoData (0),
+# then each item's scale and offset (reflectance_coefficients, normalized_difference:
+# analytics.md). One pair per band must fit every item; if not, load in groups.
+clear = ds.SCL.notnull() & ~ds.SCL.isin([0, 1, 3, 8, 9, 10])  # a missing class is not clear
+(coefficients,) = {tuple(reflectance_coefficients(item, band) for band in ("B04", "B08"))
+                   for item in items}
+red, nir = ((ds[band].where(clear & (ds[band] != 0)) + offset / scale) * scale  # shift, then scale
+            for band, (scale, offset) in zip(("B04", "B08"), coefficients))
+
 # Lazy NDVI per timestep
-ndvi = (ds.B08 - ds.B04) / (ds.B08 + ds.B04)
+ndvi = normalized_difference(nir, red)
 # Explicit eager boundary: this selected AOI/output must fit the memory budget.
 # For larger outputs use a verified chunked/streaming write path above.
 ndvi_max = ndvi.max(dim="time").compute()
+ndvi_max = ndvi_max.rio.write_nodata(float("nan"), encoded=False)  # 0 is a valid NDVI
 ndvi_max.rio.to_raster("ndvi_max.tif", driver="COG")
 ```
 

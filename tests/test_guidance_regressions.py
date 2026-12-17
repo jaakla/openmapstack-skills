@@ -159,6 +159,20 @@ class AcceptanceGuidanceTests(GuidanceCase):
                 self.assertRetracted(text, "Pin dated snapshot URL and verify SHA-256", path)
                 self.assertRetracted(text, "record the extract file timestamp.", path)
 
+    def test_sentinel2_digital_numbers_are_converted_without_a_double_offset(self) -> None:
+        # #191: the search example returns Earth Search items whose pixels already
+        # carry the offset while raster:bands still declares -0.1. Two skills ship
+        # data-sources.md without analytics.md, so the note must say it there.
+        for path, text in _shipped_copies("data-sources.md").items():
+            with self.subTest(path=path):
+                self.assertShips(text, "The loaded values are digital numbers", path)
+                self.assertShips(text, "Mask before\nconverting: load the scene classification band", path)
+                self.assertShips(text, "(classes 0, 1, 3, 8, 9 and 10)", path)
+                self.assertShips(text, "drop each band's own\nNoData (digital number 0)", path)
+                self.assertShips(text, "minus 0.1 from baseline 04.00 on", path)
+                self.assertShips(text, "`earthsearch:boa_offset_applied: true`", path)
+                self.assertShips(text, "Never apply an offset the item\nsays is already applied", path)
+
     def test_every_pinning_rule_names_retention_and_an_own_copy(self) -> None:
         copies = {**_shipped_copies("validation-and-ops.md"), **_shipped_copies("project-spec.md")}
         for path, text in copies.items():
