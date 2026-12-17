@@ -254,7 +254,9 @@ def reflectance_coefficients(item, key):
     asset = item.assets[key].extra_fields
     band = (asset.get("raster:bands") or [{}])[0]
     scale = asset.get("raster:scale", band.get("scale"))
-    offset = asset.get("raster:offset", band.get("offset", 0.0))
+    offset = asset.get("raster:offset", band.get("offset"))
+    if scale is None and offset is not None:
+        raise ValueError(f"{item.id}: {key} declares an offset but no scale")
     if scale is None:
         # Nothing declared: ESA's L2A encoding for the item's processing baseline.
         baselines = [item.properties[name] for name in BASELINE_PROPERTIES
@@ -263,6 +265,8 @@ def reflectance_coefficients(item, key):
             raise ValueError(f"{item.id}: no scale, offset or processing baseline")
         baseline = tuple(int(part) for part in baselines[0].split("."))
         scale, offset = 1e-4, (-0.1 if baseline >= (4, 0) else 0.0)
+    if offset is None:
+        offset = 0.0  # a scale without an offset: STAC's default offset is 0
     if any(item.properties.get(name) for name in OFFSET_ALREADY_APPLIED):
         offset = 0.0  # the pixels are already shifted: never apply the offset twice
     return scale, offset
@@ -306,7 +310,10 @@ for coefficients, group in groups.items():
     clear = ds[BANDS].where(clear_sky)  # mask first: SCL holds class codes
     for band, (scale, offset) in zip(BANDS, coefficients):
         valid = clear[band].where(ds[band] != 0)  # the band's NoData, whatever SCL says
-        clear[band] = valid * scale + offset  # then convert to reflectance
+        # Then convert. Shift, then scale: in float32, DN * scale + offset makes DN 1000
+        # at offset -0.1 into -7e-9, not 0, and the guards below then treat the same
+        # surface differently with and without an offset.
+        clear[band] = (valid + offset / scale) * scale
     scenes.append(clear)
 clean = xr.concat(scenes, dim="time").sortby("time")  # masked reflectance
 ```
@@ -320,8 +327,11 @@ numbers. xarray makes this trivial — no need for `gdal_calc.py` for anything
 Python-side. Reflectance can be negative over dark surfaces: a negative band
 gives an index outside −1 to 1, and a band sum near zero gives a huge one, and
 either can win a maximum composite. Mask both, which also drops some very dark
-pixels, such as deep water and shadow. The threshold below is a choice; report
-it with the results.
+pixels, such as deep water and shadow. On 2026-12-16, Earth Search's
+`sentinel-2-l2a` had already clipped negative reflectance to 0.0001 in the
+scenes checked, so the sign test cannot find those pixels there: use Collection
+1 (`sentinel-2-c1-l2a`) when very dark surfaces matter. The threshold below is
+a choice; report it with the results.
 
 ```python
 import rioxarray  # registers .rio, used for the write below
@@ -348,6 +358,9 @@ ndvi_max.rio.to_raster("ndvi_max.tif", driver="COG")
 ### Time-series reductions
 
 Mask first, then composite: a median of unmasked scenes keeps persistent cloud, shadow and NoData.
+A pixel that is clear in only one or two scenes still gets a slope, so mask
+pixels with fewer clear observations than a minimum. The minimum is a choice,
+like `MIN_BAND_SUM`; report it with the results.
 
 ```python
 # Median over time of the masked reflectance (cloud-robust composite)
@@ -360,9 +373,11 @@ anomaly = clean - clean.mean(dim="time")
 # On a datetime coordinate xarray fits against nanoseconds since 1970, so the raw slope
 # is per nanosecond whatever the coordinate's resolution: rescale it.
 NS_PER_YEAR = 365.25 * 86400 * 1e9
+MIN_OBSERVATIONS = 3  # clear scenes per pixel; a choice to report, not a standard
 ndvi = normalized_difference(clean.nir, clean.red).to_dataset(name="ndvi")  # helper above
+enough = ndvi.ndvi.count(dim="time") >= MIN_OBSERVATIONS
 fit = ndvi.polyfit(dim="time", deg=1)
-ndvi_trend_per_year = fit.ndvi_polyfit_coefficients.sel(degree=1) * NS_PER_YEAR
+ndvi_trend_per_year = fit.ndvi_polyfit_coefficients.sel(degree=1).where(enough) * NS_PER_YEAR
 ```
 
 ### Zonal statistics — use `exactextract`

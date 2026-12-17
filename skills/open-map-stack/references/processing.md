@@ -297,7 +297,7 @@ ds = odc.stac.load(
 clear = ds.SCL.notnull() & ~ds.SCL.isin([0, 1, 3, 8, 9, 10])  # a missing class is not clear
 (coefficients,) = {tuple(reflectance_coefficients(item, band) for band in ("B04", "B08"))
                    for item in items}
-red, nir = (ds[band].where(clear & (ds[band] != 0)) * scale + offset
+red, nir = ((ds[band].where(clear & (ds[band] != 0)) + offset / scale) * scale  # shift, then scale
             for band, (scale, offset) in zip(("B04", "B08"), coefficients))
 
 # Lazy NDVI per timestep
