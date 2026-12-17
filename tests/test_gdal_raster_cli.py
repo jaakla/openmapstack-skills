@@ -195,17 +195,20 @@ class GdalRasterCliReview(unittest.TestCase):
             ds.GetRasterBand(1).GetMaskBand().WriteArray(mask)
             ds = None
 
-        def valid_cells(*options):
+        def warped(*options):
             out = str(self.tmp / "out.tif")
             run("gdalwarp", "-q", "-overwrite", "-ovr", "NONE", "-tr", "20", "20", *options, path, out)
             ds = self.gdal.Open(out)
-            return int((ds.GetRasterBand(1).GetMaskBand().ReadAsArray() > 0).sum())
+            band = ds.GetRasterBand(1)
+            return (band.GetMaskBand().ReadAsArray() > 0).tolist(), band.ReadAsArray()[0].tolist()
 
-        for options in (("-dstnodata", "255", "-r", "near"), ("-dstnodata", "255", "-r", "mode"),
-                        ("-dstnodata", "nan", "-ot", "Float64", "-r", "sum")):
+        for options, top_row in ((("-dstnodata", "255", "-r", "near"), [0, 1]),
+                                 (("-dstnodata", "255", "-r", "mode"), [0, 1]),
+                                 (("-dstnodata", "nan", "-ot", "Float64", "-r", "sum"), [0, 4])):
             with self.subTest(options=options):
-                self.assertEqual(valid_cells(*options), 2)
-                self.assertEqual(valid_cells(*options[2:]), 4, "without -dstnodata the mask is lost")
+                self.assertEqual(warped(*options), ([[True, True], [False, False]], top_row))
+                self.assertEqual(warped(*options[2:]), ([[True, True], [True, True]], top_row),
+                                 "without -dstnodata the mask is lost")
 
 
 if __name__ == "__main__":

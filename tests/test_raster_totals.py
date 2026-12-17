@@ -470,6 +470,29 @@ class RasterTotalsSnippetTests(unittest.TestCase):
         self.assertEqual(namespace["src_total"], 260.0)
         self.assertEqual(namespace["dst_total"], 260.0)
 
+    def test_alpha_band_is_refused_not_ignored(self):
+        """rasterio reads an Int16 alpha raster as fully valid, so the snippet must stop."""
+        import numpy as np
+        import rasterio
+        from rasterio.enums import ColorInterp
+        from rasterio.transform import from_origin
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "alpha.tif"
+            with rasterio.open(path, "w", driver="GTiff", height=2, width=2, count=2, dtype="int16",
+                               crs="EPSG:3301", transform=from_origin(500_000, 6_500_000, 10, 10)) as dst:
+                dst.write(np.array([[1, 1], [1, 1]], dtype="int16"), 1)
+                dst.write(np.array([[32767, 32767], [0, 0]], dtype="int16"), 2)
+                dst.colorinterp = (ColorInterp.gray, ColorInterp.alpha)
+            with rasterio.open(path) as src:
+                self.assertEqual(int(src.read(1, masked=True).count()), 4, "the trap: alpha is ignored")
+            namespace = {
+                "src_path": path, "dst_shape": (1, 1), "dst_crs": "EPSG:3301",
+                "dst_transform": from_origin(500_000, 6_500_000, 20, 20),
+            }
+            with self.assertRaisesRegex(ValueError, "alpha band"):
+                exec(python_block(COUNTS_SECTION, GUIDE.read_text(encoding="utf-8")), namespace)
+
     def test_empty_source_raises_while_valid_all_zero_gives_zero(self):
         """A fully masked or all-nodata source raises ValueError; valid all-zero totals 0."""
         import numpy as np
@@ -1031,6 +1054,8 @@ class TotalsSnippetStructureTests(unittest.TestCase):
         self.assertIn("across CRSs", prose)
         self.assertIn("geographic CRS", prose)
         self.assertIn("degrees, not ground area", prose)
+        self.assertIn("rasterio can ignore an alpha band", prose)
+        self.assertIn("`gdalwarp` ignores an internal mask when a nodata value is also set", prose)
         self.assertIn("without `-dstnodata`, areas masked only by an internal mask become real zeros", prose)
         # gdalwarp ignores scale/offset, and unscaling to a file can collide with nodata.
         self.assertIn("sums raw values, so use the snippet below for a band with a scale or offset", prose)
