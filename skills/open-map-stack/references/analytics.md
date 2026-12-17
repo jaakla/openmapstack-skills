@@ -633,6 +633,7 @@ Data sources and methods:
 ```
 
 `r5py` handles steps 3–5; it's the go-to for multi-modal accessibility with realistic transit schedules (GTFS).
+Always load the population raster by the mask and scale/offset rules in [regridding counts](processing.md#regridding-counts), also when you do not regrid: a plain `read(1)` can count masked cells as people. Sum population on its native grid: regridding can move people across the isochrone boundary even when the overall total is unchanged. If the raster stores density, or you must regrid it, follow the rest of that section and compare the inside and outside totals too.
 
 ## Quick selection guide
 

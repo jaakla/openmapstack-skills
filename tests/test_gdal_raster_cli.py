@@ -163,6 +163,65 @@ class GdalRasterCliReview(unittest.TestCase):
                                msg="a fixed 111120 understates east-west slope by cos(latitude)")
         self.assertGreater(slope["no_crs"], 89, "without a CRS degrees are taken as metres")
 
+    def test_warp_reads_averaged_overviews_unless_told_not_to(self):
+        ones = self.write("ones.tif", self.np.ones((64, 64), dtype="int16"), epsg=3301,
+                          origin=(650000, 6470640), res=10)
+        classes = self.np.full((64, 64), 10, dtype="int16")
+        classes[:, 1::2] = 30
+        classes = self.write("classes.tif", classes, epsg=3301, origin=(650000, 6470640), res=10)
+        for path in (ones, classes):
+            run("gdaladdo", "-q", "-r", "average", path, "2", "4")
+        out = str(self.tmp / "out.tif")
+        warp = ("gdalwarp", "-q", "-overwrite", "-tr", "40", "40")
+        run(*warp, "-r", "sum", ones, out)
+        self.assertEqual(self.read(out)[0].sum(), 256, "the default reads the averaged overview")
+        run(*warp, "-ovr", "NONE", "-ot", "Float64", "-dstnodata", "nan", "-r", "sum", ones, out)
+        self.assertEqual(self.read(out)[0].sum(), 4096)
+        for method in ("near", "mode"):
+            with self.subTest(method=method):
+                run(*warp, "-r", method, classes, out)
+                self.assertEqual(set(self.read(out)[0].flat), {20}, "a class that does not exist")
+                run(*warp, "-ovr", "NONE", "-dstnodata", "255", "-r", method, classes, out)
+                self.assertLessEqual(set(self.read(out)[0].flat), {10, 30})
+
+    def test_warp_turns_internally_masked_cells_into_zeros_without_dstnodata(self):
+        data = self.np.tile(self.np.array([0, 0, 1, 1], dtype="int16"), (4, 1))
+        path = self.write("masked.tif", data, epsg=3301, origin=(650000, 6470640), res=10)
+        with self.gdal.config_options({"GDAL_TIFF_INTERNAL_MASK": "YES"}):
+            ds = self.gdal.Open(path, self.gdal.GA_Update)
+            ds.CreateMaskBand(self.gdal.GMF_PER_DATASET)
+            mask = self.np.zeros((4, 4), dtype="uint8")
+            mask[:2] = 255  # the lower half is invalid
+            ds.GetRasterBand(1).GetMaskBand().WriteArray(mask)
+            ds = None
+
+        def warped(*options):
+            out = str(self.tmp / "out.tif")
+            run("gdalwarp", "-q", "-overwrite", "-ovr", "NONE", "-tr", "20", "20", *options, path, out)
+            ds = self.gdal.Open(out)
+            band = ds.GetRasterBand(1)
+            return (band.GetMaskBand().ReadAsArray() > 0).tolist(), band.ReadAsArray().tolist()
+
+        for options, top_row in ((("-dstnodata", "255", "-r", "near"), [0, 1]),
+                                 (("-dstnodata", "255", "-r", "mode"), [0, 1]),
+                                 (("-dstnodata", "nan", "-ot", "Float64", "-r", "sum"), [0, 4])):
+            with self.subTest(options=options):
+                mask, values = warped(*options)
+                self.assertEqual((mask, values[0]), ([[True, True], [False, False]], top_row))
+                self.assertEqual(warped(*options[2:]), ([[True, True], [True, True]], [top_row, [0, 0]]),
+                                 "without -dstnodata the mask is lost and the cells become zeros")
+
+    def test_dstnodata_outside_the_data_type_changes_a_valid_class(self):
+        src, out = str(self.tmp / "byte.tif"), str(self.tmp / "out.tif")
+        data = self.np.tile(self.np.array([0, 0, 2, 2], dtype="int16"), (4, 1))
+        path = self.write("int16.tif", data, epsg=3301, origin=(650000, 6470640), res=10)
+        run("gdal_translate", "-q", "-ot", "Byte", path, src)
+        warp = ("gdalwarp", "-q", "-overwrite", "-ovr", "NONE", "-tr", "20", "20", "-r", "near")
+        run(*warp, "-dstnodata", "-9999", src, out)
+        self.assertEqual(self.read(out)[0].tolist(), [[1, 2], [1, 2]], "class 0 became class 1")
+        run(*warp, "-dstnodata", "255", src, out)
+        self.assertEqual(self.read(out)[0].tolist(), [[0, 2], [0, 2]])
+
 
 if __name__ == "__main__":
     unittest.main()
