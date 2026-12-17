@@ -326,6 +326,10 @@ _CHECK_GUIDANCE: dict[str, tuple[str, str]] = {
         "Rebuild the project in a clean temporary workspace containing only manifest, immutable inputs, and declared dependencies.",
         "Ensure pipeline.py reads only project.yaml, data/source/, data/overrides/, and runtime.implementation.dependencies[] without relying on chat state, absolute paths, or pre-existing caches.",
     ),
+    "rerun.rasters_semantically_equal": (
+        "Compare GeoTIFF outputs across a clean rerun by georeferencing, metadata (dtypes, nodata, scales, offsets), validity masks, and pixels.",
+        "Ensure GeoTIFF outputs are generated deterministically (same CRS, affine transform, dimensions, band count, dtypes, nodata, scales, offsets, validity masks, and pixels); install openmapstack[raster] (needs Python 3.12 or newer) if rasterio is missing.",
+    ),
 }
 
 

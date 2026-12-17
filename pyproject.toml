@@ -18,6 +18,10 @@ dependencies = ["jsonschema>=4,<5", "PyYAML>=6,<7", "packaging>=23"]
 # Geodata checks: geometry validity, CRS read from real coordinates,
 # validation-evidence recomputation, clean-rerun output equality.
 geo = ["duckdb>=1.5.3"]
+# Raster clean-rerun checks: compare GeoTIFF outputs by pixels, masks, and
+# georeferencing. rasterio 1.5.2 needs Python 3.12+; older Pythons install
+# cleanly and report rerun.rasters_semantically_equal as not_testable.
+raster = ["rasterio>=1.5.2; python_version >= '3.12'"]
 # Dashboard checks in a real browser. PyQGIS has no PyPI distribution, so
 # the QGIS checks depend on a system install and degrade to not_testable.
 visual = ["playwright>=1.40"]
@@ -30,7 +34,7 @@ bigquery = ["google-cloud-bigquery>=3.11"]
 # MotherDuck speaks the DuckDB protocol; the extension is loaded at runtime.
 # MotherDuck does not support DuckDB 2.x yet; lift the cap when it does.
 motherduck = ["duckdb>=1.5.3,<2"]
-all = ["openmapstack[geo,visual,postgis,bigquery,motherduck]"]
+all = ["openmapstack[geo,raster,visual,postgis,bigquery,motherduck]"]
 
 [project.scripts]
 openmapstack = "openmapstack.cli:main"

@@ -1538,8 +1538,12 @@ source data, override data, the declared pipeline/command files, and project-rel
 reports, run records, caches, rendered presentation artifacts, prompts, or chat
 state into the second workspace. Execute the declared canonical entrypoint,
 rerun full artifact validation, and compare normalized semantic outputs and
-validation evidence. A missing dependency must fail explicitly; undeclared
-access back into an eval harness or conversation is not reproducibility.
+validation evidence. Declared GeoTIFF (`.tif`/`.tiff`) outputs are compared on
+rerun by pixels, validity masks, and georeferencing, reading whole bands into
+memory, and need the `raster` extra (`openmapstack[raster]`, needs Python 3.12
+or newer) when files are not byte-identical. A missing
+dependency must fail explicitly; undeclared access back into an eval harness or
+conversation is not reproducibility.
 
 ### 6.1 Project CLI
 
