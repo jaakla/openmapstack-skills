@@ -2,9 +2,11 @@
 
 Opt in with OPENMAPSTACK_RASTER_TESTS=1 after installing
 examples/raster-access/requirements.txt. Missing dependencies then fail, never
-skip. Every test extracts and executes the shipped Python snippets directly
-from skills/open-map-stack/references/processing.md against independently
-computed oracles and verifies that the documented wrong methods fail.
+skip. Two kinds of test live here. Guidance regressions execute the snippets, or
+check the rules, shipped in skills/open-map-stack/references/processing.md and
+fail when that text is wrong. Library demonstrations (for example averaged
+overviews) run GDAL or rasterio directly, to show that a documented trap is real;
+they do not depend on the shipped text.
 """
 
 from __future__ import annotations
@@ -446,6 +448,27 @@ class RasterTotalsSnippetTests(unittest.TestCase):
         self.assertEqual(unscaled["src_total"], 400.0)
         self.assertEqual(unscaled["dst_total"], 400.0)
         self.assertEqual(unscaled["diff"], 0.0)
+
+    def test_scaled_value_equal_to_nodata_is_still_counted(self):
+        """51 x scale 5 = 255, the raw nodata value: a valid cell that must not be dropped."""
+        import numpy as np
+        import rasterio
+        from rasterio.transform import from_origin
+
+        transform = from_origin(500_000, 6_500_000, 10, 10)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "scaled.tif"
+            with rasterio.open(path, "w", driver="GTiff", height=2, width=2, count=1, dtype="uint8",
+                               crs="EPSG:3301", transform=transform, nodata=255) as dst:
+                dst.write(np.array([[51, 1], [255, 255]], dtype="uint8"), 1)
+                dst.scales = (5.0,)
+            namespace = {
+                "src_path": path, "dst_shape": (1, 1), "dst_crs": "EPSG:3301",
+                "dst_transform": from_origin(500_000, 6_500_000, 20, 20),
+            }
+            exec(python_block(COUNTS_SECTION, GUIDE.read_text(encoding="utf-8")), namespace)
+        self.assertEqual(namespace["src_total"], 260.0)
+        self.assertEqual(namespace["dst_total"], 260.0)
 
     def test_empty_source_raises_while_valid_all_zero_gives_zero(self):
         """A fully masked or all-nodata source raises ValueError; valid all-zero totals 0."""
@@ -1006,6 +1029,10 @@ class TotalsSnippetStructureTests(unittest.TestCase):
         self.assertIn("not guaranteed exact", prose)
         self.assertIn("across CRSs", prose)
         self.assertIn("geographic CRS", prose)
+        self.assertIn("degrees, not ground area", prose)
+        # gdalwarp ignores scale/offset, and unscaling to a file can collide with nodata.
+        self.assertIn("sums raw values, so use the snippet below for a band with a scale or offset", prose)
+        self.assertNotIn("-unscale", prose)
 
         # Code block invariants.
         self.assertIn("read(1, masked=True)", code)
@@ -1072,6 +1099,14 @@ class TotalsSnippetStructureTests(unittest.TestCase):
         with self.assertRaises(AssertionError):
             self._assert_counts_section_contract(processing.replace("across CRSs (even on padded grids), ", ""))
 
+        for rule in (
+            "; it also sums raw values, so use the snippet below for a band with a scale or offset",
+            " (in a geographic CRS that is degrees, not ground area)",
+        ):
+            self.assertEqual(processing.count(rule), 1)
+            with self.assertRaises(AssertionError):
+                self._assert_counts_section_contract(processing.replace(rule, ""))
+
         # 4. Break density conversion order or drop the rate-outputs-only clause.
         with self.assertRaises(AssertionError):
             self._assert_counts_section_contract(processing.replace("before regridding", "after regridding"))
@@ -1093,6 +1128,8 @@ class TotalsSnippetStructureTests(unittest.TestCase):
         analytics = ANALYTICS.read_text(encoding="utf-8")
         mobility = section_prose(MOBILITY_SECTION, 2, analytics)
         self.assertIn("processing.md#regridding-counts", mobility)
+        self.assertIn("Sum population on its native grid", mobility)
+        self.assertIn("compare the inside and outside totals too", mobility)
 
 
 if __name__ == "__main__":

@@ -523,7 +523,7 @@ Data sources and methods:
 ```
 
 `r5py` handles steps 3–5; it's the go-to for multi-modal accessibility with realistic transit schedules (GTFS).
-If you regrid the population raster before summing (or if it stores density rather than counts per cell), follow [regridding counts](processing.md#regridding-counts) so totals stay conserved.
+Sum population on its native grid: regridding can move people across the isochrone boundary even when the overall total is unchanged. If the raster stores density, or you must regrid it, follow [regridding counts](processing.md#regridding-counts) and compare the inside and outside totals too.
 
 ## Quick selection guide
 
