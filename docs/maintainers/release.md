@@ -38,7 +38,10 @@ Run the local commands from the repository root in the Python 3.12 environment
 of `AGENTS.md`. `X.Y.Z` is the new version, `P` the previous one and `vP` its tag.
 
 1. **Scope.** List what is in the release, then pick the version by the rule above.
-   - Commands: `git log --oneline vP..origin/main` and `gh pr list --state merged --base main --search "merged:>=<date of vP>" --json number,title,closingIssuesReferences`.
+   - Commands:
+     - `git log --oneline vP..origin/main` lists the commits. Each squash merge ends its subject with `(#n)`, the pull request.
+     - For each `n`: `gh pr view n --json number,title,closingIssuesReferences`, then `gh issue view <issue> --json labels` for each issue it closes.
+     - Do not select pull requests by merge date: on the day of `vP`, a search by date also returns the pull requests that went into `vP`.
    - Evidence: the list of pull requests and issues in the release notes.
 2. **Version bump.** Set `X.Y.Z` in these places:
    - `pyproject.toml` and `openmapstack/__init__.py`;
@@ -108,7 +111,6 @@ until it is fixed, or until it is added here with its issue.
 | Check | Why it does not block | Tracked in |
 |---|---|---|
 | `example.yml`, scheduled (worked example against live sources) | the drift is in third-party data; the PR leg of the same job gates the code | [#164](https://github.com/jaakla/openmapstack-skills/issues/164) |
-| `claude-review` on pull requests opened by the team bot | an extra reader; the independent review decides the merge | [#161](https://github.com/jaakla/openmapstack-skills/issues/161) |
 
 Remove a row in the same pull request that closes its issue.
 
