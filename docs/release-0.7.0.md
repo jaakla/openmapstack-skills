@@ -1,6 +1,6 @@
 # OpenMapStack 0.7.0 release notes
 
-Status: **Prepared for release on 2026-12-21** from `main` at `FREEZE`. Changes cover `v0.6.0` through that commit. The coordinated CLI, collection, plugin and four skill versions are `0.7.0`. Version rule: minor, because [#171](https://github.com/jaakla/openmapstack-skills/issues/171) and [#190](https://github.com/jaakla/openmapstack-skills/issues/190) are labelled `capability`. The other issues are labelled `pins` or are corrections; none changes a manifest or schema.
+Status: **Prepared for release on 2026-12-21** from `main` at `8ad778f`. Changes cover `v0.6.0` through that commit. The coordinated CLI, collection, plugin and four skill versions are `0.7.0`. Version rule: minor, because [#171](https://github.com/jaakla/openmapstack-skills/issues/171) and [#190](https://github.com/jaakla/openmapstack-skills/issues/190) are labelled `capability`. The other issues are labelled `pins` or are corrections; none changes a manifest or schema.
 
 OpenMapStack 0.7.0 adds a mobility-analysis reference for comparable origin–destination travel times and accessibility, and `verify --rerun` now compares GeoTIFF outputs by their pixels and georeferencing. The shipped guidance converts Sentinel-2 digital numbers to reflectance from each item's metadata, keeps count totals and class areas correct when rasters are regridded, and corrects other raster and earth-observation snippets. Reviewed registry entries cover the core raster stack, GDAL's raster utilities and TiTiler. A weekly watch now opens a `pins` issue when a reviewed tool has a newer upstream release or a listed data source moves. No manifest or schema changes.
 
@@ -71,8 +71,8 @@ OpenMapStack 0.7.0 adds a mobility-analysis reference for comparable origin–de
   - four whose reviewed version differs from the latest release: osm2geojson, osmium-tool ([#174](https://github.com/jaakla/openmapstack-skills/issues/174)), tylertoo ([#177](https://github.com/jaakla/openmapstack-skills/issues/177)) and tippecanoe, whose lookup reports 2.79.0, older than the reviewed 2.82.0;
   - osmpythontools, whose upstream has been quiet since 2025-07-05.
 - The old-version check prints nothing.
-- Unit suite, run as the CI gate under coverage on Python 3.12.14: 1360 tests, OK (158 skipped). Coverage 82 %; the floor is 70 %.
-- CI on the release pull request [#189](https://github.com/jaakla/openmapstack-skills/pull/189), at `42d1895`, all passed:
+- Unit suite, run as the CI gate under coverage on Python 3.12.14: pending at `8ad778f`; recorded when it finishes. At the earlier freeze `aae5539`: 1360 tests, OK (158 skipped), coverage 82 %; the floor is 70 %.
+- CI on the release pull request [#189](https://github.com/jaakla/openmapstack-skills/pull/189): pending at the `8ad778f` rebase. At the earlier freeze, at `42d1895`, all passed:
   - `fixture-evals` and `duckdb-compatibility` on DuckDB 1.5.3 and 2.0.x, plus `tylertoo-integration` and `manby-parity` ([run](https://github.com/jaakla/openmapstack-skills/actions/runs/49917632158));
   - `worked-example` ([run](https://github.com/jaakla/openmapstack-skills/actions/runs/49917632123)): `validate` 43 passed, 0 failed; `verify` 58 passed, 5 not testable, 0 failed; the QGIS render passed;
   - `city2graph-integration` ([run](https://github.com/jaakla/openmapstack-skills/actions/runs/49917631974));
