@@ -237,8 +237,8 @@ are outside the collection's scope.
 See the [0.7.0 release notes](docs/release-0.7.0.md) and
 [published GitHub release](https://github.com/jaakla/openmapstack-skills/releases/tag/v0.7.0)
 for current changes and verification. The published [0.5.0 release notes](https://github.com/jaakla/openmapstack-skills/releases/tag/v0.5.0)
-and [0.5.0 acceptance record](docs/acceptance-0.5.0-final.json) retain the
-previous release's validation and installation evidence.
+and [0.5.0 acceptance record](docs/acceptance-0.5.0-final.json) are kept as
+historical validation and installation evidence.
 
 ## Use your established stack
 
