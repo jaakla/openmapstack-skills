@@ -38,5 +38,5 @@ review:
     - An unsupported creation option, such as TILED on the COG driver, only warns and exits 0.
     - The gdal raster commands refuse an existing output without --overwrite, while gdal_translate overwrites silently.
     - Slope on a geographic DEM is right only with a CRS on GDAL 3.11 or later; a fixed -s 111120 is wrong away from the equator. Reproject to a metric CRS.
-    - gdalwarp -r sum reads averaged overviews by default (-ovr AUTO) and keeps the source dtype, which drops counts (e.g. 256 instead of 4,096 on a 4x overview); pass -ovr NONE -ot Float64 and verify the total.
+    - gdalwarp reads averaged overviews by default (-ovr AUTO) and keeps the source dtype; with -r sum this drops counts (e.g. 256 instead of 4,096 on a 4x overview), and with -r near or -r mode on categorical rasters it can emit interpolated class codes that do not exist (e.g. 20 from classes 10 and 30). Pass -ovr NONE (plus -ot Float64 for -r sum) and verify outputs.
   next_review: "2027-06-12"
