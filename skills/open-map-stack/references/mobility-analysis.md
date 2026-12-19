@@ -34,12 +34,15 @@ an assumption instead.
 | `ec_2020` | Routed on the OSM street network. Routing speed not stated; the 5 km/h in the report only sizes the straight-line "nearby population" radius. | 15 km/h on flat segments, 4 km/h in pedestrian areas, 10 km/h on walkways; −10 % on uphill slopes of 3–6 %, −20 % from 6 %. Where the OSM-based router was used, 14.9 km/h with no slope adjustment. | Every 15 min over a two-hour morning peak, nine departures. The clock times and the date are not stated; the date was chosen per feed. Arithmetic mean of the total times: access walk, initial wait, rides, transfers and egress walk. Router limits: walking up to 5 km, trips up to 60 min. | Public transport 30 and 45 min, on the mean; walking 30 min; cycling 15 and 30 min | European Commission, [How many people can you reach by public transport, bicycle or on foot in European cities?](https://ec.europa.eu/regional_policy/sources/work/012020_low_carbon_urban.pdf) (2020), pp. 37–40 |
 | `oecd_local_data` | 4 km/h to and from stops, up to 15 min each way | Not part of the method | A 60 min window from 07:30 on a reference weekday that is never a public holiday. The weekday falls in the six months after data collection and is picked at the 80th percentile of trip counts. Up to four rides. Travel time is the 25th percentile over the window. The sampling interval is not stated. | 30 min, against the population within 8 km in a straight line | OECD Local Data Portal [methodology](https://localdataportal.oecd.org/methodology.html?lang=en&view=general), public transport section, read on 2026-12-15 |
 | `tallinn_2024` | 5 km/h on the OSM street network; stops within 1,300 m at each end; transfers on foot. Public transport is used only when it arrives before walking. | Not part of the method | Every 2 min for 20 min from 07:00 on a working-day morning, with the optimal journey for each departure. Trips are computed up to 120 min. GTFS of December 2023. How the departures are aggregated is not stated. | 30, 40 and 70 min | [Tallinna linnakeskuse ligipääsetavuse ja liikuvuse uuring](https://uuringud.tallinn.ee/file_download/1688) (2024), pp. 40–41 |
+| `itf_oecd_2019` | Fixed at 4 km/h, including walks to and from stops on the road network. Exclude high-capacity roads (highways and trunk roads) for both walking and cycling. | Fixed at 16 km/h. Perceived distance increases in steps with uphill gradient. | A peak hour on a random weekday. Use mean GTFS ride times by stop pair on each line. Set the initial wait and each transfer time to half the interval between consecutive services. Choose the fastest door-to-door route. The cited pages give no specific date, clock time, departure sampling interval or OD percentile. | 15, 30 and 45 min. The corresponding straight-line proximity radii are 1, 2 and 3 km for walking and 4, 8 and 12 km for cycling and public transport. | ITF, [Benchmarking Accessibility in Cities](https://doi.org/10.1787/4b1f722b-en) (2019), p. 23 (Box 1 and surrounding text), p. 25 (Table 3) and p. 75 (annex) |
 
-Other frameworks, such as the ITF/OECD urban accessibility benchmark (2019), are
-not tabulated here. Read their parameters from the report itself before citing
-them.
+For public transport under `itf_oecd_2019`, combine the GTFS feeds for the
+functional urban area. Require a stop within 1 km of the origin and allow
+transfers between stops within 200 m of each other. For public transport, 16 km/h
+sets only the straight-line proximity radii. Use peak-hour service times and
+frequencies for routing. For cycling, 16 km/h is also the riding speed.
 
-The OECD page is a living methodology: check it again when you use the preset,
+For `oecd_local_data`, recheck the living OECD Local Data Portal methodology
 and record the date you read it. A report is fixed, but its original timetables
 usually are not available: a reproduction applies the method to current data and
 does not recover the original travel times.
@@ -120,7 +123,7 @@ travel time per requested departure.
 |---|---|
 | Min | The best, perfectly timed trip. Potential access, not typical service. |
 | Mean | The expected time for a uniformly random requested departure. The primary OpenMapStack planning metric; the EC 2020 aggregation. |
-| P25 | A favourable trip; the OECD benchmark. |
+| P25 | A favourable trip. This is the benchmark for `oecd_local_data`. |
 | P50 | A typical trip; suits consumer-facing maps. |
 | P90 | A conservative scheduled time; shows service consistency. |
 | Max | The worst scheduled connection within the window and horizon. |
