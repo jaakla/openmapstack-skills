@@ -36,8 +36,7 @@
         "data-sources.md",
         "user-data-sources.md",
         "formats-and-crs.md",
-        "companion-skills.md",
-        "established-stack.md"
+        "companion-skills.md"
       ]
     },
     {
@@ -46,8 +45,7 @@
       "shared_references": [
         "spatial-sql.md",
         "formats-and-crs.md",
-        "companion-skills.md",
-        "established-stack.md"
+        "companion-skills.md"
       ]
     }
   ]

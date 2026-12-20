@@ -22,7 +22,7 @@ Format selection, conversions, and coordinate reference system handling. Two of 
 Writing `ST_AsWKB(geometry)` as an ordinary Parquet BLOB does not by itself produce GeoParquet.
 Use a GeoParquet writer and retain the `geo` metadata, primary geometry column, encoding and CRS.
 Reopen the written artifact and verify its actual CRS and geometry, including empty outputs;
-a correct CRS string in `project.yaml` cannot repair missing file metadata. Do not repair this
+a correct CRS string recorded anywhere else cannot repair missing file metadata. Do not repair this
 by assigning a CRS guessed from coordinate magnitudes. See the
 [GeoParquet metadata contract](https://geoparquet.org/releases/v1.1.0/).
 
@@ -193,7 +193,7 @@ Coordinate order is an interface contract, **not a property you can infer from t
 
 ### Default internal convention
 
-For OpenMapStack code and intermediate numeric coordinate arrays, prefer **Cartesian GIS order `x,y`**. For geographic WGS84-like coordinates this means **`longitude, latitude` (`lon,lat`)**.
+For code and intermediate numeric coordinate arrays, prefer **Cartesian GIS order `x,y`**. For geographic WGS84-like coordinates this means **`longitude, latitude` (`lon,lat`)**. It is the order of GeoJSON, WKT and WKB, GeoParquet, pyproj with `always_xy=True` and DuckDB with `geometry_always_xy`, so one convention inside the pipeline confines conversion to the few boundaries that use another order.
 
 Use this convention deliberately at internal boundaries:
 
@@ -239,7 +239,7 @@ They describe the same WGS84 geographic datum/coordinates in common GIS use, but
 - do not infer tuple order from `EPSG:4326` alone;
 - normalize deliberately when moving between libraries;
 - in pyproj, prefer `Transformer.from_crs(..., always_xy=True)` for GIS-style `lon,lat` input/output;
-- in DuckDB Spatial pipelines, keep CRS labels and `always_xy` behavior consistent with the surrounding OpenMapStack CRS rules.
+- in DuckDB Spatial pipelines, keep CRS labels and `always_xy` behavior consistent with the rules in [DuckDB Spatial CRS strictness](#duckdb-spatial-crs-strictness--the-rule).
 
 **2. A product does not necessarily have one coordinate order.**
 
@@ -278,8 +278,10 @@ When reading, generating, converting, geocoding, routing, or calling a map API:
 ### Quick diagnostic
 
 Do not wait to notice: after loading and after each reprojection, compare every
-local layer's extent with the area of interest. In a project, declare
-`project.aoi` so `openmapstack verify` does this (`geodata.layer_extent_within_aoi`).
+local layer's extent with the area of interest.
+
+> **If OpenMapStack is installed:** declare `project.aoi` in `project.yaml` so
+> `openmapstack verify` does this (`geodata.layer_extent_within_aoi`).
 
 If a point appears on the wrong continent or far outside the AOI:
 
@@ -353,7 +355,7 @@ The rule that prevents the whole class of failures:
    ```sql
    SELECT ST_SetCRS(ST_Transform(geom, 'OGC:CRS84', 'EPSG:3301', always_xy := true), 'EPSG:3301') AS geom FROM layer;
    ```
-4. **Don't trust the writer to round-trip.** When you `COPY (...) TO '...parquet'`, a `GEOMETRY` column is written with its current CRS metadata; on re-read DuckDB reconstructs the column as `GEOMETRY('<that-label>')` (not BLOB) — see `processing.md`. So whatever label was applied at write-time is the label you get back, and an unlabelled column comes back as `OGC:CRS84`.
+4. **Don't trust the writer to round-trip.** When you `COPY (...) TO '...parquet'`, a `GEOMETRY` column is written with its current CRS metadata; on re-read DuckDB reconstructs the column as `GEOMETRY('<that-label>')` (not BLOB). So whatever label was applied at write-time is the label you get back, and an unlabelled column comes back as `OGC:CRS84`.
 
 Treat any pipeline that mixes GeoJSON, Overture parquet, and shapefile inputs as suspect until you've explicitly normalised CRS labels on every read.
 

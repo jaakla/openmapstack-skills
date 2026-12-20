@@ -137,7 +137,7 @@ catalog-root/
 * **Select assets by `roles`, never by asset key.** `data` is the primary Parquet/COG, `visual` the PMTiles, `style` a MapLibre style, `collection-mirror` an `items.parquet` you should query instead of fetching every item JSON.
 * **A collection with no `data` asset is not empty — it is partitioned.** Large collections put the files behind a `partition:glob` and/or one item per partition, and the `data` role then sits on the *item*, not the collection. Read the glob or the items; do not conclude the collection has nothing to query. Where the collection publishes an `items.parquet` (`collection-mirror`), query that to find partitions instead of fetching hundreds of item JSONs.
 * **Use the `https` href.** An `s3://`/`gs://` URL may appear under `alternate`; do not hand-rewrite one form into the other.
-* Query it with the standard DuckDB pattern (`INSTALL spatial; INSTALL httpfs;`) from `spatial-sql.md` — nothing Portolan-specific is required.
+* Query it with DuckDB Spatial over HTTPS (`INSTALL spatial; INSTALL httpfs;`) — nothing Portolan-specific is required.
 
 ### Dedicated skills
 
@@ -145,19 +145,21 @@ catalog-root/
 
 ### Pinning a Portolan source
 
-A Portolan collection carries most of what `project-spec.md` requires, so map it across rather than inventing provenance:
+A Portolan collection carries most of the provenance a source pin records, so map it across rather than inventing provenance:
 
-| Manifest field | Take from |
+| Pin field | Take from |
 |---|---|
 | `version.identifier` / `published_at` | collection `updated`, plus the `schemas.portolan-sdi.org` version URI |
 | `license` | the SPDX `license` field, or the `rel: license` link when it is `other` |
 | provider / authority | `providers` — at least one `producer` and exactly one `host`, host last |
 | upstream original | `rel: via` (and `rel: canonical`) on a mirror |
 
+> **If OpenMapStack is installed:** the left column names the source fields of `project.yaml` that `project-spec.md` defines.
+
 Two traps specific to this mapping:
 
 * **A catalog whose `producer` and `host` differ is a mirror, not the authority.** Its top-level `updated` is the last *sync* time, not the source's publication date. Pin and attribute the original through the `via` link; a mirror can silently lag.
-* **`file:checksum` is multihash-encoded, not a raw sha256 string.** Copying it straight into a `sha256:` pin field records a value that will never match the bytes. Decode it, or hash the retrieved file yourself — `local_snapshot` pins are verified against real content.
+* **`file:checksum` is multihash-encoded, not a raw sha256 string.** Copying it straight into a `sha256:` pin field records a value that will never match the bytes. Decode it, or hash the retrieved file yourself — a pin of a local copy is checked against the real bytes.
 
 ## Overture Maps — modern open vector basemap
 
@@ -196,11 +198,13 @@ Use when Overture doesn't have the feature class needed (footpaths, fine-grained
 
 ### Choosing the access & local extraction method
 
-Run `openmapstack doctor --json` first to see which tools and memory envelope are available:
+Check first which of these tools are installed and how much memory is free; the fastest methods need the most of one or the other:
+
+> **If OpenMapStack is installed:** `openmapstack doctor --json` reports both.
 
 | Need | Method / Tool (fastest first) | Resource envelope / caveats |
 |---|---|---|
-| Local PBF → POI lookup, tag filter, or city graph | **DuckDB Spatial `ST_ReadOSM()`** | Sub-second POI scan, ~2–4 s city graph on a ~120 MB country PBF, ~400 MB RAM; already in `openmapstack[geo]`. |
+| Local PBF → POI lookup, tag filter, or city graph | **DuckDB Spatial `ST_ReadOSM()`** | Sub-second POI scan, ~2–4 s city graph on a ~120 MB country PBF, ~400 MB RAM; needs only the `duckdb` Python package and its Spatial extension. |
 | Local PBF → reference-complete PBF clip (e.g. for Valhalla) | **`osmium extract --strategy smart`** (`osmium-tool`) | ~5 s on a ~120 MB country PBF, but needs ~3.8 GB peak RAM and system `osmium-tool`. |
 | Local PBF → PBF clip without `osmium-tool` or on <6 GB RAM | `pyosmium` streaming handlers | ~80 s on a ~120 MB PBF, ~300–400 MB RAM. Avoid multiple `IdTracker` dense bitsets on constrained RAM (~4–5 GB RSS). Always cache clips by `(source_sha256, bounds)`. |
 | Tag- and area-filtered GeoParquet from a local extract, Python only | `quackosm` | Pip-installable DuckDB-based converter; writes nodes, ways and assembled multipolygon relations to one GeoParquet table (see below). |

@@ -11,10 +11,10 @@ Solve the query in the engine the user has chosen. Read
 `references/spatial-sql.md` for the relevant engine and query patterns, and
 `references/formats-and-crs.md` when coordinate or format semantics matter.
 
-When the user has dlt, Dagster, dbt, QGIS or Observable in their stack, read
-`references/established-stack.md` for ownership and integration boundaries.
-Preserve their chosen tools; retain source pins, GIS correctness and reproducible
-evidence. Do not duplicate their SQL, ingestion or scheduler definitions.
+When the user has dlt, Dagster, dbt, QGIS or Observable in their stack,
+preserve their chosen tools as the owners of what they already do; retain source
+pins, GIS correctness and reproducible evidence. Do not duplicate their SQL,
+ingestion or scheduler definitions.
 
 ## Query workflow
 
@@ -61,8 +61,8 @@ discussion. Compiling a material analysis belongs with the generalist or
 assumptions/evidence needed for that handoff; do not claim to have completed
 the whole analysis.
 
-No project template, worked example or OpenMapStack CLI is needed for a bounded
-query task. Hand off the SQL and its assumptions to an installed `open-map-stack`
+A bounded query task needs no project template, worked example or extra
+tooling. Hand off the SQL and its assumptions to an installed `open-map-stack`
 or `reproducible-gis-project` if the user also wants a full project. Sibling
 skills are optional and are never automatically installed.
 

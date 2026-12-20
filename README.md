@@ -227,10 +227,8 @@ built-in agent spatial SQL guidance.
   looking for guidance that is not there.
 - If you must trim, keep `SKILL.md` and the references its main workflow names.
   For `spatial-sql` that is `references/spatial-sql.md` and
-  `references/formats-and-crs.md`. `references/established-stack.md` is needed
-  only when the application's users have dlt, Dagster, dbt, QGIS or Observable in
-  their stack, and `references/companion-skills.md` is optional. Remove or reword
-  the lines of `SKILL.md` that name a file you left out.
+  `references/formats-and-crs.md`; `references/companion-skills.md` is optional.
+  Remove or reword the lines of `SKILL.md` that name a file you left out.
 - Record the release tag or commit you copied from next to the copy, for example
   in a `SOURCE` file. To see what a later release changed, compare the two:
   `git diff <recorded commit> <new tag> -- skills/spatial-sql`.
