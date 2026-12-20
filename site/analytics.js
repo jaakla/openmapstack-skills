@@ -10,11 +10,13 @@
   const script = document.currentScript;
   const release = script?.dataset.release || 'unversioned';
   const events = new Set(['feature_used', 'install_command_copied', 'skill_downloaded', 'demo_opened', 'repo_opened']);
-  const fields = new Set(['feature', 'client', 'skill', 'target_site']);
+  const fields = new Set(['feature', 'client', 'skill', 'target_site', 'scope']);
   const clients = ['chatgpt', 'claude', 'codex', 'cursor'];
   const skills = ['open-map-stack', 'reproducible-gis-project', 'geospatial-data-discovery', 'spatial-sql'];
   const demos = ['nyc', 'nyc-observable', 'tartu', 'tartu-observable', 'samples-gallery'];
-  const enums = new Set([...clients, ...skills, ...demos]);
+  // Full collection or a single skill, for install_command_copied.
+  const scopes = ['collection', 'skill'];
+  const enums = new Set([...clients, ...skills, ...demos, ...scopes]);
   function permitted() {
     try {
       return location.protocol === 'https:' && location.hostname === 'jaakla.github.io'
