@@ -82,6 +82,33 @@ def http_fetch(url, *, method="GET", headers=None, data=None, timeout=30):
 
 # ---------------------------------------------------------------- versions
 
+def inert(value, limit=160):
+    """Text from an upstream answer, made safe to show inside a Markdown code span.
+
+    Page titles, redirect URLs, header values and links are written by others: they
+    must not end the code span, open a table cell, hide an HTML comment (such as this
+    watch's own issue marker) or run onto a new line. Those characters are
+    percent-encoded, whitespace is collapsed, and long values are shortened.
+    """
+    text = " ".join(str(value).split())
+    text = "".join(ch for ch in text if ch.isprintable())
+    for ch in "`<>|":
+        text = text.replace(ch, f"%{ord(ch):02X}")
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def plain_label(label, version):
+    """Keep upstream's spelling of a version only when it is plain version text."""
+    label = str(label or "")
+    return label if re.fullmatch(r"[\w.+-]{1,64}", label) else str(version)
+
+
+def plain_https(url, fallback):
+    """Keep an upstream link only when it is a plain https URL; otherwise use our own."""
+    url = str(url or "")
+    return url if re.fullmatch(r"https://[\w.-]+(?:[/?#][\w./%~+:=&?#-]*)?", url) and len(url) <= 300 else fallback
+
+
 def stable_version(text):
     """Return the first release version in `text` (a tag, or "0.3.2 (also 1.0.0rc2)"), or None."""
     for candidate in re.findall(r"\d+(?:\.\d+)+[\w.+-]*", str(text or "")):
@@ -110,12 +137,13 @@ def latest_pypi(fetch, name):
     label = data["info"]["version"]
     version = stable_version(label)
     if version is None:
-        raise WatchError(f"PyPI's latest {name} is not a release version: {label}")
+        raise WatchError(f"PyPI's latest {name} is not a release version: `{inert(label)}`")
     uploads = [f["upload_time_iso_8601"] for f in data.get("releases", {}).get(label, []) if f.get("upload_time_iso_8601")]
     urls = data["info"].get("project_urls") or {}
     link = next((u for k, u in urls.items() if re.search(r"change|release|news|history", k, re.I)), None)
+    label = plain_label(label, version)
     return Latest(version, label, min(uploads)[:10] if uploads else None,
-                  link or f"https://pypi.org/project/{name}/{label}/", f"PyPI `{name}`")
+                  plain_https(link, f"https://pypi.org/project/{name}/{label}/"), f"PyPI `{name}`")
 
 
 def latest_github(fetch, repo, token=None):
@@ -136,8 +164,8 @@ def latest_github(fetch, repo, token=None):
         data = release.json()
         version = stable_version(data.get("tag_name"))
         if version and not data.get("prerelease"):
-            candidates.append(Latest(version, data["tag_name"], (data.get("published_at") or "")[:10] or None,
-                                     data.get("html_url") or f"https://github.com/{repo}/releases", f"GitHub `{repo}`"))
+            candidates.append(Latest(version, plain_label(data["tag_name"], version), (data.get("published_at") or "")[:10] or None,
+                                     plain_https(data.get("html_url"), f"https://github.com/{repo}/releases"), f"GitHub `{repo}`"))
     url = f"{api}/git/matching-refs/tags"
     while url:
         tags = fetch(url, headers=headers)
@@ -196,13 +224,13 @@ def check_source(fetch, source):
     findings = []
     if response.status >= 400:
         title = re.search(rb"<title>(.*?)</title>", response.body, re.I | re.S)
-        findings.append(f"answers HTTP {response.status}" + (f" ({title.group(1).decode('utf-8', 'replace').strip()})" if title else ""))
+        findings.append(f"answers HTTP {response.status}" + (f" (`{inert(title.group(1).decode('utf-8', 'replace'))}`)" if title else ""))
         return findings
     if not same_root(url, response.url):
-        findings.append(f"redirects to {response.url}")
+        findings.append(f"redirects to `{inert(response.url)}`")
     for header in ("Deprecation", "Sunset"):
         if response.header(header):
-            findings.append(f"sends a `{header}: {response.header(header)}` header")
+            findings.append(f"sends a `{header}: {inert(response.header(header))}` header")
     try:
         document = response.json()
     except ValueError:
@@ -212,7 +240,7 @@ def check_source(fetch, source):
             findings.append("marks itself `deprecated: true`")
         for link in document.get("links", []):
             if link.get("rel") in ("root", "self") and link.get("href") and not same_root(url, link["href"]):
-                findings.append(f"names `{link['href']}` as its {link['rel']}")
+                findings.append(f"names `{inert(link['href'])}` as its {link['rel']}")
                 break
     return findings
 

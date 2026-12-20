@@ -8,6 +8,7 @@ import os
 import shlex
 import subprocess
 import sys
+import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -840,12 +841,12 @@ def _cmd_source_discover(args: argparse.Namespace) -> int:
         return 0
     print(f"{discovery.backend} source {args.source!r}: {len(discovery.tables)} table(s)/file(s); read-only session: {discovery.read_only}")
     for table in discovery.tables:
-        location = f"{table.schema}.{table.name}" if table.schema else table.name
+        location = _shown(f"{table.schema}.{table.name}" if table.schema else table.name)
         srid = f"EPSG:{table.srid}" if table.srid else "srid unknown"
         rows = f"~{table.row_estimate} rows" if table.row_estimate is not None else "rows unknown"
-        print(f"  {location} [{table.kind}] geometry={table.geometry_column or '-'} {srid} {rows}")
+        print(f"  {location} [{table.kind}] geometry={_shown(table.geometry_column or '-')} {srid} {rows}")
     for note in discovery.notes:
-        print(f"  NOTE  {note}")
+        print(f"  NOTE  {_shown(note)}")
     return 0
 
 
@@ -909,7 +910,7 @@ def _source_error(exc: Exception, as_json: bool) -> int:
     if as_json:
         print(_json({"schema": "openmapstack-source-error/v1", "status": "failed", "code": code, "error": str(exc)}))
     else:
-        print(f"openmapstack source: {exc} [{code}]", file=sys.stderr)
+        print(f"openmapstack source: {_shown(exc)} [{code}]", file=sys.stderr)
     return 2
 
 
@@ -1074,7 +1075,8 @@ def _print_inspection(summary: dict[str, Any], validation: ValidationResult, *, 
     print(f"  delivery: {selection['mode']} " + ", ".join(
         f"{target.get('id')} ({target.get('kind')})" for target in selection["targets"]))
     for source in summary["sources"]:
-        print(f"    source {source['key']}: {source.get('provider')} / {source.get('dataset')} ({source.get('version')})")
+        print(f"    source {_shown(source['key'])}: {_shown(source.get('provider'))} / "
+              f"{_shown(source.get('dataset'))} ({_shown(source.get('version'))})")
     for override in summary["overrides"]:
         print(f"    override {override.get('id')}: {override.get('action')} by {override.get('created_by')}")
     missing_outputs = [item["path"] for item in summary["outputs"] if not item["exists"]]
@@ -1083,6 +1085,18 @@ def _print_inspection(summary: dict[str, Any], validation: ValidationResult, *, 
     latest = summary.get("latest_run") or {}
     print(f"  latest run: {latest.get('id')} ({latest.get('status')})")
     _print_validation(validation, verbose=show_checks)
+
+
+def _shown(value: object) -> str:
+    """Source text for a terminal line: control characters are escaped, the rest kept.
+
+    Names, notes and provider fields come from the source. A newline or terminal
+    escape in one must not start a line of its own that reads like our output.
+    """
+    return "".join(
+        ch if unicodedata.category(ch) != "Cc" else ch.encode("unicode_escape").decode("ascii")
+        for ch in str(value)
+    )
 
 
 def _json(value: object) -> str:

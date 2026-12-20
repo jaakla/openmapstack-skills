@@ -23,6 +23,7 @@ from . import (
     QueryPlan,
     TableInfo,
     query_digest,
+    quote_identifier,
     schema_digest,
 )
 
@@ -55,6 +56,11 @@ class _Timeout:
 
     def __exit__(self, *_: object) -> None:
         self._timer.cancel()
+
+
+def _is_geometry(type_name: object) -> bool:
+    """DuckDB 1.5 writes a CRS into the type, as GEOMETRY('EPSG:3301'); older versions write GEOMETRY."""
+    return str(type_name).upper().split("(", 1)[0].strip() == "GEOMETRY"
 
 
 class DuckDBLocalConnector:
@@ -114,7 +120,7 @@ class DuckDBLocalConnector:
             escaped = _escape(path.as_posix())
             reader = f"read_parquet('{escaped}')" if path.suffix.lower() == ".parquet" else f"ST_Read('{escaped}')"
             try:
-                connection.execute(f'CREATE VIEW "{relative.replace(chr(34), chr(34) * 2)}" AS SELECT * FROM {reader}')
+                connection.execute(f"CREATE VIEW {quote_identifier(relative)} AS SELECT * FROM {reader}")
             except Exception as exc:  # noqa: BLE001 - describe what can be described
                 note = f"{relative}: not readable ({type(exc).__name__})"
                 if note not in self.notes:
@@ -153,8 +159,8 @@ class DuckDBLocalConnector:
                 "WHERE table_catalog = 'warehouse' AND table_schema = ? AND table_name = ?",
                 [schema, name],
             ).fetchall()
-            geometry = next((column for column, type_name in columns if str(type_name).upper() == "GEOMETRY"), None)
-            estimate = connection.execute(f'SELECT COUNT(*) FROM "{schema}"."{name}"').fetchone()[0]
+            geometry = next((column for column, type_name in columns if _is_geometry(type_name)), None)
+            estimate = connection.execute(f"SELECT COUNT(*) FROM {quote_identifier(schema)}.{quote_identifier(name)}").fetchone()[0]
             found.append(TableInfo(schema, name, geometry, None, None, int(estimate), kind="view" if "VIEW" in str(table_type).upper() else "table"))
         return found
 
@@ -174,11 +180,11 @@ class DuckDBLocalConnector:
         escaped = _escape(path.as_posix())
         if path.suffix.lower() == ".parquet":
             columns = connection.execute(f"DESCRIBE SELECT * FROM read_parquet('{escaped}')").fetchall()
-            geometry = next((str(name) for name, type_name, *_ in columns if str(type_name).upper() == "GEOMETRY"), None)
+            geometry = next((str(name) for name, type_name, *_ in columns if _is_geometry(type_name)), None)
             estimate = connection.execute(f"SELECT COUNT(*) FROM read_parquet('{escaped}')").fetchone()[0]
             srid = None
             if geometry:
-                crs_row = connection.execute(f'SELECT ST_CRS("{geometry}") FROM read_parquet(\'{escaped}\') LIMIT 1').fetchone()
+                crs_row = connection.execute(f"SELECT ST_CRS({quote_identifier(geometry)}) FROM read_parquet('{escaped}') LIMIT 1").fetchone()
                 srid = _srid_from(crs_row[0] if crs_row else None)
             return TableInfo(None, relative, geometry, srid, None, int(estimate), kind="file")
         meta = connection.execute(f"SELECT layers FROM ST_Read_Meta('{escaped}')").fetchone()
