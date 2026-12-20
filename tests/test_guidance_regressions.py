@@ -102,6 +102,26 @@ class GeographyIndexGuidanceTests(GuidanceCase):
         self.assertRetracted(skill, "For an unknown or wide extent, prefer the geodesic operation", "skills/spatial-sql/SKILL.md")
 
 
+class FormatsAndCrsCorrectionTests(GuidanceCase):
+    """#204: corrections a downstream copy of spatial-sql (EOStage, MIT) carried and main lacked.
+
+    The DuckDB snippet claims are run against the engine in
+    tests/test_duckdb_crs_snippets.py; these two are facts of the standards.
+    """
+
+    def test_geojson_without_a_crs_member_is_crs84(self) -> None:
+        for path, text in _shipped_copies("formats-and-crs.md").items():
+            with self.subTest(path=path):
+                self.assertShips(text, "GeoJSON without a CRS member is OGC:CRS84 (WGS 84 lon/lat, RFC 7946).", path)
+                self.assertRetracted(text, "GeoJSON without a CRS member is assumed EPSG:4326", path)
+
+    def test_the_contiguous_us_spans_utm_zones_10_to_19(self) -> None:
+        for path, text in _shipped_copies("formats-and-crs.md").items():
+            with self.subTest(path=path):
+                self.assertShips(text, "UTM zones (32610–32619 for the contiguous US, WGS 84 north)", path)
+                self.assertRetracted(text, "UTM zones (32613–32619)", path)
+
+
 class AcceptanceGuidanceTests(GuidanceCase):
     """Content regressions only; native task-quality review remains a live gate."""
 
