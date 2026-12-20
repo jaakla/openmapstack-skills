@@ -29,6 +29,7 @@ from . import (
     QueryPlan,
     TableInfo,
     query_digest,
+    quote_identifier,
     schema_digest,
 )
 
@@ -169,14 +170,16 @@ class PostGISConnector:
             columns = self._columns(cursor, query)
             geometry_columns = [column["name"] for column in columns if column["type"] in _GEOMETRY_TYPES]
             selected = ", ".join(
-                f'ST_AsBinary("{column["name"]}") AS "{column["name"]}"' if column["name"] in geometry_columns else f'"{column["name"]}"'
+                f'ST_AsBinary({quote_identifier(column["name"])}) AS {quote_identifier(column["name"])}'
+                if column["name"] in geometry_columns else quote_identifier(column["name"])
                 for column in columns
             )
             cursor.execute(f"SELECT {selected} FROM ({query}) AS q LIMIT %s", (int(limits.max_rows),))
             rows = cursor.fetchall()
             srids: dict[str, int | None] = {}
             for name in geometry_columns:
-                cursor.execute(f'SELECT ST_SRID("{name}") FROM ({query}) AS q WHERE "{name}" IS NOT NULL LIMIT 1')
+                quoted = quote_identifier(name)
+                cursor.execute(f"SELECT ST_SRID({quoted}) FROM ({query}) AS q WHERE {quoted} IS NOT NULL LIMIT 1")
                 row = cursor.fetchone()
                 srids[name] = int(row[0]) if row and row[0] else None
         except ConnectorError:
@@ -233,14 +236,14 @@ def _write_parquet(duck, destination: Path, columns, geometry_columns, srids, ro
     exact_text_columns: set[int] = set()
     for index, column in enumerate(columns):
         if column["name"] in geometry_columns:
-            definitions.append(f'"{column["name"]}" BLOB')
+            definitions.append(f'{quote_identifier(column["name"])} BLOB')
         elif column["type"] == "numeric":
             decimal_type = _decimal_type(row[index] for row in rows)
             if decimal_type == "VARCHAR":
                 exact_text_columns.add(index)
-            definitions.append(f'"{column["name"]}" {decimal_type}')
+            definitions.append(f'{quote_identifier(column["name"])} {decimal_type}')
         else:
-            definitions.append(f'"{column["name"]}" {duck_types.get(column["type"], "VARCHAR")}')
+            definitions.append(f'{quote_identifier(column["name"])} {duck_types.get(column["type"], "VARCHAR")}')
     duck.execute(f"CREATE TABLE staging ({', '.join(definitions)})")
     placeholders = ", ".join("?" for _ in columns)
     if rows:
@@ -251,18 +254,19 @@ def _write_parquet(duck, destination: Path, columns, geometry_columns, srids, ro
     selected = []
     for column in columns:
         name = column["name"]
+        quoted = quote_identifier(name)
         if name in geometry_columns:
             srid = srids.get(name)
-            geometry_expression = f'ST_GeomFromWKB("{name}")'
+            geometry_expression = f"ST_GeomFromWKB({quoted})"
             if srid:
                 try:
                     duck.execute(f"SELECT ST_SetSRID(ST_GeomFromWKB(NULL::BLOB), {int(srid)})")
-                    geometry_expression = f'ST_SetSRID(ST_GeomFromWKB("{name}"), {int(srid)})'
+                    geometry_expression = f"ST_SetSRID(ST_GeomFromWKB({quoted}), {int(srid)})"
                 except Exception:  # noqa: BLE001 - older Spatial without CRS support
                     pass
-            selected.append(f'{geometry_expression} AS "{name}"')
+            selected.append(f"{geometry_expression} AS {quoted}")
         else:
-            selected.append(f'"{name}"')
+            selected.append(quoted)
     duck.execute(f"COPY (SELECT {', '.join(selected)} FROM staging) TO '{destination.as_posix().replace(chr(39), chr(39) * 2)}' (FORMAT PARQUET)")
 
 

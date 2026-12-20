@@ -215,6 +215,19 @@ def require_read_only_select(query: str) -> str:
     return text
 
 
+def quote_identifier(name: object) -> str:
+    """Quote a schema, table or column name as one SQL identifier.
+
+    These names come from the source, and a source is untrusted text: a quote
+    inside a name must stay part of the name, never end it. Embedded double
+    quotes are doubled, which PostgreSQL, DuckDB and BigQuery SQL all accept.
+    """
+    text = str(name)
+    if "\x00" in text:
+        raise ConnectorError("a source identifier contains a NUL character", code="invalid_identifier")
+    return '"' + text.replace('"', '""') + '"'
+
+
 def query_digest(query: str) -> str:
     canonical = " ".join(query.strip().rstrip(";").split())
     return "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
