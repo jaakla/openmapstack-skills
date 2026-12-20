@@ -93,7 +93,18 @@ CREATE INDEX parcels_3301_gix ON parcels USING GIST (ST_Transform(geom, 3301));
 SELECT DISTINCT p.id
 FROM stops s
 JOIN parcels p ON ST_DWithin(ST_Transform(p.geom, 3301), ST_Transform(s.geom, 3301), 500);
+
+-- Option 3: the schema cannot change and only a GIST index on the stored geom exists (both columns
+-- lon/lat EPSG:4326, example data up to 59°N). A bounding box in degrees, served by the geom index,
+-- comes first; the exact geography test then decides. Choose the box width as described below.
+SELECT DISTINCT p.id
+FROM stops s
+JOIN parcels p
+  ON p.geom && ST_Expand(s.geom, 500 / (111319 * cos(radians(59.1))), 500 / 110574.0)
+ AND ST_DWithin(p.geom::geography, s.geom::geography, 500);
 ```
+
+Option 3 returns the right rows only if the box covers the whole distance, because the exact test sees only the rows the box lets through; a box that is too narrow loses matches without any error. For a distance `d` in metres, take `φmax`: the largest absolute latitude in the data plus the search distance, rounded up (59.1° in the example). A degree of latitude is never shorter than 110,574 m, so `d / 110574` degrees covers `d` north–south. A degree of longitude is at least `111319 · cos φ` metres, so `d / (111319 · cos φmax)` degrees covers `d` east–west everywhere up to `φmax`. Do not use one width for both axes: away from the equator a degree of longitude is much shorter than a degree of latitude. The box does not work near the poles or across the antimeridian; use Option 1 or 2 there. Check the plan: the GIST index on `geom` must appear with `&&` in its `Index Cond`.
 
 `geom::geography` requires a supported longitude/latitude CRS. PostGIS 2.2+ supports geodetic CRSs beyond EPSG:4326; projected coordinates must first be transformed to a supported geodetic CRS, for example `ST_Transform(geom, 4326)::geography`. Index that exact expression when using it in the predicate. A suitable local projected CRS with metre units is another option, not the only option for non-4326 inputs. Establish the real source CRS; do not relabel projected or unknown coordinates as 4326.
 
