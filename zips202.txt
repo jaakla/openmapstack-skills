@@ -1,0 +1,16 @@
+$ bash scripts/build-claude-skill-package.sh --out <scratch>/zips202
+<scratch>/zips202/open-map-stack.zip  (72 files, 356 KB)
+<scratch>/zips202/reproducible-gis-project.zip  (67 files, 310 KB)
+<scratch>/zips202/geospatial-data-discovery.zip  (7 files, 35 KB)
+<scratch>/zips202/spatial-sql.zip  (6 files, 21 KB)
+Built from 8ad778f.
+exit=0
+total 732
+-rw-rw-r-- 1 jaak jaak  36346 Dec 20 10:25 geospatial-data-discovery.zip
+-rw-rw-r-- 1 jaak jaak 365375 Dec 20 10:25 open-map-stack.zip
+-rw-rw-r-- 1 jaak jaak 317910 Dec 20 10:25 reproducible-gis-project.zip
+-rw-rw-r-- 1 jaak jaak  22448 Dec 20 10:25 spatial-sql.zip
+open-map-stack files in zip 72 files in skills/ 72 missing [] extra []
+reproducible-gis-project files in zip 67 files in skills/ 67 missing [] extra []
+geospatial-data-discovery files in zip 7 files in skills/ 7 missing [] extra []
+spatial-sql files in zip 6 files in skills/ 6 missing [] extra []

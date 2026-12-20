@@ -1,0 +1,67 @@
+$ claude --version
+2.1.353 (Claude Code)
+$ claude plugin validate .claude-plugin/marketplace.json --strict
+Validating marketplace manifest: <checkout>/.claude-plugin/marketplace.json
+
+✔ Validation passed
+exit=0
+$ claude plugin validate .claude-plugin/plugin.json
+Validating plugin manifest: <checkout>/.claude-plugin/plugin.json
+
+Validating plugin: <checkout>/CLAUDE.md
+
+⚠ Found 1 warning:
+
+  ❯ root: CLAUDE.md at the plugin root is not loaded as project context. To ship context with your plugin, use a skill (skills/<name>/SKILL.md) instead.
+
+Provides:
+
+  ❯ skills: open-map-stack:geospatial-data-discovery
+  ❯ skills: open-map-stack:open-map-stack
+  ❯ skills: open-map-stack:reproducible-gis-project
+  ❯ skills: open-map-stack:spatial-sql
+
+Hosts not read for: skills (4)
+
+Plugin directory checks for <checkout>. The plugin directory is the catalog that plugins are submitted to; this is a subset of what it runs.
+
+⚠ Found 1 plugin directory warning:
+
+  ❯ .claude-plugin/plugin.json icon: No icon (ICON_MISSING). No icon found in the plugin. The validator looked for `icon` in plugin.json and for a file at .claude-plugin/icon.png or .svg, assets/icon.png or .svg, or a similar path.
+    Fix: Add a square PNG to the plugin folder at .claude-plugin/icon.png, or a square JPEG at .claude-plugin/icon.jpg with `icon` in plugin.json set to it: 512 to 2048 px on each side, under 2 MB. SVG and WebP are not accepted. That file may become the listing icon only once: the first time the plugin is saved or submitted in the developer portal. Adding or changing it later does not change the icon.
+
+About these checks:
+
+  ❯ This folder also holds a marketplace manifest. The plugin directory treats such a folder as a plugin, so these checks cover only the plugin in this folder. To check another plugin that the marketplace lists, run validate on that plugin's folder.
+
+These plugin directory checks do not change the result below.
+
+The directory also runs a safety scan and a policy review that this command does not.
+
+✔ Validation passed with warnings
+exit=0
+$ claude --plugin-dir . plugin details open-map-stack
+OpenMapStack (open-map-stack) 0.6.0
+  Description: Agentic GIS / geospatial workflows: source discovery and provenance (from open data sources first), vector/raster/point-cloud pipelines, CRS and metric analysis, spatial SQL, QGIS projects, tile generation, and web maps — compiled into reproducible projects.
+  Source: open-map-stack@inline
+
+Component inventory
+  Skills (4)  geospatial-data-discovery, open-map-stack, reproducible-gis-project, spatial-sql
+  Agents (0)
+  Hooks (0)
+  MCP servers (0)
+  LSP servers (0)
+
+Projected token cost
+  Always-on:   ~686 tok   added to every session
+
+Per-component (rounded)
+  component                  always-on  on-invoke
+  reproducible-gis-project        ~160      ~1.9k
+  open-map-stack                  ~210      ~5.9k
+  geospatial-data-discovery       ~160      ~1.4k
+  spatial-sql                     ~150      ~1.3k
+
+  On-invoke cost is paid each time a skill or agent fires.
+  Token counts are estimates and may differ from actual usage.
+exit=0

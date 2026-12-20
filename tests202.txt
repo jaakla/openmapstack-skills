@@ -1,0 +1,17 @@
+$ python -m unittest tests.test_install_docs tests.test_install_smoke tests.test_collection tests.test_project_pages
+----------------------------------------------------------------------
+Ran 30 tests in 3.415s
+
+OK (skipped=1)
+$ node --test tests/site_analytics.test.mjs
+ℹ tests 9
+ℹ pass 9
+ℹ fail 0
+$ python scripts/sync_skill_assets.py --check
+exit=0
+
+$ python -m unittest tests.test_release tests.test_release_checklist tests.test_guidance_regressions tests.test_snapshot
+Ran 53 tests ... OK
+
+$ OPENMAPSTACK_INSTALL_SMOKE=1 python -m unittest -v tests.test_install_smoke   (real skills@1.5.26 via npx)
+Ran 5 tests in 13.467s ... OK

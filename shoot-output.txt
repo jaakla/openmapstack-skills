@@ -1,0 +1,11 @@
+desktop codex horizontal overflow: False
+desktop cursor horizontal overflow: False
+desktop claude horizontal overflow: False
+desktop copied: npx skills@1.5.26 add jaakla/openmapstack-skills --skill '*' -a codex -y | status: Copied to clipboard.
+desktop console errors: ['Failed to load resource: the server responded with a status of 404 (File not found)', 'Failed to load resource: the server responded with a status of 404 (File not found)']
+mobile codex horizontal overflow: False
+mobile cursor horizontal overflow: False
+mobile claude horizontal overflow: False
+mobile copied: npx skills@1.5.26 add jaakla/openmapstack-skills --skill '*' -a codex -y | status: Copied to clipboard.
+mobile console errors: ['Failed to load resource: the server responded with a status of 404 (File not found)', 'Failed to load resource: the server responded with a status of 404 (File not found)']
+no-JS visible commands: 4 npx commands; tablist hidden: True copy buttons hidden: True

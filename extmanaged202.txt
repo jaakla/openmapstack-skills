@@ -1,0 +1,129 @@
+Unable to find image 'debian:trixie' locally
+trixie: Pulling from library/debian
+b0a8c25fcc4a: Pulling fs layer
+b0a8c25fcc4a: Download complete
+864b5297b46d: Download complete
+b0a8c25fcc4a: Pull complete
+Digest: sha256:a6a49c76a9f57125e5351d1fabd20e68b6ee5a0d4a2346dc95e793f240f081c9
+Status: Downloaded newer image for debian:trixie
+
+$ cat /etc/debian_version; python3 --version; python3 -m pip --version; pipx --version
+13.8
+Python 3.13.5
+pip 25.1.1 from /usr/lib/python3/dist-packages/pip (python 3.13)
+1.7.1
+[exit 0]
+
+# 1. A bare pip install on the system Python is refused
+
+$ python3 -m pip install 'openmapstack[geo]==0.6.0'
+error: externally-managed-environment
+
+× This environment is externally managed
+╰─> To install Python packages system-wide, try apt install
+    python3-xyz, where xyz is the package you are trying to
+    install.
+    
+    If you wish to install a non-Debian-packaged Python package,
+    create a virtual environment using python3 -m venv path/to/venv.
+    Then use path/to/venv/bin/python and path/to/venv/bin/pip. Make
+    sure you have python3-full installed.
+    
+    If you wish to install a non-Debian packaged Python application,
+    it may be easiest to use pipx install xyz, which will manage a
+    virtual environment for you. Make sure you have pipx installed.
+    
+    See /usr/share/doc/python3.13/README.venv for more information.
+
+note: If you believe this is a mistake, please contact your Python installation or OS distribution provider. You can override this, at the risk of breaking your Python installation or OS, by passing --break-system-packages.
+hint: See PEP 668 for the detailed specification.
+[exit 1]
+
+$ python3 -m pip install /work
+error: externally-managed-environment
+
+× This environment is externally managed
+╰─> To install Python packages system-wide, try apt install
+    python3-xyz, where xyz is the package you are trying to
+    install.
+    
+    If you wish to install a non-Debian-packaged Python package,
+    create a virtual environment using python3 -m venv path/to/venv.
+    Then use path/to/venv/bin/python and path/to/venv/bin/pip. Make
+    sure you have python3-full installed.
+    
+    If you wish to install a non-Debian packaged Python application,
+    it may be easiest to use pipx install xyz, which will manage a
+    virtual environment for you. Make sure you have pipx installed.
+    
+    See /usr/share/doc/python3.13/README.venv for more information.
+
+note: If you believe this is a mistake, please contact your Python installation or OS distribution provider. You can override this, at the risk of breaking your Python installation or OS, by passing --break-system-packages.
+hint: See PEP 668 for the detailed specification.
+[exit 1]
+
+# 2. venv route, release from PyPI
+
+$ python3 -m venv /tmp/venv-release && . /tmp/venv-release/bin/activate && python -m pip install -q 'openmapstack[geo]==0.6.0' && openmapstack --version && python -c 'import duckdb; print("duckdb", duckdb.__version__)'
+openmapstack 0.6.0
+duckdb 2.0.1
+[exit 0]
+
+# 3. venv route, this checkout
+
+$ python3 -m venv /tmp/venv-checkout && . /tmp/venv-checkout/bin/activate && python -m pip install -q '/work[geo]' && openmapstack --version && pip show openmapstack | grep -E '^(Version|License)'
+openmapstack 0.6.0
+Version: 0.6.0
+License-Expression: MIT
+[exit 0]
+
+# 4. uv route (uv itself installed into its own venv, since Debian does not package it)
+
+$ python3 -m venv /tmp/uvtool && /tmp/uvtool/bin/python -m pip install -q uv && /tmp/uvtool/bin/uv --version
+uv 0.14.0 (x86_64-unknown-linux-gnu)
+[exit 0]
+
+$ cd /tmp && /tmp/uvtool/bin/uv venv -q .venv && /tmp/uvtool/bin/uv pip install -q --python .venv/bin/python 'openmapstack[geo]==0.6.0' && .venv/bin/openmapstack --version
+openmapstack 0.6.0
+[exit 0]
+
+# 5. pipx route, release from PyPI and this checkout
+
+$ pipx install 'openmapstack[geo]==0.6.0' && ~/.local/bin/openmapstack --version
+creating virtual environment...
+creating shared libraries...
+upgrading shared libraries...
+installing openmapstack from spec 'openmapstack[geo]==0.6.0'...
+  installed package openmapstack 0.6.0, installed using Python 3.13.5
+  These apps are now globally available
+    - openmapstack
+⚠️  Note: '/root/.local/bin' is not on your PATH environment variable. These
+    apps will not be globally accessible until your PATH is updated. Run `pipx
+    ensurepath` to automatically add it, or manually modify your PATH in your
+    shell's config file (e.g. ~/.bashrc).
+done! ✨ 🌟 ✨
+openmapstack 0.6.0
+[exit 0]
+
+$ pipx install --force '/work[geo]' && ~/.local/bin/openmapstack --version
+creating virtual environment...
+determining package name from '/work[geo]'...
+creating virtual environment...
+installing openmapstack from spec '/work[geo]'...
+Installing to existing venv 'openmapstack'
+  installed package openmapstack 0.6.0, installed using Python 3.13.5
+  These apps are now globally available
+    - openmapstack
+⚠️  Note: '/root/.local/bin' is not on your PATH environment variable. These
+    apps will not be globally accessible until your PATH is updated. Run `pipx
+    ensurepath` to automatically add it, or manually modify your PATH in your
+    shell's config file (e.g. ~/.bashrc).
+done! ✨ 🌟 ✨
+openmapstack 0.6.0
+[exit 0]
+
+# 6. The system Python is unchanged
+
+$ python3 -c 'import openmapstack' 2>&1 | tail -1
+ModuleNotFoundError: No module named 'openmapstack'
+[exit 0]

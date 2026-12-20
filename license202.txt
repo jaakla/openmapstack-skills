@@ -1,0 +1,8 @@
+$ uv build --wheel --out-dir <scratch>/wheel202   (Successfully built openmapstack-0.6.0-py3-none-any.whl)
+$ unzip -p <wheel> openmapstack-0.6.0.dist-info/METADATA | sed "/^$/q" | grep -E "^(Name|Version|License)"
+Name: openmapstack
+Version: 0.6.0
+License-Expression: MIT
+License-File: LICENSE
+$ unzip -l <wheel> | grep -i licen
+     1070  2026-12-20 08:27   openmapstack-0.6.0.dist-info/licenses/LICENSE

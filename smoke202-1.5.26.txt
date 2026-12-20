@@ -1,0 +1,17 @@
+# python scripts/smoke_skill_install.py --skills-version 1.5.26   (2026-12-20T08:23:46Z, node v24.19.0)
+PASS npx -y skills@1.5.26 add <checkout> --skill '*' -a codex -y: project/.agents/skills/geospatial-data-discovery, project/.agents/skills/open-map-stack, project/.agents/skills/reproducible-gis-project, project/.agents/skills/spatial-sql; repeat install identical
+PASS npx -y skills@1.5.26 add <checkout> --skill open-map-stack -a codex -y: project/.agents/skills/open-map-stack; repeat install identical
+PASS npx -y skills@1.5.26 add <checkout> --skill '*' -a cursor -y: project/.agents/skills/geospatial-data-discovery, project/.agents/skills/open-map-stack, project/.agents/skills/reproducible-gis-project, project/.agents/skills/spatial-sql; repeat install identical
+PASS npx -y skills@1.5.26 add <checkout> --skill open-map-stack -a cursor -y: project/.agents/skills/open-map-stack; repeat install identical
+PASS npx -y skills@1.5.26 add <checkout> --skill '*' -a claude-code -y: project/.claude/skills/geospatial-data-discovery, project/.claude/skills/open-map-stack, project/.claude/skills/reproducible-gis-project, project/.claude/skills/spatial-sql; repeat install identical
+PASS npx -y skills@1.5.26 add <checkout> --skill open-map-stack -a claude-code -y: project/.claude/skills/open-map-stack; repeat install identical
+exit=0
+
+# python scripts/smoke_skill_install.py --skills-version 1.5.26 --global
+PASS npx -y skills@1.5.26 add <checkout> --skill '*' -a codex -y -g: home/.agents/skills/geospatial-data-discovery, home/.agents/skills/open-map-stack, home/.agents/skills/reproducible-gis-project, home/.agents/skills/spatial-sql; repeat install identical
+PASS npx -y skills@1.5.26 add <checkout> --skill open-map-stack -a codex -y -g: home/.agents/skills/open-map-stack; repeat install identical
+PASS npx -y skills@1.5.26 add <checkout> --skill '*' -a cursor -y -g: home/.agents/skills/geospatial-data-discovery, home/.agents/skills/open-map-stack, home/.agents/skills/reproducible-gis-project, home/.agents/skills/spatial-sql; repeat install identical
+PASS npx -y skills@1.5.26 add <checkout> --skill open-map-stack -a cursor -y -g: home/.agents/skills/open-map-stack; repeat install identical
+PASS npx -y skills@1.5.26 add <checkout> --skill '*' -a claude-code -y -g: home/.claude/skills/geospatial-data-discovery, home/.claude/skills/open-map-stack, home/.claude/skills/reproducible-gis-project, home/.claude/skills/spatial-sql; repeat install identical
+PASS npx -y skills@1.5.26 add <checkout> --skill open-map-stack -a claude-code -y -g: home/.claude/skills/open-map-stack; repeat install identical
+exit=0
