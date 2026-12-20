@@ -1,0 +1,30 @@
+PASS demo link opens the page for its prompt  [http://127.0.0.1:43445/build/?demo=tallinn-transit]
+PASS only the named prompt is shown
+PASS 'Show all prompts' link is shown
+PASS notice stays hidden for a known id
+PASS prompt field is reachable by Tab  [OpenMapStack skills > GitHub > Install > Show all prompts → > Tallinn liigub > prompt-tallinn-transit]
+PASS prompt field shows visible focus  [solid 3px]
+PASS copy button follows the field and shows focus  [Copy prompt; solid]
+PASS clipboard equals the visible, edited prompt  [633 characters]
+PASS status message is announced
+PASS install links follow by keyboard with visible focus  [../#install-chatgpt; solid]
+PASS Codex install link reached by keyboard
+PASS install link opens the homepage on the Codex tab  [http://127.0.0.1:43445/#install-codex]
+PASS no console errors
+PASS no request reached PostHog on localhost
+PASS unknown id '<img src=x onerror=alert(1)>': list and notice, no echo
+PASS unknown id '__proto__': list and notice, no echo
+PASS unknown id 'TALLINN-TRANSIT': list and notice, no echo
+PASS unknown id '': list and notice, no echo
+PASS no id: list without notice
+PASS 360 px: no horizontal scrolling  [scrollWidth 360, clientWidth 360]
+PASS 360 px: copy works
+PASS no JS: every prompt visible
+PASS no JS: copy button hidden, field editable and selectable
+PASS no JS: field accepts edits
+PASS no JS: install link reaches the Codex instructions  [http://127.0.0.1:43445/#install-codex]
+PASS production: two events with the demo id only  [[["build_prompt_opened", {"demo": "tallinn-transit"}], ["build_prompt_copied", {"demo": "tallinn-transit"}]]]
+PASS production: no prompt text or query in any queued event
+PASS production: only the SDK script was requested, and it was answered locally  [https://eu-assets.i.posthog.com/static/array.js]
+
+28 passed, 0 failed
