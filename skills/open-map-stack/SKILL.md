@@ -174,6 +174,18 @@ For simple one-shot questions (single CRS conversion, one `ogr2ogr` invocation),
 * Hand-rolling routing or geocoding when OSRM, Valhalla, or Nominatim are one Docker pull away
 * Pinning data to "latest" in a reproducible pipeline — pin Overture release version and STAC item IDs, not just collections. For Overture releases and dated OSM extracts, pin a snapshot the provider keeps (for Geofabrik, the 1 January extract) or keep your own checksummed copy: a file available today can be deleted tomorrow.
 
+## Scientific claim-narrowing and refusal rules
+
+A command that exits 0 can still produce a scientifically invalid geographic claim. Narrow or withhold the claim — and state the exact missing evidence needed to proceed — whenever core preconditions fail:
+
+* **Incomparable multi-date imagery:** refuse changed-hectares claims across mismatched seasons/phenology, unharmonized sensors or processing levels (TOA vs surface reflectance), or uncorrected Sentinel-2 processing-baseline jumps.
+* **Biased area and leaked ML claims:** do not report raw changed-pixel counts as unbiased area (require stratified error-adjusted estimates with confidence intervals), and do not report random train/test splits on spatial data as geographic generalization (require spatial block CV; see `references/analytics.md`).
+* **Inconsistent suitability weights:** refuse AHP pairwise matrices with consistency ratio `CR >= 0.10` and require revision plus sensitivity testing before mapping.
+* **Unresolved vertical datums:** do not ship elevation-change or subsidence claims when horizontal/vertical datums or geoid transformations are undocumented; write resolved vertical CRS and geoid metadata into the output file or sidecar, not only prose.
+* **Unsafe trajectory disclosure:** do not publish raw individual GPS traces without explicit clearance; aggregate to zones with `>= k` distinct objects (suppressing `< k`) and truncate residential endpoints.
+* **Uncorrected local hotspots and raw-count choropleths:** apply multiple-testing control (FDR) before mapping significant local clusters, and normalize counts to rates/densities on choropleths with shared fixed breaks across map series.
+* **Assumptions vs hard stops:** when a missing operational parameter (such as an unstated timezone or local CRS) does not invalidate the method itself, declare it as an explicit, labeled assumption, deliver the workflow, and ask to confirm alongside it rather than withholding the entire method.
+
 ## Quick triage — recognize the request type
 
 Before diving into a task, classify it:
