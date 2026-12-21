@@ -242,7 +242,10 @@
       "properties": {
         "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"},
         "relation": {
-          "enum": ["input_permutation_invariance", "duplicate_resistance", "positive_buffer_monotonicity"]
+          "enum": [
+            "input_permutation_invariance", "duplicate_resistance", "positive_buffer_monotonicity",
+            "exclusion_buffer_monotonicity", "metric_crs_invariance"
+          ]
         },
         "outputs": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
         "key": {"$ref": "#/$defs/identifier"},
@@ -250,9 +253,13 @@
           "type": "object",
           "required": ["path"],
           "additionalProperties": false,
-          "properties": {"path": {"$ref": "#/$defs/safeProjectPath"}}
+          "properties": {
+            "path": {"$ref": "#/$defs/safeProjectPath"},
+            "layer": {"type": "string", "minLength": 1}
+          }
         },
         "parameter": {"$ref": "#/$defs/identifier"},
+        "measures": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/identifier"}},
         "variant": {
           "type": "object",
           "minProperties": 1,
@@ -260,7 +267,8 @@
           "additionalProperties": false,
           "properties": {
             "multiply": {"type": "number", "exclusiveMinimum": 1},
-            "add": {"type": "number", "exclusiveMinimum": 0}
+            "add": {"type": "number", "exclusiveMinimum": 0},
+            "crs": {"type": "string", "pattern": "^[A-Z]+:[0-9]+$"}
           }
         },
         "preconditions": {"type": "object"},
@@ -269,7 +277,10 @@
           "additionalProperties": false,
           "properties": {
             "ignored_fields": {"type": "array", "items": {"type": "string", "minLength": 1}},
-            "round_numbers": {"type": "integer", "minimum": 0}
+            "round_numbers": {"type": "integer", "minimum": 0},
+            "relative": {"type": "number", "minimum": 0, "maximum": 0.05},
+            "absolute": {"type": "number", "minimum": 0},
+            "changed_key_share": {"type": "number", "minimum": 0, "maximum": 0.05}
           }
         },
         "limits": {
@@ -285,11 +296,19 @@
       },
       "allOf": [
         {
-          "if": {"properties": {"relation": {"const": "positive_buffer_monotonicity"}}},
-          "then": {"required": ["parameter", "variant", "preconditions"], "not": {"required": ["source"]}},
-          "else": {
+          "if": {"properties": {"relation": {"enum": ["input_permutation_invariance", "duplicate_resistance"]}}},
+          "then": {
             "required": ["source"],
             "not": {"anyOf": [{"required": ["parameter"]}, {"required": ["variant"]}]}
+          },
+          "else": {"required": ["parameter", "variant", "preconditions"], "not": {"required": ["source"]}}
+        },
+        {
+          "if": {"properties": {"relation": {"const": "metric_crs_invariance"}}},
+          "then": {"required": ["measures"], "properties": {"variant": {"required": ["crs"]}}},
+          "else": {
+            "not": {"required": ["measures"]},
+            "properties": {"variant": {"not": {"required": ["crs"]}}}
           }
         }
       ]

@@ -26,4 +26,8 @@ assertions:
     args: { id: parcel-duplicates }
   - assert: metamorphic.relation_holds
     args: { id: road-distance-monotonic }
+  - assert: metamorphic.relation_holds
+    args: { id: road-setback-monotonic }
+  - assert: metamorphic.relation_holds
+    args: { id: metric-crs-swap }
   - assert: validation.run_record_matches

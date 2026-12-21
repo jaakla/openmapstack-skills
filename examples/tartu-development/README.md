@@ -139,6 +139,43 @@ is validated before passing WKB to DuckDB. This avoids an intermittent native
 `ST_Read` failure observed with this snapshot and the pinned runtime; repeated
 reads must retain the same rows and coordinates.
 
+## Checks without a known answer
+
+Nobody has a surveyed list of the parcels this screening should return, so no
+check can compare the result with the truth. `validation.metamorphic` in
+`project.yaml` instead changes one thing whose effect is known in advance, runs
+the whole pipeline again in a throwaway copy, and compares the two results:
+
+| Relation | What changes | What must hold |
+|---|---|---|
+| `parcel-order` | The rows of the cadastral GeoPackage are shuffled | The same parcels qualify, with the same values |
+| `road-distance-wider` | The main-road limit goes from 2 km to 3 km | Every parcel accepted at 2 km is still accepted |
+| `metric-crs-swap` | Distances are measured in EPSG:32635 instead of EPSG:3301 | The same parcels qualify, and each distance agrees within 1% |
+
+From the repository root:
+
+```bash
+openmapstack verify examples/tartu-development --metamorphic
+```
+
+Each relation is one cold pipeline run, about a minute and a half to two minutes
+without osmium-tool. Without `--metamorphic` they are not run. The delivered
+files are never modified.
+
+`metric-crs-swap` is the one that catches a wrong measuring CRS. Web Mercator
+stretches distances by almost two at this latitude, so a pipeline that measured
+in EPSG:3857 would report parcels at twice their real distance, reject some that
+qualify, and still pass the other two relations.
+
+The last two relations need a value the pipeline accepts from outside. Those are
+`--max-road-distance-m` and `--metric-crs`, declared in
+`runtime.implementation.parameters`. The accepted run passes neither.
+
+Two relations from the project contract are left out on purpose. The screening
+has no "keep away from" criterion, so there is no exclusion buffer to widen. It
+also does not remove duplicate parcels, because the cadastre identifies each one
+uniquely, so duplicating source rows would test a promise it does not make.
+
 ## Artifacts
 
 - `data/source/`: official snapshots and pinned OSM PBF.
