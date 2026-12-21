@@ -14,8 +14,8 @@
   const clients = ['chatgpt', 'claude', 'codex', 'cursor'];
   const skills = ['open-map-stack', 'reproducible-gis-project', 'geospatial-data-discovery', 'spatial-sql'];
   const demos = ['nyc', 'nyc-observable', 'tartu', 'tartu-observable', 'samples-gallery'];
-  // The prompts on build/index.html: one id per <article data-demo>.
-  const buildDemos = ['tallinn-transit'];
+  // The ids in build/prompts.json, which build/index.html and build/banner.js read.
+  const buildDemos = ['tallinn-transit', 'tartu-school-walk', 'pv-location', 'tallinn-tram-options'];
   // Full collection or a single skill, for install_command_copied.
   const scopes = ['collection', 'skill'];
   // Each field accepts only its own fixed values; anything else is dropped.

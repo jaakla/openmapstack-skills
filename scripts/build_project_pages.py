@@ -159,7 +159,7 @@ def build(destination: Path, *, observable_projects: Path | None = None) -> None
         (destination / page).parent.mkdir(parents=True, exist_ok=True)
         (destination / page).write_text(
             markup.replace(marker, f'data-release="{release}"'), encoding="utf-8")
-    for name in ("styles.css", "installation.js", "analytics.js", "build/build.js"):
+    for name in ("styles.css", "installation.js", "analytics.js", "build/banner.js", "build/prompts.json"):
         shutil.copy2(SITE / name, destination / name)
     # Reuse the upload-package builder so site downloads retain full skill assets.
     subprocess.run(["bash", str(ROOT / "scripts/build-claude-skill-package.sh"),
