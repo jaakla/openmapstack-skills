@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
+import subprocess
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from openmapstack import api
 from openmapstack.checks import geodata, methodology, presentation
@@ -130,6 +133,116 @@ class VerticalDatumTests(unittest.TestCase):
         self.assertEqual((res2.status, res2.data["code"]), ("failed", "vertical_datum_missing"))
 
 
+# Real WKT exported by PROJ 9.8 (pyproj 3.8): the Estonian grid with two different vertical datums.
+_EST97_WKT1 = (
+    'PROJCS["Estonian Coordinate System of 1997",GEOGCS["EST97",DATUM["Estonia_1997",SPHEROID["GRS 1980",6378137,'
+    '298.257222101,AUTHORITY["EPSG","7019"]],AUTHORITY["EPSG","6180"]],PRIMEM["Greenwich",0,AUTHORITY["EPSG","8901"]],'
+    'UNIT["degree",0.0174532925199433,AUTHORITY["EPSG","9122"]],AUTHORITY["EPSG","4180"]],'
+    'PROJECTION["Lambert_Conformal_Conic_2SP"],PARAMETER["latitude_of_origin",57.5175539305556],'
+    'PARAMETER["central_meridian",24],PARAMETER["standard_parallel_1",59.3333333333333],'
+    'PARAMETER["standard_parallel_2",58],PARAMETER["false_easting",500000],PARAMETER["false_northing",6375000],'
+    'UNIT["metre",1,AUTHORITY["EPSG","9001"]],AUTHORITY["EPSG","3301"]]'
+)
+_BALTIC_1977_WKT1 = (
+    'VERT_CS["Baltic 1977 height",VERT_DATUM["Baltic 1977",2005,AUTHORITY["EPSG","5105"]],'
+    'UNIT["metre",1,AUTHORITY["EPSG","9001"]],AXIS["Gravity-related height",UP],AUTHORITY["EPSG","5705"]]'
+)
+_EGM2008_WKT1 = (
+    'VERT_CS["EGM2008 height",VERT_DATUM["EGM2008 geoid",2005,AUTHORITY["EPSG","1027"]],'
+    'UNIT["metre",1,AUTHORITY["EPSG","9001"]],AXIS["Gravity-related height",UP],AUTHORITY["EPSG","3855"]]'
+)
+WKT1_BALTIC = f'COMPD_CS["Estonian Coordinate System of 1997 + Baltic 1977 height",{_EST97_WKT1},{_BALTIC_1977_WKT1}]'
+WKT1_EGM2008 = f'COMPD_CS["Estonian Coordinate System of 1997 + EGM2008 height",{_EST97_WKT1},{_EGM2008_WKT1}]'
+# WKT2 records a geoid model inside the vertical CRS; PROJ keeps GEOIDMODEL on a round trip.
+WKT2_EH2000_GEOID = (
+    'VERTCRS["EH2000 height",VDATUM["European Vertical Reference Frame 2007 Estonia"],CS[vertical,1],'
+    'AXIS["gravity-related height (H)",up,LENGTHUNIT["metre",1]],GEOIDMODEL["EST-GEOID2017"],ID["EPSG",9663]]'
+)
+
+
+class VerticalDatumHeaderTests(unittest.TestCase):
+    """An embedded vertical CRS passes only when it matches the declaration (#217 review)."""
+
+    def _check(self, compound_wkt: str, vertical_wkt: str, crs: str, geoid: str | None = None):
+        ws = make_workspace()
+        (ws / "data" / "derived").mkdir(parents=True, exist_ok=True)
+        (ws / "data" / "derived" / "points.laz").write_bytes(b"LASF placeholder")
+        proj = minimal_project()
+        vdatum = {"crs": crs}
+        if geoid:
+            vdatum["geoid_model"] = geoid
+        proj["outputs"]["points"] = {"path": "data/derived/points.laz", "format": "LAZ", "vertical_datum": vdatum}
+        write_project(ws, proj)
+        # The shape `pdal info --metadata` prints: the same CRS as several strings.
+        metadata = {"filename": "points.laz", "metadata": {
+            "comp_spatialreference": compound_wkt,
+            "srs": {"compoundwkt": compound_wkt, "wkt": compound_wkt, "vertical": vertical_wkt, "units": {"vertical": "metre"}},
+        }}
+        pdal = subprocess.CompletedProcess(["pdal"], 0, stdout=json.dumps(metadata), stderr="")
+        with patch.object(methodology.subprocess, "run", return_value=pdal):
+            return methodology.vertical_datum_recorded(ws, "points")
+
+    def test_matching_embedded_vertical_crs_passes_with_what_the_header_records(self) -> None:
+        res = self._check(WKT1_BALTIC, _BALTIC_1977_WKT1, "EPSG:3301+5705")
+        self.assertEqual(res.status, "passed", res.detail)
+        self.assertEqual(res.data["vertical_crs"], "EPSG:5705")
+
+    def test_different_embedded_vertical_datum_fails(self) -> None:
+        res = self._check(WKT1_EGM2008, _EGM2008_WKT1, "EPSG:3301+5705")
+        self.assertEqual((res.status, res.data["code"]), ("failed", "vertical_datum_mismatch"), res.detail)
+        self.assertIn("EPSG:3855", res.detail)
+
+    def test_declared_geoid_model_missing_from_the_header_fails(self) -> None:
+        # WKT1 has no geoid-model element, so the header cannot record EST-GEOID2017.
+        res = self._check(WKT1_BALTIC, _BALTIC_1977_WKT1, "EPSG:3301+5705", geoid="EST-GEOID2017")
+        self.assertEqual((res.status, res.data["code"]), ("failed", "geoid_model_missing"), res.detail)
+
+    def test_wkt2_geoid_model_in_the_header_satisfies_the_declaration(self) -> None:
+        res = self._check(WKT2_EH2000_GEOID, WKT2_EH2000_GEOID, "EPSG:3301+9663", geoid="EST-GEOID2017")
+        self.assertEqual(res.status, "passed", res.detail)
+        self.assertEqual((res.data["vertical_crs"], res.data["geoid_model"]), ("EPSG:9663", "EST-GEOID2017"))
+        res = self._check(WKT2_EH2000_GEOID, WKT2_EH2000_GEOID, "EPSG:3301+9663", geoid="EGM2008")
+        self.assertEqual((res.status, res.data["code"]), ("failed", "geoid_model_missing"), res.detail)
+
+    def test_a_code_the_header_cannot_be_compared_with_is_not_testable(self) -> None:
+        # EPSG:9286 is a compound CRS; a header carrying only its vertical part does not prove or disprove it.
+        res = self._check(_BALTIC_1977_WKT1, _BALTIC_1977_WKT1, "EPSG:9286")
+        self.assertEqual((res.status, res.data["code"]), ("not_testable", "vertical_datum_unverified"), res.detail)
+
+    def test_a_compound_crs_without_a_vertical_part_is_not_a_vertical_datum(self) -> None:
+        res = self._check(f'COMPD_CS["grid + local",{_EST97_WKT1},LOCAL_CS["site"]]', "", "EPSG:3301+5705")
+        self.assertEqual((res.status, res.data["code"]), ("failed", "vertical_datum_missing"), res.detail)
+
+    def test_geotiff_tags_compare_only_the_vertical_code(self) -> None:
+        # In EPSG:3301+5705 the horizontal 3301 must not make EPSG:3301+3855 look like a match.
+        identity = methodology._embedded_vertical_identity({"texts": [], "tags": {"vertical_crs": "EPSG:3301+5705"}})
+        self.assertEqual(methodology._match_vertical_crs("EPSG:3301+5705", identity), "match")
+        self.assertEqual(methodology._match_vertical_crs("EPSG:3301+3855", identity), "mismatch")
+        identity = methodology._embedded_vertical_identity({"texts": [], "tags": {"vertical_crs": "EPSG:5705"}})
+        self.assertEqual(methodology._match_vertical_crs("EPSG:3301+5705", identity), "match")
+
+    @unittest.skipUnless(importlib.util.find_spec("rasterio"), "rasterio is not installed")
+    def test_geotiff_header_is_compared_with_the_declaration(self) -> None:
+        import numpy as np
+        import rasterio
+        from rasterio.transform import from_origin
+
+        ws = make_workspace()
+        (ws / "data" / "derived").mkdir(parents=True, exist_ok=True)
+        with rasterio.open(ws / "data" / "derived" / "dtm.tif", "w", driver="GTiff", width=2, height=2, count=1,
+                           dtype="float32", crs="EPSG:3301+5705", transform=from_origin(650000, 6470000, 1, 1)) as dst:
+            dst.write(np.ones((1, 2, 2), dtype="float32"))
+        proj = minimal_project()
+        proj["outputs"]["dtm"] = {"path": "data/derived/dtm.tif", "format": "GeoTIFF",
+                                  "vertical_datum": {"crs": "EPSG:3301+5705"}}
+        write_project(ws, proj)
+        self.assertEqual(methodology.vertical_datum_recorded(ws, "dtm").status, "passed")
+        proj["outputs"]["dtm"]["vertical_datum"]["crs"] = "EPSG:3301+3855"
+        write_project(ws, proj)
+        res = methodology.vertical_datum_recorded(ws, "dtm")
+        self.assertEqual((res.status, res.data["code"]), ("failed", "vertical_datum_mismatch"), res.detail)
+
+
 class MultiplicityInterpolationPrivacyTests(unittest.TestCase):
     def test_local_stats_multiplicity_catches_uncorrected_clusters(self) -> None:
         ws = make_workspace()
@@ -205,6 +318,68 @@ class MultiplicityInterpolationPrivacyTests(unittest.TestCase):
         agg.write_text("zone_id,object_id,n_objects\nA,u01,12\n", encoding="utf-8")
         res2 = methodology.privacy_k_anonymity(ws, "data/derived/od_zones.csv", count_column="n_objects", min_k=5)
         self.assertEqual((res2.status, res2.data["code"]), ("failed", "individual_identifier_exposed"))
+
+
+class UncertaintyCorrespondenceTests(unittest.TestCase):
+    """The uncertainty table must cover the prediction's cells, not only as many rows (#217 review)."""
+
+    def _check(self, prediction: str, uncertainty: str, suffix: str = ".csv"):
+        ws = make_workspace()
+        (ws / "data" / "derived").mkdir(parents=True, exist_ok=True)
+        (ws / "data" / "derived" / f"pred{suffix}").write_text(prediction, encoding="utf-8")
+        (ws / "data" / "derived" / f"pred_sd{suffix}").write_text(uncertainty, encoding="utf-8")
+        proj = minimal_project()
+        proj["outputs"]["temp_surface"] = {"path": f"data/derived/pred{suffix}", "kind": "table",
+                                           "analysis_type": "interpolation", "uncertainty_output": "temp_sd"}
+        proj["outputs"]["temp_sd"] = {"path": f"data/derived/pred_sd{suffix}", "kind": "table"}
+        write_project(ws, proj)
+        return methodology.interpolation_uncertainty_paired(ws, "temp_surface")
+
+    def test_same_cells_in_another_order_pass(self) -> None:
+        res = self._check("cell_id,temp_c\n1,21.5\n2,22.1\n3,20.8\n", "cell_id,kriging_sd\n3,0.61\n1,0.45\n2,0.82\n")
+        self.assertEqual(res.status, "passed", res.detail)
+        self.assertEqual(res.data["matched_on"], "cell id column 'cell_id'")
+
+    def test_integer_and_float_cell_ids_are_the_same_cells(self) -> None:
+        res = self._check("cell_id,temp_c\n1,21.5\n2,22.1\n", "cell_id,kriging_sd\n2.0,0.82\n1.0,0.45\n")
+        self.assertEqual(res.status, "passed", res.detail)
+
+    def test_other_cells_with_the_same_row_count_fail(self) -> None:
+        res = self._check("cell_id,temp_c\n1,21.5\n2,22.1\n3,20.8\n", "cell_id,kriging_sd\n4,0.45\n5,0.82\n6,0.61\n")
+        self.assertEqual((res.status, res.data["code"]), ("failed", "uncertainty_grid_mismatch"), res.detail)
+        self.assertEqual(res.data["unmatched_cells"], 3)
+        self.assertIn("e.g. 1, 2, 3", res.detail)
+
+    def test_duplicated_cells_fail_even_when_the_id_sets_agree(self) -> None:
+        res = self._check("cell_id,temp_c\n1,21.5\n2,22.1\n2,20.8\n", "cell_id,kriging_sd\n1,0.45\n1,0.82\n2,0.61\n")
+        self.assertEqual((res.status, res.data["code"]), ("failed", "uncertainty_grid_mismatch"), res.detail)
+
+    def test_no_shared_cell_id_or_geometry_is_not_testable(self) -> None:
+        res = self._check("station,temp_c\na,21.5\nb,22.1\n", "kriging_sd\n0.45\n0.82\n")
+        self.assertEqual((res.status, res.data["code"]), ("not_testable", "uncertainty_correspondence_unknown"), res.detail)
+
+    def test_missing_cell_ids_are_not_testable(self) -> None:
+        res = self._check("cell_id,temp_c\n1,21.5\n,22.1\n", "cell_id,kriging_sd\n1,0.45\n,0.82\n")
+        self.assertEqual((res.status, res.data["code"]), ("not_testable", "uncertainty_correspondence_unknown"), res.detail)
+
+    def test_degenerate_uncertainty_still_fails_before_correspondence_is_considered(self) -> None:
+        res = self._check("station,temp_c\na,21.5\nb,22.1\n", "kriging_sd\n0.5\n0.5\n")
+        self.assertEqual((res.status, res.data["code"]), ("failed", "uncertainty_degenerate"), res.detail)
+
+    def test_cells_are_matched_on_geometry_without_a_cell_id(self) -> None:
+        def points(values: list[tuple[float, float, str, float]]) -> str:
+            return json.dumps({"type": "FeatureCollection", "features": [
+                {"type": "Feature", "properties": {name: value}, "geometry": {"type": "Point", "coordinates": [x, y]}}
+                for x, y, name, value in values]})
+
+        prediction = points([(26.70, 58.37, "temp_c", 21.5), (26.71, 58.37, "temp_c", 22.1)])
+        same = points([(26.71, 58.37, "kriging_sd", 0.82), (26.70, 58.37, "kriging_sd", 0.45)])
+        shifted = points([(26.70, 58.37, "kriging_sd", 0.45), (26.72, 58.37, "kriging_sd", 0.82)])
+        res = self._check(prediction, same, ".geojson")
+        self.assertEqual((res.status, res.data["matched_on"]), ("passed", "geometry"), res.detail)
+        res = self._check(prediction, shifted, ".geojson")
+        self.assertEqual((res.status, res.data["code"]), ("failed", "uncertainty_grid_mismatch"), res.detail)
+        self.assertEqual(res.data["unmatched_cells"], 1)
 
 
 class SeriesBreaksAndUnitsTests(unittest.TestCase):

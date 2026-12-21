@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from . import AssertionResult, failed, get_in, load_project_yaml, not_testable, passed, project_root
+from .geodata import _geometry_column
 from .geodata import _read as _geodata_read
 from .spatial import connect_spatial
 
@@ -50,11 +51,18 @@ _SEASON_BY_MONTH = {
 
 _S2_BASELINE_04_DATE = dt.date(2022, 1, 25)
 _BASELINE_RE = re.compile(r"^\s*(\d+)(?:\.(\d+))?\s*$")
-_VERTICAL_WKT_TOKENS = ("VERTCRS", "VERT_CS", "COMPOUNDCRS", "COMPD_CS", "VERTICALCRS")
+# WKT1 and WKT2 keywords of the CRS nodes that identify a vertical datum.
+_WKT_CRS_NODE_RE = re.compile(r"\b(VERT_CS|VERTCRS|VERTICALCRS|COMPD_CS|COMPOUNDCRS)\s*[\[(]", re.IGNORECASE)
+_WKT_ID_RE = re.compile(r'^(?:AUTHORITY|ID)\s*[\[(]\s*"([^"]+)"\s*,\s*"?([A-Za-z0-9_.-]+)"?', re.IGNORECASE)
+_WKT_GEOID_RE = re.compile(r'^GEOIDMODEL\s*[\[(]\s*"((?:[^"]|"")*)"', re.IGNORECASE)
+# EPSG:5705, EPSG:3301+5705 (horizontal + vertical), urn:ogc:def:crs:EPSG::5705.
+_CRS_CODE_RE = re.compile(r"\b([A-Za-z]+):{1,2}(\d+)((?:\+\d+)?)")
 _ADJ_P_CANDIDATES = ("p_fdr", "lisa_p_fdr", "p_adj", "p_adjusted", "p_bonferroni", "p_holm", "q_value", "q_val", "fdr_p")
 _RAW_P_CANDIDATES = ("p_sim", "lisa_p", "p_val", "p_value", "pval")
 _CLUSTER_CANDIDATES = ("lisa_q", "cluster", "cluster_id", "hotspot", "sig", "is_significant", "significant")
 _UNCERTAINTY_COL_CANDIDATES = ("kriging_sd", "kriging_std", "kriging_var", "sd", "std", "se", "stderr", "uncertainty", "variance")
+# Columns that identify a prediction cell, most specific first.
+_CELL_KEY_CANDIDATES = ("cell_id", "grid_id", "pixel_id", "node_id", "point_id", "location_id", "h3", "h3_index", "id", "fid")
 _IDENTIFIER_COLUMNS = frozenset({
     "object_id", "user_id", "device_id", "person_id", "imei",
     "trip_id", "driver_id", "vehicle_id", "subscriber_id", "track_id",
@@ -308,8 +316,163 @@ def _inspect_vertical_sidecar(sidecar: Path) -> tuple[str | None, str | None, st
     return crs_val, geoid_val, None
 
 
-def _inspect_binary_vertical_crs(target: Path) -> tuple[bool | None, str]:
-    """Try inspecting embedded vertical CRS in GeoTIFF or LAS/LAZ/COPC; None means reader unavailable."""
+def _wkt_node_body(text: str, open_index: int) -> str | None:
+    """Return the text inside the WKT bracket at ``open_index``, honouring quoted strings."""
+    depth, in_quote, i = 0, False, open_index
+    while i < len(text):
+        ch = text[i]
+        if in_quote:
+            if ch == '"':
+                if text[i + 1:i + 2] == '"':
+                    i += 1
+                else:
+                    in_quote = False
+        elif ch == '"':
+            in_quote = True
+        elif ch in "[(":
+            depth += 1
+        elif ch in "])":
+            depth -= 1
+            if depth == 0:
+                return text[open_index + 1:i]
+        i += 1
+    return None
+
+
+def _wkt_elements(body: str) -> list[str]:
+    """Split the inside of a WKT node into its top-level elements."""
+    parts, depth, in_quote, start, i = [], 0, False, 0, 0
+    while i < len(body):
+        ch = body[i]
+        if in_quote:
+            if ch == '"':
+                if body[i + 1:i + 2] == '"':
+                    i += 1
+                else:
+                    in_quote = False
+        elif ch == '"':
+            in_quote = True
+        elif ch in "[(":
+            depth += 1
+        elif ch in "])":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            parts.append(body[start:i].strip())
+            start = i + 1
+        i += 1
+    parts.append(body[start:].strip())
+    return parts
+
+
+def _crs_codes(text: str) -> tuple[set[str], set[str]]:
+    """Return (every code, the explicit vertical codes) named in a CRS string such as EPSG:3301+5705."""
+    codes: set[str] = set()
+    vertical: set[str] = set()
+    for authority, code, plus in _CRS_CODE_RE.findall(text):
+        codes.add(f"{authority.upper()}:{code}")
+        if plus:
+            vertical_code = f"{authority.upper()}:{plus[1:]}"
+            codes.add(vertical_code)
+            vertical.add(vertical_code)
+    return codes, vertical
+
+
+def _embedded_vertical_identity(metadata: dict[str, Any]) -> dict[str, Any]:
+    """Collect the vertical CRS a file header records: codes, names and geoid models.
+
+    ``metadata`` holds WKT strings (``texts``) and GeoTIFF tags (``tags``). A
+    compound CRS counts only when it has a vertical component.
+    """
+    identity: dict[str, Any] = {
+        "vertical": False,
+        "vertical_codes": set(),   # codes of vertical CRS nodes
+        "compound_codes": set(),   # codes of compound CRS nodes
+        "other_codes": set(),      # codes whose kind is unknown (tag values)
+        "names": [],
+        "geoids": [],
+    }
+
+    def scan(text: str) -> bool:
+        found = False
+        for match in _WKT_CRS_NODE_RE.finditer(text):
+            body = _wkt_node_body(text, match.end() - 1)
+            if body is None:
+                continue
+            found = True
+            vertical_node = not match.group(1).upper().startswith("COMP")
+            identity["vertical"] |= vertical_node
+            elements = _wkt_elements(body)
+            name = elements[0].strip().strip('"').replace('""', '"')
+            if name and name not in identity["names"]:
+                identity["names"].append(name)
+            for element in elements[1:]:
+                id_match = _WKT_ID_RE.match(element)
+                if id_match:
+                    code = f"{id_match.group(1).upper()}:{id_match.group(2)}"
+                    identity["vertical_codes" if vertical_node else "compound_codes"].add(code)
+                geoid_match = _WKT_GEOID_RE.match(element)
+                if geoid_match and vertical_node:
+                    identity["geoids"].append(geoid_match.group(1).replace('""', '"'))
+        return found
+
+    for text in metadata.get("texts") or []:
+        scan(text)
+    tags = {str(k).lower(): str(v).strip() for k, v in (metadata.get("tags") or {}).items() if str(v).strip()}
+    for key in ("vertical_crs", "vertical_datum"):
+        value = tags.get(key)
+        if not value or scan(value):
+            continue
+        identity["vertical"] = True
+        identity["names"].append(value)
+        codes, vertical_codes = _crs_codes(value)
+        # In EPSG:3301+5705 only 5705 is vertical; a single code may be vertical or compound.
+        if vertical_codes:
+            identity["vertical_codes"] |= vertical_codes
+        else:
+            identity["other_codes"] |= codes
+    for key in ("geoid_model", "geoid"):
+        if tags.get(key):
+            identity["geoids"].append(tags[key])
+    return identity
+
+
+def _match_vertical_crs(declared: str, identity: dict[str, Any]) -> str:
+    """Compare a declared vertical/compound CRS with the embedded one: match, mismatch or unknown.
+
+    ``mismatch`` is returned only when the codes prove a different datum: an
+    explicit vertical code (``EPSG:3301+5705``) the header does not carry, or a
+    single code that is neither the embedded vertical nor the compound CRS.
+    Otherwise a missing match is ``unknown``: a code such as ``EPSG:9286`` may
+    name a compound CRS whose vertical part the header records without it.
+    """
+    declared_codes, declared_vertical = _crs_codes(declared)
+    vertical_codes = identity["vertical_codes"]
+    compound_codes = identity["compound_codes"]
+    if declared_codes & (vertical_codes | compound_codes | identity["other_codes"]):
+        return "match"
+    if declared_vertical and vertical_codes:
+        return "mismatch"
+    if declared_codes and not declared_vertical and vertical_codes and compound_codes:
+        return "mismatch"
+    low = declared.lower()
+    if any(low in name.lower() or name.lower() in low for name in identity["names"]):
+        return "match"
+    return "unknown"
+
+
+def _json_strings(value: Any):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from _json_strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _json_strings(item)
+
+
+def _inspect_binary_vertical_crs(target: Path) -> tuple[dict[str, Any] | None, str]:
+    """Read the CRS metadata a GeoTIFF or LAS/LAZ header embeds; None means it could not be read."""
     suffix = target.suffix.lower()
     if suffix in {".tif", ".tiff"}:
         try:
@@ -319,11 +482,7 @@ def _inspect_binary_vertical_crs(target: Path) -> tuple[bool | None, str]:
         try:
             with rasterio.open(target) as src:
                 wkt = src.crs.to_wkt() if src.crs else ""
-                tags = src.tags()
-                has_vertical = any(tok in wkt.upper() for tok in _VERTICAL_WKT_TOKENS) or bool(
-                    tags.get("vertical_crs") or tags.get("vertical_datum")
-                )
-                return has_vertical, wkt or str(tags)
+                return {"texts": [wkt] if wkt else [], "tags": src.tags()}, "GeoTIFF header"
         except Exception as exc:  # noqa: BLE001
             return None, f"rasterio could not read {target.name}: {exc}"
 
@@ -340,9 +499,11 @@ def _inspect_binary_vertical_crs(target: Path) -> tuple[bool | None, str]:
             return None, "pdal unavailable"
         if proc.returncode != 0:
             return None, f"pdal info failed: {proc.stderr.strip()}"
-        text = proc.stdout.upper()
-        has_vertical = any(tok in text for tok in _VERTICAL_WKT_TOKENS)
-        return has_vertical, "pdal metadata"
+        try:
+            payload = json.loads(proc.stdout)
+        except ValueError:
+            return None, "pdal info did not return JSON metadata"
+        return {"texts": list(_json_strings(payload)), "tags": {}}, "pdal metadata"
 
     return None, f"unsupported vertical-datum binary format {suffix}"
 
@@ -421,17 +582,44 @@ def vertical_datum_recorded(
             sidecar=str(sidecar.relative_to(root)),
         )
 
-    has_vertical, detail = _inspect_binary_vertical_crs(target)
-    if has_vertical is True:
-        return passed(f"output {output!r} embeds a vertical/compound CRS in {rel_path}", vertical_crs=declared_crs)
-    if has_vertical is False:
+    metadata, detail = _inspect_binary_vertical_crs(target)
+    if metadata is None:
+        return failed(
+            f"output {output!r} has no machine-readable vertical-datum sidecar and binary header could not be inspected ({detail})",
+            code="vertical_datum_missing",
+        )
+    identity = _embedded_vertical_identity(metadata)
+    if not identity["vertical"]:
         return failed(
             f"output {rel_path} embeds no vertical/compound CRS and has no vertical-datum sidecar",
             code="vertical_datum_missing",
         )
-    return failed(
-        f"output {output!r} has no machine-readable vertical-datum sidecar and binary header could not be inspected ({detail})",
-        code="vertical_datum_missing",
+    found_crs = ", ".join(sorted(identity["vertical_codes"] | identity["compound_codes"] | identity["other_codes"])) or "; ".join(identity["names"])
+    verdict = _match_vertical_crs(declared_crs, identity)
+    if verdict == "mismatch":
+        return failed(
+            f"vertical datum CRS mismatch: manifest declares {declared_crs!r} but the {detail} of {rel_path} records {found_crs!r}",
+            code="vertical_datum_mismatch",
+            vertical_crs=found_crs,
+        )
+    found_geoid = next((g for g in identity["geoids"] if declared_geoid and declared_geoid.lower() in g.lower()), None)
+    if declared_geoid and found_geoid is None:
+        return failed(
+            f"geoid model {declared_geoid!r} is not recorded in the {detail} of {rel_path} "
+            f"(found {identity['geoids'] or None!r}); write it there or in a vertical-datum sidecar",
+            code="geoid_model_missing",
+        )
+    if verdict == "unknown":
+        return not_testable(
+            f"the {detail} of {rel_path} records vertical CRS {found_crs!r}, which cannot be matched to the declared "
+            f"{declared_crs!r}; declare the CRS by its authority codes (e.g. EPSG:3301+5705) or write a vertical-datum sidecar",
+            code="vertical_datum_unverified",
+            vertical_crs=found_crs,
+        )
+    return passed(
+        f"output {output!r} records vertical datum {found_crs} in the {detail} of {rel_path}",
+        vertical_crs=found_crs,
+        geoid_model=found_geoid,
     )
 
 
@@ -534,6 +722,58 @@ def local_stats_multiplicity_corrected(
         cluster_column=cl_col,
         significant_count=significant_count,
     )
+
+
+def _is_numeric_type(type_name: str) -> bool:
+    return type_name.split("(")[0] in {
+        "TINYINT", "SMALLINT", "INTEGER", "BIGINT", "HUGEINT", "UTINYINT", "USMALLINT", "UINTEGER",
+        "UBIGINT", "UHUGEINT", "FLOAT", "DOUBLE", "DECIMAL",
+    }
+
+
+def _cell_correspondence(con, pred_rel: str, unc_rel: str) -> dict[str, Any] | None:
+    """Compare which cells a prediction and its uncertainty table cover.
+
+    Cells are matched on a shared cell-id column, or else on a shared typed
+    geometry. Returns None when neither exists: row order alone does not say
+    which uncertainty row belongs to which prediction cell.
+    """
+    pred_cols = _columns_map(con, pred_rel)
+    unc_cols = _columns_map(con, unc_rel)
+    pred_lower = {name.lower(): name for name in pred_cols}
+    unc_lower = {name.lower(): name for name in unc_cols}
+    key = next((c for c in _CELL_KEY_CANDIDATES if c in pred_lower and c in unc_lower), None)
+    if key is not None:
+        matched_on = f"cell id column {pred_lower[key]!r}"
+        # Compare numbers as numbers, so an id read as 1 in one table and 1.0 in the other still matches.
+        numeric = all(_is_numeric_type(cols[lower[key]]) for cols, lower in ((pred_cols, pred_lower), (unc_cols, unc_lower)))
+        cast = "DOUBLE" if numeric else "VARCHAR"
+        pred_expr = f"CAST({_quote(pred_lower[key])} AS {cast})"
+        unc_expr = f"CAST({_quote(unc_lower[key])} AS {cast})"
+    else:
+        pred_geom = _geometry_column(con, pred_rel)
+        unc_geom = _geometry_column(con, unc_rel)
+        if not all(
+            column is not None and cols.get(column, "").startswith("GEOMETRY")
+            for column, cols in ((pred_geom, pred_cols), (unc_geom, unc_cols))
+        ):
+            return None
+        matched_on = "geometry"
+        pred_expr = f"ST_AsWKB({_quote(pred_geom)})"
+        unc_expr = f"ST_AsWKB({_quote(unc_geom)})"
+    null_keys = con.execute(
+        f"SELECT (SELECT COUNT(*) FROM {pred_rel} WHERE {pred_expr} IS NULL) "
+        f"+ (SELECT COUNT(*) FROM {unc_rel} WHERE {unc_expr} IS NULL)"
+    ).fetchone()[0]
+    unmatched = f"(SELECT {pred_expr} AS k FROM {pred_rel} EXCEPT ALL SELECT {unc_expr} FROM {unc_rel})"
+    missing = con.execute(f"SELECT COUNT(*) FROM {unmatched}").fetchone()[0]
+    examples = []
+    if missing and key is not None:
+        examples = [
+            int(value) if isinstance(value, float) and value.is_integer() else value
+            for (value,) in con.execute(f"SELECT k FROM {unmatched} ORDER BY k LIMIT 3").fetchall()
+        ]
+    return {"matched_on": matched_on, "null_keys": null_keys, "missing": missing, "examples": examples}
 
 
 def interpolation_uncertainty_paired(
@@ -649,14 +889,40 @@ def interpolation_uncertainty_paired(
                 f"uncertainty column {ucol!r} in {unc_spec['path']} is constant ({min_v})",
                 code="uncertainty_degenerate",
             )
+        cells = _cell_correspondence(con, pred_rel_sql, unc_rel_sql)
     except Exception as exc:  # noqa: BLE001
         return not_testable(f"could not verify uncertainty pairing: {exc}", code="read_error")
     finally:
         con.close()
 
+    if cells is None:
+        return not_testable(
+            f"cannot tell which row of {unc_spec['path']} belongs to which cell of {pred_rel}: they share no cell id "
+            f"column ({', '.join(_CELL_KEY_CANDIDATES)}) and no geometry column",
+            code="uncertainty_correspondence_unknown",
+        )
+    if cells["null_keys"]:
+        return not_testable(
+            f"{cells['null_keys']} row(s) of {pred_rel} or {unc_spec['path']} have no {cells['matched_on']} value, "
+            "so their correspondence cannot be checked",
+            code="uncertainty_correspondence_unknown",
+        )
+    if cells["missing"]:
+        examples = f" (e.g. {', '.join(map(str, cells['examples']))})" if cells["examples"] else ""
+        return failed(
+            f"uncertainty output {unc_spec['path']} covers different cells than prediction {pred_rel}: "
+            f"{cells['missing']} of {pred_n} prediction cell(s) have no uncertainty row with the same "
+            f"{cells['matched_on']}{examples}",
+            code="uncertainty_grid_mismatch",
+            unmatched_cells=cells["missing"],
+            matched_on=cells["matched_on"],
+        )
+
     return passed(
-        f"uncertainty output {unc_spec['path']} ({ucol}) aligns with {pred_rel} across {unc_n} row(s)",
+        f"uncertainty output {unc_spec['path']} ({ucol}) covers the same {unc_n} cell(s) as {pred_rel}, "
+        f"matched on {cells['matched_on']}",
         rows_checked=unc_n,
+        matched_on=cells["matched_on"],
         uncertainty_column=ucol,
         min_uncertainty=float(min_v),
         max_uncertainty=float(max_v),

@@ -342,7 +342,7 @@ _CHECK_GUIDANCE: dict[str, tuple[str, str]] = {
     ),
     "methodology.interpolation_uncertainty_paired": (
         "Verify interpolated prediction outputs ship with a grid-aligned, non-degenerate companion uncertainty/SD surface.",
-        "Declare outputs.<key>.uncertainty_output pointing to the kriging standard-deviation or variance companion output generated on the same grid.",
+        "Declare outputs.<key>.uncertainty_output pointing to the kriging standard-deviation or variance companion output generated on the same grid, with the same cell id column (e.g. cell_id) or geometry as the prediction.",
     ),
     "methodology.privacy_k_anonymity": (
         "Verify aggregated trajectory or person-level outputs satisfy min_k >= 5 and do not expose individual identifier columns.",
