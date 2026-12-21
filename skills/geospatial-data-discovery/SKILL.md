@@ -79,7 +79,7 @@ do not label a source assessment as a completed material analysis.
 
 When source choice depends on unresolved compute placement, continental scale,
 team concurrency or delivery architecture, keep those coupled decisions with
-the generalist. Do not choose an engine merely because a dataset is easy to
+`open-map-stack`. Do not choose an engine merely because a dataset is easy to
 query with it. If the task expands into a project, hand off the source
 assessment to an installed `open-map-stack` or `reproducible-gis-project`.
 

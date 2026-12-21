@@ -67,7 +67,7 @@ the metric, feature population or authoritative geometry.
 
 Engine selection, shared-system design and joint compute/storage/delivery
 trade-offs belong with an installed `open-map-stack` or an explicit architecture
-discussion. Compiling a material analysis belongs with the generalist or
+discussion. Compiling a material analysis belongs with `open-map-stack` or
 `reproducible-gis-project`. Keep the SQL contribution bounded and supply the
 assumptions/evidence needed for that handoff; do not claim to have completed
 the whole analysis.

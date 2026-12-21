@@ -273,7 +273,7 @@ When reading, generating, converting, geocoding, routing, or calling a map API:
 5. **Test one known asymmetric anchor before bulk processing** when consuming an unfamiliar service, file, or library interface.
 6. **Keep axis order separate from reprojection.** `set_crs`/SRID assignment declares what existing numbers mean; it does not swap axes or transform coordinates. `to_crs`/`ST_Transform` transforms coordinates but still needs the correct input axis contract.
 7. **Preserve source order only at source boundaries.** Convert into the project’s explicit internal convention immediately, and convert back only when writing/calling an interface that requires a different order.
-8. **For material pipelines, record the convention** in code/comments or manifest assumptions when raw coordinate arrays enter the pipeline from CSV, JSON, APIs, or manually supplied parameters.
+8. **For material pipelines, record the convention** in code comments or the analysis's recorded assumptions when raw coordinate arrays enter the pipeline from CSV, JSON, APIs, or manually supplied parameters.
 
 ### Quick diagnostic
 

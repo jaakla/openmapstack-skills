@@ -122,8 +122,9 @@ version before relying on either.
 
 After loading Spatial, set `geometry_always_xy = true` on **each connection**
 before reprojection or GDAL I/O, including `COPY … (FORMAT GDAL, … SRS …)`.
-The setting belongs to the connection, and its default has changed between
-versions:
+The setting belongs to the connection. Unset, its behaviour depends on the
+version: DuckDB 1.5 keeps the authority axis order and warns, 2.0 makes the
+affected functions fail, and 2.1 is announced to default to `true`:
 
 ```sql
 LOAD spatial;
@@ -137,7 +138,7 @@ default, or assume the per-call `always_xy` argument configures GDAL exports.
 Keep explicit `always_xy := true` on transforms when it makes the x/y contract
 clearer. Verify an asymmetric known point against its source before delivery; a
 swapped point must fail that assertion. Reading the SQL cannot prove axis order:
-the runtime coordinate-order assertion is the guarantee. See
+the independent runtime coordinate-order assertion is the guarantee. See
 [DuckDB's axis-order migration](https://duckdb.org/2026/03/09/announcing-duckdb-150#breaking-change-flipping-of-axis-order).
 
 > **If OpenMapStack is installed:** it requires `duckdb>=1.5.3` for the reason

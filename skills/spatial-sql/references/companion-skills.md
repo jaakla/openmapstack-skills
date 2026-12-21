@@ -1,7 +1,8 @@
 # Optional product companions
 
-Keep one owner per transformation/dependency; optional tool runtimes are
-required only for selected integration work.
+When the work uses one of these products, give each transformation or
+dependency one owner: do not define the same step in two tools. A product's
+runtime is needed only for work that integrates with it.
 
 Use focused product expertise when it helps the requested work. Check the
 installed skills first; do not assume this table means a companion is installed.
@@ -27,11 +28,12 @@ skill before a new installation; names, maintenance and capabilities can change.
    download dependencies, or require a sibling to finish a bounded task.
 4. Evaluate advice against the analysis requirements. A renderer's convenient
    projection, sampled catalog, mutable URL or simplified geometry does not
-   override metric correctness, completeness, immutable source pins or the
-   canonical pipeline. Explain and resolve material conflicts. Product-specific
+   override metric correctness, completeness, immutable source pins or a
+   reproducible processing path. Explain and resolve material conflicts. Product-specific
    API details can change; verify them against the product's current docs.
 
-These are optional companions, not portable package dependencies. The guidance
-in this skill still owns source meaning, GIS methodology, coupled architecture
-decisions, provenance, reproducibility and verification of the final result. A successful product demo
-is not evidence that the underlying analysis is correct.
+These are optional companions, not portable package dependencies. A companion
+does not take over source meaning, GIS methodology, provenance, reproducibility
+or the verification of the final result, nor an architecture decision that
+couples several tools. A successful product demo is not evidence that the
+underlying analysis is correct.

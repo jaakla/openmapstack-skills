@@ -18,6 +18,13 @@ The only other place a product name may appear is routing: the frontmatter
 `description` and a ``## When the task expands`` section may name the two skills
 that a larger task is handed to, and nothing else from the list below.
 
+This is a lexical guard, not a reading of the text. It finds the names a project
+rule has to use: the product's names, `project.yaml` and its top-level keys
+(`project.sources`, …), the ids of the checks the CLI runs, the project layout's
+`data/source/`, `data/derived/` and `data/overrides/`, and "the manifest" or "the
+project file". A rule that assumes a project without any of these names, such as
+"record it in the pipeline", passes; review still has to catch those.
+
 Run as a script to check another tree, for example an older release:
 ``python tests/test_standalone_specialists.py --skills-root <dir>/skills``.
 """
@@ -25,6 +32,7 @@ Run as a script to check another tree, for example an older release:
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 import re
 import sys
@@ -37,8 +45,19 @@ SHORT_MARK = "> **If OpenMapStack is installed:**"
 LONG_MARK = "If OpenMapStack is installed:"
 ROUTING_HEADING = "## When the task expands"
 HANDOFF_SKILLS = re.compile(r"open-map-stack|reproducible-gis-project")
-PRODUCT = re.compile(r"(?i)open[ -]?map[ -]?stack|\bOMS\b|project\.yaml|\bproject\.[a-z_]+")
+PRODUCT_NAMES = r"(?i)open[ -]?map[ -]?stack|\bOMS\b|(?<![\w.-])project\.yaml\b|\bthe (?:project )?manifest\b|\bmanifest assumptions?\b|\bthe project file\b|(?<![\w./:-])data/(?:source|derived|overrides)/"
 HEADING = re.compile(r"^(#{1,6}) (.*)$")
+
+
+def _product() -> re.Pattern[str]:
+    """Product names, plus `project.<key>` for each top-level key of the project schema.
+
+    Only the schema's own keys: `my-project.dataset.table` (BigQuery) or `project.qgz`
+    are ordinary text.
+    """
+    schema = json.loads((REPO_ROOT / "openmapstack/schemas/project-v1.schema.json").read_text(encoding="utf-8"))
+    keys = "|".join(sorted(map(re.escape, schema["properties"]), key=len, reverse=True))
+    return re.compile(PRODUCT_NAMES + r"|(?<![\w.-])project\.(?:" + keys + r")\b")
 
 
 def _check_ids() -> re.Pattern[str]:
@@ -101,12 +120,13 @@ def installed_files(skills_root: Path, skill: str) -> list[Path]:
 def violations(skills_root: Path = SKILLS_ROOT) -> list[str]:
     """`path:line: text` for every unmarked mention in a file installed with a specialist."""
     check_ids = _check_ids()
+    product = _product()
     found = []
     for skill in SPECIALISTS:
         for path in installed_files(skills_root, skill):
             for number, line, routing in kept_lines(path.read_text(encoding="utf-8")):
                 rest = HANDOFF_SKILLS.sub("", line) if routing else line
-                if (PRODUCT.search(rest) or check_ids.search(rest) or HANDOFF_SKILLS.search(rest)
+                if (product.search(rest) or check_ids.search(rest) or HANDOFF_SKILLS.search(rest)
                         or _missing_reference(line, skills_root, skill)):
                     found.append(f"{path.relative_to(skills_root.parent)}:{number}: {line.strip()[:160]}")
     return found
@@ -160,6 +180,23 @@ class StandaloneSpecialistTests(unittest.TestCase):
         self.assertIn("set `geometry_always_xy = true` on **each connection**", sql)
         crs = " ".join(reduced_text(SKILLS_ROOT / "spatial-sql/references/formats-and-crs.md").split())
         self.assertIn("prefer **Cartesian GIS order `x,y`**", crs)
+
+    def test_the_guard_matches_project_names_and_not_ordinary_text(self) -> None:
+        product, check_ids = _product(), _check_ids()
+        flagged = ["Record it in project.yaml.", "Set project.sources first.", "Write it to data/derived/.",
+                   "Copy it under data/source/.", "Add it to the manifest.", "Declare the AOI in the project file.",
+                   "Keep manifest assumptions.", "Run openmapstack verify.", "Ask OpenMapStack.", "`data/overrides/x.geojson`"]
+        for line in flagged:
+            with self.subTest(line=line):
+                self.assertIsNotNone(product.search(line))
+        ordinary = ["FROM `my-project.dataset.table`", "Open project.qgz in QGIS.", "dbt reads dbt_project.yml.", "project.yml",
+                    "Sentinel-2 SAFE manifest.safe", "a STAC manifest", "the project's own data/source folder",
+                    "s3://bucket/data/source/x.parquet", "my-project.sources.table"]
+        for line in ordinary:
+            with self.subTest(line=line):
+                self.assertIsNone(product.search(line))
+        self.assertIsNotNone(check_ids.search("the geodata.dataset_crs_is check"))
+        self.assertIsNone(check_ids.search("the source.pin check"), "not a check id; see the module docstring")
 
     def test_a_pointer_to_a_reference_the_skill_does_not_install_fails(self) -> None:
         self.assertEqual(_missing_reference("See `project-spec.md` section 2.2.", SKILLS_ROOT, "spatial-sql"),

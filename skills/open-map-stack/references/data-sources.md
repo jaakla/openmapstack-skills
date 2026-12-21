@@ -181,7 +181,7 @@ INSTALL spatial; LOAD spatial;
 -- 1) Discover and verify the selected release's STAC index / shard list from
 --    the Overture STAC catalog or documentation, and filter to shards overlapping your AOI.
 -- 2) Pass only those matched shard URLs to read_parquet([...]) with bbox
---    overlap filters, and materialize a checksummed local subset under data/source/.
+--    overlap filters, and materialize a checksummed local subset.
 SELECT *
 FROM read_parquet(['<matched_shard_url_1>', '<matched_shard_url_2>'], filename = true)
 WHERE bbox.xmax >= 24.5 AND bbox.xmin <= 25.0
@@ -217,7 +217,7 @@ Check first which of these tools are installed and how much memory is free; the 
 -- Fast local PBF POI lookup or bbox extraction directly in DuckDB Spatial:
 LOAD spatial;
 SELECT kind, id, lon, lat, tags['name'] AS name
-FROM ST_ReadOSM('data/source/estonia-pinned.osm.pbf')
+FROM ST_ReadOSM('estonia-pinned.osm.pbf')
 WHERE tags['amenity'] = 'townhall';
 ```
 
@@ -381,7 +381,7 @@ Prefer stable identifiers over name-only joins. Store the namespace with the ID 
 
 ### OGC services and portals
 
-For WMS/WFS/WMTS/OGC API endpoints, start with `GetCapabilities` or the landing page before guessing layer names. Record service URL, layer ID, CRS, time dimension, paging limit, and terms of use in the manifest.
+For WMS/WFS/WMTS/OGC API endpoints, start with `GetCapabilities` or the landing page before guessing layer names. Record service URL, layer ID, CRS, time dimension, paging limit, and terms of use alongside the pinned data.
 
 Use CLI tools like GDAL to process and convert data to GeoParquet (or other suitable file format), instead of expensive direct usage of WMS/WFS/WMTS/OGC API http endpoints. Where a provider offers a bulk download, prefer it over paging a service for whole-region pulls: the files are deterministic and easier to pin.
 
@@ -437,7 +437,7 @@ When the bbox and time window are already known and the task is purely batch ing
 ## Reproducibility — pin everything
 
 * Overture: pin release version, not `latest`; public buckets retain only recent releases, so mirror anything needed long term.
-* STAC: pin item IDs in the manifest you save with the pipeline, not just (collection, bbox, time).
+* STAC: pin item IDs in the record you keep with the pipeline, not just (collection, bbox, time).
 * OSM extracts: record the extract date and SHA-256, and pin an extract the provider keeps or your own copy; see [pinning a dated extract](#pinning-a-dated-extract).
 * National data: record download date, the dataset page or catalog record, and the SHA-256 of the bytes.
 

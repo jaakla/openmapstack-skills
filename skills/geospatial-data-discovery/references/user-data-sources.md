@@ -37,8 +37,8 @@ file says what to do by hand where no tool enforces a rule.
 2. **Discovery is read-only.** Open the session read-only (in PostgreSQL,
    `default_transaction_read_only = on`) with a statement timeout; list
    tables, geometry columns, SRIDs, and row estimates; and run only single
-   `SELECT` statements. Run no DML, DDL, `COPY`, `ATTACH`, `INSTALL` or
-   `SET`, and no query that names a source of its own: `read_csv()`,
+   `SELECT` statements. Session setup aside (the backend sections below),
+   run no DML, DDL, `COPY`, `ATTACH`, `INSTALL` or `SET`, and no query that names a source of its own: `read_csv()`,
    `read_parquet()`, `read_json_auto()`, `ST_Read()`, `postgres_query()`,
    `sqlite_scan()` and friends, along with a bare `FROM 'some/path.parquet'`
    or `FROM 'https://…'`, which DuckDB would resolve as a file or URL. Such a
