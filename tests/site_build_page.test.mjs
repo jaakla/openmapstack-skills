@@ -18,14 +18,14 @@ const BUILD = 'https://jaakla.github.io/openmapstack-skills/build/';
 // Objects made inside a vm context have their own prototypes; compare plain copies.
 const plain = value => JSON.parse(JSON.stringify(value));
 
-// The script hands its pure functions to a test hook before it touches the page.
+// The script's pure functions, run on their own: the shipped script has no test hook a host
+// page could set.
 function api() {
-  let exposed = null;
-  vm.runInContext(script, vm.createContext({ __omsBuildTest: value => { exposed = value; } }));
-  assert.ok(exposed, 'banner.js exposes its functions to the test hook');
-  return exposed;
+  const part = /\n {2}\/\/ -- pure functions[^\n]*\n([\s\S]*?)\n {2}\/\/ -- end of the pure functions\n/.exec(script);
+  assert.ok(part, 'banner.js marks its pure functions');
+  return vm.runInNewContext(`'use strict';\n${part[1]}\n({ render, permitted, payload, demosOf });`);
 }
-const { render, permitted, payload } = api();
+const { render, permitted, payload, demosOf } = api();
 
 const decode = text => text.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
 const fallback = Object.fromEntries([...page.matchAll(
@@ -51,9 +51,13 @@ test('each definition is complete, and its template uses exactly its parameters'
       assert.match(parameter.name, /^[a-z]+$/);
       for (const key of ['label', 'hint', 'placeholder']) assert.ok(parameter[key]?.trim(), `${demo.id}.${parameter.name}.${key}`);
       if (parameter.text !== undefined) assert.equal(parameter.text.split('{value}').length, 2, parameter.name);
+      // Only the keys the form reads: no limits it would not enforce.
+      assert.deepEqual(Object.keys(parameter).filter(key => !['name', 'label', 'hint', 'placeholder', 'type', 'default',
+        'text', 'empty', 'units'].includes(key)), [], `${demo.id}.${parameter.name}`);
       if (parameter.type === 'number') {
         const value = Number(parameter.default);
-        assert.ok(Number.isFinite(value) && value >= parameter.min && value <= parameter.max, `${demo.id}.${parameter.name}`);
+        assert.ok(Number.isFinite(value) && value > 0, `${demo.id}.${parameter.name}`);
+        assert.ok(parameter.units?.length, `${demo.id}.${parameter.name} lists the units a visitor may type`);
       }
     }
     // The two sentences every prompt keeps (#224): what the visitor's sources replace, and
@@ -104,6 +108,51 @@ test('what the visitor types is inserted as text, once, and never interpreted', 
     assert.equal(text.split(value).length - 1, 2, JSON.stringify(value));
     assert.ok(!text.includes('<your city or area>'), JSON.stringify(value));
   }
+});
+
+test('a unit typed after a number is dropped, as the prompt already says it', () => {
+  const pick = id => demos.find(demo => demo.id === id);
+  const pv = pick('pv-location');
+  for (const typed of ['20', '20 kWp', '20kWp', '20 KWP', '20 kW', ' 20  kWp ']) {
+    assert.match(render(pv, { place: 'Gent', capacity: typed }), /, starting at 20 kWp, /, JSON.stringify(typed));
+  }
+  const walk = pick('tartu-school-walk');
+  for (const typed of ['12', '12 minutes', '12 min', '12mins', '12 minute']) {
+    assert.match(render(walk, { place: 'Gent', minutes: typed }), /more than a 12-minute walk/, JSON.stringify(typed));
+  }
+  const tram = pick('tallinn-tram-options');
+  for (const typed of ['400', '400 m', '400m', '400 metres', '400 meters']) {
+    assert.match(render(tram, { place: 'Gent', distance: typed }), /within 400 m of its stops/, JSON.stringify(typed));
+  }
+  // Only a unit after a number or a space: other text stays as typed.
+  assert.match(render(tram, { place: 'Gent', distance: '1 km' }), /within 1 km m of/);
+  assert.match(render(tram, { place: 'Gent', distance: 'm' }), /within m m of/);
+  assert.match(render(pv, { place: 'Gent', capacity: 'about 20' }), /starting at about 20 kWp/);
+});
+
+test('a malformed prompts file draws nothing instead of throwing', () => {
+  assert.deepEqual([...demosOf(definitions).keys()], demos.map(demo => demo.id), 'every real entry is usable');
+  const good = demos[0];
+  for (const data of [null, 'text', [], {}, { demos }, { schema: 'openmapstack-build-prompts/v2', demos },
+    { schema: definitions.schema, demos: 'none' }]) {
+    assert.equal(demosOf(data).size, 0, JSON.stringify(data)?.slice(0, 60));
+  }
+  const broken = [
+    { ...good, parameters: [null] }, { ...good, parameters: [] }, { ...good, parameters: null },
+    { ...good, prompt: 'one line' }, { ...good, prompt: [1] }, { ...good, id: 7 }, { ...good, label: undefined },
+    { ...good, parameters: [{ ...good.parameters[0], text: 3 }] },
+    { ...good, parameters: [{ ...good.parameters[0], units: 'km' }] },
+    { ...good, parameters: [{ ...good.parameters[0], hint: undefined }] },
+  ];
+  for (const entry of broken) {
+    assert.equal(demosOf({ schema: definitions.schema, demos: [entry] }).size, 0, JSON.stringify(entry).slice(0, 120));
+  }
+  // One bad entry does not take the others with it.
+  assert.deepEqual([...demosOf({ schema: definitions.schema, demos: [broken[0], demos[1]] }).keys()], [demos[1].id]);
+});
+
+test('the shipped script has no test hook and reads no host global by a private name', () => {
+  assert.doesNotMatch(script, /__oms|globalThis\.__|window\.__/);
 });
 
 test('analytics: only on the production host, and every homepage opt-out applies', () => {

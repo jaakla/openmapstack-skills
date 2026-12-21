@@ -7,6 +7,7 @@ on:
       - .github/workflows/pages.yml
       - site/**
       - scripts/build_project_pages.py
+      - scripts/build_prompt_page.py
       - tests/test_project_pages.py
       - tests/site_analytics.test.mjs
       - tests/site_build_page.test.mjs
@@ -17,6 +18,7 @@ on:
       - .github/workflows/pages.yml
       - site/**
       - scripts/build_project_pages.py
+      - scripts/build_prompt_page.py
       - scripts/build-claude-skill-package.sh
       - scripts/sync_skill_assets.py
       - collection.json

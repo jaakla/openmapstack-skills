@@ -371,6 +371,18 @@ class BuildForMyAreaPageTests(unittest.TestCase):
                 self.assertIn("list each source with its publisher, licence and date", text)
                 self.assertIn(demo["url"], text)
 
+    def test_a_typed_unit_is_dropped_as_banner_js_drops_it(self) -> None:
+        # The same cases as tests/site_build_page.test.mjs, for render() in banner.js.
+        pv, walk, tram = (self.demos[name] for name in ("pv-location", "tartu-school-walk", "tallinn-tram-options"))
+        cases = [(pv, "capacity", typed, ", starting at 20 kWp, ") for typed in ("20", "20 kWp", "20kWp", "20 KWP", "20 kW")]
+        cases += [(walk, "minutes", typed, "more than a 12-minute walk") for typed in ("12 minutes", "12 min", "12mins")]
+        cases += [(tram, "distance", typed, "within 400 m of its stops") for typed in ("400 m", "400m", "400 metres")]
+        cases += [(tram, "distance", "1 km", "within 1 km m of"), (tram, "distance", "m", "within m m of"),
+                  (pv, "capacity", "about 20", "starting at about 20 kWp")]
+        for demo, name, typed, expected in cases:
+            with self.subTest(typed=typed):
+                self.assertIn(expected, build_prompt_page.render(demo, {"place": "Gent", name: typed}))
+
     def test_install_links_reach_the_homepage_tabs_and_a_shipped_skill(self) -> None:
         homepage = (ROOT / "site/index.html").read_text(encoding="utf-8")
         skills = {skill["name"] for skill in json.loads((ROOT / "collection.json").read_text())["skills"]}

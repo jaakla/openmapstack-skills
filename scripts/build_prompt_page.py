@@ -33,11 +33,19 @@ def render(demo: dict, values: dict | None = None, placeholders: bool = False) -
     def fill(parameter: dict, value: str) -> str:
         return parameter.get("text", "{value}").replace("{value}", value)
 
+    def unitless(parameter: dict, value: str) -> str:
+        # A unit typed after a number is dropped, as the template already says it.
+        for unit in parameter.get("units", []):
+            rest = value[: len(value) - len(unit)]
+            if len(value) > len(unit) and value.lower().endswith(unit.lower()) and re.search(r"[0-9\s]$", rest):
+                return rest.strip()
+        return value
+
     def substitute(match: re.Match) -> str:
         parameter = parameters.get(match.group(1))
         if parameter is None:
             return match.group(0)
-        value = str(values.get(parameter["name"], parameter.get("default", ""))).strip()
+        value = unitless(parameter, str(values.get(parameter["name"], parameter.get("default", ""))).strip())
         if value:
             return fill(parameter, value)
         if not placeholders and "empty" in parameter:

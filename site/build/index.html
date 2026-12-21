@@ -43,8 +43,9 @@
           <div class="build-form" data-demo="tallinn-transit">
             <label class="build-field-label" for="prompt-tallinn-transit">Prompt: edit the parts in angle brackets</label>
             <div class="code-block build-block">
-              <textarea id="prompt-tallinn-transit" class="build-field" rows="11" spellcheck="false">Use the open-map-stack skill to build a public transport map and door-to-door journey planner for &lt;your city or area&gt;, like the Tallinn transit demo at https://jaakla.github.io/tallinn-transit/.
+              <textarea id="prompt-tallinn-transit" class="build-field" rows="13" spellcheck="false">Use the open-map-stack skill to build a public transport map and door-to-door journey planner for &lt;your city or area&gt;, like the Tallinn transit demo at https://jaakla.github.io/tallinn-transit/.
 Replace the demo's sample data: its Tallinn and Elron GTFS feeds with the official GTFS feeds for my area (start from this feed: &lt;GTFS feed URL, or delete this part&gt;), and its dated OSM extract of Tallinn with a dated OSM extract of my area.
+If no official GTFS feed covers my area, tell me before you use any other timetable source, and say what it leaves out.
 Before building anything, list each source with its publisher, licence and date, and pin the exact files. Then build it as a reproducible project, run it, validate it, and tell me what could not be checked.</textarea>
             </div>
           </div>
@@ -101,6 +102,7 @@ Before building anything, list each source with its publisher, licence and date,
             <div class="code-block build-block">
               <textarea id="prompt-tallinn-tram-options" class="build-field" rows="14" spellcheck="false">Use the open-map-stack skill to compare the new tram line options discussed for &lt;your city&gt;, like the Tallinn tram options demo at https://jaakla.github.io/openmapstack-samples/tallinn-tram-options/: for each option, count the residents, workplace floor area and services within 500 m of its stops, and how many of those residents have no tram stop within that distance today.
 Replace the demo's sample data: Tallinn's line options, plans and strategies with those for my area (&lt;the line options, or the plan that draws them&gt;), Statistics Estonia's population grid with an official population grid for my area, or a global grid such as GHSL if there is none, Tallinn's buildings and services with those of my area, and Tallinn's tram network with the current network of my area.
+If no register for my area records the floor area of workplaces, tell me, and count jobs from an official employment grid instead or leave workplaces out; do not estimate it from building outlines.
 Take each option from a plan, study or public decision, with its source. Do not invent routes; if you cannot find the options, ask me. Rank the options under more than one weighting and say which results change.
 Before building anything, list each source with its publisher, licence and date, and pin the exact files. Then build it as a reproducible project, run it, validate it, and tell me what could not be checked.</textarea>
             </div>

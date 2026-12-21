@@ -9,23 +9,55 @@
  * writes nothing the visitor types into markup. See docs/build-for-my-area.md. */
 (() => {
   'use strict';
-  const TOKEN = 'phc_xD88zcSqjcjF2znkMUib6vjghN4CmLpn7CJz3kScQKNz';
-  const CAPTURE = 'https://eu.i.posthog.com/i/v0/e/';
   const COPIED = 'Prompt copied. Paste it into your agent.';
   const NO_CLIPBOARD = 'Clipboard unavailable. The prompt is selected; copy it with Ctrl+C or ⌘C.';
 
+  // -- pure functions: tests/site_build_page.test.mjs runs this part on its own, so the script
+  // needs no test hook. Nothing here touches the page.
+  const TOKEN = 'phc_xD88zcSqjcjF2znkMUib6vjghN4CmLpn7CJz3kScQKNz';
+  const CAPTURE = 'https://eu.i.posthog.com/i/v0/e/';
+  const SCHEMA = 'openmapstack-build-prompts/v1';
+
+  // An entry the form can draw. prompts.json is checked by the tests; this keeps a bad
+  // deployment from throwing on a demo's page.
+  const text = (value) => typeof value === 'string';
+  const optional = (object, keys) => keys.every((key) => !(key in object) || text(object[key]));
+  function usable(demo) {
+    return text(demo?.id) && text(demo.label) && text(demo.skill)
+      && Array.isArray(demo.prompt) && demo.prompt.length > 0 && demo.prompt.every(text)
+      && Array.isArray(demo.parameters) && demo.parameters.length > 0
+      && demo.parameters.every((parameter) => parameter && typeof parameter === 'object'
+        && ['name', 'label', 'hint', 'placeholder'].every((key) => text(parameter[key]))
+        && optional(parameter, ['default', 'text', 'empty', 'type'])
+        && (!('units' in parameter) || (Array.isArray(parameter.units) && parameter.units.every(text))));
+  }
+  function demosOf(data) {
+    const demos = data?.schema === SCHEMA && Array.isArray(data.demos) ? data.demos : [];
+    return new Map(demos.filter(usable).map((demo) => [demo.id, demo]));
+  }
+
   // The prompt: each {name} in the template becomes that parameter's value. An empty value
   // becomes the parameter's "empty" text, or its <placeholder> if it has none. The page
-  // without JavaScript shows every parameter as its default or its <placeholder>.
+  // without JavaScript shows every parameter as its default or its <placeholder>. A unit the
+  // visitor types after a number is dropped, as the template already says it.
   function fill(parameter, value) {
     return (parameter.text ?? '{value}').split('{value}').join(value);
+  }
+  function unitless(parameter, value) {
+    for (const unit of parameter.units ?? []) {
+      const rest = value.slice(0, value.length - unit.length);
+      if (value.length > unit.length && value.toLowerCase().endsWith(unit.toLowerCase()) && /[0-9\s]$/.test(rest)) {
+        return rest.trim();
+      }
+    }
+    return value;
   }
   function render(demo, values = {}, placeholders = false) {
     const parameters = new Map(demo.parameters.map((parameter) => [parameter.name, parameter]));
     return demo.prompt.join('\n').replace(/\{([a-z]+)\}/g, (token, name) => {
       const parameter = parameters.get(name);
       if (!parameter) return token;
-      const value = String(values[name] ?? parameter.default ?? '').trim();
+      const value = unitless(parameter, String(values[name] ?? parameter.default ?? '').trim());
       if (value) return fill(parameter, value);
       if (!placeholders && 'empty' in parameter) return parameter.empty;
       return fill(parameter, `<${parameter.placeholder}>`);
@@ -48,9 +80,7 @@
       demo, site: 'build-banner', $lib: 'openmapstack-build-banner',
       $process_person_profile: false, $geoip_disable: true } };
   }
-
-  const hook = globalThis.__omsBuildTest;
-  if (typeof hook === 'function') { hook({ render, permitted, payload }); return; }
+  // -- end of the pure functions
 
   const script = document.currentScript;
   if (!script?.src) return;
@@ -61,7 +91,7 @@
   function load() {
     return fetch(new URL('prompts.json', here), { credentials: 'omit', referrerPolicy: 'no-referrer' })
       .then((response) => (response.ok ? response.json() : null))
-      .then((data) => new Map((Array.isArray(data?.demos) ? data.demos : []).map((demo) => [demo.id, demo])))
+      .then(demosOf)
       .catch(() => new Map());
   }
 
@@ -128,7 +158,7 @@ textarea { min-height: 11em; resize: vertical; font: 13px/1.5 ui-monospace, SFMo
       const input = element('input', {
         id, name: parameter.name, type: number ? 'text' : parameter.type === 'url' ? 'url' : 'text',
         inputmode: number ? 'decimal' : null, autocomplete: parameter.name === 'place' ? 'address-level2' : 'off',
-        spellcheck: 'false', maxlength: 300, 'aria-describedby': `${id}-hint`,
+        spellcheck: 'false', maxlength: parameter.type === 'url' ? 2048 : 300, 'aria-describedby': `${id}-hint`,
       });
       input.value = parameter.default ?? '';
       return { parameter, input, node: element('div', { class: 'field' },
@@ -175,9 +205,22 @@ textarea { min-height: 11em; resize: vertical; font: 13px/1.5 ui-monospace, SFMo
     return { node, first: fields[0]?.input };
   }
 
+  // A constructed style sheet applies on a page whose Content-Security-Policy blocks inline
+  // styles; a <style> element is the fallback for browsers without one. The banner checks that
+  // its styles applied before it stays on the page.
   function shadow(host, kind) {
     const root = host.attachShadow({ mode: 'open' });
-    root.append(element('style', {}, HOST[kind] + STYLE));
+    const css = HOST[kind] + STYLE;
+    let adopted = false;
+    try {
+      if ('adoptedStyleSheets' in root && typeof CSSStyleSheet === 'function') {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync(css);
+        root.adoptedStyleSheets = [sheet];
+        adopted = true;
+      }
+    } catch { /* use the <style> element */ }
+    if (!adopted) root.append(element('style', {}, css));
     const wrapper = element('div', { class: kind === 'page' ? 'root page' : 'root' });
     root.append(wrapper);
     return { root, wrapper };
@@ -205,20 +248,26 @@ textarea { min-height: 11em; resize: vertical; font: 13px/1.5 ui-monospace, SFMo
         const demo = demos.get(article.dataset.demo);
         const holder = article.querySelector('.build-form');
         if (!demo || !holder || holder.shadowRoot) continue;
-        const { wrapper } = shadow(holder, 'page');
-        wrapper.append(form(demo, () => track('build_prompt_copied', demo.id)).node);
+        try {
+          // Build the form before the shadow root hides the text fallback.
+          const { node } = form(demo, () => track('build_prompt_copied', demo.id));
+          shadow(holder, 'page').wrapper.append(node);
+        } catch { /* this prompt keeps its text form */ }
       }
-    });
+    }).catch(() => {});
     return;
   }
 
+  // On a demo: nothing to do, and nothing fetched, without an id, when the visitor hid the
+  // banner, when the script already drew one, or without a <dialog>.
   const id = script.dataset.demo;
-  if (!id) return;
+  const key = `omsBuildDismissed:${id}`;
+  const dismissed = () => { try { return localStorage.getItem(key) === '1'; } catch { return false; } };
+  const drawn = () => document.querySelector('openmapstack-build') !== null;
+  if (!id || dismissed() || drawn() || typeof HTMLDialogElement !== 'function') return;
   const corner = script.dataset.position === 'corner';
   const env = { location, navigator, analytics: script.dataset.analytics };
   const visit = globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
-  const key = `omsBuildDismissed:${id}`;
-  const dismissed = () => { try { return localStorage.getItem(key) === '1'; } catch { return false; } };
   function send(event) {
     if (!permitted(env)) return;
     try {
@@ -229,7 +278,8 @@ textarea { min-height: 11em; resize: vertical; font: 13px/1.5 ui-monospace, SFMo
 
   const draw = (demos) => {
     const demo = demos.get(id);
-    if (!demo || dismissed() || !document.body || typeof HTMLDialogElement !== 'function') return;
+    // A second copy of the script, loaded before this one drew, stops here.
+    if (!demo || dismissed() || drawn()) return;
     const host = document.createElement('openmapstack-build');
     const { root, wrapper } = shadow(host, 'banner');
 
@@ -244,7 +294,7 @@ textarea { min-height: 11em; resize: vertical; font: 13px/1.5 ui-monospace, SFMo
     const close = element('button', { type: 'button', class: 'dismiss', 'aria-label': 'Close' }, '×');
     const { node, first } = form(demo, () => send('build_prompt_copied'));
     const install = new URL('#install', home).href;
-    const all = new URL(`./?demo=${encodeURIComponent(demo.id)}`, here).href;
+    const all = new URL('./', here).href;
     const dialog = element('dialog', { 'aria-labelledby': 'oms-title', 'aria-describedby': 'oms-intro' },
       element('div', { class: 'panel' },
         element('div', { class: 'head' }, element('h2', { id: 'oms-title' }, 'Build this for my area'), close),
@@ -253,8 +303,8 @@ textarea { min-height: 11em; resize: vertical; font: 13px/1.5 ui-monospace, SFMo
           + 'Fill in the fields, check the prompt, then copy it into your agent.'),
         node,
         element('p', { class: 'foot' }, 'Needs the ', element('code', {}, demo.skill), ' skill. ',
-          element('a', { href: install, target: '_blank', rel: 'noopener' }, 'Install it from the OpenMapStack homepage'),
-          '. ', element('a', { href: all, target: '_blank', rel: 'noopener' }, 'All prompts'), '.')));
+          element('a', { href: install, target: '_blank', rel: 'noopener noreferrer' }, 'Install it from the OpenMapStack homepage'),
+          '. ', element('a', { href: all, target: '_blank', rel: 'noopener noreferrer' }, 'All prompts'), '.')));
 
     open.addEventListener('click', () => {
       dialog.showModal();
@@ -263,7 +313,22 @@ textarea { min-height: 11em; resize: vertical; font: 13px/1.5 ui-monospace, SFMo
     });
     close.addEventListener('click', () => dialog.close());
     dialog.addEventListener('close', () => open.focus());
-    dialog.addEventListener('click', (event) => { if (event.target === dialog) dialog.close(); });
+    // A click on the backdrop closes the dialog, but only when the press started there too: a
+    // text selection dragged out of a field and released on the backdrop keeps it open.
+    const onBackdrop = (event) => {
+      const box = dialog.getBoundingClientRect();
+      return event.target === dialog && (event.clientX < box.left || event.clientX >= box.right
+        || event.clientY < box.top || event.clientY >= box.bottom);
+    };
+    let pressedOnBackdrop = false;
+    dialog.addEventListener('pointerdown', (event) => { pressedOnBackdrop = onBackdrop(event); });
+    dialog.addEventListener('click', (event) => {
+      if (pressedOnBackdrop && onBackdrop(event)) dialog.close();
+      pressedOnBackdrop = false;
+    });
+    // Keys pressed in the banner do not reach the page: its shortcuts would see the banner, not an
+    // input, as the target. This includes the keyup of the Escape that closed the dialog.
+    for (const type of ['keydown', 'keyup', 'keypress']) wrapper.addEventListener(type, (event) => event.stopPropagation());
     dialog.addEventListener('keydown', (event) => {
       if (event.key !== 'Tab') return;
       const focusable = Array.from(dialog.querySelectorAll('button, input, textarea, a[href]'))
@@ -278,7 +343,10 @@ textarea { min-height: 11em; resize: vertical; font: 13px/1.5 ui-monospace, SFMo
     });
 
     wrapper.append(cta, dialog);
-    document.body.append(host);
+    // On <html>, not <body>: a transform or margin on the page's body would move a fixed bar.
+    document.documentElement.append(host);
+    // Styles the page blocked: draw nothing rather than an unstyled button in the page.
+    if (getComputedStyle(cta).position !== 'fixed') host.remove();
   };
-  load().then(draw);
+  load().then(draw).catch(() => {});
 })();

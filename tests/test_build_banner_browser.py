@@ -52,10 +52,10 @@ body { overflow: hidden !important; margin: 0 !important; padding: 0 !important;
 CLEAN_CSS = "html, body { margin: 0; height: 100%; } #head { display: none; } #map { position: absolute; inset: 0; }"
 
 
-def host_page(script: str, css: str = HOSTILE_CSS) -> str:
+def host_page(script: str, css: str = HOSTILE_CSS, head: str = "") -> str:
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Host demo</title>
+{head}<title>Host demo</title>
 <link rel="stylesheet" href="maplibre/maplibre-gl.css">
 <style>{css}</style>
 <script src="maplibre/maplibre-gl.js"></script>
@@ -154,8 +154,8 @@ class BannerBrowserTests(unittest.TestCase):
         self.requests: list[str] = []
         self.errors: list[str] = []
 
-    def write_host(self, name: str, script: str = "", css: str = HOSTILE_CSS) -> str:
-        (self.hosts / name).write_text(host_page(script, css), encoding="utf-8")
+    def write_host(self, name: str, script: str = "", css: str = HOSTILE_CSS, head: str = "") -> str:
+        (self.hosts / name).write_text(host_page(script, css, head), encoding="utf-8")
         return self.host + name
 
     def tag(self, demo: str | None, **attributes: str) -> str:
@@ -163,14 +163,23 @@ class BannerBrowserTests(unittest.TestCase):
         demo_attribute = "" if demo is None else f' data-demo="{demo}"'
         return f'<script src="{self.site}build/banner.js"{demo_attribute}{extra} defer></script>'
 
-    def open_page(self, url: str, width: int = 1280, height: int = 800, **context_options):
+    def open_page(self, url: str, width: int = 1280, height: int = 800, setup=None, **context_options):
         context = self.browser.new_context(viewport={"width": width, "height": height}, **context_options)
         self.addCleanup(context.close)
         page = context.new_page()
         page.on("request", lambda request: self.requests.append(request.url))
         page.on("pageerror", lambda error: self.errors.append(str(error)))
+        if setup:
+            setup(page)
         page.goto(url)
         return page
+
+    def is_open(self, page) -> bool:
+        return page.evaluate("() => document.querySelector('openmapstack-build').shadowRoot.querySelector('dialog').open")
+
+    def open_dialog(self, page) -> None:
+        self.shadow(page, ".cta").click()
+        page.wait_for_function("() => document.querySelector('openmapstack-build').shadowRoot.querySelector('dialog').open")
 
     def wait_drawn(self, page) -> None:
         page.wait_for_function("() => document.querySelector('openmapstack-build')?.shadowRoot?.querySelector('.cta')")
@@ -210,6 +219,8 @@ class BannerBrowserTests(unittest.TestCase):
         after = page.evaluate(SNAPSHOT)
         self.assertEqual(after, before)
         self.assertEqual(self.errors, [])
+        # The banner sits on <html>, outside the page's body.
+        self.assertEqual(page.evaluate("document.querySelector('openmapstack-build').parentNode.tagName"), "HTML")
         bar = self.shadow(page, ".bar")
         self.assertEqual(bar.evaluate("node => getComputedStyle(node).position"), "fixed")
         box = bar.bounding_box()
@@ -225,6 +236,163 @@ class BannerBrowserTests(unittest.TestCase):
         loaded = sorted({url.rsplit("/", 1)[-1] for url in self.requests if url.startswith(self.site)})
         self.assertEqual(loaded, ["banner.js", "prompts.json"])
         self.assertFalse([url for url in self.requests if "posthog" in url])
+
+    def test_the_prompts_request_sends_the_demo_origin_but_no_referrer_or_cookie(self) -> None:
+        sent = []
+        page = self.open_page(self.write_host("headers.html", self.tag("tallinn-transit")),
+                              setup=lambda page: page.on("request", lambda request: sent.append(request)))
+        self.wait_drawn(page)
+        headers = {request.url.rsplit("/", 1)[-1]: request.all_headers() for request in sent if request.url.startswith(self.site)}
+        prompts = headers["prompts.json"]
+        self.assertNotIn("referer", prompts)
+        self.assertNotIn("cookie", prompts)
+        # A demo on another site than the homepage sends its origin, without a path, as any
+        # cross-origin request does.
+        self.assertEqual(prompts.get("origin"), self.host.rstrip("/"))
+
+    def test_the_bar_stays_at_the_top_when_the_page_moves_its_body(self) -> None:
+        css = CLEAN_CSS + " body { margin: 30px; transform: translateX(0); height: 2000px; } html { overflow: auto; }"
+        for position, selector in ((None, ".bar"), ("corner", ".corner")):
+            with self.subTest(position=position):
+                attributes = {"position": position} if position else {}
+                page = self.open_page(self.write_host(f"transform-{position}.html", self.tag("pv-location", **attributes),
+                                                      css=css), 1000, 700)
+                self.wait_drawn(page)
+                page.mouse.wheel(0, 400)
+                page.wait_for_function("() => document.scrollingElement.scrollTop > 0")
+                box = self.shadow(page, selector).bounding_box()
+                if position is None:
+                    self.assertEqual((box["x"], box["y"], box["width"]), (0, 0, 1000))
+                else:
+                    self.assertEqual((box["x"], box["y"] + box["height"]), (12, 700 - 32))
+
+    def test_a_strict_content_security_policy_gets_a_styled_banner_or_none(self) -> None:
+        policy = """<meta http-equiv="Content-Security-Policy" content="style-src 'self'">"""
+        page = self.open_page(self.write_host("csp.html", self.tag("tallinn-transit"), head=policy))
+        self.wait_drawn(page)
+        bar = self.shadow(page, ".bar")
+        self.assertEqual(bar.evaluate("node => getComputedStyle(node).position"), "fixed")
+        box = bar.bounding_box()
+        self.assertEqual((box["x"], box["y"], box["width"]), (0, 0, 1280))
+        self.open_dialog(page)
+        self.assertEqual(self.shadow(page, "dialog").evaluate("node => getComputedStyle(node).borderRadius"), "10px")
+        self.assertEqual(self.shadow(page, ".cta").evaluate("node => getComputedStyle(node).color"), "rgb(255, 255, 255)")
+        # A browser without constructed style sheets falls back to a <style> element, which the
+        # policy blocks: the banner then draws nothing at all.
+        page = self.open_page(self.write_host("csp-old.html", self.tag("tallinn-transit"), head=policy),
+                              setup=lambda page: page.add_init_script(
+                                  "delete ShadowRoot.prototype.adoptedStyleSheets; delete Document.prototype.adoptedStyleSheets;"))
+        page.wait_for_load_state("networkidle")
+        page.wait_for_timeout(300)
+        self.assertTrue(any(url.endswith("/build/prompts.json") for url in self.requests), "the script ran")
+        self.assertEqual(page.locator("openmapstack-build").count(), 0)
+        self.assertEqual(self.errors, [])
+        # Without such a policy the fallback works.
+        page = self.open_page(self.write_host("old.html", self.tag("tallinn-transit")),
+                              setup=lambda page: page.add_init_script("delete ShadowRoot.prototype.adoptedStyleSheets;"))
+        self.wait_drawn(page)
+        self.assertEqual(self.shadow(page, ".bar").evaluate("node => getComputedStyle(node).position"), "fixed")
+
+    def test_keys_pressed_in_the_banner_do_not_reach_the_page(self) -> None:
+        listen = """<script>
+  window.hostKeys = [];
+  for (const type of ['keydown', 'keyup', 'keypress']) {
+    document.addEventListener(type, (event) => {
+      if (!['INPUT', 'TEXTAREA'].includes(event.target.tagName)) window.hostKeys.push(type + ':' + event.key);
+    });
+  }
+</script>"""
+        page = self.open_page(self.write_host("keys.html", listen + self.tag("tallinn-transit")))
+        self.wait_drawn(page)
+        page.keyboard.press("f")
+        self.assertEqual(page.evaluate("window.hostKeys"), ["keydown:f", "keypress:f", "keyup:f"], "the page's own listener works")
+        page.evaluate("window.hostKeys = []")
+        self.open_dialog(page)
+        self.shadow(page, "#oms-place").focus()
+        page.keyboard.type("fly to Riga")
+        self.shadow(page, "#oms-prompt").focus()
+        page.keyboard.press("End")
+        page.keyboard.type(" x")
+        page.keyboard.press("Tab")
+        self.assertIn("for fly to Riga, like", self.shadow(page, "#oms-prompt").input_value())
+        page.keyboard.press("Escape")
+        page.wait_for_function("() => !document.querySelector('openmapstack-build').shadowRoot.querySelector('dialog').open")
+        self.assertEqual(page.evaluate("window.hostKeys"), [])
+
+    def test_a_selection_dragged_onto_the_backdrop_keeps_the_dialog_open(self) -> None:
+        page = self.open_page(self.write_host("drag.html", self.tag("pv-location")))
+        self.wait_drawn(page)
+        self.open_dialog(page)
+        self.shadow(page, "#oms-place").fill("Tampere and its surroundings")
+        field = self.shadow(page, "#oms-place").bounding_box()
+        dialog = self.shadow(page, "dialog").bounding_box()
+        outside = (dialog["x"] / 2, field["y"] + field["height"] / 2)
+        page.mouse.move(field["x"] + field["width"] - 5, field["y"] + field["height"] / 2)
+        page.mouse.down()
+        page.mouse.move(*outside, steps=8)
+        page.mouse.up()
+        page.wait_for_timeout(200)
+        self.assertTrue(self.is_open(page), "a drag that ends on the backdrop keeps the dialog")
+        # Pressed on the backdrop and released inside: still open.
+        page.mouse.move(*outside)
+        page.mouse.down()
+        page.mouse.move(field["x"] + 10, field["y"] + 5, steps=4)
+        page.mouse.up()
+        page.wait_for_timeout(200)
+        self.assertTrue(self.is_open(page))
+        page.mouse.click(*outside)
+        page.wait_for_function("() => !document.querySelector('openmapstack-build').shadowRoot.querySelector('dialog').open")
+
+    def test_a_second_copy_or_a_host_hook_does_not_change_the_banner(self) -> None:
+        hook = "<script>window.__omsBuildTest = () => { window.hookCalled = true; };</script>"
+        page = self.open_page(self.write_host("twice.html", hook + self.tag("tallinn-transit") + self.tag("tallinn-transit")
+                                              + self.tag("pv-location", position="corner")))
+        self.wait_drawn(page)
+        page.wait_for_load_state("networkidle")
+        page.wait_for_timeout(300)
+        self.assertEqual(page.locator("openmapstack-build").count(), 1)
+        self.assertEqual(self.shadow(page, ".cta").inner_text(), "Build this for my area")
+        self.assertIsNotNone(self.shadow(page, ".bar"))
+        self.assertIsNone(page.evaluate("window.hookCalled"))
+        self.assertEqual(self.errors, [])
+        # Loaded again after the banner drew: no second banner and no second request.
+        before = len([url for url in self.requests if url.endswith("/prompts.json")])
+        page.evaluate("""(src) => { const s = document.createElement('script'); s.src = src;
+          s.dataset.demo = 'tallinn-transit'; document.body.append(s); }""", self.site + "build/banner.js")
+        page.wait_for_load_state("networkidle")
+        page.wait_for_timeout(300)
+        self.assertEqual(page.locator("openmapstack-build").count(), 1)
+        self.assertEqual(len([url for url in self.requests if url.endswith("/prompts.json")]), before)
+
+    def test_a_malformed_prompts_file_draws_nothing_and_throws_nothing(self) -> None:
+        good = json.loads((SITE / "build/prompts.json").read_text(encoding="utf-8"))
+        transit = good["demos"][0]
+        bodies = {
+            "other-schema": json.dumps({**good, "schema": "openmapstack-build-prompts/v0"}),
+            "null-parameter": json.dumps({**good, "demos": [{**transit, "parameters": [None]}]}),
+            "prompt-not-a-list": json.dumps({**good, "demos": [{**transit, "prompt": "one line"}]}),
+            "not-json": "<html>",
+        }
+        for index, (name, body) in enumerate(bodies.items()):
+            with self.subTest(case=name):
+                def route(page, body=body):
+                    page.route("**/build/prompts.json", lambda route: route.fulfill(
+                        status=200, body=body, content_type="application/json", headers={"Access-Control-Allow-Origin": "*"}))
+                page = self.open_page(self.write_host(f"malformed-{index}.html", self.tag("tallinn-transit")), setup=route)
+                page.wait_for_load_state("networkidle")
+                page.wait_for_timeout(300)
+                self.assertEqual(page.locator("openmapstack-build").count(), 0)
+                self.assertEqual(self.errors, [])
+        # The build page keeps the text form of a prompt whose entry is broken.
+        def route(page):
+            page.route("**/build/prompts.json", lambda route: route.fulfill(
+                status=200, content_type="application/json",
+                body=json.dumps({**good, "demos": [{**transit, "parameters": [None]}, *good["demos"][1:]]})))
+        page = self.open_page(self.site + "build/", setup=route)
+        page.wait_for_function("() => document.querySelector('.build-form[data-demo=\"pv-location\"]')?.shadowRoot")
+        self.assertIsNone(page.evaluate("document.querySelector('.build-form[data-demo=\"tallinn-transit\"]').shadowRoot"))
+        self.assertTrue(page.locator("#prompt-tallinn-transit").is_visible())
+        self.assertEqual(self.errors, [])
 
     def test_screenshots_of_both_variants_on_a_map(self) -> None:
         for position, name in ((None, "bar"), ("corner", "corner")):
@@ -260,9 +428,13 @@ class BannerBrowserTests(unittest.TestCase):
         self.shadow(page, ".bar .dismiss").click()
         self.assertEqual(page.locator("openmapstack-build").count(), 0)
         self.assertEqual(page.evaluate("Object.keys(localStorage)"), ["omsBuildDismissed:tartu-school-walk"])
+        self.requests.clear()
         page.reload()
-        page.wait_for_timeout(500)
+        page.wait_for_load_state("networkidle")
+        page.wait_for_timeout(300)
         self.assertEqual(page.locator("openmapstack-build").count(), 0)
+        self.assertTrue(any(url.endswith("/build/banner.js") for url in self.requests), "the script ran")
+        self.assertFalse([url for url in self.requests if url.endswith("/prompts.json")], "hidden: nothing fetched")
         page.goto(self.write_host("other.html", self.tag("pv-location", position="corner")))
         self.wait_drawn(page)
         self.assertEqual(page.evaluate("document.cookie"), "")
@@ -312,6 +484,11 @@ class BannerBrowserTests(unittest.TestCase):
             self.assertEqual(len(field["labels"]), 1, field)
             self.assertTrue(field["hint"], field)
         self.assertTrue(all(fields["buttons"]), fields["buttons"])
+        links = page.evaluate("""() => Array.from(document.querySelector('openmapstack-build').shadowRoot
+          .querySelectorAll('.foot a')).map((link) => [link.textContent, link.href, link.rel, link.target])""")
+        self.assertEqual(links, [
+            ["Install it from the OpenMapStack homepage", self.site + "#install", "noopener noreferrer", "_blank"],
+            ["All prompts", self.site + "build/", "noopener noreferrer", "_blank"]])
         is_open = "() => document.querySelector('openmapstack-build').shadowRoot.querySelector('dialog').open"
         focused = "() => document.querySelector('openmapstack-build').shadowRoot.activeElement?.className"
 
@@ -352,6 +529,10 @@ class BannerBrowserTests(unittest.TestCase):
         self.assertIsNone(page.evaluate("window.pwned"))
         self.assertEqual(page.evaluate("""() => document.querySelector('openmapstack-build').shadowRoot
           .querySelectorAll('img, script, svg').length"""), 0)
+        long_feed = "https://example.org/gtfs.zip?" + "&".join(f"key{index}=value{index}" for index in range(100))
+        self.assertGreater(len(long_feed), 1000)
+        self.shadow(page, "#oms-feed").fill(long_feed)
+        self.assertIn(f"(start from this feed: {long_feed})", self.shadow(page, "#oms-prompt").input_value())
         self.shadow(page, "#oms-place").fill("Gent, Belgium")
         self.shadow(page, "#oms-feed").fill("")
         self.shadow(page, ".actions .cta").click()

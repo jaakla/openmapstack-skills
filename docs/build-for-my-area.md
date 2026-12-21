@@ -28,9 +28,16 @@ A demo is changed in its own repository, not here. It adds one line, with its id
 ```
 
 By default the script draws a thin bar across the top of the page, with the button "Build this
-for my area" and the hint "Create a prompt for your own agent". The bar, about 50 px high,
+for my area" and the hint "Create a prompt for your own agent". The bar is about 50 px high,
+or about 76 px on a screen narrower than 480 px, where the hint takes a line of its own. It
 lies over the top of the page; it does not move the page's content, so it covers whatever is
 there, such as the zoom buttons of a map in the first screenshot below.
+
+A demo with a Content-Security-Policy must allow the homepage's origin in `script-src` and
+`connect-src`. The script's styles are a constructed style sheet, which a `style-src` policy
+does not block in Chromium, the only browser tested. Where a policy blocks them, as it does in a
+browser too old for constructed style sheets, the script draws nothing rather than an unstyled
+bar.
 
 | Attribute | Value | Effect |
 |---|---|---|
@@ -60,17 +67,28 @@ A demo can also link to its prompt on the homepage, for example in its credits:
 - It loads [`site/build/prompts.json`](../site/build/prompts.json) from the homepage, then
   draws. It is deferred and does not delay the page.
 - Everything it draws is inside one `<openmapstack-build>` element with its own shadow root and
-  styles. The page's styles do not reach it, and its styles do not reach the page.
-- It defines no global variables, sets no cookie and needs no other script.
+  styles. The page's styles do not reach it, and its styles do not reach the page. The element
+  is added to `<html>`, after the page's body, so a transform or margin on the body does not
+  move the bar.
+- It defines no global variables, has no test hook a page could set, sets no cookie and needs
+  no other script. Loaded twice, it draws one banner. It does not load `prompts.json` when the visitor
+  has hidden the banner, and draws nothing if that file is not one it can read.
+- Keys pressed in the banner do not reach the page, so the page's keyboard shortcuts do not
+  fire while the visitor types a place name.
 - What the visitor types is never written into the page as markup and never sent anywhere.
 - The dialog keeps the keyboard focus inside it, closes with Escape and returns the focus to
-  the button. It works at a width of 360 px.
+  the button. A click on the backdrop closes it, but a text selection dragged out of a field
+  and released there does not. It works at a width of 360 px.
 
 ## What the visitor exposes
 
 Loading the script makes the visitor's browser request `banner.js` and `prompts.json` from
 GitHub Pages, which serves the homepage. GitHub sees the visitor's IP address and browser, as
-for any page on GitHub Pages. The request for `prompts.json` sends no referrer.
+for any page on GitHub Pages. The request for `prompts.json` sends no referrer and no cookie.
+On a demo served from another site than `jaakla.github.io`, it still carries the demo's origin
+(such as `https://example.org`, without a path) in its `Origin` header, as every cross-site
+request does. The request for `banner.js` itself carries whatever referrer the demo's page
+allows.
 
 With analytics allowed, the script records two events on demos served from
 `https://jaakla.github.io`:
@@ -101,7 +119,9 @@ prompt, and `build_prompt_copied`, each with only the demo's id. See the README.
    - `parameters`: `place` first, then the demo's own. Each has a `label`, a one-line `hint` and
      a `placeholder`. It can have a `default`, a `type` (`number` or `url`), a `text` with
      `{value}` that wraps a value, and an `empty` text for when the visitor leaves it blank.
-     Without `empty`, a blank field shows its `<placeholder>`;
+     Without `empty`, a blank field shows its `<placeholder>`. A `number` lists its `units`,
+     which are dropped when the visitor types one after the number, so that "20 kWp" does not
+     become "20 kWp kWp" in a prompt that already says kWp;
    - `prompt`: the lines of the prompt, with each parameter as `{name}`, used once.
 2. Keep two lines in every prompt. One starts with "Replace the demo's sample data:" and says
    which of the demo's data the visitor's sources replace. The last asks the agent to list each
