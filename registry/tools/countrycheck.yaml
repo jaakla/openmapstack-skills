@@ -6,7 +6,7 @@ license: MIT
 purpose: Offline, zero-dependency global country point lookup (with coastal waters) from a sub-1 MB Trifold T3 triangular DGGS dataset in Python and JavaScript.
 verdict: situational
 use_when: You need fast, offline, coarse global country tagging (including nearshore points) in Python or JavaScript/browser runtimes without shipping heavy boundary polygons or native GIS libraries.
-avoid_when: You need legal border precision, microstates smaller than an L10 (~10 km) cell without refinement, or strict ISO-3166-1-only code sets without handling custom X* codes.
+avoid_when: You need legal border precision, microstates smaller than an L10 (~7 km) cell without refinement, or strict ISO-3166-1-only code sets without handling custom X* codes.
 aliases: [countrycheck]
 modules: [countrycheck]
 guidance:
@@ -32,6 +32,6 @@ review:
   traps:
     - Takes positional (lon, lat); swapping (lat, lon) silently returns wrong countries or None for coordinates inside [-90, 90] (tracked in jaakla/trifold#29).
     - Seven of 256 bundled entries use non-ISO X* codes with empty iso2='' (XAD, XCA, XCL, XKO, XNC, XPI, XSP), including Caspian Sea (XCA) returned with kind=='country'; iso2() returns None where check().iso2 returns '' (tracked in jaakla/trifold#28).
-    - Default L10 grid (~10 km) can subsume microstates (e.g. Vatican City returns ITA with kind=='border'); inspect kind=='border' and share/confidence when near borders.
+    - Default L10 grid (~7 km triangles) can subsume microstates (e.g. Vatican City returns ITA with kind=='border'); inspect kind=='border' and share/confidence when near borders.
     - check_polyline / country_polyline fail on standalone PyPI 0.1.1 installs with ModuleNotFoundError for trifold, and country_batch requires the optional [batch] extra (tracked in jaakla/trifold#30).
   next_review: "2027-06-21"

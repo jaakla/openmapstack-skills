@@ -7,6 +7,7 @@ entries in CountryCheck's bundled L10 dataset.
 """
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
 try:
@@ -58,22 +59,45 @@ class LandCheckCountryCheckTests(unittest.TestCase):
         self.assertFalse(self.lc.is_land(lon=24.7536, lat=59.5800))
         self.assertEqual(self.cc.country(lon=24.7536, lat=59.5800), "EST")
 
-        # Microstate below L10 resolution reports kind='border' rather than interior certainty
+        # Microstates below L10 resolution report kind='border' rather than interior certainty,
+        # and the smallest resolve to the enclosing country
         vatican = self.cc.check(lon=12.4534, lat=41.9029)
-        self.assertEqual(vatican.kind, "border")
+        self.assertEqual((vatican.country, vatican.kind), ("ITA", "border"))
         self.assertLess(vatican.confidence, 1.0)
+        monaco = self.cc.check(lon=7.4246, lat=43.7384)
+        self.assertEqual((monaco.country, monaco.kind), ("MCO", "border"))
+        self.assertLess(monaco.share, 1.0)
+        self.assertEqual(self.lc.check(lon=7.4246, lat=43.7384).kind, "coast")
+        # Gibraltar's peninsula is narrower than a cell: sea in LandCheck, GIB on a border in CountryCheck
+        self.assertFalse(self.lc.is_land(lon=-5.3536, lat=36.1408))
+        self.assertEqual(self.cc.check(lon=-5.3536, lat=36.1408).kind, "border")
 
     def test_inland_lakes_and_non_iso_entries(self) -> None:
         # LandCheck masks ocean/sea, not inland freshwater lakes
         self.assertTrue(self.lc.is_land(lon=-87.5, lat=47.7))  # Lake Superior
+        self.assertTrue(self.lc.is_land(lon=27.5, lat=58.65))  # Lake Peipus
         # Caspian Sea is sea in LandCheck and custom code XCA in CountryCheck
         self.assertFalse(self.lc.is_land(lon=51.0, lat=42.0))
         caspian = self.cc.check(lon=51.0, lat=42.0)
-        self.assertEqual(caspian.country, "XCA")
+        self.assertEqual((caspian.country, caspian.iso2), ("XCA", ""))
 
-        # Kosovo uses non-ISO XKO; document current behavior
+        # Kosovo uses non-ISO XKO; its missing iso2 is '' in the result but None from iso2()
         kosovo = self.cc.check(lon=21.1655, lat=42.6629)
-        self.assertEqual(kosovo.country, "XKO")
+        self.assertEqual((kosovo.country, kosovo.iso2), ("XKO", ""))
+        self.assertIsNone(self.cc.iso2(lon=21.1655, lat=42.6629))
+
+    def test_swapped_axes_give_a_confident_wrong_answer(self) -> None:
+        # Tallinn as (lat, lon) lands in the Arabian Sea, with full confidence and no error
+        swapped = self.lc.check(59.4370, 24.7536)
+        self.assertEqual((swapped.land, swapped.kind, swapped.confidence), (False, "sea", 1.0))
+        self.assertIsNone(self.cc.check(59.4370, 24.7536).country)
+
+    @unittest.skipIf(importlib.util.find_spec("numpy"), "numpy is installed, so the batch calls work")
+    def test_batch_calls_need_the_batch_extra(self) -> None:
+        with self.assertRaises(ModuleNotFoundError):
+            self.lc.is_land_batch([24.75], [59.43])
+        with self.assertRaises(ModuleNotFoundError):
+            self.cc.country_batch([24.75], [59.43])
 
     def test_invalid_coordinates_raise_value_error(self) -> None:
         for lon, lat in ((24.75, 95.0), (200.0, 10.0), (float("nan"), 59.4)):

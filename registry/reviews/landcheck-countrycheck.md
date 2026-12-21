@@ -3,8 +3,8 @@
 Reviewed 2026-12-21. Verdict for both: `situational`. Both packages deliver
 fast, zero-dependency, sub-1 MB offline point lookups for coarse global
 screening and edge/browser enrichment, with honest `kind` and `confidence`
-fields. Both deliberately trade spatial resolution (~10 km L10 Trifold T3
-cells) for tiny footprint and speed, and version `0.1.1` carries several
+fields. Both deliberately trade spatial resolution (~7 km L10 Trifold T3
+triangles; the README's polyline sampling default of 3.5 km is half a cell edge) for tiny footprint and speed, and version `0.1.1` carries several
 concrete API and code-table traps that callers must handle.
 
 **Authorship note:** Both packages come from the repository maintainer's
@@ -27,7 +27,7 @@ Bundled package data:
   222,778 runs, 6,902,015 interior cells, 195,418 border cells,
   `has_shares=True`).
 
-### Point-lookup probe (26 locations)
+### Point-lookup probe (18 locations and 3 invalid inputs)
 
 | Probe `(lon, lat)` | `LandCheck.check()` | `CountryCheck.check()` | Notes |
 |---|---|---|---|
@@ -86,7 +86,9 @@ non-ISO-3166-1 `X*` codes with empty `iso2=''`: `XAD` (Akrotiri and Dhekelia),
 
 Tested Python `0.1.1` on Linux x86_64 with the default bundled L10 datasets
 only. Not executed: the npm JavaScript runtime, optional refinement files
-(`load_refinement`), or `[batch]` vectorized throughput with `numpy`/`t3grid`.
+(`load_refinement`; the README describes `coastal_osm_L10.tflr` and
+`borders_L10.tfcr`, but neither `0.1.1` wheel includes them and the README does not
+say where to download them), or `[batch]` vectorized throughput with `numpy`/`t3grid`.
 `tests/test_landcheck_countrycheck.py` encodes the Python lookup, edge-case,
 and error-handling checks and skips cleanly where the packages are not
 installed.

@@ -203,7 +203,7 @@ r = requests.get(
 ```
 ### LandCheck
 
-Offline, zero-dependency global land-versus-sea point lookup from a sub-1 MB bundled dataset (Trifold T3 L10 grid, ~10 km cells), returning a `kind` and confidence score for every answer. Works in Python and JavaScript.
+Offline, zero-dependency global land-versus-sea point lookup from a sub-1 MB bundled dataset on a coarse Trifold grid, with cells kilometres across, returning a `kind` and confidence score for every answer. Works in Python and JavaScript.
 
 Install: `pip install landcheck` / `npm install landcheck`
 
@@ -228,16 +228,16 @@ lc.check(-0.1276, 51.5072);
 //   cell: 'TFA95BM', refined: false }
 ```
 
-Use for fast offline screening and edge/browser filtering; do not use for legal coastlines, sub-10 km precision without refinement, or inland-water masking. Traps:
+Use for fast offline screening and edge/browser filtering; do not use for legal coastlines, precision finer than a grid cell, or inland-water masking. Traps:
 
 * **Coordinate order is `(lon, lat)`.** Pass keyword arguments (`lon=..., lat=...`) in Python so swapped `(lat, lon)` pairs do not silently resolve to another region.
-* **Check `kind == 'coast'` and `confidence`.** The default L10 grid trades coastal and microstate resolution for speed and small size; load a refinement file or fall back to authoritative coastline polygons when exact coastal classification matters.
-* **Ocean/sea mask only.** Large inland freshwater lakes (e.g., Lake Superior, Lake Peipus) return `land=True`; use hydrography polygons for inland water.
+* **Check `kind == 'coast'` and `confidence`.** The grid trades coastal and microstate resolution for speed and small size; fall back to authoritative coastline polygons when exact coastal classification matters.
+* **Ocean/sea mask only.** Large inland lakes return `land=True`; use hydrography polygons for inland water.
 * **Batch & polyline APIs.** `is_land_batch(lons, lats)` takes separate coordinate sequences and needs the optional `[batch]` extra; verify polyline support on the installed release before relying on it.
 
 ### CountryCheck
 
-Offline, zero-dependency global country point lookup from a sub-1 MB bundled dataset (Trifold T3 L10 grid, ~10 km cells), returning a `kind` and confidence score for every answer. Works in Python and JavaScript. Country coverage extends into coastal waters so nearshore points resolve to the adjacent country, while open ocean returns `None`.
+Offline, zero-dependency global country point lookup from a sub-1 MB bundled dataset on a coarse Trifold grid, with cells kilometres across, returning a `kind` and confidence score for every answer. Works in Python and JavaScript. Country coverage extends into coastal waters so nearshore points resolve to the adjacent country, while open ocean returns `None`.
 
 Install: `pip install countrycheck` / `npm install countrycheck`
 
@@ -262,11 +262,11 @@ cc.check(-0.1276, 51.5072);
 //   confidence: 1, share: 1, cell: 'TFA95BM', refined: false }
 ```
 
-Use for fast offline global country tagging where tiny footprint and zero native GIS dependencies matter; do not use for legal border determination or unrefined microstates. Traps:
+Use for fast offline global country tagging where tiny footprint and zero native GIS dependencies matter; do not use for legal border determination or for microstates smaller than a grid cell. Traps:
 
 * **Coordinate order is `(lon, lat)`.** Pass keyword arguments (`lon=..., lat=...`) in Python to avoid silent axis swaps.
-* **Non-ISO `X*` codes and missing `iso2`.** The bundled table includes non-ISO-3166-1 `X*` codes (such as Kosovo `XKO` and Caspian Sea `XCA`) with empty `iso2` in `CountryResult` (`None` from `iso2()`). Handle `X*` codes and missing `iso2` explicitly before joining to strict ISO-3166 tables.
-* **Check `kind == 'border'` and `share`/`confidence`.** Microstates smaller than an L10 cell (e.g., Vatican City) can resolve to the enclosing country without refinement; fall back to authoritative boundary polygons for exact border or microstate assignment.
+* **Codes that are not ISO countries, and missing `iso2`.** The bundled code table can contain entries that are not ISO 3166-1 countries (disputed territories, water bodies) and entries with no two-letter code. List `cc.countries` on the installed release, treat an empty or `None` `iso2` as missing, and do not assume every returned code is a sovereign state before joining to ISO tables.
+* **Check `kind == 'border'` and `share`/`confidence`.** Microstates smaller than a grid cell, such as Vatican City, can resolve to the enclosing country; fall back to authoritative boundary polygons for exact border or microstate assignment.
 * **Batch & polyline APIs.** `country_batch(lons, lats)` requires the optional `[batch]` extra; verify polyline support on the installed release before relying on it.
 ## Raster analytics
 
