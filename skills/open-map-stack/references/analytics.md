@@ -355,19 +355,19 @@ For observed timestamped movement tracks `(object_id, timestamp, x, y, [accuracy
 
 ## Quick selection guide
 
-| Question shape | Method / tool | Reference |
+| Question shape | Tool | Reference |
 |---|---|---|
 | "How many X within Y of Z?" | DuckDB or PostGIS spatial join | [Spatial joins at scale](#spatial-joins-at-scale) |
-| "Hotspots / clusters / spatial regression?" | DBSCAN (small), H3 aggregation (large); Moran/LISA with FDR | [Clustering](#clustering) & [spatial-statistics-and-ml.md](spatial-statistics-and-ml.md) |
-| "Interpolate continuous surface from points?" | Kriging with variogram + SD uncertainty raster | [spatial-statistics-and-ml.md](spatial-statistics-and-ml.md) |
-| "Site suitability / weighted overlay?" | Binary constraint mask + standardized factors + AHP (`CR < 0.10`) + sensitivity | [spatial-statistics-and-ml.md](spatial-statistics-and-ml.md) |
+| "Hotspots / clusters / spatial regression?" | DBSCAN (small), H3 aggregation (large), PySAL Moran/LISA with FDR (statistical) | [Clustering](#clustering) & [spatial-statistics-and-ml.md](spatial-statistics-and-ml.md) |
+| "Interpolate continuous surface from points?" | Ordinary/universal/regression kriging with variogram + SD uncertainty raster | [spatial-statistics-and-ml.md](spatial-statistics-and-ml.md) |
+| "Site suitability / weighted overlay?" | Binary constraint mask + standardized factors + AHP (CR < 0.10) + sensitivity | [spatial-statistics-and-ml.md](spatial-statistics-and-ml.md) |
 | "Building form, plots, street-network structure?" | momepy on projected, cleaned footprints and split street segments | [Urban form](#urban-form-building-and-street-morphology) |
-| "Time-series / change detection on satellite imagery?" | Harmonized reflectance + cloud masking + Olofsson adjusted area | [remote-sensing-and-change.md](remote-sensing-and-change.md) |
-| "Travel time / accessibility?" | Valhalla, OSRM, or r5py | [Network analysis](#network-analysis) & [mobility-analysis.md](mobility-analysis.md) |
+| "Time-series / change detection on satellite imagery?" | xarray + odc.stac on harmonized reflectance + Olofsson adjusted area | [remote-sensing-and-change.md](remote-sensing-and-change.md) |
+| "Travel time / accessibility?" | Valhalla, OSRM, or r5py (see `mobility-analysis.md`) | [Network analysis](#network-analysis) & [mobility-analysis.md](mobility-analysis.md) |
 | "Observed GPS tracks / stops / OD flows?" | Projected metric CRS + UTC cleaning pipeline + k-anonymity aggregation | [Observed GPS trajectories](#observed-gps-trajectories-and-privacy) |
-| "Statistics per zone?" | Fractional-coverage zonal stats or PostGIS `ST_SummaryStats` | [remote-sensing-and-change.md](remote-sensing-and-change.md) |
-| "Slope / aspect / hillshade?" | Projected metric DTM derivatives + circular aspect mean | [terrain-and-point-clouds.md](terrain-and-point-clouds.md) |
-| "Watershed / flow accumulation?" | Depression breaching before filling + snapped pour points | [terrain-and-point-clouds.md](terrain-and-point-clouds.md) |
-| "Building heights from LiDAR?" | Denoised ground classification + vertical datum metadata + CHM zonal stats | [terrain-and-point-clouds.md](terrain-and-point-clouds.md) |
-| "Voxel 3D city model for a microclimate simulator?" | Voxelised city model on pinned inputs | [terrain-and-point-clouds.md](terrain-and-point-clouds.md) |
-| "Land cover classification / spatial ML?" | Spatial block CV (`GroupKFold`) + chunked raster inference | [spatial-statistics-and-ml.md](spatial-statistics-and-ml.md) |
+| "Statistics per zone?" | exactextract (fast) or PostGIS ST_SummaryStats | [remote-sensing-and-change.md](remote-sensing-and-change.md) |
+| "Slope / aspect / hillshade?" | gdaldem (projected metric DTM; circular aspect mean) | [terrain-and-point-clouds.md](terrain-and-point-clouds.md) |
+| "Watershed / flow accumulation?" | WhiteboxTools (breach before fill + snapped pour points) or GRASS | [terrain-and-point-clouds.md](terrain-and-point-clouds.md) |
+| "Building heights from LiDAR?" | PDAL (`filters.outlier` → `filters.smrf`, vertical datum recorded) + exactextract | [terrain-and-point-clouds.md](terrain-and-point-clouds.md) |
+| "Voxel 3D city model for a microclimate simulator?" | VoxelCity on pinned inputs | [terrain-and-point-clouds.md](terrain-and-point-clouds.md) |
+| "Land cover classification / spatial ML?" | scikit-learn or TorchGeo with spatial block CV (`GroupKFold`) | [spatial-statistics-and-ml.md](spatial-statistics-and-ml.md) |

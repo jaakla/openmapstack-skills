@@ -10,6 +10,7 @@ avoid_when: Building heights or solar yield must be defensible, sources must be 
 aliases: [VoxelCity, VoxCity, voxcity]
 modules: [voxcity]
 guidance:
+  - skills/open-map-stack/references/analytics.md
   - skills/open-map-stack/references/terrain-and-point-clouds.md
 upstream:
   checked: "2026-12-04"

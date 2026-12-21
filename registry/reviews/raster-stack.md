@@ -144,8 +144,9 @@ zeros.
 
 Not changed here, reported for a follow-up issue:
 
-- `analytics.md` and `processing.md` call `ndvi_max.rio.to_raster(...)`, and
-  `formats-and-crs.md` calls `da.rio.reproject(...)`, without `import rioxarray`.
-- `analytics.md` joins exactextract results with `zones.join(result)`.
-- `analytics.md` runs `exactextract ... -o buildings_with_height.gpkg` without
-  `-f`; 0.3.0 exits with "Unknown output format".
+- `formats-and-crs.md` calls `da.rio.reproject(...)` without `import rioxarray`.
+  The `ndvi_max.rio.to_raster(...)` snippets, now in `remote-sensing-and-change.md`
+  and `processing.md`, import it since #196.
+- `remote-sensing-and-change.md` joins exactextract results with `zones.join(result)`.
+- `terrain-and-point-clouds.md` runs `exactextract ... -o buildings_with_height.gpkg`
+  without `-f`; 0.3.0 exits with "Unknown output format".

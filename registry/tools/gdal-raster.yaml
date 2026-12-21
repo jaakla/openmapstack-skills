@@ -10,6 +10,7 @@ avoid_when: Multi-step labelled analysis over many scenes, where xarray with odc
 aliases: [gdalwarp, gdal_translate, gdaldem, gdalbuildvrt, gdal raster]
 guidance:
   - skills/open-map-stack/SKILL.md
+  - skills/open-map-stack/references/analytics.md
   - skills/open-map-stack/references/data-sources.md
   - skills/open-map-stack/references/formats-and-crs.md
   - skills/open-map-stack/references/processing.md

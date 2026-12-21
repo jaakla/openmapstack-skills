@@ -26,6 +26,7 @@ re-running the owning live case, not just relaxing the string.
 
 from __future__ import annotations
 
+import re
 import unittest
 from pathlib import Path
 
@@ -614,6 +615,31 @@ class ScientificMethodologyGuidanceTests(GuidanceCase):
         self.assertShips(skill, "## Scientific claim-narrowing and refusal rules", "skills/open-map-stack/SKILL.md")
         self.assertShips(skill, "CR >= 0.10", "skills/open-map-stack/SKILL.md")
         self.assertShips(skill, "Assumptions vs hard stops", "skills/open-map-stack/SKILL.md")
+
+
+class QuickSelectionGuideTests(GuidanceCase):
+    """The quick selection guide in analytics.md names concrete tools, and each row links
+    to the reference that holds the method (#221 split analytics.md into four files)."""
+
+    TOOLS = ("DuckDB or PostGIS", "DBSCAN", "PySAL Moran/LISA", "Ordinary/universal/regression kriging",
+             "AHP (CR < 0.10)", "momepy", "xarray + odc.stac", "Olofsson", "Valhalla, OSRM, or r5py",
+             "exactextract", "ST_SummaryStats", "gdaldem", "WhiteboxTools", "GRASS", "PDAL",
+             "filters.smrf", "VoxelCity", "scikit-learn or TorchGeo", "GroupKFold")
+
+    def test_quick_selection_guide_names_tools_and_links_each_reference(self) -> None:
+        for path, text in _shipped_copies("analytics.md").items():
+            with self.subTest(path=path):
+                guide = text[text.index("## Quick selection guide"):]
+                rows = [line for line in guide.splitlines() if line.startswith('| "')]
+                self.assertEqual(len(rows), 14, path)
+                tools = "\n".join(line.split(" | ")[1] for line in rows)
+                for tool in self.TOOLS:
+                    self.assertShips(tools, tool, path)
+                folder = (REPO_ROOT / path).parent
+                for row in rows:
+                    links = re.findall(r"\]\(([^)#]+\.md)\)", row.split(" | ")[-1])
+                    for target in links:
+                        self.assertTrue((folder / target).exists(), f"{path} links to missing {target}")
 
 
 class GeneralistWordingTests(GuidanceCase):
