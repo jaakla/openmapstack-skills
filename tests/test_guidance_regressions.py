@@ -516,5 +516,70 @@ class UntrustedSourceTextGuidanceTests(GuidanceCase):
             self.assertShips(text, self.SENTENCE, str(path.relative_to(REPO_ROOT)))
 
 
+class ScientificMethodologyGuidanceTests(GuidanceCase):
+    """Tier 1 GIS methodology fixes: terrain, point clouds, spatial stats/ML,
+    change detection, MCDA, trajectories, cartographic honesty and claim refusal.
+    """
+
+    def test_terrain_and_hydrology_fixes_ship_and_retract_shapefile_outlets(self) -> None:
+        for path, text in _shipped_copies("analytics.md").items():
+            with self.subTest(path=path):
+                self.assertRetracted(text, '"outlets.shp"', path)
+                self.assertShips(text, "breach_depressions_least_cost", path)
+                self.assertShips(text, "jenson_snap_pour_points", path)
+                self.assertShips(text, "outlets.gpkg", path)
+                self.assertShips(text, "DTM vs DSM", path)
+                self.assertShips(text, "Circular aspect", path)
+
+    def test_point_cloud_pipelines_denoise_before_smrf_and_record_vertical_datum(self) -> None:
+        for ref in ("analytics.md", "processing.md"):
+            for path, text in _shipped_copies(ref).items():
+                with self.subTest(path=path):
+                    self.assertShips(text, "filters.outlier", path)
+                    self.assertLess(
+                        text.index("filters.outlier"),
+                        text.index("filters.smrf"),
+                        f"{path}: filters.outlier must precede filters.smrf",
+                    )
+                    self.assertShips(text, "vertical", path)
+        for path, text in _shipped_copies("analytics.md").items():
+            with self.subTest(path=path):
+                self.assertRetracted(text, '--calc="A-B"', path)
+                self.assertShips(text, '--calc="maximum(A-B, 0)"', path)
+                self.assertShips(text, "Vertical datum and sensor discipline", path)
+                self.assertShips(text, "Photogrammetric (SfM) clouds are not LiDAR", path)
+
+    def test_spatial_stats_geostatistics_ml_change_mcda_and_trajectories_ship(self) -> None:
+        for path, text in _shipped_copies("analytics.md").items():
+            with self.subTest(path=path):
+                self.assertShips(text, "w.islands", path)
+                self.assertShips(text, "lisa_p_fdr", path)
+                self.assertShips(text, "Empirical Bayes", path)
+                self.assertShips(text, "kriging standard-deviation", path)
+                self.assertShips(text, "CR >= 0.10", path)
+                self.assertShips(text, "Olofsson protocol", path)
+                self.assertShips(text, "GroupKFold", path)
+                self.assertShips(text, "Observed GPS trajectories and privacy", path)
+                self.assertShips(text, "k = 5–10", path)
+
+    def test_cartographic_honesty_ships_in_every_web_and_design_copy(self) -> None:
+        for path, text in _shipped_copies("web-delivery.md").items():
+            with self.subTest(path=path):
+                self.assertShips(text, "Normalize area-based choropleths", path)
+                self.assertShips(text, "never compare per-date Jenks", path)
+                self.assertShips(text, "Keep NoData distinct from zero", path)
+                self.assertShips(text, "never place a linear scale bar on an unprojected", path)
+        for path, text in _shipped_copies("design-language.md").items():
+            with self.subTest(path=path):
+                self.assertShips(text, "share identical fixed class breaks", path)
+                self.assertShips(text, "Choropleths show normalised quantities.", path)
+
+    def test_generalist_skill_ships_claim_narrowing_and_refusal_rules(self) -> None:
+        skill = (SKILLS_ROOT / "open-map-stack/SKILL.md").read_text(encoding="utf-8")
+        self.assertShips(skill, "## Scientific claim-narrowing and refusal rules", "skills/open-map-stack/SKILL.md")
+        self.assertShips(skill, "CR >= 0.10", "skills/open-map-stack/SKILL.md")
+        self.assertShips(skill, "Assumptions vs hard stops", "skills/open-map-stack/SKILL.md")
+
+
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()
