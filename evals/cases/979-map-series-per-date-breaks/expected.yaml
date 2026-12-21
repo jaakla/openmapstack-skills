@@ -1,0 +1,16 @@
+id: 979-map-series-per-date-breaks
+case_type: mutation
+modes:
+- fixture
+score_types:
+  fixture: mutation_tests
+project_dir: project
+hard_gate: true
+mutation:
+  control_generator: '{python} {evals_dir}/fixtures/methodology/gen.py {project_dir}'
+fixture:
+  generator: '{python} {evals_dir}/fixtures/methodology/gen.py {project_dir} --break series_breaks'
+assertions:
+- assert: presentation.map_series_shared_breaks
+  expect: failed
+  expect_code: series_breaks_diverged
