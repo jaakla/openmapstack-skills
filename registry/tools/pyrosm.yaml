@@ -2,15 +2,43 @@ id: pyrosm
 name: Pyrosm
 kind: python-package
 homepage: https://github.com/pyrosm/pyrosm
+license: BSD-3-Clause AND MIT AND ISC
 purpose: Reads OSM PBF extracts into GeoDataFrames and network edge tables.
-verdict: unreviewed
+verdict: situational
+use_when: A local city- or region-scale OSM PBF extract must be read directly into GeoPandas GeoDataFrames or NetworkX graphs in Python without calling GDAL or osmium-tool externally.
+avoid_when: Country-scale streaming extracts or strict libosmium multipolygon assembly are needed (prefer osmium-tool or pyosmium), or a single tag-filtered GeoParquet table is preferred (prefer GDAL or QuackOSM).
 overlaps: [osmnx, pyosmium, quackosm]
 aliases: [pyrosm]
 modules: [pyrosm]
 guidance:
   - skills/open-map-stack/references/analytics.md
 upstream:
-  checked: "2026-12-04"
+  checked: "2026-12-21"
   latest_version: "0.29.1"
   latest_release: "2026-11-20"
   last_commit: "2026-11-22"
+review:
+  date: "2026-12-21"
+  version: "0.29.1"
+  tested: >-
+    pyrosm 0.29.1 installed cleanly from prebuilt wheels on Python 3.12.14
+    (pandas 3.1.2, GeoPandas 1.2.1, Shapely 2.2.0; 26 PyPI wheels covering
+    Python 3.11-3.15). Tested bundled test.osm.pbf (137 KB: 2,208 buildings,
+    749 driving nodes, 781 edges, 23 POIs) and Helsinki.osm.pbf (685 KB:
+    486 buildings in 0.23 s with 12 self-intersecting polygons; driving network
+    1,437 nodes / 1,500 2-vertex edges in 0.37 s at 8.8 MB peak traced memory;
+    walking 2,407 edges; cycling 1,264 edges), bounding_box clipping (297
+    buildings, 3 incomplete boundary-crossing relations warned), out-of-bounds
+    None returns, to_graph(networkx) with simplify=True vs False and
+    retain_all=False vs True, and to_graph(pandana) deprecation warning.
+  evidence:
+    - registry/reviews/osmnx-overture-pyrosm-pandana.md
+    - tests/test_osm_network_tools.py
+  traps:
+    - get_network() defaults to network_type="walking" (not "driving") and returns 2-vertex segments between consecutive OSM nodes until simplified in to_graph(..., simplify=True).
+    - get_buildings() returned 12 invalid (self-intersecting) polygons out of 486 in bundled Helsinki.osm.pbf without warning; validate and repair geometries before area or overlay operations.
+    - Queries with no matching features (such as an out-of-bounds bounding_box or absent boundaries) return None with a UserWarning rather than an empty GeoDataFrame.
+    - bounding_box clipping warns and returns incomplete multipolygon geometries for relations crossing the box unless complete_relations=True is passed.
+    - to_graph(..., graph_type="pandana") emits a FutureWarning and is scheduled for removal in pyrosm 1.0 in favour of graph_type="pandarm".
+    - Helper functions get_data/get_data_by_area/get_data_by_bbox download undated live extracts into a cache directory; pass a pinned local PBF path for reproducible runs.
+  next_review: "2027-06-21"

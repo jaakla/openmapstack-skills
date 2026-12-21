@@ -2,8 +2,11 @@ id: pandana
 name: Pandana
 kind: python-package
 homepage: https://github.com/UDST/pandana
+license: AGPL-3.0-or-later
 purpose: Runs many-origin network accessibility queries on contraction hierarchies.
-verdict: unreviewed
+verdict: situational
+use_when: Repeated nearest-POI or radius-aggregation queries across thousands of origins on a fixed, static-impedance street network must run in milliseconds in Python, and AGPL-3.0 licensing is acceptable.
+avoid_when: Transit schedules, turn restrictions or time-varying impedances matter (use r5py/Valhalla/OTP), single-pair routing in NetworkX is already fast enough, or AGPL-3.0 copyleft is incompatible with deployment.
 overlaps: [osmnx]
 aliases: [pandana]
 modules: [pandana]
@@ -11,7 +14,33 @@ guidance:
   - skills/open-map-stack/references/analytics.md
   - skills/open-map-stack/references/spatial-graphs.md
 upstream:
-  checked: "2026-12-04"
+  checked: "2026-12-21"
   latest_version: "0.8.1"
   latest_release: "2026-11-18"
   last_commit: "2026-11-19"
+review:
+  date: "2026-12-21"
+  version: "0.8.1"
+  tested: >-
+    pandana 0.8.1 installed cleanly from prebuilt wheels on Python 3.12.14
+    (NumPy 2.5.5, pandas 3.1.2; 31 PyPI wheels covering Python 3.10-3.15).
+    Verified shortest_path, shortest_path_length, twoway=True vs False,
+    set_pois / nearest_pois (including include_poi_ids), set / aggregate on
+    a 5x5 metric grid, and benchmarked 2,500-node and 10,000-node jittered
+    grids against NetworkX Dijkstra: max path-length error 0.001, with
+    10,000-node CH build in 7.20 s, precompute(3000) in 0.19 s, and
+    10,000-origin nearest_pois(k=5) in 0.054 s. Confirmed unreachable sentinel
+    4294967.295, maxdist clamping, WGS84 Euclidean KDTree snapping error at
+    60N, and 0.001 fixed-point weight quantization.
+  evidence:
+    - registry/reviews/osmnx-overture-pyrosm-pandana.md
+    - tests/test_osm_network_tools.py
+  traps:
+    - Unreachable shortest_path_length returns the sentinel 4294967.295 (UINT32_MAX / 1000) with a UserWarning rather than inf or NaN.
+    - nearest_pois fills distances beyond maxdist with maxdist (not NaN); pass include_poi_ids=True and mask where poi_id is NaN before computing summary statistics.
+    - get_node_ids and set_pois snap points via a 2D Euclidean KDTree on raw (x, y) coordinates; in EPSG:4326 at high latitudes (tested at 60N) this snaps to geographically farther nodes. Project coordinates to a metric CRS first.
+    - Edge weights are quantized internally to unsigned 32-bit integers scaled by 1,000; weights below 0.001 round up to 0.001 (0.0004 + 0.0004 returned 0.002) and total path impedance saturates near 4.29e6.
+    - Contraction-hierarchy build stalls on large regular lattices with identical edge weights (>40 s at 70% on a uniform 100x100 grid vs 7.2 s with varied road-like weights).
+    - Licensed under AGPL-3.0-or-later, which carries network-use copyleft obligations for hosted services.
+    - pyrosm 0.29.1 deprecates its pandana export because "pandana is unmaintained and incompatible with NumPy 2 on Windows" and points to the pandarm fork; check pandana's maintenance state and the target platform before adopting it.
+  next_review: "2027-06-21"

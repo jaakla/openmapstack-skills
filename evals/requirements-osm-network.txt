@@ -1,0 +1,7 @@
+# Optional runtime for tests/test_osm_network_tools.py. Use Python 3.12.
+# The pins are the reviewed versions in registry/tools/{osmnx,overturemaps,pyrosm,pandana}.yaml;
+# change them together with those entries.
+osmnx==2.2.0
+overturemaps==2.2.0
+pyrosm==0.29.1
+pandana==0.8.1
