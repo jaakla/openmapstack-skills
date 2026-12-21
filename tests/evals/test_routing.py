@@ -121,14 +121,58 @@ class RoutingEvidenceTests(unittest.TestCase):
             self.assertEqual(observed, [])
 
     def test_case_matrix_keeps_prompts_unhinted_and_profiles_distinct(self):
+        generalist = "open-map-stack"
+        specialists = {"geospatial-data-discovery", "spatial-sql", "reproducible-gis-project"}
+        everyone = specialists | {generalist}
+        # Which skill owns each case in the collection profile; None means no skill.
+        owners = {
+            "bounded-discovery": "geospatial-data-discovery",
+            "chosen-engine-sql": "spatial-sql",
+            "compile-existing-analysis": "reproducible-gis-project",
+            "ambiguous-architecture": generalist,
+            "billion-row-architecture": generalist,
+            "future-scale-architecture": generalist,
+            "casual-place-lookup": None,
+            "material-analysis-generalist-only": generalist,
+            # Added with the non-annexation and refusal probes:
+            "bounded-duckdb-sql-tuning": "spatial-sql",
+            "bounded-portolan-lookup": "geospatial-data-discovery",
+            "non-spatial-python-coding": None,
+            # The claim-narrowing and refusal rules ship only in the generalist.
+            "refuse-seasonal-forest-loss": generalist,
+            "refuse-inconsistent-ahp": generalist,
+            "refuse-raw-trajectory-publish": generalist,
+        }
         cases = load_cases()
-        self.assertEqual(len(cases), 8)
+        self.assertEqual([case["id"] for case in cases], list(owners))
         for case in cases:
-            for forbidden_hint in ["SKILL.md", ".agents/skills", ".claude/skills", "open-map-stack", "reproducible-gis-project", "geospatial-data-discovery", "spatial-sql"]:
-                self.assertNotIn(forbidden_hint, case["prompt"])
-        sql = next(c for c in cases if c["id"] == "chosen-engine-sql")
-        self.assertEqual(sql["expectations"]["single"]["primary"], "open-map-stack")
-        self.assertEqual(sql["expectations"]["collection"]["primary"], "spatial-sql")
+            with self.subTest(case=case["id"]):
+                for forbidden_hint in ["SKILL.md", ".agents/skills", ".claude/skills", *sorted(everyone)]:
+                    self.assertNotIn(forbidden_hint, case["prompt"])
+                single, collection = case["expectations"]["single"], case["expectations"]["collection"]
+                self.assertEqual(set(case["expectations"]), {"single", "collection"})
+                owner = owners[case["id"]]
+                if owner is None:
+                    # Out of scope: no skill in either profile, and every installed skill is forbidden.
+                    self.assertEqual(single, {"primary": None, "support": [], "forbidden": [generalist]})
+                    self.assertIsNone(collection["primary"])
+                    self.assertEqual(collection["support"], [])
+                    self.assertEqual(set(collection["forbidden"]), everyone)
+                    continue
+                # Alone, the generalist owns every in-scope case; the others are not installed.
+                self.assertEqual(single["primary"], generalist)
+                self.assertEqual(single["support"], [])
+                self.assertEqual(set(single["forbidden"]), specialists)
+                # In the collection, primary, support and forbidden name each skill exactly once.
+                self.assertEqual(collection["primary"], owner)
+                named = [collection["primary"], *collection["support"], *collection["forbidden"]]
+                self.assertCountEqual(named, sorted(everyone))
+                if owner == generalist:
+                    self.assertEqual(set(collection["support"]), specialists)
+                else:
+                    # A bounded specialist task must not be annexed by the generalist.
+                    self.assertEqual(collection["support"], [])
+                    self.assertIn(generalist, collection["forbidden"])
 
     def test_retained_live_evidence_hashes_and_event_references_resolve(self):
         directory = REPO_ROOT / "evals/baselines/native-2026-09-13"
