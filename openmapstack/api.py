@@ -65,6 +65,7 @@ CHECK_MODULES = (
     "overrides",
     "validation",
     "geodata",
+    "methodology",
     "tiling",
     "tables",
     "findings",
@@ -85,6 +86,7 @@ DIMENSIONS = {
     "overrides": "override_handling",
     "provenance": "provenance",
     "geodata": "gis_correctness",
+    "methodology": "gis_correctness",
     "tiling": "gis_correctness",
     "tables": "table_correctness",
     "findings": "reproducibility_compliance",
@@ -317,6 +319,34 @@ _CHECK_GUIDANCE: dict[str, tuple[str, str]] = {
     "presentation.dashboard_hooks_static": (
         "Sub-second static HTML pre-check of required dashboard DOM hooks before launching Chromium.",
         "Use templates/dashboard.html or add the missing selector/attribute named in the error (e.g. data-openmapstack-provenance, script#openmapstack-view, data-oms-layer-group, data-oms-control, data-oms-reset, data-testid=legend/provenance/warnings).",
+    ),
+    "presentation.map_series_shared_breaks": (
+        "Check that every multi-panel map series in presentation.map.series shares identical fixed class breaks and color ramps.",
+        "Compute one shared manual or pooled break set across all panels in presentation.map.series[].panels instead of per-date natural breaks.",
+    ),
+    "geodata.metric_column_units_explicit": (
+        "Warn when numeric analytical columns use bare unitless metric names (area, distance, length, elevation).",
+        "Rename numeric metric columns to include unit suffixes (e.g. area_m2, dist_m, elev_m) or declare explicit `unit` metadata in outputs.<key>.table.columns.",
+    ),
+    "methodology.eo_scenes_comparable": (
+        "Verify multi-date EO sources share sensor, processing level, season, and harmonized Sentinel-2 processing baseline.",
+        "Align sensor, surface-reflectance processing level, season, and Sentinel-2 Baseline 04.00 offset handling across sources.*.observation, or withhold the bi-temporal change claim.",
+    ),
+    "methodology.vertical_datum_recorded": (
+        "Verify elevation or point-cloud outputs write vertical/compound CRS and geoid metadata into the file header or a machine-readable sidecar.",
+        "Declare outputs.<key>.vertical_datum.{crs,geoid_model,sidecar_path} and write the compound/vertical CRS and geoid model into the output header or PROJJSON/JSON sidecar.",
+    ),
+    "methodology.local_stats_multiplicity_corrected": (
+        "Verify local spatial-statistics outputs include valid multiple-testing adjusted p-values and classify significant clusters on them.",
+        "Compute FDR-adjusted p-values (e.g. lisa_p_fdr) and mask cluster/hotspot significance indicators on the adjusted p-value rather than raw p_sim.",
+    ),
+    "methodology.interpolation_uncertainty_paired": (
+        "Verify interpolated prediction outputs ship with a grid-aligned, non-degenerate companion uncertainty/SD surface.",
+        "Declare outputs.<key>.uncertainty_output pointing to the kriging standard-deviation or variance companion output generated on the same grid.",
+    ),
+    "methodology.privacy_k_anonymity": (
+        "Verify aggregated trajectory or person-level outputs satisfy min_k >= 5 and do not expose individual identifier columns.",
+        "Drop individual ID columns (object_id/user_id/device_id/trip_id) and suppress or coarsen cells with fewer than min_k distinct objects before export.",
     ),
     "visual.dashboard_loads_in_browser": (
         "Open the dashboard in headless Chromium (desktop + 390px mobile) and verify map rendering, basemap tiles/attribution, panels, controls, and reset.",
