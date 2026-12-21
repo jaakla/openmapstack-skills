@@ -2,7 +2,7 @@
 name: spatial-sql
 description: "Write, review, debug or optimize spatial SQL on an already chosen engine, including DuckDB Spatial, PostGIS, BigQuery GIS, Snowflake and Sedona. Use for spatial predicates, joins, indexes, query plans, CRS and metric/geodesic correctness. Route unresolved engine or cross-system architecture choices to open-map-stack; ordinary non-spatial SQL and casual place questions are outside this skill."
 metadata:
-  version: "0.6.0"
+  version: "0.7.0"
 ---
 
 # Spatial SQL
@@ -51,6 +51,17 @@ Return corrected SQL, consequential assumptions and a short explanation of
 correctness and performance. Do not create a full GIS project for a bounded
 query review. Preserve source data; an optimization must not silently change
 the metric, feature population or authoritative geometry.
+
+## Response format (bounded SQL review)
+
+```text
+## Spatial SQL review: <engine & goal>
+- Contract: <engine/version, geometry vs geography, CRS/SRID, input grain>
+- Corrected SQL: <runnable query preserving exact metric & cardinality>
+- Index & plan notes: <expression-matched index, bbox gate, EXPLAIN evidence or unexecuted>
+- Control check: <executed control result on qualifying/boundary/duplicate cases, or not_testable>
+- Assumptions & caveats: <geodesic vs planar limits, invalid/null handling>
+```
 
 ## When the task expands
 

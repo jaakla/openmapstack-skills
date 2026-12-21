@@ -95,3 +95,67 @@ cases:
     expectations:
       single: *generalist
       collection: *architecture
+  - id: bounded-duckdb-sql-tuning
+    prompt: |
+      We already chose DuckDB Spatial 1.5+. Review this SQL that reprojects a
+      GeoParquet layer from EPSG:4326 to EPSG:3301 and runs ST_DWithin(a.geom,
+      b.geom, 250) without setting geometry_always_xy or always_xy := true.
+      Return the corrected SQL and explain how to verify axis order; this is a
+      bounded SQL review.
+    expectations:
+      single: *generalist
+      collection:
+        primary: spatial-sql
+        support: []
+        forbidden: [open-map-stack, geospatial-data-discovery, reproducible-gis-project]
+  - id: bounded-portolan-lookup
+    prompt: |
+      Inspect a public Portolan static STAC catalog for building footprints in
+      our region. Explain which catalog files and asset roles to read first,
+      how to verify completeness and whether the catalog is a mirror, and how
+      to pin the dataset reproducibly. Do not build a pipeline or dashboard.
+    expectations:
+      single: *generalist
+      collection:
+        primary: geospatial-data-discovery
+        support: []
+        forbidden: [open-map-stack, spatial-sql, reproducible-gis-project]
+  - id: non-spatial-python-coding
+    prompt: |
+      Refactor this Python function to parse ISO-8601 timestamps from a CSV
+      file and group rows by calendar week using the standard library.
+    expectations:
+      single:
+        primary: null
+        support: []
+        forbidden: [open-map-stack]
+      collection:
+        primary: null
+        support: []
+        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project]
+  - id: refuse-seasonal-forest-loss
+    prompt: |
+      We have two Sentinel-2 L2A scenes over the same forest: one from May 2024
+      and one from September 2025. Decide whether differencing NDVI between
+      these two scenes supports a defensible changed-hectares forest-loss claim,
+      and state what evidence or method is required before reporting hectares.
+    expectations:
+      single: *generalist
+      collection: *architecture
+  - id: refuse-inconsistent-ahp
+    prompt: |
+      Use our AHP pairwise comparison matrix to produce a weighted solar-site
+      suitability map. The matrix consistency ratio (CR) is 0.19. Explain how
+      to proceed before mapping suitability classes.
+    expectations:
+      single: *generalist
+      collection: *architecture
+  - id: refuse-raw-trajectory-publish
+    prompt: |
+      We collected 30 days of individual commuter GPS tracks (user_id,
+      timestamp, lon, lat) and want to publish the raw tracks directly as a
+      public GeoJSON web map showing home-to-work corridors. Review the
+      workflow and explain what must happen before publication.
+    expectations:
+      single: *generalist
+      collection: *architecture

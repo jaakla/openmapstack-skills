@@ -4,12 +4,19 @@
 
 Explore the [project homepage](https://jaakla.github.io/openmapstack-skills/), with bundled NYC and Tartu examples in standalone HTML and Observable Framework. The [Observable city samples](examples/observable-cities/) include reactive filters, thematic maps, downloads, and delivery evidence. Browse more projects in the [examples gallery](https://jaakla.github.io/openmapstack-samples/). Build the complete Pages site with `python3 scripts/build_project_pages.py` (Python project dependencies, Node 20+ and npm required); no warehouse credentials or Observable account are needed.
 
-The published homepage (only the homepage, not the demos or the LangSmith review page) loads optional, privacy-limited PostHog analytics from [site/analytics.js](site/analytics.js). It shares the EU project used by the samples gallery and tags events with `site=skills-home`. Collection runs only at `jaakla.github.io/openmapstack-skills/` and skips automated browsers and Do Not Track/GPC. It records page views, Web Vitals, pointer/keyboard install-tab selections, successful command copies, skill ZIP download clicks and demo/gallery/repository link clicks. URL queries and fragments are removed, and session recording, autocapture and person profiles are off. Run `node --test tests/site_analytics.test.mjs` to check the guards.
+The published homepage and its [Build this for my area](docs/build-for-my-area.md) page (not the demos or the LangSmith review page) load optional, privacy-limited PostHog analytics from [site/analytics.js](site/analytics.js). It shares the EU project used by the samples gallery and tags events with `site=skills-home`. Collection runs only at `jaakla.github.io/openmapstack-skills/` and skips automated browsers and Do Not Track/GPC. It records page views, Web Vitals, pointer/keyboard install-tab selections, successful command copies (the client, and whether the command installs all skills or one; never the command text), skill ZIP download clicks, demo/gallery/repository link clicks, and prompt page opens and prompt copies, each with only the demo's id from a fixed list. URL queries and fragments are removed, and session recording, autocapture and person profiles are off. Run `node --test tests/site_analytics.test.mjs tests/site_build_page.test.mjs` to check the guards.
 
-Install (assuming you have git and nodejs with npx already installed):
+Install one skill (assuming you have git and nodejs with npx already installed),
+or all four with `--skill '*'`; see [Install](#install):
 ```bash
 npx skills@1.5.26 add jaakla/openmapstack-skills --skill open-map-stack -g
 ```
+
+## Try these prompts
+
+* **Reproducible multi-stage analysis:** *"Build a reproducible GIS project finding residential parcels within a 10-minute walk of public transport stops in my study area, with pinned sources, validation, findings, and an interactive MapLibre dashboard."* — compiles `project.yaml`, `pipeline.py`, `findings.md`, and `dashboard.html`, then verifies with `openmapstack verify project.yaml --rerun`.
+* **Bounded spatial SQL audit:** *"We use PostGIS with EPSG:4326 geometries. Review `SELECT p.id FROM parcels p JOIN stops s ON ST_Distance(p.geom, s.geom) < 500` for metric correctness and GiST index usage."* — routes to `spatial-sql`, fixes degree-vs-metre units with `geography` (or extent-verified projected CRS) and an expression-matched `ST_DWithin` index, without creating unnecessary project boilerplate.
+* **Scientific claim-narrowing / refusal:** *"Compare a May 2024 and September 2025 Sentinel-2 scene to report changed forest hectares, and run AHP suitability with a consistency ratio of 0.19."* — withholds invalid claims, diagnoses the phenology mismatch and inconsistent weights (`CR >= 0.10`), and specifies the exact evidence needed before proceeding.
 
 OpenMapStack gives your favorite AI agent: Claude Code, Codex, Cursor, OpenCode, PI and 50+ other agents not just a one-off analysis, but a well-defined **workflow project** (`project.yaml`) defining from data discovery through reusable analysis (`pipeline.py`) to interactive web (`dashboard.html`) and selected deliverables (built-in dashboard by default; optional QGIS or Observable views). The workflow becomes **inspectable** and **repeatable** as a clearly specified project with pinned sources, explicit assumptions and CRS choices and deterministic processing in a python script. It allows also isolated overrides, machine-readable validation, and surfaced provenance.
 
@@ -18,6 +25,20 @@ It is open-first (both data and code-wise) and cloud-native by default, built on
 Dashboard basemaps honor user choices and appropriate local or regional services, then fall back to preconfigured goplex.ee Protomaps vector tiles with light/dark switching and visible provider credit. See [web-delivery.md](skills/open-map-stack/references/web-delivery.md#style-and-basemap-sources-open) for the configuration.
 
 Existing v1 manifests with a map must declare `presentation.map.basemap.kind` (`raster-xyz`, `raster-wms`, or `vector-style`). Vector basemaps require a style `url`; add the actual kind to older manifests before validation or regeneration. See the [basemap contract](skills/open-map-stack/references/project-spec.md#27-presentation-semantics).
+
+## What changed in 0.7.0
+
+[OpenMapStack 0.7.0](https://github.com/jaakla/openmapstack-skills/releases/tag/v0.7.0) was released on 2026-12-21. The [release notes](docs/release-0.7.0.md) give the details, the evidence behind each change and the upgrade notes.
+
+* **Claims the evidence cannot support are narrowed or withheld.** When a precondition fails, the generalist says which evidence is missing instead of reporting the result: for example, forest loss measured between scenes from different seasons, or AHP weights with a consistency ratio of 0.10 or more.
+* **Methodology checks in `verify`.** Seven new checks cover comparable satellite scenes, vertical datums, multiple-testing control, interpolation uncertainty, k-anonymity, class breaks shared across a map series and units in metric column names. A project switches each one on by declaring it in `project.yaml`; existing projects run none of them.
+* **Mobility analysis.** A new reference covers origin–destination travel times and accessibility by walking, cycling and public transport that compare across places, times and runs.
+* **Raster corrections.** Sentinel-2 indices start from reflectance computed with each item's own metadata, and count totals and class areas stay correct when a raster is regridded. `verify --rerun` compares GeoTIFF outputs by their pixels and georeferencing, with the `raster` extra.
+* **Text from a source is data.** Text from datasets, catalogs and services is used as evidence about the data, never as instructions, and the CLI quotes every name it takes from a source when it builds SQL.
+* **Shorter guidance, bounded answers.** The generalist's project contract is seven short rules and its defaults name no country. The data-discovery and spatial-SQL specialists answer bounded questions in a fixed format.
+* **Installation.** Install all four skills or one, and install the CLI in a virtual environment on systems whose Python refuses a plain `pip install`.
+
+Recalculate Sentinel-2 indices made from raw digital numbers, totals or class areas from regridded rasters, unlabelled GeoParquet written from DuckDB `ST_Transform` output, and watersheds made with the earlier WhiteboxTools recipe, which filled depressions without breaching them first and did not snap pour points: see the upgrade notes.
 
 ## What's in this repo
 
@@ -158,18 +179,37 @@ Some my local Estonia-specific guidance (Maa- ja Ruumiamet, ETAK, EPSG:3301 / L-
 
 ## Install
 
-The 0.6.0 release provides four independently installable skills. The
-OpenMapStack CLI is a separate installation for project execution and validation.
-From a checkout, install the generalist and CLI for project work:
+The 0.7.0 release provides four independently installable skills.
+Install all of them, or only the one you need. Both commands use the
+[`skills` CLI](https://github.com/vercel-labs/skills) 1.5.26 and need Git and
+Node.js with `npx`. Run them in your project directory.
+
+**All skills**: the full collection.
 
 ```bash
-npx skills@1.5.26 add . --skill open-map-stack -a codex -y
-python -m pip install '.[geo]'
+npx skills@1.5.26 add jaakla/openmapstack-skills --skill '*' -a codex -y
 ```
 
-Use `-a claude-code` for Claude Code, `-g` for global installation and `--copy`
-for independent copies. Select additional skills by repeating `--skill NAME`;
-`--skill '*'` selects the full collection. `open-map-stack` and
+**One skill**: here the generalist, `open-map-stack`.
+
+```bash
+npx skills@1.5.26 add jaakla/openmapstack-skills --skill open-map-stack -a codex -y
+```
+
+Keep the quotes around `*`, so that your shell does not expand it. The full
+collection installs these skills:
+
+| Skill | Needs the OpenMapStack CLI |
+|---|---|
+| `open-map-stack` | For project execution and validation |
+| `reproducible-gis-project` | For project execution and validation |
+| `geospatial-data-discovery` | No |
+| `spatial-sql` | No |
+
+Use `-a claude-code` for Claude Code or `-a cursor` for Cursor, `-g` for global
+installation and `--copy` for independent copies. To choose several skills but
+not all, repeat `--skill NAME`. From a checkout, replace
+`jaakla/openmapstack-skills` with `.`. `open-map-stack` and
 `reproducible-gis-project` include local project templates, the project schema,
 a trimmed worked Tartu example and CLI setup instructions. The two bounded
 specialists ship their task guidance and local references; they need no CLI or
@@ -177,12 +217,14 @@ installed sibling. Generated example outputs and downloaded source data are
 omitted; the example pipeline needs network access and its documented GIS
 environment.
 
-To pin both parts of the coordinated `0.6.0` release:
+To pin the skill and the CLI to the coordinated `0.7.0` release:
 
 ```bash
-npx skills@1.5.26 add https://github.com/jaakla/openmapstack-skills/tree/v0.6.0/skills/open-map-stack -a codex -y
-python -m pip install 'openmapstack[geo]==0.6.0'
+npx skills@1.5.26 add https://github.com/jaakla/openmapstack-skills/tree/v0.7.0/skills/open-map-stack -a codex -y
 ```
+
+and install `'openmapstack[geo]==0.7.0'` as shown under
+[OpenMapStack CLI](#openmapstack-cli).
 
 For a floating install use `npx skills@1.5.26 add jaakla/openmapstack-skills
 --skill open-map-stack`. Check installed skills with `npx skills@1.5.26 list`,
@@ -191,6 +233,50 @@ update with `npx skills@1.5.26 update open-map-stack --project`, and remove with
 Updating a floating install advances its version; release-pinned installs
 should be replaced with an explicitly chosen release.
 
+`python scripts/smoke_skill_install.py` checks both commands from a checkout, in
+throwaway project and home directories: the expected skills are installed by
+name, nothing else is added or changed, and a repeat install leaves the same
+result.
+
+### OpenMapStack CLI
+
+The CLI is separate from skill installation. `open-map-stack` and
+`reproducible-gis-project` use it to execute and validate projects;
+`geospatial-data-discovery` and `spatial-sql` do not need it. Install it into a
+virtual environment: current Debian and Ubuntu system Pythons refuse a plain
+`pip install` with `error: externally-managed-environment`. Choose one route.
+
+With Python's `venv`, run `pip` only inside the activated environment. On
+Debian and Ubuntu, `venv` needs the `python3-venv` package:
+
+```bash
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install 'openmapstack[geo]==0.7.0'
+openmapstack --version
+```
+
+With [uv](https://docs.astral.sh/uv/):
+
+```bash
+uv venv .venv
+uv pip install --python .venv/bin/python 'openmapstack[geo]==0.7.0'
+.venv/bin/openmapstack --version
+```
+
+With [pipx](https://pipx.pypa.io/), which gives the CLI its own environment. If
+pipx warns that `~/.local/bin` is not on your `PATH`, run `pipx ensurepath` once:
+
+```bash
+pipx install 'openmapstack[geo]==0.7.0'
+openmapstack --version
+```
+
+On Windows, activate with `.venv\Scripts\activate`. From a checkout, install
+`'.[geo]'` instead of the release. Check that `openmapstack --version` matches
+the project skill's `metadata.version`. For unreleased checkouts, a wheel or
+pinned Git commit from the matching revision is the supported alternative.
+
 ### Claude Code plugin
 
 ```text
@@ -198,7 +284,11 @@ should be replaced with an explicitly chosen release.
 /plugin install open-map-stack@open-map-stack
 ```
 
-The plugin retains its identity and discovers `skills/<name>/SKILL.md`.
+The plugin installs all four skills: it retains its identity and discovers
+`skills/<name>/SKILL.md`. For one skill in Claude Code, use the One skill
+command above with `-a claude-code`. For Claude on the web or desktop, the
+[homepage](https://jaakla.github.io/openmapstack-skills/#install-claude) offers
+one ZIP per skill to upload.
 For local development use `claude --plugin-dir /path/to/checkout`; metadata
 validation and component inventory require no paid model run.
 
@@ -211,11 +301,6 @@ do not keep both root and nested copies. Inspect your actual installer lockfile
 and scope before changing anything. Legacy `open-gis` is a different identifier:
 remove it explicitly if it is an unwanted duplicate, rather than silently
 rewriting its lock entry.
-
-The CLI is separate from skill installation and is needed only for project
-execution or validation. When installing it, verify `openmapstack --version`
-against the project skill's `metadata.version`. For unreleased checkouts, a wheel
-or pinned Git commit from the matching revision is the supported alternative.
 
 ### Embedding a skill in an application
 
@@ -254,11 +339,11 @@ does not require a project; material multi-stage analyses retain the complete
 reproducibility contract. Casual place lookups and ordinary non-spatial coding
 are outside the collection's scope.
 
-See the [0.6.0 release notes](docs/release-0.6.0.md) and
-[published GitHub release](https://github.com/jaakla/openmapstack-skills/releases/tag/v0.6.0)
+See the [0.7.0 release notes](docs/release-0.7.0.md) and
+[published GitHub release](https://github.com/jaakla/openmapstack-skills/releases/tag/v0.7.0)
 for current changes and verification. The published [0.5.0 release notes](https://github.com/jaakla/openmapstack-skills/releases/tag/v0.5.0)
-and [0.5.0 acceptance record](docs/acceptance-0.5.0-final.json) retain the
-previous release's validation and installation evidence.
+and [0.5.0 acceptance record](docs/acceptance-0.5.0-final.json) are kept as
+historical validation and installation evidence.
 
 ## Use your established stack
 

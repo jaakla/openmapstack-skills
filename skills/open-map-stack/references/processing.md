@@ -516,10 +516,18 @@ PDAL pipelines are JSON specs. Compose readers, filters, and writers.
 
 ### Ground classification + DTM generation
 
+Denoise *before* running ground classification (`filters.outlier` before `filters.smrf`): low noise points below ground corrupt morphological ground filters. Match output `resolution` to point density (`>= ~1 / sqrt(density)`), process tiled collections with buffered edges (~2× window radius, dropped on write), and verify/record horizontal **and vertical** CRS/datum (plus geoid model when transforming ellipsoidal to orthometric heights) in the output metadata.
+
 ```json
 {
   "pipeline": [
     "input.laz",
+    {
+      "type": "filters.outlier",
+      "method": "statistical",
+      "mean_k": 8,
+      "multiplier": 2.5
+    },
     {
       "type": "filters.smrf",
       "scalar": 1.2,

@@ -53,7 +53,10 @@ document.querySelectorAll('[data-copy]').forEach((button) => {
     try {
       await navigator.clipboard.writeText(code.textContent);
       status.textContent = 'Copied to clipboard.';
-      window.omsAnalytics?.track('install_command_copied', { client: button.dataset.copy.replace(/^command-/, '') });
+      // Fixed values from the page's own attributes; the command text is never sent.
+      window.omsAnalytics?.track('install_command_copied', {
+        client: /^command-([a-z]+)/.exec(button.dataset.copy)?.[1], scope: button.dataset.scope,
+      });
     } catch {
       const selection = window.getSelection();
       const range = document.createRange();

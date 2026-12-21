@@ -632,3 +632,78 @@ def dashboard_hooks_static(
         "(browser QA still required for runtime verification)",
         checked_views=checked_paths,
     )
+
+
+def map_series_shared_breaks(
+    workspace: Path,
+    tolerance: float = 1e-9,
+    project_dir: str = ".",
+) -> AssertionResult:
+    """Verify multi-panel / multi-date choropleth series share identical class breaks and ramps."""
+    proj = load_project_yaml(workspace, project_dir)
+    if proj is None:
+        return failed("project.yaml missing", code="manifest_missing")
+    series_list = get_in(proj, "presentation.map.series")
+    if not isinstance(series_list, list) or not series_list:
+        return not_testable("no presentation.map.series declared", code="series_undeclared")
+
+    diverged_breaks: list[str] = []
+    diverged_ramps: list[str] = []
+    missing_breaks: list[str] = []
+    checked_series = 0
+
+    for idx, entry in enumerate(series_list):
+        if not isinstance(entry, dict):
+            missing_breaks.append(f"series[{idx}] is not a mapping")
+            continue
+        sid = str(entry.get("id") or f"series[{idx}]")
+        panels = entry.get("panels")
+        if not isinstance(panels, list) or len(panels) < 2:
+            continue
+        checked_series += 1
+        ref_panel = panels[0] if isinstance(panels[0], dict) else {}
+        ref_id = str(ref_panel.get("id") or "panel[0]")
+        ref_breaks = ref_panel.get("breaks")
+        ref_ramp = ref_panel.get("ramp") or ref_panel.get("palette")
+        if not isinstance(ref_breaks, list) or not ref_breaks or not all(
+            type(v) in (int, float) for v in ref_breaks
+        ):
+            missing_breaks.append(f"{sid}.{ref_id}: missing numeric breaks")
+            continue
+
+        for p_idx, panel in enumerate(panels[1:], start=1):
+            if not isinstance(panel, dict):
+                missing_breaks.append(f"{sid}.panel[{p_idx}] is not a mapping")
+                continue
+            pid = str(panel.get("id") or f"panel[{p_idx}]")
+            p_breaks = panel.get("breaks")
+            if not isinstance(p_breaks, list) or not p_breaks or not all(
+                type(v) in (int, float) for v in p_breaks
+            ):
+                missing_breaks.append(f"{sid}.{pid}: missing numeric breaks")
+                continue
+            if len(p_breaks) != len(ref_breaks) or any(
+                abs(float(a) - float(b)) > tolerance for a, b in zip(ref_breaks, p_breaks)
+            ):
+                diverged_breaks.append(f"{sid}: {pid} breaks {p_breaks} != {ref_id} breaks {ref_breaks}")
+            p_ramp = panel.get("ramp") or panel.get("palette")
+            if ref_ramp and p_ramp and p_ramp != ref_ramp:
+                diverged_ramps.append(f"{sid}: {pid} ramp {p_ramp!r} != {ref_id} ramp {ref_ramp!r}")
+
+    if checked_series == 0:
+        return not_testable("no map series with >= 2 panels declared", code="series_undeclared")
+    if missing_breaks:
+        return failed("; ".join(missing_breaks), code="series_breaks_missing")
+    if diverged_breaks:
+        return failed(
+            "map series panels do not share fixed class breaks: " + "; ".join(diverged_breaks),
+            code="series_breaks_diverged",
+            diverged=diverged_breaks,
+        )
+    if diverged_ramps:
+        return failed(
+            "map series panels do not share one color ramp: " + "; ".join(diverged_ramps),
+            code="series_ramp_diverged",
+            diverged=diverged_ramps,
+        )
+    return passed(f"all {checked_series} map series share fixed class breaks and ramps", series_checked=checked_series)

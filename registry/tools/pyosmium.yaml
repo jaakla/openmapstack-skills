@@ -23,10 +23,11 @@ review:
   date: "2026-12-15"
   version: "4.4.0"
   tested: >-
-    Reference-complete clip of a 123 MB country PBF to a city bounding box
-    with Python handlers: 80-86 s at 0.4 GB peak memory, against 5.5 s at
-    3.8 GB for osmium-tool producing a byte-identical extract. An IdTracker
-    rewrite took 51 s at 3.7 GB, so it was not adopted. Re-run against 4.4.0
+    Measured on 4.3.1 (review of 2026-12-03): a reference-complete clip of a
+    123 MB country PBF to a city bounding box with Python handlers took
+    80-86 s at 0.4 GB peak memory, against 5.5 s at 3.8 GB for osmium-tool
+    producing a byte-identical extract, and an IdTracker rewrite took 51 s at
+    3.7 GB, so it was not adopted. Re-run against 4.4.0
     on 2026-12-15, locally on Python 3.12.14 without osmium-tool: the routing
     evidence tests pass, except the osmium-tool comparison, which was skipped.
     CI has not run 4.4.0, and the country-file benchmark was not repeated.

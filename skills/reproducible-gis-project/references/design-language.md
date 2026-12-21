@@ -22,7 +22,13 @@ pages to section 5. A view that does not declare a version is checked as before.
   hypothetical or scenario geometry never look alike. Use the semantic roles of
   project-spec.md s. 3.
 - **A colour means one thing everywhere.** The colour for a scenario, site or class
-  is the same on the map, in charts, in tables and in prose highlights.
+  is the same on the map, in charts, in tables and in prose highlights. Comparable
+  multi-date or multi-scenario choropleths share identical fixed class breaks and ramps
+  (never per-panel natural breaks), and NoData renders in a neutral tone with its own
+  legend entry rather than the ramp's lowest class.
+- **Choropleths show normalised quantities.** Map rates, densities or per-capita
+  shares across uneven polygons; represent raw counts with proportional symbols or
+  tables rather than area fills.
 - **Re-apply published rules; never re-measure.** The browser switches between values
   the pipeline computed. It does not compute distances, areas or buffers.
 - **Provenance is one step away.** Every page has the credits block and a way from a

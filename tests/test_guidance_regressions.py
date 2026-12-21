@@ -516,5 +516,121 @@ class UntrustedSourceTextGuidanceTests(GuidanceCase):
             self.assertShips(text, self.SENTENCE, str(path.relative_to(REPO_ROOT)))
 
 
+class ScientificMethodologyGuidanceTests(GuidanceCase):
+    """Tier 1 GIS methodology fixes: terrain, point clouds, spatial stats/ML,
+    change detection, MCDA, trajectories, cartographic honesty and claim refusal.
+    """
+
+    def test_terrain_and_hydrology_fixes_ship_and_whitebox_gets_a_shapefile(self) -> None:
+        for path, text in _shipped_copies("analytics.md").items():
+            with self.subTest(path=path):
+                self.assertShips(text, "breach_depressions_least_cost", path)
+                self.assertShips(text, "jenson_snap_pour_points", path)
+                self.assertShips(text, "DTM vs DSM", path)
+                self.assertShips(text, "Circular aspect", path)
+                # WhiteboxTools reads vector input as Shapefile only, and `watershed`
+                # opens a path not ending in .shp as a raster: the project keeps its
+                # outlets in a GeoPackage and the tools get a temporary Shapefile.
+                self.assertShips(text, "WhiteboxTools reads vector input as Shapefile only", path)
+                self.assertShips(text, 'gpd.read_file("outlets.gpkg", layer="outlets")', path)
+                self.assertShips(text, 'str(Path(tmp) / "outlets.shp")', path)
+                calls = [
+                    line for line in text.splitlines()
+                    if "wbt.jenson_snap_pour_points(" in line or "wbt.watershed(" in line
+                ]
+                self.assertEqual(len(calls), 2, f"{path}: expected one snap and one watershed call")
+                for line in calls:
+                    self.assertNotIn(".gpkg", line, f"{path}: WhiteboxTools cannot read a GeoPackage: {line.strip()}")
+
+    def test_sar_averages_in_linear_power_and_takes_change_as_a_db_difference(self) -> None:
+        for path, text in _shipped_copies("analytics.md").items():
+            with self.subTest(path=path):
+                self.assertRetracted(text, "summary statistics in **dB**", path)
+                self.assertShips(text, "average σ⁰ in linear power and convert the result to dB afterwards", path)
+                self.assertShips(text, "`dB₂ − dB₁ = 10·log10(σ⁰₂ / σ⁰₁)` is the log ratio", path)
+
+    def test_earth_engine_is_not_recommended_without_a_registry_review(self) -> None:
+        # AGENTS.md: guidance that recommends a tool rests on a reviewed entry in
+        # registry/tools/. Earth Engine has none, so the PR's recommendation was removed.
+        for path, text in _shipped_copies("analytics.md").items():
+            with self.subTest(path=path):
+                self.assertRetracted(text, "Server-side archive compute (e.g. Google Earth Engine)", path)
+
+    def test_point_cloud_pipelines_denoise_before_smrf_and_record_vertical_datum(self) -> None:
+        for ref in ("analytics.md", "processing.md"):
+            for path, text in _shipped_copies(ref).items():
+                with self.subTest(path=path):
+                    self.assertShips(text, "filters.outlier", path)
+                    self.assertLess(
+                        text.index("filters.outlier"),
+                        text.index("filters.smrf"),
+                        f"{path}: filters.outlier must precede filters.smrf",
+                    )
+                    self.assertShips(text, "vertical", path)
+        for path, text in _shipped_copies("analytics.md").items():
+            with self.subTest(path=path):
+                self.assertRetracted(text, '--calc="A-B"', path)
+                self.assertShips(text, '--calc="maximum(A-B, 0)"', path)
+                self.assertShips(text, "Vertical datum and sensor discipline", path)
+                self.assertShips(text, "Photogrammetric (SfM) clouds are not LiDAR", path)
+
+    def test_spatial_stats_geostatistics_ml_change_mcda_and_trajectories_ship(self) -> None:
+        for path, text in _shipped_copies("analytics.md").items():
+            with self.subTest(path=path):
+                self.assertShips(text, "w.islands", path)
+                self.assertShips(text, "lisa_p_fdr", path)
+                self.assertShips(text, "Empirical Bayes", path)
+                self.assertShips(text, "kriging standard-deviation", path)
+                self.assertShips(text, "CR >= 0.10", path)
+                self.assertShips(text, "Olofsson protocol", path)
+                self.assertShips(text, "GroupKFold", path)
+                self.assertShips(text, "Observed GPS trajectories and privacy", path)
+                self.assertShips(text, "k = 5–10", path)
+
+    def test_cartographic_honesty_ships_in_every_web_and_design_copy(self) -> None:
+        for path, text in _shipped_copies("web-delivery.md").items():
+            with self.subTest(path=path):
+                self.assertShips(text, "Normalize area-based choropleths", path)
+                self.assertShips(text, "never compare per-date Jenks", path)
+                self.assertShips(text, "Keep NoData distinct from zero", path)
+                self.assertShips(text, "never place a linear scale bar on an unprojected", path)
+        for path, text in _shipped_copies("design-language.md").items():
+            with self.subTest(path=path):
+                self.assertShips(text, "share identical fixed class breaks", path)
+                self.assertShips(text, "Choropleths show normalised quantities.", path)
+
+    def test_generalist_skill_ships_claim_narrowing_and_refusal_rules(self) -> None:
+        skill = (SKILLS_ROOT / "open-map-stack/SKILL.md").read_text(encoding="utf-8")
+        self.assertShips(skill, "## Scientific claim-narrowing and refusal rules", "skills/open-map-stack/SKILL.md")
+        self.assertShips(skill, "CR >= 0.10", "skills/open-map-stack/SKILL.md")
+        self.assertShips(skill, "Assumptions vs hard stops", "skills/open-map-stack/SKILL.md")
+
+
+class GeneralistWordingTests(GuidanceCase):
+    """Three wording faults that commit 48cfd27 put into `open-map-stack/SKILL.md`."""
+
+    PATH = "skills/open-map-stack/SKILL.md"
+
+    def setUp(self) -> None:
+        self.skill = (REPO_ROOT / self.PATH).read_text(encoding="utf-8")
+
+    def test_specialist_operations_do_not_demand_a_rerun_for_one_shot_work(self) -> None:
+        # Each specialist item said "Use `openmapstack verify --rerun` to check", which
+        # contradicted the bounded one-shot exemption for, say, one SQL review.
+        self.assertRetracted(self.skill, "Use `openmapstack verify --rerun` to check.", self.PATH)
+        self.assertShips(self.skill, "A bounded one-shot question, such as reviewing one spatial SQL query, "
+                         "needs no project and no rerun", self.PATH)
+        self.assertShips(self.skill, "Bounded one-shot exemption", self.PATH)
+
+    def test_synthetic_geometry_exception_is_stated_once(self) -> None:
+        bullet = next(line for line in self.skill.splitlines() if line.startswith("* Hallucinating or fabricating"))
+        self.assertEqual(bullet.count("unless"), 1, bullet)
+        self.assertIn("informed consent", bullet)
+
+    def test_conda_forge_is_named_as_a_channel(self) -> None:
+        self.assertRetracted(self.skill, "virtual environments (like `conda-forge`)", self.PATH)
+        self.assertShips(self.skill, "a conda environment built from the `conda-forge` channel", self.PATH)
+
+
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()
