@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Prompts that ask an AI coding agent with OpenMapStack skills to rebuild a demo for your own city or area.">
+  <title>Build this for my area · OpenMapStack skills</title>
+  <link rel="stylesheet" href="../styles.css">
+  <script src="../analytics.js" defer data-release="local-build"></script>
+  <script src="./build.js" defer></script>
+</head>
+<body>
+  <div class="page-shell">
+    <header class="site-header">
+      <a class="brand" href="../" aria-label="OpenMapStack home">
+        <svg class="brand-mark" viewBox="0 0 36 36" aria-hidden="true" focusable="false">
+          <path d="M18 3 33 11 18 19 3 11Z"/><path d="m3 17 15 8 15-8v5l-15 8L3 22Z"/><path d="m3 27 15 8 15-8v-3l-15 8L3 24Z"/>
+        </svg>
+        <span>OpenMapStack skills</span>
+      </a>
+      <nav aria-label="Main navigation">
+        <a href="https://github.com/jaakla/openmapstack-skills">GitHub</a>
+        <a href="../#install">Install</a>
+      </nav>
+    </header>
+
+    <main class="build-page">
+      <section class="build-intro" aria-labelledby="build-title">
+        <h1 id="build-title">Build this for my area</h1>
+        <p>Each prompt asks an AI coding agent with OpenMapStack skills to repeat a demo for a place you choose. Replace the parts in angle brackets, such as <code>&lt;your city or area&gt;</code>, then copy the prompt into your agent.</p>
+        <p class="build-notice" hidden>That link does not match a prompt on this page. Choose one below.</p>
+        <a class="text-link build-all" href="./" hidden>Show all prompts <span aria-hidden="true">→</span></a>
+      </section>
+
+      <section class="build-prompts" aria-label="Prompts">
+        <!-- Each article is one allowlist entry: data-demo is its id in ?demo=<id>.
+             Add the same id to buildDemos in ../analytics.js. -->
+        <article class="build-prompt" id="tallinn-transit" data-demo="tallinn-transit" aria-labelledby="tallinn-transit-title">
+          <p class="build-label">Demo · Tallinn transit</p>
+          <h2 id="tallinn-transit-title">Public transport map and journey planner</h2>
+          <p>Based on <a href="https://jaakla.github.io/tallinn-transit/">Tallinn liigub</a>, a timetable map and door-to-door journey planner whose routing also works offline.</p>
+          <label class="build-field-label" for="prompt-tallinn-transit">Prompt: edit the parts in angle brackets</label>
+          <div class="code-block build-block">
+            <textarea id="prompt-tallinn-transit" class="build-field" rows="9" spellcheck="false">Use the open-map-stack skill to build a public transport map and door-to-door journey planner for &lt;your city or area&gt;, like the Tallinn transit demo at https://jaakla.github.io/tallinn-transit/.
+Replace the demo's sample data: its Tallinn and Elron GTFS feeds with the official GTFS feeds for my area (feed address, if I know it: &lt;feed URL, or leave blank&gt;), and its dated OSM extract of Tallinn with a dated OSM extract of my area.
+Before building anything, list each source with its publisher, licence and date, and pin the exact files. Then build it as a reproducible project, run it, validate it, and tell me what could not be checked.</textarea>
+            <button type="button" class="copy-button" data-copy-prompt="prompt-tallinn-transit" hidden>Copy prompt</button>
+          </div>
+          <p class="build-install">Needs the <code>open-map-stack</code> skill. Install it for
+            <a href="../#install-chatgpt">ChatGPT</a>,
+            <a href="../#install-claude">Claude</a>,
+            <a href="../#install-codex">Codex</a> or
+            <a href="../#install-cursor">Cursor</a>.</p>
+        </article>
+      </section>
+      <p class="copy-status" role="status" aria-live="polite"></p>
+    </main>
+
+    <footer class="site-footer">
+      <strong>OpenMapStack skills</strong>
+      <span>Open geospatial skills and reproducible example projects.</span>
+      <a href="https://github.com/jaakla/openmapstack-skills">View source on GitHub <span aria-hidden="true">↗</span></a>
+    </footer>
+  </div>
+</body>
+</html>

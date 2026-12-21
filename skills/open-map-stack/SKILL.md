@@ -39,56 +39,15 @@ project contract and DOM hooks; consult specific sections of
 `references/project-spec.md` only when you need detailed schema rules
 (overrides, QGIS, Observable, established stacks, metamorphic checks).**
 Use `templates/` (including `templates/dashboard.html`) and the worked
-`examples/tartu-development` project.
-For CLI installation and the example's runtime requirements, read
-`references/installation.md`.
+`examples/tartu-development` project; read `references/installation.md` for CLI setup.
 
-Keep authoritative sources real, immutable and pinned; never invent baseline
-geometry without explicit informed consent. Record assumptions and every manual
-correction as data or canonical pipeline logic, make overrides executable and
-verified, and preserve unknown semantic attributes as unknown. The project must
-have explicit CRS, deterministic ordered steps, machine-readable validation and
-run evidence, provenance, and a documented clean rerun without chat dependencies.
-Check whether the CLI is installed (`openmapstack --version` or
-`python3 -m openmapstack --version`, then use whichever form works for every
-command below); if it is, run `openmapstack doctor --json` once upfront to see
-which heavy tools work in this runtime, then run `openmapstack validate`, the
-canonical `openmapstack run` path, `openmapstack verify project.yaml --fast`
-for a sub-second static pre-check of hooks and metadata before launching
-Chromium, and finish with `openmapstack verify project.yaml --rerun`,
-which rebuilds the project from its declared inputs in an empty workspace.
-Use `openmapstack checks --json` to inspect check requirements and fix hints
-instead of reading checker source code.
-Make that `verify --rerun` your last step and do not deliver until it passes;
-a passing `validate` alone is not enough. The canonical pipeline must produce
-every file under `data/derived`, every selected deliverable, the run record, and the
-manifest's `runs.latest` and `project.status`, never a one-off script or a
-hand edit: a rerun writes a new run record, so a hand-patched pointer breaks it. Missing
-validation capability is `not_testable`, never an implicit pass. Generate durable
-Markdown findings from pipeline results; in built-in dashboards, render both the
-structured `openmapstack-findings/v1` frontmatter and Markdown body inside a
-dedicated **Findings** tab (using `templates/dashboard.html` and
-`openmapstack.findings.read_findings`) rather than linking only to raw
-`findings.md`. Follow the referenced workflow's presentation obligations for the
-selected targets.
-Declare the real author and toolkit; render linked credits with the canonical
-run time in every delivered view (see the workflow's credits requirement).
-Review the required attribution prose too; field checks cannot certify its meaning.
-Record `delivery.schema: openmapstack-delivery/v1` for new projects, defaulting
-to the built-in dashboard. Respect explicit external-only or combined delivery;
-QGIS and Observable are optional targets. Existing manifests without `delivery`
-retain legacy v1 behavior until explicitly migrated. Source provenance, GIS
-correctness and clean reruns are required for every selection.
-
-For dashboard basemaps, honor user choices and appropriate local/regional services; otherwise use the preconfigured goplex.ee Protomaps fallback in `references/web-delivery.md`, with light/dark switching and visible provider attribution.
-
-For a bounded one-shot SQL, CRS or conversion question, the relevant domain
-reference is sufficient; a full project artifact and its methodology are not needed.
-
-When the user has dlt, Dagster, dbt, QGIS or Observable in their stack, read
-`references/established-stack.md` for ownership and integration boundaries.
-Preserve their chosen tools; retain source pins, GIS correctness and reproducible
-evidence. Do not duplicate their SQL, ingestion or scheduler definitions.
+* **Immutable sources & executable overrides:** keep authoritative sources real, immutable, and pinned; never invent baseline geometry without explicit informed consent. Record assumptions and every manual correction as data or canonical pipeline logic, verify overrides against source data, and preserve unknown semantic attributes as unknown.
+* **Canonical pipeline owns all outputs:** declare explicit CRS, deterministic ordered steps, machine-readable validation, and provenance with no chat dependencies. The canonical pipeline must produce every file under `data/derived`, every selected deliverable, the run record, and the manifest's `runs.latest` and `project.status`, never a one-off script or a hand edit: a rerun writes a new run record, so a hand-patched pointer breaks it.
+* **Mandatory CLI verification loop:** check whether the CLI is installed (`openmapstack --version` or `python3 -m openmapstack --version`, then use whichever form works for every command below). If available, run `openmapstack doctor --json` upfront to probe tools, `openmapstack validate`, `openmapstack run`, `openmapstack verify project.yaml --fast` for sub-second hook/metadata pre-checks, and finish with `openmapstack verify project.yaml --rerun` (rebuilding in an empty workspace). Use `openmapstack checks --json` for check requirements and fix hints instead of reading checker source code. Make that `verify --rerun` your last step and do not deliver until it passes; a passing `validate` alone is not enough. Missing capability is `not_testable`, never an implicit pass.
+* **Delivery targets, findings & credits:** record `delivery.schema: openmapstack-delivery/v1` for new projects (built-in dashboard by default; QGIS and Observable optional; legacy manifests without `delivery` keep v1 behavior). Generate durable Markdown findings (`openmapstack-findings/v1`) from pipeline results and render both frontmatter and body in the dashboard **Findings** tab (via `templates/dashboard.html` and `openmapstack.findings.read_findings`). Declare the real author and toolkit, render linked credits with canonical run time in every view, and review the attribution prose manually.
+* **Basemaps:** honor user choices and appropriate local/regional services; otherwise use the preconfigured public Protomaps fallback in `references/web-delivery.md`, with light/dark switching and visible provider attribution.
+* **Bounded one-shot exemption:** for a bounded one-shot SQL, CRS, conversion, or lookup question, the relevant domain reference is sufficient — a full project artifact is not needed.
+* **Existing data stacks:** when the user already uses dlt, Dagster, dbt, QGIS, or Observable, read `references/established-stack.md`; preserve their chosen tools and never duplicate their SQL, ingestion, or scheduler definitions.
 
 ## Modules — read the relevant reference(s) before starting work
 
@@ -114,7 +73,7 @@ For simple one-shot questions (single CRS conversion, one `ogr2ogr` invocation),
 ## Global defaults — apply unless the user specifies otherwise
 
 * **Storage formats:** GeoParquet (vector analytics), COG (raster), PMTiles (tile delivery), GeoPackage (desktop interchange). Never produce Shapefile as new output.
-* **CRS:** WGS84 (EPSG:4326) for storage; Web Mercator (EPSG:3857) for web rendering; local projected CRS for any metric computation (distance, area, buffer). For Estonia, EPSG:3301 (L-EST97).
+* **CRS:** WGS84 (EPSG:4326) for storage; Web Mercator (EPSG:3857) for web rendering; an appropriate local projected CRS or explicit geodesic calculation for any metric computation (distance, area, buffer) — see `references/formats-and-crs.md` for regional CRS tables.
   For DuckDB, set connection axis order explicitly before reprojection or GDAL I/O (normally `geometry_always_xy = true`); keep `always_xy := true` on `ST_Transform` to make the x/y contract explicit. See `references/spatial-sql.md` for setup. Before delivery, check a transformed feature against its source and a known location; a correct CRS label does not prove correct coordinates. See `references/formats-and-crs.md`.
 * **Coordinate order:** treat it as an interface contract, not a CRS guess. Internally prefer GIS `x,y` (`lon,lat` for geographic coordinates), but obey each external format/API contract; GeoJSON, MapLibre `LngLatLike`, and OpenLayers geographic arrays use `lon,lat`, while Leaflet `LatLng` and Google Maps `LatLng` use `lat,lng`. Never infer tuple order from `EPSG:4326` alone. See `references/formats-and-crs.md`.
 * **Layer placement:** declare the area of interest (`project.aoi`) and, after loading and after each reprojection, check that every local layer lies inside it. A layer far outside a city or country AOI signals an axis swap, a wrong CRS label or a wrong-area filter; report it, and fix it only with source evidence.
@@ -173,6 +132,18 @@ For simple one-shot questions (single CRS conversion, one `ogr2ogr` invocation),
 * Mixing CRS silently — every join must assert matching CRS
 * Hand-rolling routing or geocoding when OSRM, Valhalla, or Nominatim are one Docker pull away
 * Pinning data to "latest" in a reproducible pipeline — pin Overture release version and STAC item IDs, not just collections. For Overture releases and dated OSM extracts, pin a snapshot the provider keeps (for Geofabrik, the 1 January extract) or keep your own checksummed copy: a file available today can be deleted tomorrow.
+
+## Scientific claim-narrowing and refusal rules
+
+A command that exits 0 can still produce a scientifically invalid geographic claim. Narrow or withhold the claim — and state the exact missing evidence needed to proceed — whenever core preconditions fail:
+
+* **Incomparable multi-date imagery:** refuse changed-hectares claims across mismatched seasons/phenology, unharmonized sensors or processing levels (TOA vs surface reflectance), or uncorrected Sentinel-2 processing-baseline jumps.
+* **Biased area and leaked ML claims:** do not report raw changed-pixel counts as unbiased area (require stratified error-adjusted estimates with confidence intervals), and do not report random train/test splits on spatial data as geographic generalization (require spatial block CV; see `references/analytics.md`).
+* **Inconsistent suitability weights:** refuse AHP pairwise matrices with consistency ratio `CR >= 0.10` and require revision plus sensitivity testing before mapping.
+* **Unresolved vertical datums:** do not ship elevation-change or subsidence claims when horizontal/vertical datums or geoid transformations are undocumented; write resolved vertical CRS and geoid metadata into the output file or sidecar, not only prose.
+* **Unsafe trajectory disclosure:** do not publish raw individual GPS traces without explicit clearance; aggregate to zones with `>= k` distinct objects (suppressing `< k`) and truncate residential endpoints.
+* **Uncorrected local hotspots and raw-count choropleths:** apply multiple-testing control (FDR) before mapping significant local clusters, and normalize counts to rates/densities on choropleths with shared fixed breaks across map series.
+* **Assumptions vs hard stops:** when a missing operational parameter (such as an unstated timezone or local CRS) does not invalidate the method itself, declare it as an explicit, labeled assumption, deliver the workflow, and ask to confirm alongside it rather than withholding the entire method.
 
 ## Quick triage — recognize the request type
 
