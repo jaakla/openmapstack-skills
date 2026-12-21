@@ -90,6 +90,7 @@ When changing `SKILL.md` or `references/`:
 - Prefer behavioral requirements and observable outcomes over vendor-specific prompting tricks.
 - Keep volatile provider details out of shipped guidance: file formats, layer and field names, code values, counts, download URL patterns, server limits and licenses. Point to catalogs, dataset pages and service capabilities, and require live verification; providers change faster than the skill text is reviewed.
 - Guidance that recommends, or warns against, a tool rests on a reviewed entry in `registry/tools/`. Add or update the entry in the same change.
+- Files installed with `spatial-sql` or `geospatial-data-discovery` must work without OpenMapStack. State each rule as a fact about the engine, format or source; put a CLI command, check or helper that automates it in a block starting `> **If OpenMapStack is installed:**`. `tests/test_standalone_specialists.py` is a lexical guard: it lists, by file and line, unmarked product names, `project.yaml` keys, check ids, project data paths and "the manifest". A project assumption worded without those names passes it, so review the wording too.
 - A material behavior change should have eval coverage. If current evals cannot measure it, improve the eval rather than relying on prose confidence.
 - Do not weaken reproducibility, provenance, validation, or correctness rules merely to make a benchmark easier to pass.
 - Distinguish a skill regression from an adapter/model limitation in eval results and fixes.
