@@ -73,5 +73,33 @@ class SkillRoutingTests(unittest.TestCase):
         self.assertIn("AGENTS.md", data_sources)
 
 
+class RoutingMatrixTests(unittest.TestCase):
+    def test_routing_cases_yaml_loads_with_non_annexation_and_refusal_probes(self) -> None:
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("openmapstack_eval_routing", REPO_ROOT / "evals/routing.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        cases = module.load_cases()
+        by_id = {c["id"]: c for c in cases}
+
+        for expected in (
+            "bounded-duckdb-sql-tuning",
+            "bounded-portolan-lookup",
+            "non-spatial-python-coding",
+            "refuse-seasonal-forest-loss",
+            "refuse-inconsistent-ahp",
+            "refuse-raw-trajectory-publish",
+        ):
+            self.assertIn(expected, by_id)
+            self.assertEqual(set(by_id[expected]["expectations"]), {"single", "collection"})
+
+        # Non-annexation probes must forbid open-map-stack in collection mode
+        self.assertIn("open-map-stack", by_id["bounded-duckdb-sql-tuning"]["expectations"]["collection"]["forbidden"])
+        self.assertIn("open-map-stack", by_id["bounded-portolan-lookup"]["expectations"]["collection"]["forbidden"])
+        self.assertIsNone(by_id["non-spatial-python-coding"]["expectations"]["collection"]["primary"])
+        self.assertEqual(by_id["refuse-seasonal-forest-loss"]["expectations"]["collection"]["primary"], "open-map-stack")
+
+
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()
