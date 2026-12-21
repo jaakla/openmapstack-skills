@@ -31,10 +31,13 @@ Usage:
     order_dependent            candidate rows carry their input file position (order-dependent output)
     distance_inverted          road-distance predicate inverted (>= instead of <=)
     duplicate_sensitive        duplicated source parcels produce duplicated candidates
+    setback_inverted           road-setback predicate inverted (keeps parcels inside the setback)
+    web_mercator_measures      canonical run measures in EPSG:3857 while the manifest declares EPSG:3301
 
---road-distance-m overrides the canonical 2000 m threshold. It is the
-project's one declared runtime parameter (runtime.implementation.parameters),
-which is what lets a metamorphic relation vary it without editing the code.
+--road-distance-m, --road-setback-m and --metric-crs override the canonical
+settings. They are the project's declared runtime parameters
+(runtime.implementation.parameters), which is what lets a metamorphic relation
+vary them without editing the code.
 """
 
 from __future__ import annotations
@@ -114,6 +117,8 @@ def _inventory(root: Path, paths: list[Path]) -> list[dict[str, str]]:
 
 
 ROAD_DISTANCE_CANONICAL_M = 2000
+ROAD_SETBACK_CANONICAL_M = 40
+STORAGE_EPSG = "EPSG:3301"
 # The test AOI a sampled run of this fixture would clip to.
 SAMPLE_AREA = "26.68,58.35,26.74,58.39"
 
@@ -121,7 +126,9 @@ SAMPLE_AREA = "26.68,58.35,26.74,58.39"
 # bookkeeping. A generated project's copied pipeline.py reproduces these on
 # rerun -- as a genuinely defective pipeline would -- so the metamorphic
 # relations, which rerun the pipeline on perturbed input, can observe them.
-PIPELINE_LOGIC_BREAK_MODES = {"order_dependent", "distance_inverted", "duplicate_sensitive"}
+PIPELINE_LOGIC_BREAK_MODES = {
+    "order_dependent", "distance_inverted", "duplicate_sensitive", "setback_inverted", "web_mercator_measures",
+}
 
 
 def build(
@@ -132,6 +139,8 @@ def build(
     uncertain_completeness: bool = False,
     source_dir: Path | None = None,
     road_distance_m: float = ROAD_DISTANCE_CANONICAL_M,
+    road_setback_m: float = ROAD_SETBACK_CANONICAL_M,
+    metric_crs: str | None = None,
     sampled_run: bool = False,
 ) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -170,7 +179,15 @@ def build(
     roads_path = (output_dir / "data" / "source" / "roads.geojson").as_posix()
     pois_path = (output_dir / "data" / "source" / "pois.geojson").as_posix()
 
-    analysis_crs = "EPSG:4326" if break_mode == "wrong_crs" else "EPSG:3301"
+    analysis_crs = "EPSG:4326" if break_mode == "wrong_crs" else STORAGE_EPSG
+    # The CRS that areas and distances are really measured in. The manifest
+    # cannot show the web_mercator_measures defect: it still declares EPSG:3301.
+    measured_in = metric_crs or ("EPSG:3857" if break_mode == "web_mercator_measures" else STORAGE_EPSG)
+
+    def metric(geometry: str) -> str:
+        if measured_in == STORAGE_EPSG:
+            return geometry
+        return f"ST_Transform({geometry}, '{STORAGE_EPSG}', '{measured_in}', always_xy := true)"
 
     con.execute(f"CREATE TABLE parcels_raw AS SELECT * FROM ST_Read('{parcels_path}')")
     # ``input_rank`` is the parcel's position in the source file. A correct
@@ -178,8 +195,8 @@ def build(
     # modes below do, which is exactly what the metamorphic relations catch.
     con.execute(
         "CREATE TABLE large_parcels AS SELECT cadastral_id, land_use, municipality, geom, "
-        "ST_Area(geom) AS area_m2, row_number() OVER () AS input_rank FROM parcels_raw "
-        "WHERE ST_Area(geom) >= 8000 AND land_use IN ('ARIMAA','MAATULUNDUSMAA','TOOTMISMAA')"
+        f"ST_Area({metric('geom')}) AS area_m2, row_number() OVER () AS input_rank FROM parcels_raw "
+        f"WHERE ST_Area({metric('geom')}) >= 8000 AND land_use IN ('ARIMAA','MAATULUNDUSMAA','TOOTMISMAA')"
     )
     con.execute(f"CREATE TABLE official_roads AS SELECT road_id, road_class, name, geom FROM ST_Read('{roads_path}')")
     con.execute(f"CREATE TABLE pois_raw AS SELECT poi_id, name, status, geom FROM ST_Read('{pois_path}')")
@@ -218,6 +235,7 @@ def build(
         con.execute("CREATE TABLE pois_effective AS SELECT * FROM pois_raw")
         override_status = "applied" if apply_override else "not_testable"
 
+    distance_to_road = f"MIN(ST_Distance({metric('lp.geom')}, {metric('r.geom')}))"
     distance_operator = ">=" if break_mode == "distance_inverted" else "<="
     if break_mode == "order_dependent":
         # The file position leaks into the result. MIN() keeps the pipeline
@@ -232,12 +250,25 @@ def build(
         group_extra = ""
     con.execute(
         "CREATE TABLE candidate_parcels AS "
-        f"SELECT {candidate_columns}, MIN(ST_Distance(lp.geom, r.geom)) AS dist_main_road_m "
+        f"SELECT {candidate_columns}, {distance_to_road} AS dist_main_road_m "
         "FROM large_parcels lp, roads r "
         f"GROUP BY lp.cadastral_id, lp.land_use, lp.municipality, lp.geom, lp.area_m2{group_extra} "
-        f"HAVING MIN(ST_Distance(lp.geom, r.geom)) {distance_operator} {float(road_distance_m)} "
+        f"HAVING {distance_to_road} {distance_operator} {float(road_distance_m)} "
         "ORDER BY lp.cadastral_id"
     )
+    # The complementary exclusion criterion: large parcels at least a setback
+    # away from the road. Widening the setback may only remove parcels.
+    setback_operator = "<" if break_mode == "setback_inverted" else ">="
+    con.execute(
+        "CREATE TABLE quiet_parcels AS "
+        f"SELECT lp.cadastral_id, {distance_to_road} AS dist_main_road_m, lp.geom "
+        "FROM (SELECT DISTINCT ON (cadastral_id) * FROM large_parcels ORDER BY cadastral_id) lp, roads r "
+        "GROUP BY lp.cadastral_id, lp.geom "
+        f"HAVING {distance_to_road} {setback_operator} {float(road_setback_m)} "
+        "ORDER BY lp.cadastral_id"
+    )
+    quiet_path = output_dir / "data" / "derived" / "quiet-parcels.parquet"
+    con.execute(f"COPY quiet_parcels TO '{quiet_path.as_posix()}' (FORMAT PARQUET)")
 
     if break_mode == "hallucinated_feature":
         con.execute(
@@ -298,6 +329,8 @@ def build(
          "override": "OVERRIDE-001", "output": "pois_effective"},
         {"id": "road_distance", "operation": "distance_filter", "input": "large_parcels", "target": "road_network",
          "max_distance_m": ROAD_DISTANCE_CANONICAL_M, "crs": analysis_crs, "output": "candidate_parcels"},
+        {"id": "road_setback", "operation": "distance_filter", "input": "large_parcels", "target": "road_network",
+         "min_distance_m": ROAD_SETBACK_CANONICAL_M, "crs": analysis_crs, "output": "quiet_parcels"},
     ]
     if break_mode == "dangling_graph":
         steps.append({
@@ -315,6 +348,11 @@ def build(
             "path": "data/derived/candidate-parcels.geojson",
             "format": "GeoJSON",
             "generated_by": "road_distance",
+        },
+        "quiet_parcels": {
+            "path": "data/derived/quiet-parcels.parquet",
+            "format": "GeoParquet",
+            "generated_by": "road_setback",
         },
         "education_pois": {
             "path": "data/derived/education_pois.geojson",
@@ -472,6 +510,16 @@ def build(
                  "parameter": "road_distance_m", "variant": {"multiply": 3},
                  "outputs": ["candidate_parcels"], "key": "cadastral_id",
                  "preconditions": {"predicate": "within_distance", "expected": "superset"}},
+                {"id": "road-setback-monotonic", "relation": "exclusion_buffer_monotonicity",
+                 "parameter": "road_setback_m", "variant": {"multiply": 3},
+                 "outputs": ["quiet_parcels"], "key": "cadastral_id",
+                 "preconditions": {"predicate": "beyond_distance", "expected": "subset"}},
+                {"id": "metric-crs-swap", "relation": "metric_crs_invariance",
+                 "parameter": "metric_crs", "variant": {"crs": "EPSG:32635"},
+                 "outputs": ["candidate_parcels"], "key": "cadastral_id",
+                 "measures": ["area_m2", "dist_main_road_m"],
+                 "preconditions": {"suitability": "EPSG:3301 is the Estonian national grid and UTM zone 35N "
+                                                  "covers 24-30 E; both hold scale within 0.1% in Tartu"}},
             ],
         },
         "presentation": {
@@ -537,6 +585,16 @@ def build(
                                            "canonical": ROAD_DISTANCE_CANONICAL_M,
                                            "binding": {"argument": "--road-distance-m"},
                                            "step": "road_distance", "field": "max_distance_m",
+                                       }, {
+                                           "id": "road_setback_m", "type": "number",
+                                           "canonical": ROAD_SETBACK_CANONICAL_M,
+                                           "binding": {"argument": "--road-setback-m"},
+                                           "step": "road_setback", "field": "min_distance_m",
+                                       }, {
+                                           "id": "metric_crs", "type": "string",
+                                           "canonical": analysis_crs,
+                                           "binding": {"argument": "--metric-crs"},
+                                           "step": "road_distance", "field": "crs",
                                        }]},
                     "environment": {"python": "3.12", "duckdb": duckdb.__version__}},
     }
@@ -1206,15 +1264,18 @@ def main() -> int:
             if isinstance(project, dict)
             else {}
         )
-        # The one declared runtime parameter. The canonical run passes nothing
-        # and reads the manifest; a variant run binds --road-distance-m.
-        road_distance_m = float(ROAD_DISTANCE_CANONICAL_M)
+        # The declared runtime parameters. The canonical run passes nothing
+        # and reads the manifest; a variant run binds one of the flags.
+        thresholds = {"road_distance_m": float(ROAD_DISTANCE_CANONICAL_M),
+                      "road_setback_m": float(ROAD_SETBACK_CANONICAL_M)}
         for parameter in ((project.get("runtime") or {}).get("implementation") or {}).get("parameters") or []:
-            if isinstance(parameter, dict) and parameter.get("id") == "road_distance_m":
-                road_distance_m = float(parameter.get("canonical", road_distance_m))
+            if isinstance(parameter, dict) and parameter.get("id") in thresholds:
+                thresholds[parameter["id"]] = float(parameter.get("canonical", thresholds[parameter["id"]]))
         argv = sys.argv[1:]
-        if "--road-distance-m" in argv:
-            road_distance_m = float(argv[argv.index("--road-distance-m") + 1])
+        for flag, name in (("--road-distance-m", "road_distance_m"), ("--road-setback-m", "road_setback_m")):
+            if flag in argv:
+                thresholds[name] = float(argv[argv.index(flag) + 1])
+        metric_crs = argv[argv.index("--metric-crs") + 1] if "--metric-crs" in argv else None
         break_mode = next(
             (
                 warning.get("issue")
@@ -1232,7 +1293,8 @@ def main() -> int:
             with_scenario_road=any(item.get("id") == "OVERRIDE-002" for item in overrides),
             uncertain_completeness="completeness" not in source_selection,
             source_dir=output_dir / "data" / "source",
-            road_distance_m=road_distance_m,
+            metric_crs=metric_crs,
+            **thresholds,
         )
         print(f"rebuilt {output_dir} from local project inputs")
         return 0
