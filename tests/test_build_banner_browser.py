@@ -1,0 +1,417 @@
+"""site/build/banner.js in a real browser, on a host page it must not disturb.
+
+The site is served from one origin with the open CORS header GitHub Pages sends; the demo
+("host") pages come from another origin. A host page has hostile global CSS and a full-screen
+MapLibre map. tests/site_build_page.test.mjs covers the prompt text and the analytics rules.
+
+Needs Playwright with Chromium. Set OPENMAPSTACK_REQUIRE_BROWSER=1 to turn a skip into a failure.
+Set OPENMAPSTACK_BANNER_SCREENSHOTS=<dir> to save the screenshots the documentation uses.
+"""
+
+from __future__ import annotations
+
+import functools
+import http.server
+import json
+import os
+from pathlib import Path
+import shutil
+import tempfile
+import threading
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+SITE = ROOT / "site"
+MAPLIBRE = ROOT / "evals/fixtures/vendor/maplibre-gl-3.6.2"
+DEMOS = [demo["id"] for demo in json.loads((SITE / "build/prompts.json").read_text(encoding="utf-8"))["demos"]]
+REQUIRED = os.environ.get("OPENMAPSTACK_REQUIRE_BROWSER") == "1"
+SCREENSHOTS = os.environ.get("OPENMAPSTACK_BANNER_SCREENSHOTS")
+
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:  # pragma: no cover - depends on the environment
+    sync_playwright = None
+
+HOSTILE_CSS = """
+html { font-size: 40px !important; }
+*, *::before, *::after { margin: 13px !important; padding: 11px !important; box-sizing: content-box !important;
+  font: italic 900 29px/3 "Comic Sans MS", fantasy !important; color: #f0f !important; background: #ff0 !important;
+  letter-spacing: 5px !important; text-transform: uppercase !important; border: 4px dashed red !important;
+  border-radius: 0 !important; opacity: 0.97 !important; visibility: visible !important; }
+button, input, textarea, dialog, a, p, label, div, h2, span { display: inline !important; position: static !important;
+  width: 20px !important; height: 20px !important; max-width: none !important; float: left !important; }
+dialog { display: block !important; }
+::backdrop { background: lime !important; }
+[hidden] { display: block !important; }
+body { overflow: hidden !important; margin: 0 !important; padding: 0 !important; }
+#map { position: absolute !important; inset: 0 !important; margin: 0 !important; padding: 0 !important;
+  width: auto !important; height: auto !important; border: 0 !important; float: none !important; display: block !important; }
+"""
+
+# An ordinary demo page for the documentation screenshots: a full-window map.
+CLEAN_CSS = "html, body { margin: 0; height: 100%; } #head { display: none; } #map { position: absolute; inset: 0; }"
+
+
+def host_page(script: str, css: str = HOSTILE_CSS) -> str:
+    return f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Host demo</title>
+<link rel="stylesheet" href="maplibre/maplibre-gl.css">
+<style>{css}</style>
+<script src="maplibre/maplibre-gl.js"></script>
+</head><body>
+<header id="head"><h1>Host demo</h1></header>
+<div id="map"></div>
+<script>
+  window.hostGlobal = 1;
+  try {{
+    window.hostMap = new maplibregl.Map({{ container: 'map', center: [24.75, 59.44], zoom: 12, attributionControl: true,
+      style: {{ version: 8, sources: {{ demo: {{ type: 'geojson', data: {{ type: 'FeatureCollection', features: [
+        {{ type: 'Feature', properties: {{}}, geometry: {{ type: 'LineString', coordinates: [[24.70, 59.43], [24.745, 59.437], [24.80, 59.445]] }} }},
+        {{ type: 'Feature', properties: {{}}, geometry: {{ type: 'LineString', coordinates: [[24.74, 59.40], [24.75, 59.44], [24.77, 59.47]] }} }},
+        {{ type: 'Feature', properties: {{}}, geometry: {{ type: 'MultiPoint', coordinates: [[24.72, 59.433], [24.745, 59.437], [24.775, 59.441], [24.75, 59.44], [24.76, 59.455]] }} }}] }} }} }},
+        layers: [{{ id: 'bg', type: 'background', paint: {{ 'background-color': '#cfe3d4' }} }},
+          {{ id: 'lines', type: 'line', source: 'demo', filter: ['==', ['geometry-type'], 'LineString'], paint: {{ 'line-color': '#1f6f78', 'line-width': 4 }} }},
+          {{ id: 'stops', type: 'circle', source: 'demo', filter: ['==', ['geometry-type'], 'Point'], paint: {{ 'circle-color': '#ffffff', 'circle-stroke-color': '#1f6f78', 'circle-stroke-width': 3, 'circle-radius': 6 }} }}] }} }});
+    window.hostMap.addControl(new maplibregl.NavigationControl(), 'top-right');
+  }} catch (error) {{ window.hostMapError = String(error); }}
+</script>
+{script}
+</body></html>"""
+
+
+class _Handler(http.server.SimpleHTTPRequestHandler):
+    def end_headers(self) -> None:
+        # GitHub Pages sends this header; the host origin reads prompts.json through it.
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Cache-Control", "no-store")
+        super().end_headers()
+
+    def log_message(self, *args) -> None:
+        pass
+
+
+def _serve(directory: Path) -> tuple[http.server.ThreadingHTTPServer, str]:
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(_Handler, directory=str(directory)))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, f"http://127.0.0.1:{server.server_port}/"
+
+
+SNAPSHOT = """() => {
+  const style = (selector) => { const node = document.querySelector(selector); if (!node) return null;
+    const s = getComputedStyle(node);
+    return [s.margin, s.padding, s.font, s.color, s.backgroundColor, s.display, s.position, s.overflow, s.width, s.height].join('|'); };
+  return {
+    globals: Object.getOwnPropertyNames(window).sort(),
+    cookie: document.cookie,
+    storage: Object.keys(localStorage).sort(),
+    sheets: document.styleSheets.length,
+    styles: ['html', 'body', '#head', 'h1', '#map', '.maplibregl-canvas', '.maplibregl-ctrl-zoom-in'].map(style),
+    rects: ['#head', '#map', '.maplibregl-canvas'].map((selector) => JSON.stringify(document.querySelector(selector)?.getBoundingClientRect())),
+    title: document.title,
+  };
+}"""
+
+IN_SHADOW = """(selector) => {
+  const host = document.querySelector('openmapstack-build');
+  return host ? host.shadowRoot.querySelector(selector) : null;
+}"""
+
+
+@unittest.skipUnless(sync_playwright or REQUIRED, "browser tests need Playwright")
+class BannerBrowserTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.temporary = tempfile.TemporaryDirectory()
+        cls.hosts = Path(cls.temporary.name)
+        shutil.copytree(MAPLIBRE, cls.hosts / "maplibre")
+        cls.site_server, cls.site = _serve(SITE)
+        cls.host_server, cls.host = _serve(cls.hosts)
+        cls.playwright = sync_playwright().start()
+        try:
+            cls.browser = cls.playwright.chromium.launch(args=["--enable-unsafe-swiftshader"])
+        except Exception as error:  # pragma: no cover - depends on the environment
+            cls.playwright.stop()
+            cls.tearDownServers()
+            if REQUIRED:
+                raise
+            raise unittest.SkipTest(f"Chromium is not available: {error}")
+
+    @classmethod
+    def tearDownServers(cls) -> None:
+        for server in (cls.site_server, cls.host_server):
+            server.shutdown()
+            server.server_close()
+        cls.temporary.cleanup()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.browser.close()
+        cls.playwright.stop()
+        cls.tearDownServers()
+
+    def setUp(self) -> None:
+        self.requests: list[str] = []
+        self.errors: list[str] = []
+
+    def write_host(self, name: str, script: str = "", css: str = HOSTILE_CSS) -> str:
+        (self.hosts / name).write_text(host_page(script, css), encoding="utf-8")
+        return self.host + name
+
+    def tag(self, demo: str | None, **attributes: str) -> str:
+        extra = "".join(f' data-{key}="{value}"' for key, value in attributes.items())
+        demo_attribute = "" if demo is None else f' data-demo="{demo}"'
+        return f'<script src="{self.site}build/banner.js"{demo_attribute}{extra} defer></script>'
+
+    def open_page(self, url: str, width: int = 1280, height: int = 800, **context_options):
+        context = self.browser.new_context(viewport={"width": width, "height": height}, **context_options)
+        self.addCleanup(context.close)
+        page = context.new_page()
+        page.on("request", lambda request: self.requests.append(request.url))
+        page.on("pageerror", lambda error: self.errors.append(str(error)))
+        page.goto(url)
+        return page
+
+    def wait_drawn(self, page) -> None:
+        page.wait_for_function("() => document.querySelector('openmapstack-build')?.shadowRoot?.querySelector('.cta')")
+
+    def shadow(self, page, selector: str):
+        return page.evaluate_handle(IN_SHADOW, selector).as_element()
+
+    def screenshot(self, page, name: str) -> None:
+        if SCREENSHOTS:
+            Path(SCREENSHOTS).mkdir(parents=True, exist_ok=True)
+            page.screenshot(path=str(Path(SCREENSHOTS) / name))
+
+    def assert_no_horizontal_scroll(self, page, width: int) -> None:
+        overflow = page.evaluate("""(width) => {
+          const host = document.querySelector('openmapstack-build');
+          const nodes = host ? Array.from(host.shadowRoot.querySelectorAll('*')) : [];
+          const visible = nodes.filter((node) => node.getClientRects().length && getComputedStyle(node).visibility !== 'hidden');
+          const dialog = host?.shadowRoot.querySelector('dialog[open]');
+          return { page: document.documentElement.scrollWidth,
+                   widest: Math.max(0, ...visible.filter((node) => !dialog || dialog.contains(node) || !node.closest('dialog'))
+                     .map((node) => node.getBoundingClientRect().right)),
+                   dialog: dialog ? dialog.scrollWidth - dialog.clientWidth : 0 };
+        }""", width)
+        self.assertLessEqual(overflow["page"], width, overflow)
+        self.assertLessEqual(overflow["widest"], width, overflow)
+        self.assertLessEqual(overflow["dialog"], 0, overflow)
+
+    def test_the_bar_draws_and_the_host_page_stays_as_it_was(self) -> None:
+        page = self.open_page(self.write_host("plain.html"))
+        page.wait_for_function("() => window.hostMap?.loaded() || window.hostMapError")
+        self.assertIsNone(page.evaluate("window.hostMapError"), "the test map itself works")
+        before = page.evaluate(SNAPSHOT)
+        page.evaluate("""(src) => { const s = document.createElement('script'); s.src = src;
+          s.dataset.demo = 'tallinn-transit'; s.defer = true; document.body.append(s); }""",
+                      self.site + "build/banner.js")
+        self.wait_drawn(page)
+        after = page.evaluate(SNAPSHOT)
+        self.assertEqual(after, before)
+        self.assertEqual(self.errors, [])
+        bar = self.shadow(page, ".bar")
+        self.assertEqual(bar.evaluate("node => getComputedStyle(node).position"), "fixed")
+        box = bar.bounding_box()
+        self.assertEqual((box["x"], box["y"], box["width"]), (0, 0, 1280))
+        self.assertLess(box["height"], 60, "a thin bar")
+        self.assertEqual(self.shadow(page, ".cta").inner_text(), "Build this for my area")
+        self.assertEqual(self.shadow(page, ".hint").inner_text(), "Create a prompt for your own agent")
+        # Host CSS does not reach inside: the button keeps its own type and colours.
+        cta = self.shadow(page, ".cta").evaluate(
+            "node => [getComputedStyle(node).fontStyle, getComputedStyle(node).textTransform, getComputedStyle(node).color]")
+        self.assertEqual(cta, ["normal", "none", "rgb(255, 255, 255)"])
+        self.assertEqual(page.evaluate("document.cookie"), "")
+        loaded = sorted({url.rsplit("/", 1)[-1] for url in self.requests if url.startswith(self.site)})
+        self.assertEqual(loaded, ["banner.js", "prompts.json"])
+        self.assertFalse([url for url in self.requests if "posthog" in url])
+
+    def test_screenshots_of_both_variants_on_a_map(self) -> None:
+        for position, name in ((None, "bar"), ("corner", "corner")):
+            with self.subTest(position=position):
+                attributes = {"position": position} if position else {}
+                page = self.open_page(self.write_host(f"shot-{name}.html", self.tag("tallinn-transit", **attributes),
+                                                      css=CLEAN_CSS), 1100, 620)
+                self.wait_drawn(page)
+                page.wait_for_function("() => window.hostMap?.loaded() || window.hostMapError")
+                self.assertIsNone(page.evaluate("window.hostMapError"))
+                self.screenshot(page, f"build-banner-{name}.png")
+                if position == "corner":
+                    box = self.shadow(page, ".corner").bounding_box()
+                    self.assertLess(box["width"], 260)
+                    self.assertLess(box["x"], 40)
+                    self.assertGreater(box["y"], 620 - 120)
+        for (width, height), name in (((1100, 760), "dialog"), ((360, 740), "dialog-mobile")):
+            with self.subTest(dialog=name):
+                page = self.open_page(self.write_host(f"shot-{name}.html", self.tag("tallinn-transit"), css=CLEAN_CSS),
+                                      width, height)
+                self.wait_drawn(page)
+                page.wait_for_function("() => window.hostMap?.loaded() || window.hostMapError")
+                self.shadow(page, ".cta").click()
+                self.shadow(page, "#oms-place").fill("Tampere")
+                self.assertIn("for Tampere, like", self.shadow(page, "#oms-prompt").input_value())
+                self.screenshot(page, f"build-banner-{name}.png")
+
+    def test_hiding_lasts_for_that_demo_only(self) -> None:
+        url = self.write_host("dismiss.html", self.tag("tartu-school-walk"))
+        page = self.open_page(url)
+        self.wait_drawn(page)
+        self.assertEqual(page.evaluate("Object.keys(localStorage)"), [])
+        self.shadow(page, ".bar .dismiss").click()
+        self.assertEqual(page.locator("openmapstack-build").count(), 0)
+        self.assertEqual(page.evaluate("Object.keys(localStorage)"), ["omsBuildDismissed:tartu-school-walk"])
+        page.reload()
+        page.wait_for_timeout(500)
+        self.assertEqual(page.locator("openmapstack-build").count(), 0)
+        page.goto(self.write_host("other.html", self.tag("pv-location", position="corner")))
+        self.wait_drawn(page)
+        self.assertEqual(page.evaluate("document.cookie"), "")
+
+    def test_an_unknown_or_missing_id_draws_nothing_and_echoes_nothing(self) -> None:
+        for index, demo in enumerate(['<img src=x onerror=alert(1)>', '__proto__', 'constructor',
+                                      'TALLINN-TRANSIT', 'tallinn-transit ', '', None]):
+            with self.subTest(demo=demo):
+                attribute = None if demo is None else demo.replace('"', "&quot;").replace("<", "&lt;")
+                page = self.open_page(self.write_host(f"unknown-{index}.html", self.tag(attribute)))
+                page.wait_for_load_state("networkidle")
+                self.assertEqual(page.locator("openmapstack-build").count(), 0)
+                self.assertEqual(page.evaluate("Object.keys(localStorage)"), [])
+                self.assertEqual(page.evaluate("document.querySelectorAll('img').length"), 0)
+                self.assertEqual(self.errors, [])
+
+    def test_the_dialog_keeps_focus_closes_with_escape_and_labels_every_field(self) -> None:
+        page = self.open_page(self.write_host("dialog.html", self.tag("pv-location")))
+        self.wait_drawn(page)
+        self.shadow(page, ".cta").focus()
+        page.keyboard.press("Enter")
+        page.wait_for_function("() => document.querySelector('openmapstack-build').shadowRoot.querySelector('dialog').open")
+        active = "() => document.querySelector('openmapstack-build').shadowRoot.activeElement?.id || document.activeElement.tagName"
+        self.assertEqual(page.evaluate(active), "oms-place")
+        inside = """() => { const root = document.querySelector('openmapstack-build').shadowRoot;
+          return !!root.activeElement && root.querySelector('dialog').contains(root.activeElement); }"""
+        for _ in range(25):
+            page.keyboard.press("Tab")
+            self.assertTrue(page.evaluate(inside))
+        self.shadow(page, "#oms-place").focus()
+        page.keyboard.press("Shift+Tab")
+        self.assertTrue(page.evaluate(inside))
+        self.assertNotEqual(page.evaluate(active), "oms-place")
+        fields = page.evaluate("""() => {
+          const root = document.querySelector('openmapstack-build').shadowRoot;
+          const dialog = root.querySelector('dialog');
+          return { label: root.getElementById(dialog.getAttribute('aria-labelledby'))?.textContent,
+            fields: Array.from(dialog.querySelectorAll('input, textarea')).map((field) => ({ id: field.id,
+              labels: Array.from(field.labels).map((label) => label.textContent),
+              hint: root.getElementById(field.getAttribute('aria-describedby'))?.textContent || null })),
+            buttons: Array.from(dialog.querySelectorAll('button')).map((button) => button.textContent.trim() || button.getAttribute('aria-label')) };
+        }""")
+        self.assertEqual(fields["label"], "Build this for my area")
+        self.assertEqual([field["id"] for field in fields["fields"]],
+                         ["oms-place", "oms-capacity", "oms-surface", "oms-prices", "oms-prompt"])
+        for field in fields["fields"]:
+            self.assertEqual(len(field["labels"]), 1, field)
+            self.assertTrue(field["hint"], field)
+        self.assertTrue(all(fields["buttons"]), fields["buttons"])
+        is_open = "() => document.querySelector('openmapstack-build').shadowRoot.querySelector('dialog').open"
+        focused = "() => document.querySelector('openmapstack-build').shadowRoot.activeElement?.className"
+
+        def settled_focus():
+            # The dialog's close event, which moves focus back, fires in a
+            # task after `open` drops, so give it a moment before reading.
+            for _ in range(20):
+                if page.evaluate(focused) == "cta":
+                    break
+                page.wait_for_timeout(50)
+            return page.evaluate(focused)
+
+        page.keyboard.press("Escape")
+        page.wait_for_function(f"() => !({is_open})()")
+        self.assertEqual(settled_focus(), "cta")
+        # Safari does not focus a button on click, so the dialog can open with
+        # nothing focused. The browser then has no element to return focus to,
+        # and the banner must move it back to the button itself.
+        page.evaluate("""() => { const root = document.querySelector('openmapstack-build').shadowRoot;
+          root.activeElement?.blur(); root.querySelector('.cta').click(); }""")
+        page.wait_for_function(is_open)
+        page.keyboard.press("Escape")
+        page.wait_for_function(f"() => !({is_open})()")
+        self.assertEqual(settled_focus(), "cta")
+
+    def test_typed_text_stays_text_and_copy_takes_the_prompt_as_shown(self) -> None:
+        page = self.open_page(self.write_host("copy.html", self.tag("tallinn-transit")),
+                              permissions=["clipboard-read", "clipboard-write"])
+        self.wait_drawn(page)
+        self.shadow(page, ".cta").click()
+        hostile = '<img src=x onerror="window.pwned=1"></textarea><script>window.pwned=2</script>'
+        self.shadow(page, "#oms-place").fill(hostile)
+        self.shadow(page, "#oms-feed").fill('"><svg onload="window.pwned=3">')
+        prompt = self.shadow(page, "#oms-prompt").input_value()
+        self.assertIn(f"for {hostile}, like", prompt)
+        self.assertIn('(start from this feed: "><svg onload="window.pwned=3">)', prompt)
+        page.wait_for_timeout(300)
+        self.assertIsNone(page.evaluate("window.pwned"))
+        self.assertEqual(page.evaluate("""() => document.querySelector('openmapstack-build').shadowRoot
+          .querySelectorAll('img, script, svg').length"""), 0)
+        self.shadow(page, "#oms-place").fill("Gent, Belgium")
+        self.shadow(page, "#oms-feed").fill("")
+        self.shadow(page, ".actions .cta").click()
+        page.wait_for_function("""() => document.querySelector('openmapstack-build').shadowRoot
+          .querySelector('.status').textContent === 'Prompt copied. Paste it into your agent.'""")
+        copied = page.evaluate("navigator.clipboard.readText()")
+        self.assertEqual(copied, self.shadow(page, "#oms-prompt").input_value())
+        self.assertIn("for Gent, Belgium, like", copied)
+        # A hand edit is kept: the fields no longer overwrite it until the visitor asks.
+        self.shadow(page, "#oms-prompt").fill(copied + "\nAlso add a legend.")
+        self.assertFalse(self.shadow(page, ".note").evaluate("node => node.hidden"))
+        self.shadow(page, "#oms-place").fill("Ghent")
+        self.assertTrue(self.shadow(page, "#oms-prompt").input_value().endswith("Also add a legend."))
+        self.shadow(page, ".note button").click()
+        regenerated = self.shadow(page, "#oms-prompt").input_value()
+        self.assertIn("for Ghent, like", regenerated)
+        self.assertNotIn("Also add a legend.", regenerated)
+        self.assertFalse([url for url in self.requests if "posthog" in url])
+
+    def test_bar_corner_and_dialog_fit_a_360_px_screen(self) -> None:
+        for position in (None, "corner"):
+            with self.subTest(position=position):
+                attributes = {"position": position} if position else {}
+                page = self.open_page(self.write_host(f"mobile-{position}.html",
+                                                      self.tag("tallinn-tram-options", **attributes)), 360, 740)
+                self.wait_drawn(page)
+                self.assert_no_horizontal_scroll(page, 360)
+                self.shadow(page, ".cta").click()
+                page.wait_for_function("() => document.querySelector('openmapstack-build').shadowRoot.querySelector('dialog').open")
+                self.assert_no_horizontal_scroll(page, 360)
+                box = self.shadow(page, "dialog").bounding_box()
+                self.assertGreaterEqual(box["x"], 0)
+                self.assertLessEqual(box["x"] + box["width"], 360)
+
+    def test_the_page_and_the_dialog_give_the_same_prompt(self) -> None:
+        values = {"place": "Lyon", "minutes": "12", "schools": "https://example.org/schools.csv"}
+        page = self.open_page(self.site + "build/?demo=tartu-school-walk")
+        page.wait_for_function("""() => document.querySelector('.build-form[data-demo="tartu-school-walk"]')?.shadowRoot
+          ?.querySelector('#oms-prompt')""")
+        self.assertEqual(page.evaluate("""() => Array.from(document.querySelectorAll('.build-prompt'))
+          .filter((node) => !node.hidden).map((node) => node.dataset.demo)"""), ["tartu-school-walk"])
+        form = page.locator('.build-form[data-demo="tartu-school-walk"]')
+        for name, value in values.items():
+            form.locator(f"#oms-{name}").fill(value)
+        from_page = form.locator("#oms-prompt").input_value()
+
+        banner = self.open_page(self.write_host("same.html", self.tag("tartu-school-walk")))
+        self.wait_drawn(banner)
+        self.shadow(banner, ".cta").click()
+        for name, value in values.items():
+            self.shadow(banner, f"#oms-{name}").fill(value)
+        self.assertEqual(self.shadow(banner, "#oms-prompt").input_value(), from_page)
+        self.assertIn("more than a 12-minute walk", from_page)
+
+    def test_the_page_without_javascript_shows_every_prompt_as_text(self) -> None:
+        page = self.open_page(self.site + "build/?demo=pv-location", java_script_enabled=False)
+        self.assertEqual(page.locator(".build-prompt:visible").count(), len(DEMOS))
+        self.assertEqual(page.locator("textarea.build-field:visible").count(), len(DEMOS))
+        self.assertIn("<your town or district>", page.locator("#prompt-pv-location").input_value())
+
+
+if __name__ == "__main__":
+    unittest.main()
