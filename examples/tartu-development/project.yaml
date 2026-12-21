@@ -509,6 +509,8 @@ validation:
     - dist_scenario_road_m
     - dist_school_m
     - dist_kg_m
+    tolerance:
+      absolute: 0.1
     preconditions:
       suitability: EPSG:3301 is the Estonian national grid and UTM zone 35N covers 24-30 E; both keep
         scale within 0.1% in Tartu.

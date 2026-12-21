@@ -150,7 +150,7 @@ the whole pipeline again in a throwaway copy, and compares the two results:
 |---|---|---|
 | `parcel-order` | The rows of the cadastral GeoPackage are shuffled | The same parcels qualify, with the same values |
 | `road-distance-wider` | The main-road limit goes from 2 km to 3 km | Every parcel accepted at 2 km is still accepted |
-| `metric-crs-swap` | Distances are measured in EPSG:32635 instead of EPSG:3301 | The same parcels qualify, and each distance agrees within 1% |
+| `metric-crs-swap` | Distances are measured in EPSG:32635 instead of EPSG:3301 | The same parcels qualify, and each distance agrees within 1%, or within 0.1 m (the rounding step) for short distances |
 
 From the repository root:
 

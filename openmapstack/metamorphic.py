@@ -93,6 +93,7 @@ import math
 import re
 import shutil
 import sqlite3
+import statistics
 import tempfile
 import time
 from collections.abc import Sequence
@@ -132,8 +133,22 @@ _VIOLATION_CODES = {
     "metric_crs_invariance": "measures_depend_on_crs",
 }
 #: Never a valid CRS to measure in, so never a valid *variant*: the comparison
-#: would report the variant's distortion as a defect of the project.
-UNSUITABLE_METRIC_CRS = ("EPSG:4326", "EPSG:4258", "EPSG:3857", "EPSG:900913", "EPSG:3395")
+#: would report the variant's distortion as a defect of the project. Common
+#: codes only (geographic, geocentric, Web Mercator and world-wide Mercator or
+#: plate carree aliases); no list is complete, which is why a declaration must
+#: also state in `suitability` why the variant suits the area.
+UNSUITABLE_METRIC_CRS = frozenset({
+    # geographic 2D and 3D
+    "EPSG:4326", "EPSG:4258", "EPSG:4269", "EPSG:4267", "EPSG:4230", "EPSG:4283", "EPSG:7844",
+    "EPSG:4167", "EPSG:4490", "EPSG:4674", "EPSG:4612", "EPSG:6668", "EPSG:4617", "EPSG:4322",
+    "EPSG:4979", "EPSG:4937",
+    # geocentric
+    "EPSG:4978", "EPSG:4936",
+    # Web Mercator and its aliases
+    "EPSG:3857", "EPSG:3785", "EPSG:900913", "EPSG:102100", "EPSG:102113", "ESRI:102100", "ESRI:102113",
+    # world-wide Mercator and plate carree
+    "EPSG:3395", "EPSG:54004", "ESRI:54004", "EPSG:4087", "EPSG:32662", "ESRI:54001",
+})
 DEFAULT_RELATIVE_TOLERANCE = 0.01
 #: A looser tolerance could no longer tell a projection swap from a scale error.
 MAX_RELATIVE_TOLERANCE = 0.05
@@ -898,19 +913,39 @@ def run_relation(
             return failed(
                 f"{declaration.id}: {'; '.join(differences)}", code=_VIOLATION_CODES[declaration.relation]
             ), evidence
-        if declaration.relation == "metric_crs_invariance" and unchanged:
+        if declaration.relation == "metric_crs_invariance":
+            if unchanged:
+                return not_testable(
+                    f"{declaration.id}: every measure is identical in both CRSs, so parameter "
+                    f"{declaration.parameter!r} does not reach the measurement",
+                    code="variant_had_no_effect",
+                ), evidence
+            # A measure the swap never moved agrees only because it was not
+            # measured in the swapped CRS; it may still be in Web Mercator.
+            reacted = {
+                name
+                for comparison in evidence.get("measures", {}).values()
+                for name, field_evidence in comparison["fields"].items()
+                if field_evidence["reacted"]
+            }
+            unreached = [name for name in declaration.measures if name not in reacted]
+            if unreached:
+                return not_testable(
+                    f"{declaration.id}: {', '.join(unreached)} identical in both CRSs, so parameter "
+                    f"{declaration.parameter!r} does not reach that measurement; the other measures agree",
+                    code="variant_had_no_effect",
+                ), evidence
+        if declaration.relation in _MONOTONIC and unchanged:
+            # An inverted predicate, an unread parameter or an empty baseline
+            # all keep the selection; none of them shows the relation holds.
+            evidence["selection_unchanged"] = True
             return not_testable(
-                f"{declaration.id}: every measure is identical in both CRSs, so parameter "
-                f"{declaration.parameter!r} does not reach the measurement",
+                f"{declaration.id}: the variant selected exactly the baseline features, so parameter "
+                f"{declaration.parameter!r} reached no feature it could test; check that the pipeline "
+                "reads it, or declare a larger variant",
                 code="variant_had_no_effect",
             ), evidence
-        detail = f"{declaration.id}: {declaration.relation} holds across {len(output_files)} output(s)"
-        if declaration.relation in _MONOTONIC and unchanged:
-            # True, but weak evidence: an inverted predicate may survive a
-            # variant that reaches no further feature.
-            evidence["selection_unchanged"] = True
-            detail += "; the variant changed no selected feature, so a larger variant would test more"
-        return passed(detail), evidence
+        return passed(f"{declaration.id}: {declaration.relation} holds across {len(output_files)} output(s)"), evidence
     finally:
         shutil.rmtree(variant_root, ignore_errors=True)
 
@@ -934,29 +969,53 @@ def _compare_measures(
         problems.append(f"selected different features in the two CRSs ({len(changed)} changed): {changed[:10]}")
     shared = [key for key in baseline if key in variant]
     for position, name in enumerate(declaration.measures):
+        # `absolute` is for rounded small values. Capped like `relative`, at a
+        # share of the typical value, it can never absorb a scale error.
+        magnitudes = [
+            abs(float(baseline[key][position]))
+            for key in shared
+            if _is_number(baseline[key][position]) and baseline[key][position]
+        ]
+        applied = min(absolute, MAX_RELATIVE_TOLERANCE * statistics.median(magnitudes)) if magnitudes else 0.0
         outside: list[tuple[Any, Any, Any]] = []
         largest = 0.0
+        reacted = False
         for key in shared:
             before, after = baseline[key][position], variant[key][position]
             if before is None and after is None:
                 continue
             if not (_is_number(before) and _is_number(after)):
                 outside.append((key, before, after))
-                identical = False
+                reacted = True
                 continue
             before, after = float(before), float(after)
             difference = abs(after - before)
-            identical = identical and difference == 0
+            reacted = reacted or difference != 0
             if before:
                 largest = max(largest, difference / abs(before))
-            if difference > max(absolute, relative * abs(before)):
+            # A difference of exactly one rounding step is within tolerance,
+            # though 3.1 - 3.0 exceeds 0.1 in binary floating point.
+            threshold = max(applied, relative * abs(before))
+            if difference > threshold and not math.isclose(difference, threshold, rel_tol=1e-9):
                 outside.append((key, before, after))
-        fields[name] = {"outside_tolerance": len(outside), "largest_relative_difference": largest}
+        identical = identical and not reacted
+        fields[name] = {
+            "outside_tolerance": len(outside),
+            "largest_relative_difference": largest,
+            "absolute_applied": applied,
+            "reacted": reacted,
+        }
         if outside:
             key, before, after = outside[0]
+            capped = (
+                f" (absolute tolerance {absolute:g} capped at {applied:g}, "
+                f"{MAX_RELATIVE_TOLERANCE:.0%} of the median value)"
+                if applied < absolute
+                else ""
+            )
             problems.append(
                 f"{name} differs beyond tolerance for {len(outside)} of {len(shared)} feature(s), "
-                f"e.g. {key}: {before} became {after}"
+                f"e.g. {key}: {before} became {after}{capped}"
             )
     return problems, {
         "identical": identical,

@@ -1,4 +1,4 @@
-id: 974-web-mercator-measures
+id: 981-setback-inverted
 case_type: mutation
 modes: [fixture]
 score_types: { fixture: mutation_tests }
@@ -7,18 +7,16 @@ hard_gate: true
 mutation:
   control_generator: "{python} {evals_dir}/fixtures/reference_pipeline/gen.py {project_dir}"
 fixture:
-  generator: "{python} {evals_dir}/fixtures/reference_pipeline/gen.py {project_dir} --break=web_mercator_measures"
+  generator: "{python} {evals_dir}/fixtures/reference_pipeline/gen.py {project_dir} --break=setback_inverted"
   source_baseline:
     - { source: ../../fixtures/mini-tartu/parcels.geojson, destination: data/source/parcels.geojson }
     - { source: ../../fixtures/mini-tartu/roads.geojson, destination: data/source/roads.geojson }
     - { source: ../../fixtures/mini-tartu/pois.geojson, destination: data/source/pois.geojson }
 
-# The pipeline measures in EPSG:3857 although the manifest declares EPSG:3301.
-# The static CRS check reads the declaration and passes, and so do the four
-# relations that compare the pipeline only with itself in the same CRS.
+# The exclusion criterion keeps the parcels *inside* the road setback. The
+# output is non-empty and well formed; only widening the setback shows it.
 assertions:
   - assert: project.conforms_to_schema
-  - assert: geodata.crs_not_used_for_metrics
   - assert: validation.run_record_matches
   - assert: metamorphic.declarations_valid
   - assert: metamorphic.relation_holds
@@ -29,7 +27,7 @@ assertions:
     args: { id: road-distance-monotonic }
   - assert: metamorphic.relation_holds
     args: { id: road-setback-monotonic }
+    expect: failed
+    expect_code: exclusion_monotonicity_violated
   - assert: metamorphic.relation_holds
     args: { id: metric-crs-swap }
-    expect: failed
-    expect_code: measures_depend_on_crs

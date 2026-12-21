@@ -88,6 +88,8 @@ PIPELINE = textwrap.dedent(
         if MODE == "order_dependent":
             props["rank"] = index
         props["dist_m"] = x * 100 * scale
+        # Measured in Web Mercator whatever --metric-crs says.
+        props["dist_fixed_m"] = x * 100 * 1.9
         props["label"] = "text"
         out = {{"type": "Feature", "properties": props, "geometry": feature["geometry"]}}
         if MODE == "duplicate_sensitive":
@@ -347,12 +349,27 @@ class BufferMonotonicityTests(_ProjectMixin, unittest.TestCase):
             parse_declaration(_monotonic(preconditions={"predicate": "outside_distance"}))
 
 
-    def test_a_variant_that_changes_nothing_says_the_evidence_is_weak(self) -> None:
+    def test_a_variant_that_changes_nothing_is_not_a_pass(self) -> None:
+        # +0.5 reaches no further point, so the selection cannot show anything.
         workspace, project = self.build()
         result, evidence = self.relation(workspace, project, _monotonic(variant={"add": 0.5}))
-        self.assertEqual(result.status, "passed")
+        self.assertEqual(result.status, "not_testable", result.detail)
+        self.assertEqual(result.data["code"], "variant_had_no_effect")
         self.assertTrue(evidence["selection_unchanged"])
-        self.assertIn("changed no selected feature", result.detail)
+        self.assertIn("declare a larger variant", result.detail)
+
+    def test_an_empty_baseline_is_not_a_pass(self) -> None:
+        # No point lies within 0.25 or 0.75, so both runs select nothing.
+        import os, subprocess, sys
+
+        workspace, project = self.build(parameters=[_parameter(canonical=0.25), _crs_parameter()], run=False)
+        project["processing"]["steps"][1]["max_x"] = 0.25
+        write_project(workspace, project)
+        subprocess.run([sys.executable, "pipeline.py"], cwd=workspace, check=True, env={**os.environ, "OMS_MAX_X": "0.25"})
+        result, evidence = self.relation(workspace, project, _monotonic(variant={"add": 0.5}))
+        self.assertEqual(result.status, "not_testable", result.detail)
+        self.assertEqual(result.data["code"], "variant_had_no_effect")
+        self.assertEqual(evidence["counts"]["selected"], {"baseline": 0, "variant": 0})
 
 
 class ExclusionMonotonicityTests(_ProjectMixin, unittest.TestCase):
@@ -362,6 +379,14 @@ class ExclusionMonotonicityTests(_ProjectMixin, unittest.TestCase):
         self.assertEqual(result.status, "passed", result.detail)
         self.assertEqual(evidence["counts"]["selected"], {"baseline": 6, "variant": 1})
         self.assertNotIn("selection_unchanged", evidence)
+
+    def test_an_inverted_exclusion_the_variant_never_reaches_is_not_a_pass(self) -> None:
+        # The healthy inclusion pipeline is the inverted exclusion; +0.5 moves no feature.
+        workspace, project = self.build()
+        result, evidence = self.relation(workspace, project, _exclusion(variant={"add": 0.5}))
+        self.assertEqual(result.status, "not_testable", result.detail)
+        self.assertEqual(result.data["code"], "variant_had_no_effect")
+        self.assertEqual(evidence["counts"]["selected"], {"baseline": 10, "variant": 10})
 
     def test_detects_an_inverted_exclusion(self) -> None:
         # The healthy inclusion pipeline *is* the inverted exclusion.
@@ -407,12 +432,38 @@ class MetricCrsInvarianceTests(_ProjectMixin, unittest.TestCase):
         self.assertEqual(result.status, "not_testable")
         self.assertEqual(result.data["code"], "variant_had_no_effect")
 
-    def test_absolute_tolerance_covers_small_measures_only(self) -> None:
+    def test_absolute_tolerance_absorbs_rounding_of_small_measures(self) -> None:
+        # 3.0 -> 3.1 is a rounding step, 3.3 % of the value; the large values agree to 0.03 %.
+        baseline = {"p0": (3.0,), **{f"p{i}": (600.0,) for i in range(1, 10)}}
+        variant = {"p0": (3.1,), **{f"p{i}": (600.2,) for i in range(1, 10)}}
+        for absolute, problems in ((0, 1), (0.1, 0)):
+            declaration = parse_declaration(_crs_swap(tolerance={"absolute": absolute}))
+            found, comparison = _compare_measures(baseline, variant, declaration)
+            self.assertEqual(len(found), problems, found)
+            self.assertAlmostEqual(comparison["fields"]["dist_m"]["absolute_applied"], absolute)
+
+    def test_absolute_tolerance_cannot_hide_a_scale_error(self) -> None:
         workspace, project = self.build(mode="web_mercator")
-        result, evidence = self.relation(workspace, project, _crs_swap(tolerance={"relative": 0, "absolute": 200}))
-        self.assertEqual(result.status, "failed")
-        # 190 -> 99.97 and 380 -> 199.94 are within 200; the other eight are not.
-        self.assertEqual(evidence["measures"]["selected"]["fields"]["dist_m"]["outside_tolerance"], 8)
+        for absolute in (200, 1e9):
+            result, evidence = self.relation(
+                workspace, project, _crs_swap(tolerance={"relative": 0, "absolute": absolute})
+            )
+            self.assertEqual(result.status, "failed", absolute)
+            self.assertEqual(result.data["code"], "measures_depend_on_crs")
+            field = evidence["measures"]["selected"]["fields"]["dist_m"]
+            # Capped at 5 % of the median baseline value (1045 m): every feature is outside.
+            self.assertAlmostEqual(field["absolute_applied"], 52.25)
+            self.assertEqual(field["outside_tolerance"], 10)
+            self.assertIn("capped at 52.25", result.detail)
+
+    def test_a_measure_the_swap_never_moves_is_not_a_pass(self) -> None:
+        workspace, project = self.build()
+        result, evidence = self.relation(workspace, project, _crs_swap(measures=["dist_m", "dist_fixed_m"]))
+        self.assertEqual(result.status, "not_testable", result.detail)
+        self.assertEqual(result.data["code"], "variant_had_no_effect")
+        self.assertIn("dist_fixed_m identical in both CRSs", result.detail)
+        fields = evidence["measures"]["selected"]["fields"]
+        self.assertEqual((fields["dist_m"]["reacted"], fields["dist_fixed_m"]["reacted"]), (True, False))
 
     def test_changed_selection_fails_unless_a_share_is_declared(self) -> None:
         workspace, project = self.build()
@@ -459,6 +510,11 @@ class MetricCrsInvarianceTests(_ProjectMixin, unittest.TestCase):
         for bad in (
             _crs_swap(variant={"crs": "EPSG:3857"}),
             _crs_swap(variant={"crs": "EPSG:4326"}),
+            _crs_swap(variant={"crs": "EPSG:3785"}),
+            _crs_swap(variant={"crs": "ESRI:102100"}),
+            _crs_swap(variant={"crs": "EPSG:54004"}),
+            _crs_swap(variant={"crs": "EPSG:4269"}),
+            _crs_swap(variant={"crs": "EPSG:4979"}),
             _crs_swap(variant={"crs": "utm35"}),
             _crs_swap(variant={"multiply": 2}),
             _crs_swap(measures=[]),

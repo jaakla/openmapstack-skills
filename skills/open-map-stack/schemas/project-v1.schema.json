@@ -279,7 +279,7 @@
             "ignored_fields": {"type": "array", "items": {"type": "string", "minLength": 1}},
             "round_numbers": {"type": "integer", "minimum": 0},
             "relative": {"type": "number", "minimum": 0, "maximum": 0.05},
-            "absolute": {"type": "number", "minimum": 0},
+            "absolute": {"type": "number", "minimum": 0, "description": "In the measure's unit, for rounded small values; applied up to 5% of the measure's median non-zero value"},
             "changed_key_share": {"type": "number", "minimum": 0, "maximum": 0.05}
           }
         },

@@ -668,7 +668,7 @@ validation:
 | `duplicate_resistance` | every source feature appended once more | outputs equal | the analysis deduplicates on `dedup_key` (unique in the source) and the output is a keyed *set*; counts and sums are rejected |
 | `positive_buffer_monotonicity` | a declared numeric parameter increased (`multiply` > 1 or `add` > 0) | every baseline key survives (`superset`) | the parameter drives an inclusion `predicate` (`within_distance`, `intersects_buffer`, `within_buffer`) |
 | `exclusion_buffer_monotonicity` | a declared numeric parameter increased | no key appears that the baseline lacked (`subset`) | the parameter drives an exclusion `predicate` (`beyond_distance`, `disjoint_from_buffer`, `outside_buffer`) |
-| `metric_crs_invariance` | the CRS used for measuring swapped through a declared string parameter | listed `measures` agree within `tolerance`; the same keys are selected | both CRSs suit the area, stated in `suitability`; geographic CRSs and Web Mercator are refused as the variant |
+| `metric_crs_invariance` | the CRS used for measuring swapped through a declared string parameter | listed `measures` agree within `tolerance`; the same keys are selected | both CRSs suit the area, stated in `suitability`; common geographic, geocentric, Web Mercator and world Mercator codes are refused as the variant, but no list is complete |
 
 Declare `metric_crs_invariance` whenever the result depends on a measured
 distance, length or area. The other relations compare the pipeline with itself
@@ -678,7 +678,8 @@ in one CRS, so they all hold for a pipeline that measures in Web Mercator. Its
 when small values are rounded, and a `changed_key_share` when features lie close
 enough to a threshold to cross it. `relative` and `changed_key_share` may not
 exceed 0.05: a looser comparison could not tell a projection swap from a scale
-error.
+error. For the same reason, `absolute` is applied up to 5% of the median non-zero
+value of each measure; the report gives the value used as `absolute_applied`.
 
 Sources and outputs may be GeoJSON, Parquet/GeoParquet or GeoPackage. Name
 `source.layer` when a GeoPackage has several feature layers. Shuffling or
@@ -688,9 +689,13 @@ to rewrite the source and read keys from the output.
 
 Two results guard against an empty pass. `variant_source_replaced` means the
 pipeline overwrote the perturbed source, typically by downloading it again when
-a stored count or hash no longer matched. `variant_had_no_effect` means the CRS
-swap left every measure identical, so the parameter never reaches the
-measurement. Both are `not_testable`.
+a stored count or hash no longer matched. `variant_had_no_effect` means the
+variant changed nothing the relation compares: the CRS swap left a listed measure
+identical for every feature, or a monotonic variant selected exactly the
+baseline features. An unread parameter, an inverted predicate and an empty
+baseline all look like that, so neither result shows that the relation holds.
+Both are `not_testable`; for a monotonic relation, check that the pipeline
+reads the parameter, then declare a variant large enough to reach a feature.
 
 Each relation reruns the canonical entrypoint in an isolated copy prepared like
 a clean rerun, perturbs only that copy, compares against the produced outputs,
