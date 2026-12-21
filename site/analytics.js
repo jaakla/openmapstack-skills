@@ -16,9 +16,11 @@
   const demos = ['nyc', 'nyc-observable', 'tartu', 'tartu-observable', 'samples-gallery'];
   // The prompts on build/index.html: one id per <article data-demo>.
   const buildDemos = ['tallinn-transit'];
+  // Full collection or a single skill, for install_command_copied.
+  const scopes = ['collection', 'skill'];
   // Each field accepts only its own fixed values; anything else is dropped.
   const allowed = new Map([['feature', clients], ['client', clients], ['skill', skills],
-    ['target_site', demos], ['demo', buildDemos]]);
+    ['target_site', demos], ['demo', buildDemos], ['scope', scopes]]);
   function permitted() {
     try {
       return location.protocol === 'https:' && location.hostname === 'jaakla.github.io'

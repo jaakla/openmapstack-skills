@@ -51,6 +51,12 @@ h1{max-width:760px;font-size:clamp(42px,4.25vw,64px);line-height:.99;letter-spac
 .install-details{margin-top:22px;border-top:1px solid var(--line);padding-top:18px}
 .install-details summary{cursor:pointer;font-weight:650;font-size:16px}
 .skill-downloads{padding-left:22px;margin-bottom:0}
+.install-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:18px}
+.install-choice{min-width:0}
+.install-choice h4{margin:0;font-size:17px;letter-spacing:-.02em;color:var(--ink)}
+.install-choice p{margin-top:6px}
+.install-choice .code-block{margin-top:12px}
+.collection-skills{padding-left:22px;margin:12px 0 0;color:var(--muted);font-size:14px;line-height:1.6}
 .copy-status{min-height:24px;margin-top:8px;font-size:14px!important}
 .install-next{display:grid;grid-template-columns:1fr 1fr;gap:clamp(24px,5vw,72px);padding-top:18px}
 .install-next h3{font-size:19px}
@@ -90,4 +96,5 @@ h1{max-width:760px;font-size:clamp(42px,4.25vw,64px);line-height:.99;letter-spac
 @media(max-width:850px){.hero{grid-template-columns:1fr;min-height:0;gap:0}.hero-copy{padding:58px 0 22px}.hero-art{min-height:170px;height:170px;margin:0 calc(-1 * clamp(22px,4vw,64px));opacity:.7}.hero-art svg{height:260px;top:-48px}.example{grid-template-columns:1fr;gap:22px;padding:26px 0 30px}.example-preview{height:clamp(200px,34vw,290px)}.examples h2{padding-top:32px}.example p{max-width:650px}.site-footer{flex-wrap:wrap;gap:8px 18px;padding:22px 0}.site-footer a{margin-left:0;width:100%}}
 @media(max-width:520px){.site-header{height:auto;min-height:66px;flex-wrap:wrap;gap:12px;padding:14px 0}.brand{font-size:18px;gap:9px}.brand-mark{width:25px;height:25px}.site-header nav{gap:12px;font-size:12px}.hero-copy{padding-top:48px}.hero p{margin-top:20px}.primary-link{margin-top:25px}.hero-art{min-height:124px;height:124px}.hero-art svg{height:230px;top:-48px}.examples h2{font-size:32px}.example h3{font-size:28px}.example p{font-size:15px}.example-preview{height:190px}.site-footer span{width:100%}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.primary-link,.example-preview img{transition:none}}
+@media(max-width:900px){.install-choices{grid-template-columns:1fr}}
 @media(max-width:650px){.install-next{grid-template-columns:1fr;gap:24px}.install-tabs button{flex:1;padding:12px 8px;font-size:14px}.code-block{flex-direction:column;gap:12px}.copy-button{align-self:flex-end}.installation h2{max-width:380px}.installation p,.install-steps,.skill-downloads{font-size:15px}.build-prompt{padding:22px 14px}.build-block{padding:10px}.build-field{font-size:14px;padding:10px}}
