@@ -714,9 +714,9 @@ nodes, edges = ox.graph_to_gdfs(G)
 ```
 
 > [!WARNING]
-> `osmnx` builds the graph entirely in memory. It will crash for large regions like a whole country. For large network extracts, use `pyrosm` or parse PBFs with `pyosmium`.
+> `osmnx` builds the graph entirely in memory, so it cannot hold a whole country. Cut a country-sized PBF to the study area with `osmium-tool` first, or stream it with `pyosmium` handlers; `pyrosm` can then read the city- or region-sized extract into GeoDataFrames or a graph.
 
-For accessibility analysis (population within X minutes), use **pandana** (contraction hierarchies, very fast for many origins) or **r5py** (multi-modal with transit).
+For accessibility analysis (population within X minutes), use **pandana** (contraction hierarchies, very fast for many origins on a static network; it snaps points by planar distance, so pass projected coordinates, and check its licence before using it in a hosted service) or **r5py** (multi-modal with transit).
 
 ## Point cloud analytics
 

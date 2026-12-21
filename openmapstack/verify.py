@@ -29,6 +29,7 @@ from typing import Any
 
 from .checks import AssertionResult, failed, not_testable
 from .checks import geodata as geodata_checks
+from .checks import methodology as methodology_checks
 from .checks import metamorphic as metamorphic_checks
 from .checks import overrides as overrides_checks
 from .checks import presentation as presentation_checks
@@ -386,6 +387,45 @@ def verify_project(
         if spec.get("downloads"):
             _run(runs, "tables.downloads_consistent", table_checks.downloads_consistent, root, path=path, formats=spec.get("downloads"))
 
+    # -- methodology: scientific guardrails planned whenever declared in manifest
+    all_sources = manifest.get("sources") if isinstance(manifest.get("sources"), dict) else {}
+    eo_sources = [k for k, s in all_sources.items() if isinstance(s, dict) and isinstance(s.get("observation"), dict)]
+    if len(eo_sources) >= 2:
+        _run(runs, "methodology.eo_scenes_comparable", methodology_checks.eo_scenes_comparable, root, sources=eo_sources)
+
+    for name, spec in outputs_spec.items():
+        if not isinstance(spec, dict):
+            continue
+        out_path = spec.get("path")
+        if isinstance(spec.get("vertical_datum"), dict):
+            _run(runs, f"methodology.{name}.vertical_datum_recorded", methodology_checks.vertical_datum_recorded, root, output=name)
+        analysis_type = spec.get("analysis_type")
+        if analysis_type == "local_spatial_stats" and isinstance(out_path, str):
+            if fast:
+                _skip_fast(runs, f"methodology.{name}.local_stats_multiplicity_corrected", "skipped in --fast mode; run full `openmapstack verify` before delivery", path=out_path)
+            else:
+                _run(runs, f"methodology.{name}.local_stats_multiplicity_corrected", methodology_checks.local_stats_multiplicity_corrected, root, path=out_path)
+        if analysis_type == "interpolation":
+            if fast:
+                _skip_fast(runs, f"methodology.{name}.interpolation_uncertainty_paired", "skipped in --fast mode; run full `openmapstack verify` before delivery", output=name)
+            else:
+                _run(runs, f"methodology.{name}.interpolation_uncertainty_paired", methodology_checks.interpolation_uncertainty_paired, root, output=name)
+        disclosure = spec.get("disclosure_control")
+        if (isinstance(disclosure, dict) or analysis_type == "trajectory_aggregate") and isinstance(out_path, str):
+            disc = disclosure if isinstance(disclosure, dict) else {}
+            count_col = disc.get("count_column") or "n_objects"
+            min_k = disc.get("min_k", 5)
+            if fast:
+                _skip_fast(runs, f"methodology.{name}.privacy_k_anonymity", "skipped in --fast mode; run full `openmapstack verify` before delivery", path=out_path, count_column=count_col, min_k=min_k)
+            else:
+                _run(runs, f"methodology.{name}.privacy_k_anonymity", methodology_checks.privacy_k_anonymity, root, path=out_path, count_column=count_col, min_k=min_k)
+        if spec.get("check_metric_units") and isinstance(out_path, str):
+            declared_cols = (spec.get("table") or {}).get("columns") if isinstance(spec.get("table"), dict) else None
+            if fast:
+                _skip_fast(runs, f"geodata.{name}.metric_column_units_explicit", "skipped in --fast mode; run full `openmapstack verify` before delivery", path=out_path)
+            else:
+                _run(runs, f"geodata.{name}.metric_column_units_explicit", geodata_checks.metric_column_units_explicit, root, path=out_path, declared_columns=declared_cols)
+
     if "integrations" in manifest:
         _run(runs, "integration.bindings_valid", integration_checks.bindings_valid, root)
         _run(runs, "integration.evidence_matches", integration_checks.evidence_matches, root)
@@ -433,6 +473,8 @@ def verify_project(
     ):
         if "delivery" not in manifest or name != "layers_use_semantic_roles" or get_in(manifest, "presentation", "map"):
             _run(runs, f"presentation.{name}", fn, root)
+    if get_in(manifest, "presentation", "map", "series"):
+        _run(runs, "presentation.map_series_shared_breaks", presentation_checks.map_series_shared_breaks, root)
     # The browser check runs for projects that opt into a design-language
     # version (ADR 0007); without a browser it is not_testable, never passed.
     language = get_in(manifest, "presentation", "design_language")

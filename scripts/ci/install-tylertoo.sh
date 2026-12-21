@@ -6,9 +6,9 @@ if [[ $(uname -s) != Linux || $(uname -m) != x86_64 ]]; then
   exit 1
 fi
 : "${1:?Usage: install-tylertoo.sh /absolute/path/to/tylertoo}"
-version=0.8.0
+version=0.9.2
 asset="tylertoo-${version}-x86_64-unknown-linux-gnu"
-sha256=d70592996bf59571842ae29e81780e6186b2f89b36e81dfaae1de7949fa52da6
+sha256=92daaac548a81f8e1e60093e293cc1d02c489ed6cf3a57f076a4bbf781b47969
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 curl --fail --location --retry 3 --connect-timeout 20 --max-time 180 \

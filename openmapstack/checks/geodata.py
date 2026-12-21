@@ -654,3 +654,59 @@ def layer_extent_within_aoi(
     if outside == placed:
         return failed(f"no feature of {path} lies within the AOI; {cause}", code=code, **evidence)
     return warning(f"{outside} of {placed} features of {path} lie outside the AOI; {cause}", code=code, **evidence)
+
+
+_AMBIGUOUS_METRIC_NAMES = frozenset({
+    "area", "distance", "dist", "length", "len", "perimeter", "buffer", "radius",
+    "elevation", "elev", "height", "depth", "slope", "speed", "duration", "time",
+    "travel_time", "density", "volume",
+})
+_NUMERIC_TYPE_PREFIXES = (
+    "INT", "BIGINT", "SMALLINT", "TINYINT", "HUGEINT", "UBIGINT", "UINTEGER",
+    "DOUBLE", "FLOAT", "REAL", "DECIMAL", "NUMERIC",
+)
+
+
+def metric_column_units_explicit(
+    workspace: Path,
+    path: str,
+    declared_columns: list[dict[str, Any]] | None = None,
+    project_dir: str = ".",
+) -> AssertionResult:
+    """Warn when numeric analytical columns use bare unitless metric names (e.g. `area`, `distance`)."""
+    target = project_root(workspace, project_dir) / path
+    if not target.is_file():
+        return failed(f"{path} does not exist", code="file_missing")
+    con = _connect()
+    if con is None:
+        return not_testable("duckdb spatial not available in this environment", code="duckdb_unavailable")
+    documented_units: set[str] = set()
+    for col in declared_columns or []:
+        if isinstance(col, dict) and col.get("name") and str(col.get("unit") or "").strip():
+            documented_units.add(str(col["name"]).lower())
+    try:
+        suffix = target.suffix.lower()
+        escaped = target.as_posix().replace("'", "''")
+        rel = f"read_csv_auto('{escaped}')" if suffix == ".csv" else _read(con, target)
+        rows = con.execute(f"DESCRIBE SELECT * FROM {rel}").fetchall()
+    except Exception as exc:  # noqa: BLE001
+        return not_testable(f"could not inspect columns of {path}: {exc}", code="read_error")
+    finally:
+        con.close()
+
+    ambiguous: list[str] = []
+    for row in rows:
+        name = str(row[0])
+        col_type = str(row[1]).upper()
+        if any(col_type.startswith(prefix) for prefix in _NUMERIC_TYPE_PREFIXES):
+            low = name.lower()
+            if low in _AMBIGUOUS_METRIC_NAMES and low not in documented_units:
+                ambiguous.append(name)
+
+    if ambiguous:
+        return warning(
+            f"{path} has numeric metric column(s) without explicit units in the column name or schema: {ambiguous}",
+            code="ambiguous_metric_unit",
+            columns=ambiguous,
+        )
+    return passed(f"{path} has no bare unitless metric column names", columns_checked=len(rows))
