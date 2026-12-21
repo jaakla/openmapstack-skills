@@ -65,20 +65,58 @@ SELECT id, geom, ST_ClusterKMeans(geom, 10) OVER () AS cluster_id
 FROM points;
 ```
 
-### Hotspot detection
+### Hotspot detection and spatial statistics
 
-PySAL covers spatial autocorrelation as following:
+Spatial data violate independence assumptions, so standard tests overstate significance. Always inspect spatial weights and islands, test global autocorrelation before mapping local clusters, and correct for multiple testing before highlighting local hotspots:
 
 ```python
+import numpy as np
 from libpysal.weights import Queen
-from esda.moran import Moran_Local
+from esda.moran import Moran, Moran_Local
 
-w = Queen.from_dataframe(gdf)
+w = Queen.from_dataframe(gdf, use_index=True)
+if w.islands:
+    # Unconnected units (islands) distort or break spatial statistics; switch to KNN or document exclusions.
+    raise ValueError(f"Spatial weights contain {len(w.islands)} island(s): {w.islands}")
 w.transform = "r"
-li = Moran_Local(gdf["value"], w)
-gdf["lisa_p"] = li.p_sim
-gdf["lisa_q"] = li.q  # quadrant: 1=HH, 2=LH, 3=LL, 4=HL
+
+# 1. Global test first (permutation inference, >= 999 permutations)
+mi = Moran(gdf["rate_per_1k"], w, permutations=999)
+
+# 2. Local clusters (LISA) with Benjamini-Hochberg FDR multiple-testing control
+li = Moran_Local(gdf["rate_per_1k"], w, permutations=999)
+n = len(li.p_sim)
+order = np.argsort(li.p_sim)
+ranks = np.empty(n, dtype=int)
+ranks[order] = np.arange(1, n + 1)
+p_fdr = np.minimum.accumulate((li.p_sim[order] * n / np.arange(1, n + 1))[::-1])[::-1]
+gdf["lisa_p_fdr"] = np.clip(p_fdr[ranks - 1], 0.0, 1.0)
+gdf["lisa_q"] = np.where(gdf["lisa_p_fdr"] < 0.05, li.q, 0)  # 0=ns, 1=HH, 2=LH, 3=LL, 4=HL
 ```
+
+Methodological rules:
+
+* **Rates, not raw counts:** for population-based phenomena, compute rates or densities rather than raw counts; apply Empirical Bayes smoothing when small-population units create noisy extreme rates.
+* **Weights and MAUP sensitivity:** report the weights definition, parameters, and island handling, and test sensitivity against one alternative weights matrix `W`. When zone boundaries are a choice (grids, districts), test one alternative aggregation level and disclose modifiable areal unit effects (MAUP).
+* **Spatial regression:** fit OLS first and inspect residual Moran's I and Lagrange Multiplier (LM) diagnostics before selecting a spatial lag (SAR), spatial error (SEM), or local (GWR/MGWR) model. In SAR, coefficients are not direct marginal effects — report direct and indirect (spillover) effects; in SEM, spatial dependence is nuisance correlation rather than spillover. Report residual Moran's I on the final model; autocorrelated residuals mean the model is still misspecified.
+
+### Geostatistics and spatial interpolation
+
+Use interpolation when estimating a continuous surface from scattered point measurements (stations, wells, soundings) — not for point-density heatmaps or zonal aggregation.
+
+* **Pre-interpolation hygiene:** work in a projected metric CRS; map and resolve duplicate coordinates (identical locations make kriging matrices singular); inspect skewness (apply log or normal-score transforms when needed, and account for back-transform bias rather than naive `exp()`); check for deterministic spatial trends or strong covariates (prefer universal or regression kriging over ordinary kriging when present).
+* **Variogram modeling:** treat the variogram as a modeling step, not an uninspected auto-fit. Use a max lag around half the domain diameter with ≥ 30 pairs per bin, check directional variograms for anisotropy, and report nugget, sill, and range. A nugget near the sill means the data barely support spatial interpolation — state that instead of shipping a misleading surface.
+* **Deliver uncertainty alongside prediction:** ordinary/universal/regression kriging must ship **both** the prediction raster and the kriging standard-deviation (or variance) companion raster. Mask or flag cells beyond the variogram range or sample hull so extrapolation is never presented at the same confidence as supported areas.
+* **Honest validation:** compare against a simple baseline (global mean or IDW — note IDW provides no error model and bullseyes around extremes). Report leave-one-out CV (`ME`, `RMSE`, and standardized RMSE ≈ 1 to verify variance calibration) and, when samples are clustered, spatial block CV as well.
+
+### Multi-criteria suitability (MCDA)
+
+A suitability map without explicit constraints, checked weights, and sensitivity testing is an unverified opinion.
+
+* **Separate hard constraints from weighted factors:** legal exclusions, water bodies, protected areas, or hard slope limits are binary masks (`0`/`1`) multiplied at the end — never heavily weighted factors that still allow forbidden sites to score moderately well.
+* **Common grid and explicit direction:** align all factor rasters to one CRS, extent, cell size, and snap grid (nearest-neighbor for categorical layers, bilinear for continuous). Standardize to a common scale (`0–1`) and explicitly verify each criterion's polarity (e.g., lower slope = higher suitability, shorter road distance = higher suitability); direction inversions are silent killers.
+* **AHP consistency gate:** when eliciting pairwise weights via Analytic Hierarchy Process (AHP), compute the principal eigenvector and consistency ratio (`CR`). **Refuse weights with `CR >= 0.10`** — identify the discordant comparisons and require revision before mapping, and report the full comparison matrix, weights, `λ_max`, and `CR`. Aggregate multi-expert matrices by geometric mean before computing weights.
+* **Mandatory sensitivity analysis:** perturb each criterion weight (e.g., ±20% one-at-a-time, renormalized) or run stakeholder weight scenarios, and report the share of area that changes suitability class plus a stability map of cells that remain consistent across perturbations.
 
 ### Urban form (building and street morphology)
 
@@ -318,7 +356,26 @@ for coefficients, group in groups.items():
 clean = xr.concat(scenes, dim="time").sortby("time")  # masked reflectance
 ```
 
-For higher quality, use `s2cloudless` masks where available.
+For higher quality, use `s2cloudless` masks where available. Report the percentage of valid (clear) pixels retained per scene, and exclude scenes with very low valid coverage (for example below ~60%) rather than letting sparse residual fragments bias composites. For snow-free vegetation work, also exclude SCL class `11` (snow/ice) when seasonal snow is a confounder.
+
+### Landsat Collection 2 and SAR notes
+
+* **Landsat Collection 2 Level-2:** read scale and offset from item metadata (`reflectance = DN * 0.0000275 - 0.2` for standard optical surface-reflectance bands) and decode `QA_PIXEL` bitfields to mask cloud, cloud shadow, and cirrus before computing indices. Never mix top-of-atmosphere (L1C/L1TP) and surface reflectance (L2A/L2SP) scenes in one composite or comparison.
+* **SAR (Sentinel-1 GRD):** preprocess before analysis (orbit file → thermal noise removal → radiometric calibration to σ⁰ → Range-Doppler terrain correction with a DEM → speckle filtering such as Lee/Refined Lee), and analyze filtered σ⁰, never unfiltered backscatter. The scale depends on the operation:
+  * **Averages in linear power.** For temporal mean composites, mean backscatter over an area or period, and resampling, average σ⁰ in linear power and convert the result to dB afterwards (`10·log10(mean σ⁰)`). Averaging dB values gives the geometric mean of power instead: powers 1 and 100 average to 17.0 dB in linear power, but their dB values (0 and 20) average to 10 dB.
+  * **Change as a log ratio in dB.** For change detection, subtract dB values: `dB₂ − dB₁ = 10·log10(σ⁰₂ / σ⁰₁)` is the log ratio, which treats a doubling the same at any brightness.
+  * State the scale of every reported statistic.
+
+### Multi-date change detection and comparability
+
+Separate genuine surface change from four impostors — misregistration, radiometric/baseline drift, phenology, and classification error — before reporting changed area:
+
+* **Comparability preconditions:** verify matching sensor, matching processing level (surface reflectance, never TOA vs BOA), matching processing baseline (or harmonized collection; see [reflectance from item metadata](#sentinel-2-reflectance-from-item-metadata)), and sub-pixel co-registration (half a pixel of shift creates edge-shaped phantom change). Intersect cloud/shadow masks across all compared dates so only mutually valid pixels are analyzed, and report the mutually valid overlap percentage.
+* **Phenology / season mismatch:** do not report a defensible two-date changed-hectares claim from mismatched seasons (for example May vs September vegetation scenes measure seasonality, not deforestation). Withhold the area claim and require matched-season scenes, seasonal composites, or a season-aware time-series method (BFAST/LandTrendr/CCDC family).
+* **Defensible thresholding and sensitivity:** choose change thresholds explicitly (`μ ± k·σ`, Otsu when bimodal, or supervised calibration on labeled change/no-change samples), never by eye. Report changed area at `k - 0.5` and `k + 0.5` — if the conclusion flips, report the detection as fragile.
+* **Post-classification comparison (PCC):** classification errors compound across dates. Avoid differencing two independently produced legacy maps; use one consistent classifier and legend across dates, apply a consistent minimum mapping unit, and inspect the full **from→to transition matrix** (physically impossible transitions reveal classification error).
+* **Per-pixel trends and multiple testing:** for dense time series, prefer robust monotonic trend estimators (Mann-Kendall + Sen's slope) masked by minimum valid observations, and apply multiple-testing control (FDR) across pixels before mapping "significant" trends.
+* **Error-adjusted area estimation (Olofsson protocol):** change is typically rare, so raw changed-pixel counts from a map are biased area estimates. Validate with **stratified sampling** (change/no-change or per-transition strata), report per-class user's and producer's accuracy, and report **error-adjusted area estimates with confidence intervals**.
 
 ### Vegetation indices and band math
 
@@ -420,33 +477,62 @@ Before computing indices or statistics:
 * Preserve CRS and transform after xarray operations; verify `rio.crs`, `rio.transform()`, and output bounds.
 * Avoid calling `.values` on large Dask-backed arrays. Check the graph after warping/clipping and at reductions/writes; opening with chunks does not guarantee lazy processing. Budget source tiles, output chunks, masks, intermediates and worker concurrency. Sample training pixels or process by chunks.
 
-### Classification
+### Classification and spatial machine learning
 
-For land cover classification on raster stacks, scikit-learn fits well:
+Spatial observations are autocorrelated: adjacent pixels, chips, or polygons are near-duplicates. **Never evaluate a spatial predictive model with a random train/test split** — random splits leak nearby observations across train and test sets and inflate accuracy/IoU dramatically.
 
 ```python
-import xarray as xr
+import geopandas as gpd
+import numpy as np
 from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import f1_score
+from sklearn.model_selection import GroupKFold
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
 
-# Stack bands as features. For full scenes, sample pixels or train chunk-wise;
-# do not materialize a continental stack with `.values`.
-features = xr.concat([ds.B02, ds.B03, ds.B04, ds.B08], dim="band").transpose(..., "band")
-X = features.values.reshape(-1, features.sizes["band"])  # only for small AOIs
-X_train = ...  # sampled labelled pixels
-y_train = ...  # from labelled samples
+# 1. Assign spatial block IDs in a projected metric CRS (block_m >= autocorrelation range).
+#    Use centroids so this works for both point and polygon training samples.
+block_m = 5_000
+pts = samples.to_crs(analysis_crs).geometry.centroid
+samples["block_id"] = (
+    np.floor(pts.x / block_m).astype(int).astype(str)
+    + "_"
+    + np.floor(pts.y / block_m).astype(int).astype(str)
+)
 
-clf = RandomForestClassifier(n_estimators=100).fit(X_train, y_train)
-y_pred = clf.predict(X)
-classified = y_pred.reshape(features.shape[:-1])
+# 2. Fit all preprocessing (scalers/encoders/imputers) inside the CV pipeline on train folds only.
+pipe = Pipeline([
+    ("scale", StandardScaler()),
+    ("clf", RandomForestClassifier(n_estimators=100, random_state=42)),
+])
+X = samples[feature_cols].to_numpy()
+y = samples["label"].to_numpy()
+
+fold_scores = []
+for train_idx, test_idx in GroupKFold(n_splits=5).split(X, y, groups=samples["block_id"]):
+    pipe.fit(X[train_idx], y[train_idx])
+    fold_scores.append(f1_score(y[test_idx], pipe.predict(X[test_idx]), average="macro"))
 ```
 
-For deep learning on EO data, **TorchGeo** ships pretrained models on Sentinel-2 and Landsat. **segment-geospatial** (samgeo) wraps Segment Anything for satellite imagery — useful for footprint extraction.
+Rules for spatial ML and Earth-observation deep learning:
+
+* **Baseline first:** run a simple baseline (e.g., Random Forest on spectral bands + indices, or a calibrated index threshold) before reaching for deep learning. Characterize label count, labeled area, geographic spread, and class imbalance before choosing an architecture.
+* **Leakage audit:** split by geographic block, scene, or region (`GroupKFold` / `StratifiedGroupKFold`); for spatio-temporal tasks, block in both space and time. Verify zero spatial overlap between train and test chips or polygons, and document block size and fold assignments.
+* **Metrics and error maps:** report per-class F1/IoU (not overall accuracy alone, which hides rare-class failure), cross-fold uncertainty (`mean ± std` or CI), and a **spatial error map** showing where misclassifications cluster. For large-area classification area totals, apply stratified error-adjusted area estimation rather than counting raw predicted pixels.
+* **Raster inference hygiene:** for large scenes, predict by chunks rather than materializing a full stack with `.values`. For deep learning (e.g., **TorchGeo**, **segment-geospatial**), run sliding-window inference with 25–50% overlap and center-crop or feathered blending to avoid tile seams, preserve the source geotransform and CRS on write, and evaluate metrics *after* post-processing (sieving, polygon regularization).
 
 ## Terrain & hydrology
 
 `gdaldem` covers basics; **WhiteboxTools** is the comprehensive open suite. **GRASS** has the deepest hydrology routines.
 
 For global elevation point queries, elevation profiles in apps, or 3D terrain rendering, prefer prebuilt elevation APIs/terrain tiles when they meet accuracy and licensing needs. See `services-and-scale.md`.
+
+### DEM hygiene before terrain or hydrology
+
+* **DTM vs DSM:** use a bare-earth **DTM** for hydrology, drainage, and terrain slope — a **DSM** (canopy and buildings) routes modeled streams over treetops and roofs. Conversely, use a **DSM** (or DTM + feature heights) for viewshed and solar/shadow analysis; a bare-earth viewshed overstates visibility wherever trees or buildings block sightlines.
+* **NoData and voids:** identify and mask explicit NoData values (`-9999`, `-32768`, `3.4e38`) so they never enter statistics or conditioning as deep pits. Fill data voids before hydrological conditioning and record filled areas.
+* **Horizontal and vertical units:** reproject geographic DEMs to a projected metric CRS matching vertical units (metres) before computing slope, curvature, or flow. Report cell size with slope statistics (coarser grids flatten steep terrain).
+* **Circular aspect:** aspect is angular (`0°–360°`) — never take an arithmetic mean (`350°` and `10°` average to south, not north). Use vector averaging (`atan2(mean(sin(θ)), mean(cos(θ)))`) and mask flat cells (undefined aspect) instead of encoding them as `0°`.
 
 ### Quick terrain derivatives via GDAL
 
@@ -462,18 +548,54 @@ gdaldem TPI dtm.tif tpi.tif    # topographic position index
 gdaldem roughness dtm.tif roughness.tif
 ```
 
-### Whitebox Tools — broader analysis
+Hillshade is a cartographic backdrop, never an analytical input. For viewsheds beyond ~5 km, enable earth curvature and atmospheric refraction correction and declare observer and target heights explicitly.
+
+### Whitebox Tools — hydrological conditioning and watersheds
+
+Condition in order: **fill voids → breach depressions first → fill only remaining pits → flow direction → flow accumulation → streams → snap pour points → watersheds.**
 
 ```python
+import tempfile
+from pathlib import Path
+
+import geopandas as gpd
 from whitebox import WhiteboxTools
+
 wbt = WhiteboxTools()
 
-wbt.fill_depressions("dtm.tif", "filled.tif")
+# 1. Breach barriers (road embankments/culverts) before filling remaining sinks
+wbt.breach_depressions_least_cost("dtm.tif", "breached.tif", dist=25)
+wbt.fill_depressions("breached.tif", "filled.tif")
+
+# 2. D8 flow direction and accumulation (use D-infinity / MFD for hillslope dispersal / TWI)
 wbt.d8_pointer("filled.tif", "d8.tif")
 wbt.d8_flow_accumulation("d8.tif", "flowacc.tif", out_type="cells")
+
+# 3. Stream threshold is a modeling choice: calibrate against mapped streams and test alternatives
 wbt.extract_streams("flowacc.tif", "streams.tif", threshold=1000)
-wbt.watershed("d8.tif", "outlets.shp", "watersheds.tif")
+
+# 4. Snap pour points to the modeled stream channel before delineating watersheds.
+#    These two tools read and write vector data as Shapefile only, so keep the outlets
+#    in the project GeoPackage and give the tools a temporary Shapefile copy.
+#    The outlets must be in the DTM's CRS: snap_dist is in its map units.
+outlets = gpd.read_file("outlets.gpkg", layer="outlets")  # integer outlet_id
+with tempfile.TemporaryDirectory() as tmp:
+    pour_pts = str(Path(tmp) / "outlets.shp")
+    snapped = str(Path(tmp) / "snapped_outlets.shp")
+    outlets[["outlet_id", "geometry"]].to_file(pour_pts)
+    wbt.jenson_snap_pour_points(pour_pts, "streams.tif", snapped, snap_dist=30.0)
+    wbt.watershed("d8.tif", snapped, "watersheds.tif")
+    # Watershed value n is the area draining to record n (1-based) of the snapped
+    # file, which keeps the order and outlet_id of `outlets`. Keep it in the GeoPackage.
+    gpd.read_file(snapped).to_file("outlets.gpkg", layer="snapped_outlets")
 ```
+
+Traps to flag and verify:
+
+* **Pure filling across road embankments** creates large artificial flat lakes with arbitrary flow paths — prefer least-cost breaching first, and do not blindly condition away genuine closed basins (karst, prairie potholes, reservoirs); model real sinks explicitly and disclose them.
+* **Unsnapped pour points** routinely land one cell off the modeled channel and silently produce a 1–3 cell "watershed". Always snap pour points, inspect the snap distances, and cross-check delineated watershed areas against authoritative basin boundaries and stream overlays on imagery.
+* **Pour points in another vector format:** WhiteboxTools reads vector input as Shapefile only. `watershed` opens any pour-point path that does not end in `.shp` as a raster, so a GeoPackage path is not read as points. Convert to a temporary Shapefile, as above.
+* **Arbitrary stream thresholds:** never present a single accumulation threshold as "the" stream network without calibrating against a reference hydrography layer or showing threshold sensitivity.
 
 ### GRASS for serious hydrology
 
@@ -585,26 +707,35 @@ For accessibility analysis (population within X minutes), use **pandana** (contr
 
 ### Standard workflow
 
-1. **Inspect** — `pdal info input.laz --stats` — confirm classification status, density, extent.
-2. **Classify ground** if not already — PDAL `filters.smrf` (Simple Morphological Filter) is the standard.
-3. **Extract DTM** — ground points → raster minimum or TIN.
-4. **Extract DSM** — all returns → raster maximum.
-5. **Compute CHM** — DSM − DTM = canopy height model.
-6. **Per-feature heights** — zonal statistics of CHM over building footprints.
+1. **Inspect** — `pdal info input.laz --summary` (and `--stats`) — record point count, point density (pts/m²), horizontal **and vertical** CRS/datum, return structure, and whether vendor classification is present. Never assume CRS or trust vendor ground classification blindly (audit 2–3 cross-sections over dense canopy, bridges, and steep slopes).
+2. **Denoise before ground classification** — run `filters.outlier` (statistical/radius) *before* `filters.smrf` or CSF. Low noise points below true ground corrupt morphological ground filters.
+3. **Tile with buffers** — for large point-cloud collections, process tiles with an overlap buffer (~2× filter/window radius) and drop the buffer on write so tile-edge seams do not appear in derivatives.
+4. **Extract DTM** — ground points (`Classification[2:2]`) → TIN or raster minimum. Match output resolution to point density (`resolution >= ~1 / sqrt(density)`); do not fabricate a 0.5 m DTM from 1 pt/m² returns.
+5. **Extract DSM** — first returns / highest-point binning (never last returns).
+6. **Compute CHM** — `max(DSM - DTM, 0)` (clamp negative values to 0); for forestry canopies, use a pit-free CHM algorithm to avoid within-crown pits.
+7. **Per-feature heights** — zonal statistics of HAG/CHM over building footprints (e.g., p90 roof HAG or median CHM).
+
+### Vertical datum and sensor discipline
+
+* **Resolve, transform, and write the vertical datum into output metadata:** ellipsoidal and orthometric heights differ by the local geoid undulation (tens of metres in many regions). Stating the vertical datum in prose is insufficient — write the compound/vertical CRS, the **geoid model name and version** (e.g., EGM2008, GEOID18), and the transformation pipeline into the file header (LAS/LAZ VLR, GeoTIFF CRS) or a machine-readable sidecar alongside the output. Never publish an elevation-change or subsidence claim across acquisitions with unresolved vertical datums.
+* **Photogrammetric (SfM) clouds are not LiDAR:** drone SfM point clouds lack multi-return canopy penetration (a "DTM" over forest is a canopy surface), carry correlated noise, and can exhibit doming from camera calibration error. Always declare the sensor type and never apply LiDAR penetration or return-number claims to SfM clouds.
 
 ### Building height per footprint (concrete recipe)
 
 ```bash
-# 1. Generate DTM (ground only, 1m resolution)
-pdal pipeline dtm-pipeline.json    # uses filters.smrf + writers.gdal min
+# 1. Inspect header, density, horizontal & vertical CRS
+pdal info input.laz --summary
 
-# 2. Generate DSM (all returns)
-pdal pipeline dsm-pipeline.json    # writers.gdal max
+# 2. Generate DTM (denoise with filters.outlier BEFORE filters.smrf, resolution supported by density)
+pdal pipeline dtm-pipeline.json    # filters.outlier -> filters.smrf -> range[2:2] -> writers.gdal
 
-# 3. CHM
-gdal_calc.py -A dsm.tif -B dtm.tif --outfile=chm.tif --calc="A-B"
+# 3. Generate DSM (first returns / max elevation)
+pdal pipeline dsm-pipeline.json    # filters.outlier -> writers.gdal max
 
-# 4. Median CHM per building footprint
+# 4. CHM clamped at >= 0 (use pit-free CHM for forestry canopies)
+gdal_calc.py -A dsm.tif -B dtm.tif --outfile=chm.tif --calc="maximum(A-B, 0)"
+
+# 5. Median CHM per building footprint
 exactextract -p buildings.gpkg -r chm.tif -s "median" \
   -o buildings_with_height.gpkg
 ```
@@ -635,18 +766,30 @@ Data sources and methods:
 `r5py` handles steps 3–5; it's the go-to for multi-modal accessibility with realistic transit schedules (GTFS).
 Always load the population raster by the mask and scale/offset rules in [regridding counts](processing.md#regridding-counts), also when you do not regrid: a plain `read(1)` can count masked cells as people. Sum population on its native grid: regridding can move people across the isochrone boundary even when the overall total is unchanged. If the raster stores density, or you must regrid it, follow the rest of that section and compare the inside and outside totals too.
 
+### Observed GPS trajectories and privacy
+
+For observed timestamped movement tracks `(object_id, timestamp, x, y, [accuracy])` — distinct from hypothetical network routing — enforce CRS, time-base, cleaning order, and disclosure controls:
+
+* **Projected CRS and UTC time base first:** reproject tracks to a metric CRS before applying any stop radius or speed threshold, and normalize timestamps to timezone-aware UTC (naive local times across DST boundaries silently add or drop an hour on dwell durations). Report fix count, time span, and median sampling interval per object before choosing parameters.
+* **Cleaning order (report fixes in → out at each step):** deduplicate identical `(object_id, timestamp)` fixes → filter high-HDOP/low-accuracy fixes → iteratively filter physically impossible speeds for the mode → split trajectories at temporal gaps (e.g., > 5× median interval; never interpolate across tunnels or power-off gaps) → apply smoothing only *after* outlier removal.
+* **Stops, map matching, and density bias:** run sensitivity checks (e.g., ±50%) on stop radius and minimum dwell duration; ensure stop diameter exceeds GPS noise. For road-referenced distance or street flows, HMM map-match first (and report match confidence and unmatched share) rather than summing raw jittery segments, which inflates path length. Distinguish trip-based density from raw fix-density (fixes overweight slow/dwelling objects).
+* **Privacy and disclosure control (non-optional):** individual trajectories are personal data and are highly re-identifiable from home/work anchors. Aggregate before sharing (zones/cells with `>= k` distinct objects, suppressing cells `< k`, typically `k = 5–10`), truncate trip ends near residential origins/destinations, and never publish raw individual traces without explicit clearance. Record the anonymization method and threshold `k` in the deliverable.
+
 ## Quick selection guide
 
 | Question shape | Tool |
 |---|---|
 | "How many X within Y of Z?" | DuckDB or PostGIS spatial join |
-| "Hotspots / clusters of X?" | DBSCAN (small), H3 aggregation (large), PySAL LISA (statistical) |
+| "Hotspots / clusters / spatial regression?" | DBSCAN (small), H3 aggregation (large), PySAL Moran/LISA with FDR (statistical) |
+| "Interpolate continuous surface from points?" | Ordinary/universal/regression kriging with variogram + SD uncertainty raster |
+| "Site suitability / weighted overlay?" | Binary constraint mask + standardized factors + AHP (CR < 0.10) + sensitivity |
 | "Building form, plots, street-network structure?" | momepy on projected, cleaned footprints and split street segments |
-| "Time-series of vegetation / water / built-up?" | xarray + odc.stac on Sentinel-2 |
-| "Travel time / accessibility?" | Valhalla, OSRM, or r5py |
+| "Time-series / change detection on satellite imagery?" | xarray + odc.stac on harmonized reflectance + Olofsson adjusted area |
+| "Travel time / accessibility?" | Valhalla, OSRM, or r5py (see `mobility-analysis.md`) |
+| "Observed GPS tracks / stops / OD flows?" | Projected metric CRS + UTC cleaning pipeline + k-anonymity aggregation |
 | "Statistics per zone?" | exactextract (fast) or PostGIS ST_SummaryStats |
-| "Slope / aspect / hillshade?" | gdaldem |
-| "Watershed / flow accumulation?" | WhiteboxTools or GRASS |
-| "Building heights from LiDAR?" | PDAL + exactextract over CHM |
+| "Slope / aspect / hillshade?" | gdaldem (projected metric DTM; circular aspect mean) |
+| "Watershed / flow accumulation?" | WhiteboxTools (breach before fill + snapped pour points) or GRASS |
+| "Building heights from LiDAR?" | PDAL (`filters.outlier` → `filters.smrf`, vertical datum recorded) + exactextract |
 | "Voxel 3D city model for a microclimate simulator?" | VoxelCity on pinned inputs |
-| "Land cover classification?" | scikit-learn or TorchGeo on Sentinel stacks |
+| "Land cover classification / spatial ML?" | scikit-learn or TorchGeo with spatial block CV (`GroupKFold`) |

@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,6 +7,8 @@ name = "openmapstack"
 version = "0.7.0"
 description = "Validate, run, and inspect reproducible OpenMapStack projects"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
 dependencies = ["jsonschema>=4,<5", "PyYAML>=6,<7", "packaging>=23"]
 

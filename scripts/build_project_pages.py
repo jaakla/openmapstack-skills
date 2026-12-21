@@ -147,17 +147,19 @@ def build(destination: Path, *, observable_projects: Path | None = None) -> None
     tartu = destination / "demos" / "tartu"
     for directory in (assets, nyc / "data" / "derived", tartu):
         directory.mkdir(parents=True, exist_ok=True)
-    homepage = (SITE / "index.html").read_text(encoding="utf-8")
     release = os.environ.get("GITHUB_SHA") or "local-build"
     if not re.fullmatch(r"[A-Za-z0-9-]+", release):
         raise ValueError("GITHUB_SHA must be a plain revision identifier")
     marker = 'data-release="local-build"'
-    if homepage.count(marker) != 1:
-        raise ValueError("homepage must load analytics.js exactly once")
-    # Attribute homepage analytics to the deployed revision; nothing else changes.
-    (destination / "index.html").write_text(
-        homepage.replace(marker, f'data-release="{release}"'), encoding="utf-8")
-    for name in ("styles.css", "installation.js", "analytics.js"):
+    for page in ("index.html", "build/index.html"):
+        markup = (SITE / page).read_text(encoding="utf-8")
+        if markup.count(marker) != 1:
+            raise ValueError(f"{page} must load analytics.js exactly once")
+        # Attribute page analytics to the deployed revision; nothing else changes.
+        (destination / page).parent.mkdir(parents=True, exist_ok=True)
+        (destination / page).write_text(
+            markup.replace(marker, f'data-release="{release}"'), encoding="utf-8")
+    for name in ("styles.css", "installation.js", "analytics.js", "build/build.js"):
         shutil.copy2(SITE / name, destination / name)
     # Reuse the upload-package builder so site downloads retain full skill assets.
     subprocess.run(["bash", str(ROOT / "scripts/build-claude-skill-package.sh"),
