@@ -542,6 +542,13 @@ class ScientificMethodologyGuidanceTests(GuidanceCase):
                 for line in calls:
                     self.assertNotIn(".gpkg", line, f"{path}: WhiteboxTools cannot read a GeoPackage: {line.strip()}")
 
+    def test_sar_averages_in_linear_power_and_takes_change_as_a_db_difference(self) -> None:
+        for path, text in _shipped_copies("analytics.md").items():
+            with self.subTest(path=path):
+                self.assertRetracted(text, "summary statistics in **dB**", path)
+                self.assertShips(text, "average σ⁰ in linear power and convert the result to dB afterwards", path)
+                self.assertShips(text, "`dB₂ − dB₁ = 10·log10(σ⁰₂ / σ⁰₁)` is the log ratio", path)
+
     def test_point_cloud_pipelines_denoise_before_smrf_and_record_vertical_datum(self) -> None:
         for ref in ("analytics.md", "processing.md"):
             for path, text in _shipped_copies(ref).items():

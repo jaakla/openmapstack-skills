@@ -361,7 +361,10 @@ For higher quality, use `s2cloudless` masks where available. Report the percenta
 ### Landsat Collection 2 and SAR notes
 
 * **Landsat Collection 2 Level-2:** read scale and offset from item metadata (`reflectance = DN * 0.0000275 - 0.2` for standard optical surface-reflectance bands) and decode `QA_PIXEL` bitfields to mask cloud, cloud shadow, and cirrus before computing indices. Never mix top-of-atmosphere (L1C/L1TP) and surface reflectance (L2A/L2SP) scenes in one composite or comparison.
-* **SAR (Sentinel-1 GRD):** preprocess before analysis (orbit file → thermal noise removal → radiometric calibration to σ⁰ → Range-Doppler terrain correction with a DEM → speckle filtering such as Lee/Refined Lee → dB conversion). Run temporal composites, differencing (log-ratio), and summary statistics in **dB**, never on unfiltered linear-power backscatter.
+* **SAR (Sentinel-1 GRD):** preprocess before analysis (orbit file → thermal noise removal → radiometric calibration to σ⁰ → Range-Doppler terrain correction with a DEM → speckle filtering such as Lee/Refined Lee), and analyze filtered σ⁰, never unfiltered backscatter. The scale depends on the operation:
+  * **Averages in linear power.** For temporal mean composites, mean backscatter over an area or period, and resampling, average σ⁰ in linear power and convert the result to dB afterwards (`10·log10(mean σ⁰)`). Averaging dB values gives the geometric mean of power instead: powers 1 and 100 average to 17.0 dB in linear power, but their dB values (0 and 20) average to 10 dB.
+  * **Change as a log ratio in dB.** For change detection, subtract dB values: `dB₂ − dB₁ = 10·log10(σ⁰₂ / σ⁰₁)` is the log ratio, which treats a doubling the same at any brightness.
+  * State the scale of every reported statistic.
 
 ### Multi-date change detection and comparability
 
