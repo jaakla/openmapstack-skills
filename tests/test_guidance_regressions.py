@@ -522,7 +522,7 @@ class ScientificMethodologyGuidanceTests(GuidanceCase):
     """
 
     def test_terrain_and_hydrology_fixes_ship_and_whitebox_gets_a_shapefile(self) -> None:
-        for path, text in _shipped_copies("analytics.md").items():
+        for path, text in _shipped_copies("terrain-and-point-clouds.md").items():
             with self.subTest(path=path):
                 self.assertShips(text, "breach_depressions_least_cost", path)
                 self.assertShips(text, "jenson_snap_pour_points", path)
@@ -543,7 +543,7 @@ class ScientificMethodologyGuidanceTests(GuidanceCase):
                     self.assertNotIn(".gpkg", line, f"{path}: WhiteboxTools cannot read a GeoPackage: {line.strip()}")
 
     def test_sar_averages_in_linear_power_and_takes_change_as_a_db_difference(self) -> None:
-        for path, text in _shipped_copies("analytics.md").items():
+        for path, text in _shipped_copies("remote-sensing-and-change.md").items():
             with self.subTest(path=path):
                 self.assertRetracted(text, "summary statistics in **dB**", path)
                 self.assertShips(text, "average σ⁰ in linear power and convert the result to dB afterwards", path)
@@ -552,12 +552,18 @@ class ScientificMethodologyGuidanceTests(GuidanceCase):
     def test_earth_engine_is_not_recommended_without_a_registry_review(self) -> None:
         # AGENTS.md: guidance that recommends a tool rests on a reviewed entry in
         # registry/tools/. Earth Engine has none, so the PR's recommendation was removed.
-        for path, text in _shipped_copies("analytics.md").items():
-            with self.subTest(path=path):
-                self.assertRetracted(text, "Server-side archive compute (e.g. Google Earth Engine)", path)
+        for ref in (
+            "analytics.md",
+            "remote-sensing-and-change.md",
+            "spatial-statistics-and-ml.md",
+            "terrain-and-point-clouds.md",
+        ):
+            for path, text in _shipped_copies(ref).items():
+                with self.subTest(path=path):
+                    self.assertRetracted(text, "Server-side archive compute (e.g. Google Earth Engine)", path)
 
     def test_point_cloud_pipelines_denoise_before_smrf_and_record_vertical_datum(self) -> None:
-        for ref in ("analytics.md", "processing.md"):
+        for ref in ("terrain-and-point-clouds.md", "processing.md"):
             for path, text in _shipped_copies(ref).items():
                 with self.subTest(path=path):
                     self.assertShips(text, "filters.outlier", path)
@@ -567,7 +573,7 @@ class ScientificMethodologyGuidanceTests(GuidanceCase):
                         f"{path}: filters.outlier must precede filters.smrf",
                     )
                     self.assertShips(text, "vertical", path)
-        for path, text in _shipped_copies("analytics.md").items():
+        for path, text in _shipped_copies("terrain-and-point-clouds.md").items():
             with self.subTest(path=path):
                 self.assertRetracted(text, '--calc="A-B"', path)
                 self.assertShips(text, '--calc="maximum(A-B, 0)"', path)
@@ -575,15 +581,19 @@ class ScientificMethodologyGuidanceTests(GuidanceCase):
                 self.assertShips(text, "Photogrammetric (SfM) clouds are not LiDAR", path)
 
     def test_spatial_stats_geostatistics_ml_change_mcda_and_trajectories_ship(self) -> None:
-        for path, text in _shipped_copies("analytics.md").items():
+        for path, text in _shipped_copies("spatial-statistics-and-ml.md").items():
             with self.subTest(path=path):
                 self.assertShips(text, "w.islands", path)
                 self.assertShips(text, "lisa_p_fdr", path)
                 self.assertShips(text, "Empirical Bayes", path)
                 self.assertShips(text, "kriging standard-deviation", path)
                 self.assertShips(text, "CR >= 0.10", path)
-                self.assertShips(text, "Olofsson protocol", path)
                 self.assertShips(text, "GroupKFold", path)
+        for path, text in _shipped_copies("remote-sensing-and-change.md").items():
+            with self.subTest(path=path):
+                self.assertShips(text, "Olofsson protocol", path)
+        for path, text in _shipped_copies("analytics.md").items():
+            with self.subTest(path=path):
                 self.assertShips(text, "Observed GPS trajectories and privacy", path)
                 self.assertShips(text, "k = 5–10", path)
 

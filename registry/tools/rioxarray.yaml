@@ -16,6 +16,7 @@ guidance:
   - skills/open-map-stack/references/data-sources.md
   - skills/open-map-stack/references/formats-and-crs.md
   - skills/open-map-stack/references/processing.md
+  - skills/open-map-stack/references/remote-sensing-and-change.md
 upstream:
   checked: "2026-12-12"
   latest_version: "0.25.2"

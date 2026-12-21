@@ -12,9 +12,9 @@ aliases: [odc-stac, odc.stac, odc-geo, odc.geo]
 modules: [odc]
 guidance:
   - skills/open-map-stack/SKILL.md
-  - skills/open-map-stack/references/analytics.md
   - skills/open-map-stack/references/data-sources.md
   - skills/open-map-stack/references/processing.md
+  - skills/open-map-stack/references/remote-sensing-and-change.md
 upstream:
   checked: "2026-12-12"
   latest_version: "0.5.3"

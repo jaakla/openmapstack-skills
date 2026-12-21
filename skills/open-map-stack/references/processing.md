@@ -353,10 +353,10 @@ ds = odc.stac.load(
     bbox=[24.5, 59.3, 25.0, 59.5],
 )
 
-# Mask, then convert, then composite, as in analytics.md ("Cloud masking for
+# Mask, then convert, then composite, as in remote-sensing-and-change.md ("Cloud masking for
 # Sentinel-2"): cloud, shadow and NoData classes in SCL, then each band's NoData (0),
 # then each item's scale and offset (reflectance_coefficients, normalized_difference:
-# analytics.md). One pair per band must fit every item; if not, load in groups.
+# remote-sensing-and-change.md). One pair per band must fit every item; if not, load in groups.
 clear = ds.SCL.notnull() & ~ds.SCL.isin([0, 1, 3, 8, 9, 10])  # a missing class is not clear
 (coefficients,) = {tuple(reflectance_coefficients(item, band) for band in ("B04", "B08"))
                    for item in items}
