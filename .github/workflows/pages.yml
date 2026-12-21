@@ -9,6 +9,7 @@ on:
       - scripts/build_project_pages.py
       - tests/test_project_pages.py
       - tests/site_analytics.test.mjs
+      - tests/site_build_page.test.mjs
   push:
     branches: [main]
     paths:
@@ -23,6 +24,7 @@ on:
       - openmapstack/schemas/**
       - tests/test_project_pages.py
       - tests/site_analytics.test.mjs
+      - tests/site_build_page.test.mjs
       - tests/test_observable_cities.py
       - examples/observable-cities/**
       - examples/delivery-profiles/**
@@ -56,7 +58,7 @@ jobs:
       - name: Install project validation dependencies
         run: python3 -m pip install -e .
       - name: Test homepage analytics privacy and production guards
-        run: node --test tests/site_analytics.test.mjs
+        run: node --test tests/site_analytics.test.mjs tests/site_build_page.test.mjs
       - name: Test and assemble static site
         run: |
           python3 -m unittest -v tests.test_project_pages tests.test_observable_cities

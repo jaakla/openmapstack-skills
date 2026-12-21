@@ -37,3 +37,28 @@ jobs:
       - name: Report plugin component inventory
         continue-on-error: true
         run: claude --plugin-dir . plugin details open-map-stack
+
+  skills-cli-install:
+    runs-on: ubuntu-latest
+    # Installs this checkout with the pinned `skills` CLI, as the README and
+    # homepage commands do: all skills and one skill, for Codex, Cursor and
+    # Claude Code, in throwaway project and home directories with the CLI's
+    # telemetry off. Needs the npm registry only; no GitHub or model access.
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check the documented install commands against the collection
+        run: python -m unittest -v tests.test_install_docs
+
+      - name: Install all skills and one skill, twice each
+        env:
+          OPENMAPSTACK_INSTALL_SMOKE: "1"
+        run: python -m unittest -v tests.test_install_smoke

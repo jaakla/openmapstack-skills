@@ -122,10 +122,11 @@ function installation(options = {}) {
   const tabs = clients.map((client, index) => {
     const tab = node('tab-' + client); tab.attributes['aria-controls'] = panels[index].id; return tab;
   });
-  const buttons = clients.map(client => {
-    const button = node('copy-' + client); button.dataset.copy = 'command-' + client; return button;
+  const datasets = options.buttons || clients.map(client => ({ copy: 'command-' + client }));
+  const buttons = datasets.map((dataset, index) => {
+    const button = node('copy-' + index); Object.assign(button.dataset, dataset); return button;
   });
-  const commands = clients.map(client => ({ id: 'command-' + client, textContent: 'PRIVATE COMMAND' }));
+  const commands = buttons.map(button => ({ id: button.dataset.copy, textContent: 'PRIVATE COMMAND' }));
   const elements = [...panels, ...tabs, ...commands];
   const status = { textContent: '' };
   state.document.querySelector = selector => selector === '.install-tabs'
@@ -158,6 +159,27 @@ test('only a successful clipboard write records a copied command', async () => {
   // Bubbling pointer events cannot report success independently of the handler.
   click(failure.listeners, { '[data-copy]': failure.buttons[2] });
   assert.equal(failure.captures().length, 0);
+});
+
+test('a copied command records its client and fixed scope only, never its text', async () => {
+  const state = installation({ buttons: [
+    { copy: 'command-codex-all', scope: 'collection' }, { copy: 'command-codex', scope: 'skill' },
+    { copy: 'command-cursor-all', scope: "--skill '*' -a cursor" }, { copy: 'command-claude' },
+  ] });
+  for (const button of state.buttons) await button.handlers.click();
+  const copied = JSON.parse(JSON.stringify(state.captures().map(row => [row[1], row[2]])));
+  assert.deepEqual(copied, [
+    ['install_command_copied', { client: 'codex', scope: 'collection' }],
+    ['install_command_copied', { client: 'codex', scope: 'skill' }],
+    ['install_command_copied', { client: 'cursor' }],
+    ['install_command_copied', { client: 'claude' }],
+  ]);
+  const sent = state.config.before_send({ event: 'install_command_copied', properties: {
+    ...copied[0][1], token: 'public', command: 'PRIVATE COMMAND', $current_url: HOME,
+  } });
+  assert.deepEqual(Object.keys(sent.properties).filter(key => !key.startsWith('$') && key !== 'token').sort(),
+    ['client', 'environment', 'release', 'scope', 'site']);
+  assert.doesNotMatch(JSON.stringify(sent), /PRIVATE COMMAND/);
 });
 
 test('keyboard and pointer installation selection each record the activated client once', () => {
