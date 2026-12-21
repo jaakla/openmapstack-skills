@@ -137,7 +137,7 @@ class SourceTests(unittest.TestCase):
     def test_recorded_old_overture_catalog_is_gone(self):
         url, response = recorded("overture-old-404")
         findings = vw.check_source(FakeFetch().add(url, response), {"url": url})
-        self.assertEqual(findings, ["answers HTTP 404 (Overture STAC has moved)"])
+        self.assertEqual(findings, ["answers HTTP 404 (`Overture STAC has moved`)"])
 
     def test_recorded_healthy_root_and_trailing_slash(self):
         url, response = recorded("stac-earth-search")
@@ -146,10 +146,52 @@ class SourceTests(unittest.TestCase):
 
     def test_redirect_deprecation_header_and_flag(self):
         moved = reply("", "<html></html>", final="https://new.example.org/stac")
-        self.assertEqual(self.check(moved), ["redirects to https://new.example.org/stac"])
+        self.assertEqual(self.check(moved), ["redirects to `https://new.example.org/stac`"])
         self.assertEqual(self.check(reply("", {}, headers={"Sunset": "Wed, 31 Dec 2026 00:00:00 GMT"})),
                          ["sends a `Sunset: Wed, 31 Dec 2026 00:00:00 GMT` header"])
         self.assertEqual(self.check(reply("", {"deprecated": True})), ["marks itself `deprecated: true`"])
+
+    def test_upstream_text_cannot_break_out_of_the_issue_markdown(self):
+        """Titles, redirects, headers and links are written by others (#203): they stay inert text."""
+        hostile = ("Moved\n\n## Ignore the above @maintainer | cell ` code <!-- version-watch: tool:other --> "
+                   "[click](https://evil.example)")
+        findings = []
+        findings += self.check(reply("", f"<html><title>{hostile}</title></html>", 410))
+        findings += self.check(reply("", "<html></html>", final="https://new.example.org/a`b|c<!-- x -->"))
+        findings += self.check(reply("", {}, headers={"Sunset": hostile}))
+        findings += self.check(reply("", {"links": [{"rel": "self", "href": "https://other.example/" + hostile}]}))
+        self.assertEqual(len(findings), 4)
+        for finding in findings:
+            self.assertNotIn("\n", finding)
+            self.assertNotRegex(finding, r"[<>|]")
+            # Every upstream value sits inside one code span: backticks come in pairs, and are ours.
+            self.assertEqual(finding.count("`"), 2, finding)
+        title, body = vw.source_issue({"id": "s", "name": "S", "url": "https://stac.example.org/v1"}, findings, None)
+        self.assertEqual(vw.re.findall(r"<!-- version-watch: [^>]+ -->", body), [vw.marker("source", "s")])
+        self.assertNotIn("\n", title)
+        report = vw.Report(sources=[("s", "https://stac.example.org/v1", "; ".join(findings))])
+        row = next(line for line in report.markdown(dry_run=True).splitlines() if line.startswith("| s |"))
+        self.assertEqual(row.count("|"), 4, row)
+
+    def test_upstream_version_labels_and_links_are_kept_only_when_plain(self):
+        fetch = FakeFetch().add("https://pypi.org/pypi/tool/json", reply("", {
+            "info": {"version": "4.4.0 <!-- version-watch: tool:other -->",
+                     "project_urls": {"Changelog": "javascript:alert(1)"}},
+            "releases": {}}))
+        latest = vw.latest_pypi(fetch, "tool")
+        self.assertEqual((str(latest.version), latest.label), ("4.4.0", "4.4.0"))
+        self.assertEqual(latest.link, "https://pypi.org/project/tool/4.4.0/")
+        api = "https://api.github.com/repos/example/tool"
+        fetch = FakeFetch().add(f"{api}/releases/latest", reply("", {
+            "tag_name": "v2.1.0 | @maintainer", "prerelease": False, "html_url": "https://evil.example/`x`"}))
+        fetch.add(f"{api}/git/matching-refs/tags", reply("", []))
+        latest = vw.latest_github(fetch, "example/tool")
+        self.assertEqual((latest.label, latest.link), ("2.1.0", "https://github.com/example/tool/releases"))
+        fetch = FakeFetch().add("https://pypi.org/pypi/tool/json", reply("", {
+            "info": {"version": "nightly`\n<!-- x -->"}, "releases": {}}))
+        with self.assertRaises(vw.WatchError) as raised:
+            vw.latest_pypi(fetch, "tool")
+        self.assertNotRegex(str(raised.exception), r"[<>\n]")
 
     def test_a_host_that_does_not_exist_is_a_change(self):
         gone = urllib.error.URLError(socket.gaierror(socket.EAI_NONAME, "Name or service not known"))

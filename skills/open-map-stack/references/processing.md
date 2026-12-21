@@ -410,8 +410,8 @@ For GeoParquet sources with bbox columns, use overlap as the scan gate, not cont
 
 ### DuckDB Spatial — failure modes worth knowing in advance
 
-* **CRS labels must match exactly.** DuckDB Spatial 1.5+ refuses `ST_Intersects(EPSG:4326, OGC:CRS84)` even though the coordinates are identical. Reads from GeoJSON tag geometries `OGC:CRS84` (RFC 7946 default), reads from GeoParquet may say `EPSG:4326`, and `ST_Read` of an Esri Shapefile preserves whatever the `.prj` says. Normalise on read: `ST_SetCRS(geom, 'OGC:CRS84')` (or `'EPSG:4326'` — pick one and stick to it). When transforming, use the same string as the source: `ST_Transform(geom, 'OGC:CRS84', 'EPSG:3301', always_xy := true)`. See `formats-and-crs.md` for the rule in full.
-* **GeoParquet round-trips as `GEOMETRY`, not BLOB.** If you write `ST_AsWKB(geometry) AS geom_wkb` and then re-read the parquet, the column comes back typed as `GEOMETRY('OGC:CRS84')` — not `BLOB`. Don't wrap it in `ST_GeomFromWKB` on re-read; just use it. This bites whenever the writing and reading happen in different scripts.
+* **CRS labels must match exactly.** DuckDB Spatial 1.5+ refuses `ST_Intersects(EPSG:4326, OGC:CRS84)` even though the coordinates are identical. `ST_Read` labels GeoJSON `EPSG:4326`, GeoParquet keeps the label its writer stored, and `ST_Read` of an Esri Shapefile preserves whatever the `.prj` says. Check `typeof(geom)` and normalise on read: `ST_SetCRS(geom, 'OGC:CRS84')` (or `'EPSG:4326'` — pick one and stick to it). `ST_Transform(geom, 'OGC:CRS84', 'EPSG:3301', always_xy := true)` uses its source argument without checking it against the label, so name the CRS the coordinates are in. Its result has no label: wrap it in `ST_SetCRS(…, 'EPSG:3301')` before writing it. See `formats-and-crs.md` for the rule in full.
+* **A `GEOMETRY` column round-trips; WKB bytes do not.** A `GEOMETRY` column written to Parquet comes back typed `GEOMETRY('<its label>')`; use it directly, without `ST_GeomFromWKB`. A column written as `ST_AsWKB(geometry) AS geom_wkb` comes back as `BLOB`: parse it with `ST_GeomFromWKB` and set its label. This bites whenever the writing and reading happen in different scripts.
 * **`ST_Read` on osmium-exported GeoJSON often crashes on duplicate column names.** OSM features carry tags like `clc:code` that osmium can emit twice; DuckDB rejects the file with *“table 'st_read' has duplicate column name 'clc:code'”*. Two workarounds: pre-clean with `ogr2ogr -select 'name,leisure,landuse,…' clean.geojson dirty.geojson`, or read via `pyogrio.read_dataframe(path, columns=[…])` with an explicit allowlist and hand the geometry back to DuckDB through `register()`.
 * **OSM tag names need quoting.** Many tags are SQL reserved words (`natural`, `cross`) or contain colons (`addr:street`, `garden:type`). Always double-quote them in DuckDB SQL: `"natural"`, `"garden:type" AS garden_type`. Forgetting one of these produces a confusing `Parser Error: syntax error at or near ","`.
 
@@ -420,12 +420,13 @@ For GeoParquet sources with bbox columns, use overlap as the scan gate, not cont
 ```sql
 -- Buildings within 200m of a road.
 -- Transform lon/lat input to a metric CRS first; ST_DWithin is planar.
+-- ST_Transform drops the label: set it, so an exported result keeps EPSG:3301.
 WITH b AS (
-  SELECT id, ST_Transform(geometry, 'EPSG:4326', 'EPSG:3301', always_xy := true) AS geom
+  SELECT id, ST_SetCRS(ST_Transform(geometry, 'EPSG:4326', 'EPSG:3301', always_xy := true), 'EPSG:3301') AS geom
   FROM buildings
 ),
 r AS (
-  SELECT id, ST_Transform(geom, 'EPSG:4326', 'EPSG:3301', always_xy := true) AS geom
+  SELECT id, ST_SetCRS(ST_Transform(geom, 'EPSG:4326', 'EPSG:3301', always_xy := true), 'EPSG:3301') AS geom
   FROM roads
 )
 SELECT b.*
@@ -515,10 +516,18 @@ PDAL pipelines are JSON specs. Compose readers, filters, and writers.
 
 ### Ground classification + DTM generation
 
+Denoise *before* running ground classification (`filters.outlier` before `filters.smrf`): low noise points below ground corrupt morphological ground filters. Match output `resolution` to point density (`>= ~1 / sqrt(density)`), process tiled collections with buffered edges (~2× window radius, dropped on write), and verify/record horizontal **and vertical** CRS/datum (plus geoid model when transforming ellipsoidal to orthometric heights) in the output metadata.
+
 ```json
 {
   "pipeline": [
     "input.laz",
+    {
+      "type": "filters.outlier",
+      "method": "statistical",
+      "mean_k": 8,
+      "multiplier": 2.5
+    },
     {
       "type": "filters.smrf",
       "scalar": 1.2,
