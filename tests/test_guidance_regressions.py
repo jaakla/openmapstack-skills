@@ -549,6 +549,13 @@ class ScientificMethodologyGuidanceTests(GuidanceCase):
                 self.assertShips(text, "average σ⁰ in linear power and convert the result to dB afterwards", path)
                 self.assertShips(text, "`dB₂ − dB₁ = 10·log10(σ⁰₂ / σ⁰₁)` is the log ratio", path)
 
+    def test_earth_engine_is_not_recommended_without_a_registry_review(self) -> None:
+        # AGENTS.md: guidance that recommends a tool rests on a reviewed entry in
+        # registry/tools/. Earth Engine has none, so the PR's recommendation was removed.
+        for path, text in _shipped_copies("analytics.md").items():
+            with self.subTest(path=path):
+                self.assertRetracted(text, "Server-side archive compute (e.g. Google Earth Engine)", path)
+
     def test_point_cloud_pipelines_denoise_before_smrf_and_record_vertical_datum(self) -> None:
         for ref in ("analytics.md", "processing.md"):
             for path, text in _shipped_copies(ref).items():
