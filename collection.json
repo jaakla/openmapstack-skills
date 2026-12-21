@@ -1,6 +1,6 @@
 {
   "schema": "openmapstack-collection/v1",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "skills": [
     {
       "name": "open-map-stack",
@@ -36,8 +36,7 @@
         "data-sources.md",
         "user-data-sources.md",
         "formats-and-crs.md",
-        "companion-skills.md",
-        "established-stack.md"
+        "companion-skills.md"
       ]
     },
     {
@@ -46,8 +45,7 @@
       "shared_references": [
         "spatial-sql.md",
         "formats-and-crs.md",
-        "companion-skills.md",
-        "established-stack.md"
+        "companion-skills.md"
       ]
     }
   ]

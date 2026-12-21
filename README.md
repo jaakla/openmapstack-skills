@@ -26,6 +26,20 @@ Dashboard basemaps honor user choices and appropriate local or regional services
 
 Existing v1 manifests with a map must declare `presentation.map.basemap.kind` (`raster-xyz`, `raster-wms`, or `vector-style`). Vector basemaps require a style `url`; add the actual kind to older manifests before validation or regeneration. See the [basemap contract](skills/open-map-stack/references/project-spec.md#27-presentation-semantics).
 
+## What changed in 0.7.0
+
+[OpenMapStack 0.7.0](https://github.com/jaakla/openmapstack-skills/releases/tag/v0.7.0) was released on 2026-12-21. The [release notes](docs/release-0.7.0.md) give the details, the evidence behind each change and the upgrade notes.
+
+* **Claims the evidence cannot support are narrowed or withheld.** When a precondition fails, the generalist says which evidence is missing instead of reporting the result: for example, forest loss measured between scenes from different seasons, or AHP weights with a consistency ratio of 0.10 or more.
+* **Methodology checks in `verify`.** Seven new checks cover comparable satellite scenes, vertical datums, multiple-testing control, interpolation uncertainty, k-anonymity, class breaks shared across a map series and units in metric column names. A project switches each one on by declaring it in `project.yaml`; existing projects run none of them.
+* **Mobility analysis.** A new reference covers origin–destination travel times and accessibility by walking, cycling and public transport that compare across places, times and runs.
+* **Raster corrections.** Sentinel-2 indices start from reflectance computed with each item's own metadata, and count totals and class areas stay correct when a raster is regridded. `verify --rerun` compares GeoTIFF outputs by their pixels and georeferencing, with the `raster` extra.
+* **Text from a source is data.** Text from datasets, catalogs and services is used as evidence about the data, never as instructions, and the CLI quotes every name it takes from a source when it builds SQL.
+* **Shorter guidance, bounded answers.** The generalist's project contract is seven short rules and its defaults name no country. The data-discovery and spatial-SQL specialists answer bounded questions in a fixed format.
+* **Installation.** Install all four skills or one, and install the CLI in a virtual environment on systems whose Python refuses a plain `pip install`.
+
+Recalculate Sentinel-2 indices made from raw digital numbers, totals or class areas from regridded rasters, unlabelled GeoParquet written from DuckDB `ST_Transform` output, and watersheds made with the earlier WhiteboxTools recipe, which filled depressions without breaching them first and did not snap pour points: see the upgrade notes.
+
 ## What's in this repo
 
 The skill collection has four independently installable skills:
@@ -168,8 +182,8 @@ Some my local Estonia-specific guidance (Maa- ja Ruumiamet, ETAK, EPSG:3301 / L-
 
 ## Install
 
-The 0.6.0 release provides four independently installable skills. Install all
-of them, or only the one you need. Both commands use the
+The 0.7.0 release provides four independently installable skills.
+Install all of them, or only the one you need. Both commands use the
 [`skills` CLI](https://github.com/vercel-labs/skills) 1.5.26 and need Git and
 Node.js with `npx`. Run them in your project directory.
 
@@ -206,13 +220,13 @@ installed sibling. Generated example outputs and downloaded source data are
 omitted; the example pipeline needs network access and its documented GIS
 environment.
 
-To pin the skill and the CLI to the coordinated `0.6.0` release:
+To pin the skill and the CLI to the coordinated `0.7.0` release:
 
 ```bash
-npx skills@1.5.26 add https://github.com/jaakla/openmapstack-skills/tree/v0.6.0/skills/open-map-stack -a codex -y
+npx skills@1.5.26 add https://github.com/jaakla/openmapstack-skills/tree/v0.7.0/skills/open-map-stack -a codex -y
 ```
 
-and install `'openmapstack[geo]==0.6.0'` as shown under
+and install `'openmapstack[geo]==0.7.0'` as shown under
 [OpenMapStack CLI](#openmapstack-cli).
 
 For a floating install use `npx skills@1.5.26 add jaakla/openmapstack-skills
@@ -241,7 +255,7 @@ Debian and Ubuntu, `venv` needs the `python3-venv` package:
 ```bash
 python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install 'openmapstack[geo]==0.6.0'
+python -m pip install 'openmapstack[geo]==0.7.0'
 openmapstack --version
 ```
 
@@ -249,7 +263,7 @@ With [uv](https://docs.astral.sh/uv/):
 
 ```bash
 uv venv .venv
-uv pip install --python .venv/bin/python 'openmapstack[geo]==0.6.0'
+uv pip install --python .venv/bin/python 'openmapstack[geo]==0.7.0'
 .venv/bin/openmapstack --version
 ```
 
@@ -257,7 +271,7 @@ With [pipx](https://pipx.pypa.io/), which gives the CLI its own environment. If
 pipx warns that `~/.local/bin` is not on your `PATH`, run `pipx ensurepath` once:
 
 ```bash
-pipx install 'openmapstack[geo]==0.6.0'
+pipx install 'openmapstack[geo]==0.7.0'
 openmapstack --version
 ```
 
@@ -301,10 +315,8 @@ built-in agent spatial SQL guidance.
   looking for guidance that is not there.
 - If you must trim, keep `SKILL.md` and the references its main workflow names.
   For `spatial-sql` that is `references/spatial-sql.md` and
-  `references/formats-and-crs.md`. `references/established-stack.md` is needed
-  only when the application's users have dlt, Dagster, dbt, QGIS or Observable in
-  their stack, and `references/companion-skills.md` is optional. Remove or reword
-  the lines of `SKILL.md` that name a file you left out.
+  `references/formats-and-crs.md`; `references/companion-skills.md` is optional.
+  Remove or reword the lines of `SKILL.md` that name a file you left out.
 - Record the release tag or commit you copied from next to the copy, for example
   in a `SOURCE` file. To see what a later release changed, compare the two:
   `git diff <recorded commit> <new tag> -- skills/spatial-sql`.
@@ -328,11 +340,11 @@ does not require a project; material multi-stage analyses retain the complete
 reproducibility contract. Casual place lookups and ordinary non-spatial coding
 are outside the collection's scope.
 
-See the [0.6.0 release notes](docs/release-0.6.0.md) and
-[published GitHub release](https://github.com/jaakla/openmapstack-skills/releases/tag/v0.6.0)
+See the [0.7.0 release notes](docs/release-0.7.0.md) and
+[published GitHub release](https://github.com/jaakla/openmapstack-skills/releases/tag/v0.7.0)
 for current changes and verification. The published [0.5.0 release notes](https://github.com/jaakla/openmapstack-skills/releases/tag/v0.5.0)
-and [0.5.0 acceptance record](docs/acceptance-0.5.0-final.json) retain the
-previous release's validation and installation evidence.
+and [0.5.0 acceptance record](docs/acceptance-0.5.0-final.json) are kept as
+historical validation and installation evidence.
 
 ## Use your established stack
 
@@ -611,11 +623,17 @@ returns it to warning status. See
 Where no golden answer exists at all, `validation.metamorphic[]` declares
 relations that must hold under a controlled perturbation: shuffle a source and
 the result must not change, duplicate every feature and a keyed set must not
-change, widen an inclusion buffer and no candidate may disappear. Each relation
+change, widen an inclusion buffer and no candidate may disappear, widen an
+exclusion buffer and none may appear, measure in another suitable CRS and
+distances and areas must agree. That last one catches measurement in Web
+Mercator, which the others cannot see. Sources and outputs may be GeoJSON,
+GeoParquet or GeoPackage. Each relation
 states the precondition that makes it valid, is executed by
 `verify --metamorphic` in an isolated copy against the project's own pipeline,
 and reports `not_testable` with the reason when the precondition does not hold
-on the actual data. See [the project contract](skills/open-map-stack/references/project-spec.md#26-validation).
+on the actual data. The [Tartu example](examples/tartu-development/README.md#checks-without-a-known-answer)
+declares three of them. See
+[the project contract](skills/open-map-stack/references/project-spec.md#26-validation).
 
 `openmapstack source` is the connector pilot for the user's own data
 (DuckDB local files and PostGIS). Credentials are referenced, never stored;

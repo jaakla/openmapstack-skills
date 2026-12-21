@@ -2,7 +2,7 @@
 name: spatial-sql
 description: "Write, review, debug or optimize spatial SQL on an already chosen engine, including DuckDB Spatial, PostGIS, BigQuery GIS, Snowflake and Sedona. Use for spatial predicates, joins, indexes, query plans, CRS and metric/geodesic correctness. Route unresolved engine or cross-system architecture choices to open-map-stack; ordinary non-spatial SQL and casual place questions are outside this skill."
 metadata:
-  version: "0.6.0"
+  version: "0.7.0"
 ---
 
 # Spatial SQL
@@ -11,10 +11,10 @@ Solve the query in the engine the user has chosen. Read
 `references/spatial-sql.md` for the relevant engine and query patterns, and
 `references/formats-and-crs.md` when coordinate or format semantics matter.
 
-When the user has dlt, Dagster, dbt, QGIS or Observable in their stack, read
-`references/established-stack.md` for ownership and integration boundaries.
-Preserve their chosen tools; retain source pins, GIS correctness and reproducible
-evidence. Do not duplicate their SQL, ingestion or scheduler definitions.
+When the user has dlt, Dagster, dbt, QGIS or Observable in their stack,
+preserve their chosen tools as the owners of what they already do; retain source
+pins, GIS correctness and reproducible evidence. Do not duplicate their SQL,
+ingestion or scheduler definitions.
 
 ## Query workflow
 
@@ -67,13 +67,13 @@ the metric, feature population or authoritative geometry.
 
 Engine selection, shared-system design and joint compute/storage/delivery
 trade-offs belong with an installed `open-map-stack` or an explicit architecture
-discussion. Compiling a material analysis belongs with the generalist or
+discussion. Compiling a material analysis belongs with `open-map-stack` or
 `reproducible-gis-project`. Keep the SQL contribution bounded and supply the
 assumptions/evidence needed for that handoff; do not claim to have completed
 the whole analysis.
 
-No project template, worked example or OpenMapStack CLI is needed for a bounded
-query task. Hand off the SQL and its assumptions to an installed `open-map-stack`
+A bounded query task needs no project template, worked example or extra
+tooling. Hand off the SQL and its assumptions to an installed `open-map-stack`
 or `reproducible-gis-project` if the user also wants a full project. Sibling
 skills are optional and are never automatically installed.
 

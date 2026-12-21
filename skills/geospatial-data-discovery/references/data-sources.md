@@ -137,7 +137,7 @@ catalog-root/
 * **Select assets by `roles`, never by asset key.** `data` is the primary Parquet/COG, `visual` the PMTiles, `style` a MapLibre style, `collection-mirror` an `items.parquet` you should query instead of fetching every item JSON.
 * **A collection with no `data` asset is not empty — it is partitioned.** Large collections put the files behind a `partition:glob` and/or one item per partition, and the `data` role then sits on the *item*, not the collection. Read the glob or the items; do not conclude the collection has nothing to query. Where the collection publishes an `items.parquet` (`collection-mirror`), query that to find partitions instead of fetching hundreds of item JSONs.
 * **Use the `https` href.** An `s3://`/`gs://` URL may appear under `alternate`; do not hand-rewrite one form into the other.
-* Query it with the standard DuckDB pattern (`INSTALL spatial; INSTALL httpfs;`) from `spatial-sql.md` — nothing Portolan-specific is required.
+* Query it with DuckDB Spatial over HTTPS (`INSTALL spatial; INSTALL httpfs;`) — nothing Portolan-specific is required.
 
 ### Dedicated skills
 
@@ -145,19 +145,21 @@ catalog-root/
 
 ### Pinning a Portolan source
 
-A Portolan collection carries most of what `project-spec.md` requires, so map it across rather than inventing provenance:
+A Portolan collection carries most of the provenance a source pin records, so map it across rather than inventing provenance:
 
-| Manifest field | Take from |
+| Pin field | Take from |
 |---|---|
 | `version.identifier` / `published_at` | collection `updated`, plus the `schemas.portolan-sdi.org` version URI |
 | `license` | the SPDX `license` field, or the `rel: license` link when it is `other` |
 | provider / authority | `providers` — at least one `producer` and exactly one `host`, host last |
 | upstream original | `rel: via` (and `rel: canonical`) on a mirror |
 
+> **If OpenMapStack is installed:** the left column names the source fields of `project.yaml` that `project-spec.md` defines.
+
 Two traps specific to this mapping:
 
 * **A catalog whose `producer` and `host` differ is a mirror, not the authority.** Its top-level `updated` is the last *sync* time, not the source's publication date. Pin and attribute the original through the `via` link; a mirror can silently lag.
-* **`file:checksum` is multihash-encoded, not a raw sha256 string.** Copying it straight into a `sha256:` pin field records a value that will never match the bytes. Decode it, or hash the retrieved file yourself — `local_snapshot` pins are verified against real content.
+* **`file:checksum` is multihash-encoded, not a raw sha256 string.** Copying it straight into a `sha256:` pin field records a value that will never match the bytes. Decode it, or hash the retrieved file yourself — a pin of a local copy is checked against the real bytes.
 
 ## Overture Maps — modern open vector basemap
 
@@ -179,7 +181,7 @@ INSTALL spatial; LOAD spatial;
 -- 1) Discover and verify the selected release's STAC index / shard list from
 --    the Overture STAC catalog or documentation, and filter to shards overlapping your AOI.
 -- 2) Pass only those matched shard URLs to read_parquet([...]) with bbox
---    overlap filters, and materialize a checksummed local subset under data/source/.
+--    overlap filters, and materialize a checksummed local subset.
 SELECT *
 FROM read_parquet(['<matched_shard_url_1>', '<matched_shard_url_2>'], filename = true)
 WHERE bbox.xmax >= 24.5 AND bbox.xmin <= 25.0
@@ -196,11 +198,13 @@ Use when Overture doesn't have the feature class needed (footpaths, fine-grained
 
 ### Choosing the access & local extraction method
 
-Run `openmapstack doctor --json` first to see which tools and memory envelope are available:
+Check first which of these tools are installed and how much memory is free; the fastest methods need the most of one or the other:
+
+> **If OpenMapStack is installed:** `openmapstack doctor --json` reports both.
 
 | Need | Method / Tool (fastest first) | Resource envelope / caveats |
 |---|---|---|
-| Local PBF → POI lookup, tag filter, or city graph | **DuckDB Spatial `ST_ReadOSM()`** | Sub-second POI scan, ~2–4 s city graph on a ~120 MB country PBF, ~400 MB RAM; already in `openmapstack[geo]`. |
+| Local PBF → POI lookup, tag filter, or city graph | **DuckDB Spatial `ST_ReadOSM()`** | Sub-second POI scan, ~2–4 s city graph on a ~120 MB country PBF, ~400 MB RAM; needs only the `duckdb` Python package and its Spatial extension. |
 | Local PBF → reference-complete PBF clip (e.g. for Valhalla) | **`osmium extract --strategy smart`** (`osmium-tool`) | ~5 s on a ~120 MB country PBF, but needs ~3.8 GB peak RAM and system `osmium-tool`. |
 | Local PBF → PBF clip without `osmium-tool` or on <6 GB RAM | `pyosmium` streaming handlers | ~80 s on a ~120 MB PBF, ~300–400 MB RAM. Avoid multiple `IdTracker` dense bitsets on constrained RAM (~4–5 GB RSS). Always cache clips by `(source_sha256, bounds)`. |
 | Tag- and area-filtered GeoParquet from a local extract, Python only | `quackosm` | Pip-installable DuckDB-based converter; writes nodes, ways and assembled multipolygon relations to one GeoParquet table (see below). |
@@ -213,7 +217,7 @@ Run `openmapstack doctor --json` first to see which tools and memory envelope ar
 -- Fast local PBF POI lookup or bbox extraction directly in DuckDB Spatial:
 LOAD spatial;
 SELECT kind, id, lon, lat, tags['name'] AS name
-FROM ST_ReadOSM('data/source/estonia-pinned.osm.pbf')
+FROM ST_ReadOSM('estonia-pinned.osm.pbf')
 WHERE tags['amenity'] = 'townhall';
 ```
 
@@ -377,7 +381,7 @@ Prefer stable identifiers over name-only joins. Store the namespace with the ID 
 
 ### OGC services and portals
 
-For WMS/WFS/WMTS/OGC API endpoints, start with `GetCapabilities` or the landing page before guessing layer names. Record service URL, layer ID, CRS, time dimension, paging limit, and terms of use in the manifest.
+For WMS/WFS/WMTS/OGC API endpoints, start with `GetCapabilities` or the landing page before guessing layer names. Record service URL, layer ID, CRS, time dimension, paging limit, and terms of use alongside the pinned data.
 
 Use CLI tools like GDAL to process and convert data to GeoParquet (or other suitable file format), instead of expensive direct usage of WMS/WFS/WMTS/OGC API http endpoints. Where a provider offers a bulk download, prefer it over paging a service for whole-region pulls: the files are deterministic and easier to pin.
 
@@ -433,7 +437,7 @@ When the bbox and time window are already known and the task is purely batch ing
 ## Reproducibility — pin everything
 
 * Overture: pin release version, not `latest`; public buckets retain only recent releases, so mirror anything needed long term.
-* STAC: pin item IDs in the manifest you save with the pipeline, not just (collection, bbox, time).
+* STAC: pin item IDs in the record you keep with the pipeline, not just (collection, bbox, time).
 * OSM extracts: record the extract date and SHA-256, and pin an extract the provider keeps or your own copy; see [pinning a dated extract](#pinning-a-dated-extract).
 * National data: record download date, the dataset page or catalog record, and the SHA-256 of the bytes.
 

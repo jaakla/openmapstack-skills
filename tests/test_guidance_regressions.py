@@ -616,5 +616,31 @@ class ScientificMethodologyGuidanceTests(GuidanceCase):
         self.assertShips(skill, "Assumptions vs hard stops", "skills/open-map-stack/SKILL.md")
 
 
+class GeneralistWordingTests(GuidanceCase):
+    """Three wording faults that commit 48cfd27 put into `open-map-stack/SKILL.md`."""
+
+    PATH = "skills/open-map-stack/SKILL.md"
+
+    def setUp(self) -> None:
+        self.skill = (REPO_ROOT / self.PATH).read_text(encoding="utf-8")
+
+    def test_specialist_operations_do_not_demand_a_rerun_for_one_shot_work(self) -> None:
+        # Each specialist item said "Use `openmapstack verify --rerun` to check", which
+        # contradicted the bounded one-shot exemption for, say, one SQL review.
+        self.assertRetracted(self.skill, "Use `openmapstack verify --rerun` to check.", self.PATH)
+        self.assertShips(self.skill, "A bounded one-shot question, such as reviewing one spatial SQL query, "
+                         "needs no project and no rerun", self.PATH)
+        self.assertShips(self.skill, "Bounded one-shot exemption", self.PATH)
+
+    def test_synthetic_geometry_exception_is_stated_once(self) -> None:
+        bullet = next(line for line in self.skill.splitlines() if line.startswith("* Hallucinating or fabricating"))
+        self.assertEqual(bullet.count("unless"), 1, bullet)
+        self.assertIn("informed consent", bullet)
+
+    def test_conda_forge_is_named_as_a_channel(self) -> None:
+        self.assertRetracted(self.skill, "virtual environments (like `conda-forge`)", self.PATH)
+        self.assertShips(self.skill, "a conda environment built from the `conda-forge` channel", self.PATH)
+
+
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()

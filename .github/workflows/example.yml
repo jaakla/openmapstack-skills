@@ -28,7 +28,7 @@ on:
 jobs:
   worked-example:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -59,7 +59,9 @@ jobs:
         run: openmapstack validate examples/tartu-development/project.yaml
 
       - name: Verify the delivered product against the manifest
-        run: openmapstack verify examples/tartu-development
+        # --metamorphic also reruns the whole pipeline cold once per relation
+        # declared in project.yaml, each in a throwaway copy.
+        run: openmapstack verify examples/tartu-development --metamorphic
 
       - name: Prove every declared QGIS layer paints in the right place
         run: |
