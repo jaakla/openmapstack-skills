@@ -2,7 +2,7 @@
 name: geospatial-data-discovery
 description: "Find and assess authoritative geospatial datasets or catalogs against known requirements: coverage, feature meaning, access, license, completeness, versions and reproducible pinning. Use for public sources, STAC/Portolan catalogs and read-only discovery of user data. Route joint source/compute/storage/delivery architecture to open-map-stack; do not turn a bounded lookup into a full analysis project."
 metadata:
-  version: "0.6.0"
+  version: "0.7.0"
 ---
 
 # Geospatial data discovery
@@ -45,6 +45,18 @@ Return a concise source assessment: provider/dataset, authoritative link,
 coverage/time, relevant fields and predicates, access/pin strategy, completeness
 evidence and material limitations. Compare alternatives when they change the
 answer; do not download an entire dataset just to establish its existence.
+
+## Response format (bounded assessment)
+
+```text
+## Source assessment: <topic / area>
+- Authoritative source: <provider & dataset> (<verified URL>, checked <YYYY-MM-DD> | unverified)
+- Coverage & vintage: <spatial extent, time range / update cycle, CRS>
+- Verified fields & predicates: <key attributes, code-list meanings, unknowns preserved>
+- Completeness evidence: <total/matched counts, pagination or partition structure>
+- Pin & license: <immutable version or snapshot hash strategy>; <license & attribution link>
+- Limitations / alternatives: <gaps, retention limits, or stronger alternatives>
+```
 
 When the user has dlt, Dagster, dbt, QGIS or Observable in their stack,
 preserve their chosen tools as the owners of what they already do; retain source

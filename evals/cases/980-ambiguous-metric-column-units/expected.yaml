@@ -1,0 +1,20 @@
+id: 980-ambiguous-metric-column-units
+case_type: positive
+modes:
+- fixture
+score_types:
+  fixture: contract_ci
+project_dir: project
+hard_gate: true
+fixture:
+  generator: '{python} {evals_dir}/fixtures/methodology/gen.py {project_dir}'
+assertions:
+- assert: geodata.metric_column_units_explicit
+  args:
+    path: data/derived/parcels_named.csv
+  expect: passed
+- assert: geodata.metric_column_units_explicit
+  args:
+    path: data/derived/parcels_bare.csv
+  expect: warning
+  expect_code: ambiguous_metric_unit
