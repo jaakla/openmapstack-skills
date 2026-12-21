@@ -253,7 +253,7 @@ tylertoo export-pmtiles overview.parquet overview.pmtiles --layer-name features
 ```
 
 Overview GeoParquet is not uniformly lossy. The upstream
-[overview contract](https://github.com/geoparquet-io/tylertoo/blob/v0.8.0/context/OVERVIEWS_SPEC.md#24-canonical-fidelity-normative)
+[overview contract](https://github.com/geoparquet-io/tylertoo/blob/v0.9.2/context/OVERVIEWS_SPEC.md#24-canonical-fidelity-normative)
 preserves source geometry and attribute values at the finest canonical level in
 `duplicating` mode; select that level using the file's metadata rather than
 counting all duplicated rows. In `partitioning` mode, features appear once,

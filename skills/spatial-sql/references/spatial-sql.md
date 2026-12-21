@@ -116,12 +116,15 @@ Source: [PostGIS geography documentation](https://postgis.net/docs/using_postgis
 
 ### DuckDB Spatial
 
-OpenMapStack requires `duckdb>=1.5.3`: the first release combining
-`geometry_always_xy` with `ST_SymDifference`. Older versions can export
-CRS-less GeoJSON, so they cannot satisfy the complete project checks.
+From DuckDB 1.5.3, `geometry_always_xy` and `ST_SymDifference` are both
+available. Older versions can export GeoJSON without a CRS, so check the
+version before relying on either.
 
-After loading Spatial, explicitly configure axis order on **each connection**
-before reprojection or GDAL I/O, including `COPY … (FORMAT GDAL, … SRS …)`:
+After loading Spatial, set `geometry_always_xy = true` on **each connection**
+before reprojection or GDAL I/O, including `COPY … (FORMAT GDAL, … SRS …)`.
+The setting belongs to the connection. Unset, its behaviour depends on the
+version: DuckDB 1.5 keeps the authority axis order and warns, 2.0 makes the
+affected functions fail, and 2.1 is announced to default to `true`:
 
 ```sql
 LOAD spatial;
@@ -132,15 +135,17 @@ Normally use `true`: GIS `[x, y]`, or `[longitude, latitude]` for geographic
 coordinates. Use `false` only for an intentional, documented authority-axis
 workflow with independent coordinate checks. Do not depend on a version's
 default, or assume the per-call `always_xy` argument configures GDAL exports.
-The packaged Python helper is
-`openmapstack.checks.spatial.configure_spatial_axes(connection)`. Keep explicit
-`always_xy := true` on transforms when it makes the x/y contract clearer.
-Verify an asymmetric known point against its source before delivery; a
-swapped point must fail that assertion. The static
-`project.duckdb_axis_order_explicit` check warns when sensitive literal SQL has
-no explicit setup evidence; otherwise it returns `not_testable`, never `passed`.
-Static analysis cannot prove axis order: the independent runtime coordinate-order
-assertion is the guarantee. See [DuckDB's axis-order migration](https://duckdb.org/2026/03/09/announcing-duckdb-150#breaking-change-flipping-of-axis-order).
+Keep explicit `always_xy := true` on transforms when it makes the x/y contract
+clearer. Verify an asymmetric known point against its source before delivery; a
+swapped point must fail that assertion. Reading the SQL cannot prove axis order:
+the independent runtime coordinate-order assertion is the guarantee. See
+[DuckDB's axis-order migration](https://duckdb.org/2026/03/09/announcing-duckdb-150#breaking-change-flipping-of-axis-order).
+
+> **If OpenMapStack is installed:** it requires `duckdb>=1.5.3` for the reason
+> above. `openmapstack.checks.spatial.configure_spatial_axes(connection)` sets
+> the axis order on a connection. The static `project.duckdb_axis_order_explicit`
+> check warns when sensitive literal SQL has no explicit setup evidence;
+> otherwise it returns `not_testable`, never `passed`.
 
 For Overture and other GeoParquet datasets with a `bbox` struct, use bbox overlap for predicate pushdown:
 

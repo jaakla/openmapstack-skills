@@ -312,10 +312,8 @@ built-in agent spatial SQL guidance.
   looking for guidance that is not there.
 - If you must trim, keep `SKILL.md` and the references its main workflow names.
   For `spatial-sql` that is `references/spatial-sql.md` and
-  `references/formats-and-crs.md`. `references/established-stack.md` is needed
-  only when the application's users have dlt, Dagster, dbt, QGIS or Observable in
-  their stack, and `references/companion-skills.md` is optional. Remove or reword
-  the lines of `SKILL.md` that name a file you left out.
+  `references/formats-and-crs.md`; `references/companion-skills.md` is optional.
+  Remove or reword the lines of `SKILL.md` that name a file you left out.
 - Record the release tag or commit you copied from next to the copy, for example
   in a `SOURCE` file. To see what a later release changed, compare the two:
   `git diff <recorded commit> <new tag> -- skills/spatial-sql`.
@@ -622,11 +620,17 @@ returns it to warning status. See
 Where no golden answer exists at all, `validation.metamorphic[]` declares
 relations that must hold under a controlled perturbation: shuffle a source and
 the result must not change, duplicate every feature and a keyed set must not
-change, widen an inclusion buffer and no candidate may disappear. Each relation
+change, widen an inclusion buffer and no candidate may disappear, widen an
+exclusion buffer and none may appear, measure in another suitable CRS and
+distances and areas must agree. That last one catches measurement in Web
+Mercator, which the others cannot see. Sources and outputs may be GeoJSON,
+GeoParquet or GeoPackage. Each relation
 states the precondition that makes it valid, is executed by
 `verify --metamorphic` in an isolated copy against the project's own pipeline,
 and reports `not_testable` with the reason when the precondition does not hold
-on the actual data. See [the project contract](skills/open-map-stack/references/project-spec.md#26-validation).
+on the actual data. The [Tartu example](examples/tartu-development/README.md#checks-without-a-known-answer)
+declares three of them. See
+[the project contract](skills/open-map-stack/references/project-spec.md#26-validation).
 
 `openmapstack source` is the connector pilot for the user's own data
 (DuckDB local files and PostGIS). Credentials are referenced, never stored;

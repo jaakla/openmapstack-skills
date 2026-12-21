@@ -644,6 +644,22 @@ validation:
       key: cadastral_id
       preconditions: {predicate: within_distance, expected: superset}
       limits: {timeout_s: 600, max_source_bytes: 67108864}
+    - id: road-setback-monotonic
+      relation: exclusion_buffer_monotonicity
+      parameter: road_setback_m         # "at least N m from the road"
+      variant: {multiply: 3}
+      outputs: [quiet_parcels]
+      key: cadastral_id
+      preconditions: {predicate: beyond_distance, expected: subset}
+    - id: metric-crs-swap
+      relation: metric_crs_invariance
+      parameter: metric_crs             # string parameter holding the analysis CRS
+      variant: {crs: "EPSG:32635"}
+      outputs: [candidate_parcels]
+      key: cadastral_id
+      measures: [area_m2, dist_main_road_m]
+      preconditions: {suitability: "national grid and UTM 35N both hold scale within 0.1% here"}
+      tolerance: {relative: 0.01, absolute: 0.5, changed_key_share: 0.01}
 ```
 
 | Relation | Transformation | Expected | Valid only when |
@@ -651,6 +667,35 @@ validation:
 | `input_permutation_invariance` | source features shuffled (deterministic `seed`) | outputs semantically equal | a deterministic `tie_break` rule is declared and `key` is unique in the output |
 | `duplicate_resistance` | every source feature appended once more | outputs equal | the analysis deduplicates on `dedup_key` (unique in the source) and the output is a keyed *set*; counts and sums are rejected |
 | `positive_buffer_monotonicity` | a declared numeric parameter increased (`multiply` > 1 or `add` > 0) | every baseline key survives (`superset`) | the parameter drives an inclusion `predicate` (`within_distance`, `intersects_buffer`, `within_buffer`) |
+| `exclusion_buffer_monotonicity` | a declared numeric parameter increased | no key appears that the baseline lacked (`subset`) | the parameter drives an exclusion `predicate` (`beyond_distance`, `disjoint_from_buffer`, `outside_buffer`) |
+| `metric_crs_invariance` | the CRS used for measuring swapped through a declared string parameter | listed `measures` agree within `tolerance`; the same keys are selected | both CRSs suit the area, stated in `suitability`; common geographic, geocentric, Web Mercator and world Mercator codes are refused as the variant, but no list is complete |
+
+Declare `metric_crs_invariance` whenever the result depends on a measured
+distance, length or area. The other relations compare the pipeline with itself
+in one CRS, so they all hold for a pipeline that measures in Web Mercator. Its
+`tolerance` defaults to `relative: 0.01`, `absolute: 0` and
+`changed_key_share: 0`. Add an `absolute` tolerance, in the measure's own unit,
+when small values are rounded, and a `changed_key_share` when features lie close
+enough to a threshold to cross it. `relative` and `changed_key_share` may not
+exceed 0.05: a looser comparison could not tell a projection swap from a scale
+error. For the same reason, `absolute` is applied up to 5% of the median non-zero
+value of each measure; the report gives the value used as `absolute_applied`.
+
+Sources and outputs may be GeoJSON, Parquet/GeoParquet or GeoPackage. Name
+`source.layer` when a GeoPackage has several feature layers. Shuffling or
+duplicating a GeoPackage renumbers its feature ids, so do not carry the feature
+id into an output. Other formats report `not_testable`, because the verifier has
+to rewrite the source and read keys from the output.
+
+Two results guard against an empty pass. `variant_source_replaced` means the
+pipeline overwrote the perturbed source, typically by downloading it again when
+a stored count or hash no longer matched. `variant_had_no_effect` means the
+variant changed nothing the relation compares: the CRS swap left a listed measure
+identical for every feature, or a monotonic variant selected exactly the
+baseline features. An unread parameter, an inverted predicate and an empty
+baseline all look like that, so neither result shows that the relation holds.
+Both are `not_testable`; for a monotonic relation, check that the pipeline
+reads the parameter, then declare a variant large enough to reach a feature.
 
 Each relation reruns the canonical entrypoint in an isolated copy prepared like
 a clean rerun, perturbs only that copy, compares against the produced outputs,
@@ -666,9 +711,10 @@ declaration failures, not skipped checks.
   rule is fixed in the pipeline; declare `tie_break` only once it is;
 - a facility *count* per parcel is not duplicate-resistant — duplicating a
   facility legitimately changes the count; only a keyed set of facilities is;
-- an *exclusion* buffer (parcels farther than N m) is monotonic the other way;
-  `positive_buffer_monotonicity` only establishes `superset` for inclusion
-  predicates and refuses any other `predicate`;
+- an *exclusion* buffer (parcels farther than N m) is monotonic the other way:
+  use `exclusion_buffer_monotonicity`. Each relation refuses the other's
+  predicates. A criterion that combines both directions under one parameter is
+  monotonic in neither;
 - a threshold that also changes a classification (`tier1` below 1 km, `tier2`
   below 2 km) keeps the key set but changes attributes; the relation only
   compares keys, so declare it knowing that.

@@ -1,9 +1,7 @@
 # Modules that shipped code examples import but that have no registry entry yet.
 # This list may only shrink: give a tool an entry, then delete its line here.
-countrycheck
 esda
 geopandas
-landcheck
 libpysal
 lonboard
 numpy

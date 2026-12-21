@@ -55,5 +55,6 @@ Copy and adapt `templates/project.yaml`, `templates/pipeline.py`, and `templates
 3. `openmapstack verify project.yaml --fast` (~1 s) — sub-second static lint of manifest, provenance, credits, delivery evidence, and dashboard DOM hooks before launching Chromium.
 4. `openmapstack verify project.yaml` — DuckDB geodata + headless Chromium desktop/mobile QA.
 5. `openmapstack verify project.yaml --rerun` — final delivery gate: cold clean rebuild in an empty workspace.
+6. `openmapstack verify project.yaml --metamorphic` — when the result selects or measures features and has no known answer. Declare the relations that hold for this analysis in `validation.metamorphic[]` (project-spec.md section 2.6) and expose the thresholds and metric CRS they vary as `runtime.implementation.parameters`. Each relation is one more cold pipeline run. `examples/tartu-development/project.yaml` is a working declaration.
 
 Use `openmapstack checks --json` to inspect any check's requirement, parameters, and `fix_hint`.

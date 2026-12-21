@@ -2,8 +2,11 @@ id: osmnx
 name: OSMnx
 kind: python-package
 homepage: https://github.com/gboeing/osmnx
+license: MIT
 purpose: Downloads OSM street networks and features and builds in-memory routable NetworkX graphs.
-verdict: unreviewed
+verdict: recommended
+use_when: A city- or district-scale OSM street network is needed as a simplified, projected NetworkX MultiDiGraph in Python, ideally built from a pinned local .osm XML extract or bounded Overpass query.
+avoid_when: The area is regional or country-scale (in-memory NetworkX exhausts RAM), input must be read directly from .osm.pbf without XML conversion, or turn restrictions / transit schedules are required.
 overlaps: [pyrosm, pandana, momepy, osmpythontools, osm2geojson]
 aliases: [osmnx]
 modules: [osmnx]
@@ -12,7 +15,31 @@ guidance:
   - skills/open-map-stack/references/data-sources.md
   - skills/open-map-stack/references/spatial-graphs.md
 upstream:
-  checked: "2026-12-04"
+  checked: "2026-12-21"
   latest_version: "2.2.0"
   latest_release: "2026-11-18"
-  last_commit: "2026-11-18"
+  last_commit: "2026-12-13"
+review:
+  date: "2026-12-21"
+  version: "2.2.0"
+  tested: >-
+    OSMnx 2.2.0 on Python 3.12.14 (NetworkX 3.7, GeoPandas 1.2.1, Shapely 2.2.0).
+    Verified v2 API removals (bbox tuple signature, removed geometries_from_bbox,
+    utils_graph and speed modules), graph_from_xml with simplification, one-way
+    edges, add_edge_speeds, add_edge_travel_times, shortest_path on length vs
+    travel_time, project_graph to UTM (EPSG:32635), graph_to_gdfs / graph_from_gdfs
+    round-trip, nearest_nodes in WGS84 and projected CRS, missing-maxspeed failure,
+    and non-road XML way ingestion. Scaled on a 10,000-node / 39,600-edge synthetic
+    grid: 2.51 s build+speeds+times, 1.98 s project_graph, 1.36 s graph_to_gdfs,
+    68.8 MB peak traced Python memory.
+  evidence:
+    - registry/reviews/osmnx-overture-pyrosm-pandana.md
+    - tests/test_osm_network_tools.py
+  traps:
+    - "v2 breaks v1 tutorial code: graph_from_bbox takes a single (left, bottom, right, top) tuple instead of north/south/east/west kwargs, and geometries_from_*, utils_graph and speed submodules were removed."
+    - Swapping (lat, lon) in bbox=(left, bottom, right, top) when min < max still forms a valid box elsewhere on Earth and queries Overpass silently; inverted corners in bbox_to_poly also reorder silently without raising.
+    - graph_from_xml reads all <way> elements in the XML file without highway filtering; non-road ways (such as buildings) become graph edges unless stripped first or dropped via retain_all=False.
+    - add_edge_speeds raises ValueError when no edge carries a maxspeed tag unless hwy_speeds or fallback is passed, and imputes missing speeds from the mean of other highway types when some edges carry maxspeed.
+    - Graph construction is entirely in memory and prefers live Overpass; large regions exhaust RAM and live Overpass queries are not reproducible unless cached or fed a pinned local XML extract.
+    - Requires Python >=3.12 as of 2.2.0.
+  next_review: "2027-06-21"
