@@ -24,10 +24,16 @@ review:
     with independent decoders to check feature coverage and properties. Re-run
     on 2026-12-21 against the checksum-verified 0.9.2 Linux x86_64 release
     installed by scripts/ci/install-tylertoo.sh; both tests/test_tylertoo.py
-    checks passed (1.7 s).
+    checks passed (1.7 s). Both pass `--verbatim` and `--feature-id`, so they
+    bypass the 0.9.0 default changes; the traps for those come from the
+    upstream 0.9.0 changelog and were not exercised.
   evidence:
     - tests/test_tylertoo.py
     - scripts/ci/install-tylertoo.sh
   traps:
     - Flags and generalization are not interchangeable with Tippecanoe.
+    - Since 0.9.0, tiles carry no MVT feature id unless `--feature-id <column>` is passed (0.8 wrote tile-local ids); MapLibre feature-state and stable selection need it.
+    - Since 0.9.0 a tile over the size cap merges its densest lines and polygons into the feature kept before them (`--size-valve merge`, the default), and the merged feature keeps that feature's attributes; use `--size-valve drop` when every attribute must stay exact.
+    - 0.9.0 changed default output to follow Tippecanoe - `--drop-rate` 2.5 (was 1.65), `--tile-buffer` 5 px (was 8) with max-zoom line simplification, size caps of 500K compressed and 2M raw, and complete polygon coverage - so archives built with default flags differ from 0.8 builds; pin the flags when output must be comparable across releases.
+    - Since 0.9.0 line features at the max zoom omit `coalesced_count` instead of carrying 1; styles must read a missing key as 1, or pass `--include-property coalesced_count`.
   next_review: "2027-06-21"

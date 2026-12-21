@@ -5,7 +5,7 @@ homepage: https://github.com/OvertureMaps/overturemaps-py
 license: MIT
 purpose: Downloads a bounding-box subset of an Overture Maps release as GeoParquet or GeoJSON.
 verdict: recommended
-use_when: Extracting a bounding-box or GERS-division subset of an Overture Maps theme to local GeoParquet or GeoJSON using built-in STAC shard pruning without writing custom DuckDB SQL.
+use_when: Extracting a bounding-box subset of an Overture Maps theme to local GeoParquet or GeoJSON using built-in STAC shard pruning without writing custom DuckDB SQL.
 avoid_when: Complex SQL filtering, joins or aggregation over remote Parquet are needed (use STAC-pruned DuckDB), or a pipeline expects older releases to stay hosted online (Overture retains only the two most recent monthly releases).
 aliases: [overturemaps]
 modules: [overturemaps]

@@ -42,4 +42,5 @@ review:
     - Edge weights are quantized internally to unsigned 32-bit integers scaled by 1,000; weights below 0.001 round up to 0.001 (0.0004 + 0.0004 returned 0.002) and total path impedance saturates near 4.29e6.
     - Contraction-hierarchy build stalls on large regular lattices with identical edge weights (>40 s at 70% on a uniform 100x100 grid vs 7.2 s with varied road-like weights).
     - Licensed under AGPL-3.0-or-later, which carries network-use copyleft obligations for hosted services.
+    - pyrosm 0.29.1 deprecates its pandana export because "pandana is unmaintained and incompatible with NumPy 2 on Windows" and points to the pandarm fork; check pandana's maintenance state and the target platform before adopting it.
   next_review: "2027-06-21"

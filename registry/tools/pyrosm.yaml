@@ -2,7 +2,7 @@ id: pyrosm
 name: Pyrosm
 kind: python-package
 homepage: https://github.com/pyrosm/pyrosm
-license: BSD-3-Clause
+license: BSD-3-Clause AND MIT AND ISC
 purpose: Reads OSM PBF extracts into GeoDataFrames and network edge tables.
 verdict: situational
 use_when: A local city- or region-scale OSM PBF extract must be read directly into GeoPandas GeoDataFrames or NetworkX graphs in Python without calling GDAL or osmium-tool externally.

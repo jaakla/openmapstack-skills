@@ -194,7 +194,7 @@ class OverturemapsTests(unittest.TestCase):
         for sub in ("latest", "list", "check"):
             self.assertIn(sub, rel_help.stdout)
 
-    def test_python_api_defaults_and_crs_none_trap(self):
+    def test_python_api_defaults_and_adds_no_crs_of_its_own(self):
         types = set(overturemaps.get_all_overture_types())
         self.assertTrue({"building", "place", "segment"} <= types)
         self.assertEqual(overture_core.STAC_CATALOG_URL, "https://stac.overturemaps.org/catalog.json")
@@ -203,8 +203,10 @@ class OverturemapsTests(unittest.TestCase):
         self.assertIsNone(sig.parameters["release"].default)
         self.assertTrue(sig.parameters["stac"].default)
 
-        # Negative control: overturemaps.geodataframe wraps RecordBatchReader via
-        # GeoDataFrame.from_arrow, which returns crs=None when Arrow metadata omits CRS.
+        # With the reader mocked, this shows only that geodataframe() adds no CRS
+        # to a stream whose Arrow metadata has none; GeoPandas does the rest. That
+        # a live Overture stream comes back with crs=None was observed in the
+        # review (registry/reviews/osmnx-overture-pyrosm-pandana.md), not here.
         import pyarrow as pa
         from shapely.geometry import box
 
