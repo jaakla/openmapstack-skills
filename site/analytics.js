@@ -9,14 +9,18 @@
   const site = 'skills-home';
   const script = document.currentScript;
   const release = script?.dataset.release || 'unversioned';
-  const events = new Set(['feature_used', 'install_command_copied', 'skill_downloaded', 'demo_opened', 'repo_opened']);
-  const fields = new Set(['feature', 'client', 'skill', 'target_site', 'scope']);
+  const events = new Set(['feature_used', 'install_command_copied', 'skill_downloaded', 'demo_opened', 'repo_opened',
+    'build_prompt_opened', 'build_prompt_copied']);
   const clients = ['chatgpt', 'claude', 'codex', 'cursor'];
   const skills = ['open-map-stack', 'reproducible-gis-project', 'geospatial-data-discovery', 'spatial-sql'];
   const demos = ['nyc', 'nyc-observable', 'tartu', 'tartu-observable', 'samples-gallery'];
+  // The prompts on build/index.html: one id per <article data-demo>.
+  const buildDemos = ['tallinn-transit'];
   // Full collection or a single skill, for install_command_copied.
   const scopes = ['collection', 'skill'];
-  const enums = new Set([...clients, ...skills, ...demos, ...scopes]);
+  // Each field accepts only its own fixed values; anything else is dropped.
+  const allowed = new Map([['feature', clients], ['client', clients], ['skill', skills],
+    ['target_site', demos], ['demo', buildDemos], ['scope', scopes]]);
   function permitted() {
     try {
       return location.protocol === 'https:' && location.hostname === 'jaakla.github.io'
@@ -38,7 +42,7 @@
   function cleanProperties(properties) {
     const clean = {};
     for (const [key, value] of Object.entries(properties || {})) {
-      if (fields.has(key) && typeof value === 'string' && enums.has(value)) clean[key] = value;
+      if (typeof value === 'string' && allowed.get(key)?.includes(value)) clean[key] = value;
     }
     return clean;
   }
