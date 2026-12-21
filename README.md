@@ -11,6 +11,12 @@ Install (assuming you have git and nodejs with npx already installed):
 npx skills@1.5.26 add jaakla/openmapstack-skills --skill open-map-stack -g
 ```
 
+## Try these prompts
+
+* **Reproducible multi-stage analysis:** *"Build a reproducible GIS project finding residential parcels within a 10-minute walk of public transport stops in my study area, with pinned sources, validation, findings, and an interactive MapLibre dashboard."* — compiles `project.yaml`, `pipeline.py`, `findings.md`, and `dashboard.html`, then verifies with `openmapstack verify project.yaml --rerun`.
+* **Bounded spatial SQL audit:** *"We use PostGIS with EPSG:4326 geometries. Review `SELECT p.id FROM parcels p JOIN stops s ON ST_Distance(p.geom, s.geom) < 500` for metric correctness and GiST index usage."* — routes to `spatial-sql`, fixes degree-vs-metre units with `geography` (or extent-verified projected CRS) and an expression-matched `ST_DWithin` index, without creating unnecessary project boilerplate.
+* **Scientific claim-narrowing / refusal:** *"Compare a May 2024 and September 2025 Sentinel-2 scene to report changed forest hectares, and run AHP suitability with a consistency ratio of 0.19."* — withholds invalid claims, diagnoses the phenology mismatch and inconsistent weights (`CR >= 0.10`), and specifies the exact evidence needed before proceeding.
+
 OpenMapStack gives your favorite AI agent: Claude Code, Codex, Cursor, OpenCode, PI and 50+ other agents not just a one-off analysis, but a well-defined **workflow project** (`project.yaml`) defining from data discovery through reusable analysis (`pipeline.py`) to interactive web (`dashboard.html`) and selected deliverables (built-in dashboard by default; optional QGIS or Observable views). The workflow becomes **inspectable** and **repeatable** as a clearly specified project with pinned sources, explicit assumptions and CRS choices and deterministic processing in a python script. It allows also isolated overrides, machine-readable validation, and surfaced provenance.
 
 It is open-first (both data and code-wise) and cloud-native by default, built on shoulders of the established Open GIS stack: STAC for discovery; GeoParquet, COG, and PMTiles for storage and delivery; DuckDB and PostGIS for compute; and QGIS, MapLibre, and Martin for presentation. It also teaches to deploy GDAL/OGR, GeoPandas, xarray/rioxarray, PDAL, routing engines, spatial SQL, and pragmatic hosted services when scale or reliability requires them.

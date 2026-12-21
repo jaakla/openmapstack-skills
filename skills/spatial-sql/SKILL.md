@@ -52,6 +52,17 @@ correctness and performance. Do not create a full GIS project for a bounded
 query review. Preserve source data; an optimization must not silently change
 the metric, feature population or authoritative geometry.
 
+## Response format (bounded SQL review)
+
+```text
+## Spatial SQL review: <engine & goal>
+- Contract: <engine/version, geometry vs geography, CRS/SRID, input grain>
+- Corrected SQL: <runnable query preserving exact metric & cardinality>
+- Index & plan notes: <expression-matched index, bbox gate, EXPLAIN evidence or unexecuted>
+- Control check: <executed control result on qualifying/boundary/duplicate cases, or not_testable>
+- Assumptions & caveats: <geodesic vs planar limits, invalid/null handling>
+```
+
 ## When the task expands
 
 Engine selection, shared-system design and joint compute/storage/delivery

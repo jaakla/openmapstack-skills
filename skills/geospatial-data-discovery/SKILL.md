@@ -46,6 +46,18 @@ coverage/time, relevant fields and predicates, access/pin strategy, completeness
 evidence and material limitations. Compare alternatives when they change the
 answer; do not download an entire dataset just to establish its existence.
 
+## Response format (bounded assessment)
+
+```text
+## Source assessment: <topic / area>
+- Authoritative source: <provider & dataset> (<verified URL>, checked <YYYY-MM-DD> | unverified)
+- Coverage & vintage: <spatial extent, time range / update cycle, CRS>
+- Verified fields & predicates: <key attributes, code-list meanings, unknowns preserved>
+- Completeness evidence: <total/matched counts, pagination or partition structure>
+- Pin & license: <immutable version or snapshot hash strategy>; <license & attribution link>
+- Limitations / alternatives: <gaps, retention limits, or stronger alternatives>
+```
+
 When the user has dlt, Dagster, dbt, QGIS or Observable in their stack, read
 `references/established-stack.md` for ownership and integration boundaries.
 Preserve their chosen tools; retain source pins, GIS correctness and reproducible
