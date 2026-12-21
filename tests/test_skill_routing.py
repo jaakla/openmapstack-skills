@@ -76,7 +76,15 @@ class SkillRoutingTests(unittest.TestCase):
 class RoutingMatrixTests(unittest.TestCase):
     def test_routing_cases_yaml_loads_with_non_annexation_and_refusal_probes(self) -> None:
         import importlib.util
+        import sys
 
+        # evals/routing.py imports its siblings (`adapters.base`, `adapters.routing`).
+        # Loading it from a file path does not put evals/ on the import path, so do
+        # it here: the test must not rely on another module having done it first.
+        evals_dir = str(REPO_ROOT / "evals")
+        if evals_dir not in sys.path:
+            sys.path.insert(0, evals_dir)
+            self.addCleanup(sys.path.remove, evals_dir)
         spec = importlib.util.spec_from_file_location("openmapstack_eval_routing", REPO_ROOT / "evals/routing.py")
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
