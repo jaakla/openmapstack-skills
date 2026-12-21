@@ -7,6 +7,8 @@ __pycache__/
 *.egg-info/
 .pytest_cache/
 build/
+# The homepage's "Build this for my area" page, not build output.
+!/site/build/
 dist/
 .DS_Store
 .claude/settings.json
