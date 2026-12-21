@@ -165,8 +165,8 @@ Some my local Estonia-specific guidance (Maa- ja Ruumiamet, ETAK, EPSG:3301 / L-
 
 ## Install
 
-The 0.6.0 release provides four independently installable skills. Install all
-of them, or only the one you need. Both commands use the
+The 0.7.0 release candidate provides four independently installable skills.
+Install all of them, or only the one you need. Both commands use the
 [`skills` CLI](https://github.com/vercel-labs/skills) 1.5.26 and need Git and
 Node.js with `npx`. Run them in your project directory.
 
@@ -203,13 +203,16 @@ installed sibling. Generated example outputs and downloaded source data are
 omitted; the example pipeline needs network access and its documented GIS
 environment.
 
-To pin the skill and the CLI to the coordinated `0.6.0` release:
+The following 0.7.0 commands are unavailable until the release tag and Python
+package are published. Before publication, use the matching checkout or a wheel
+built from it. After publication, pin the skill and the CLI to the coordinated
+`0.7.0` release:
 
 ```bash
-npx skills@1.5.26 add https://github.com/jaakla/openmapstack-skills/tree/v0.6.0/skills/open-map-stack -a codex -y
+npx skills@1.5.26 add https://github.com/jaakla/openmapstack-skills/tree/v0.7.0/skills/open-map-stack -a codex -y
 ```
 
-and install `'openmapstack[geo]==0.6.0'` as shown under
+and install `'openmapstack[geo]==0.7.0'` as shown under
 [OpenMapStack CLI](#openmapstack-cli).
 
 For a floating install use `npx skills@1.5.26 add jaakla/openmapstack-skills
@@ -238,7 +241,7 @@ Debian and Ubuntu, `venv` needs the `python3-venv` package:
 ```bash
 python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install 'openmapstack[geo]==0.6.0'
+python -m pip install 'openmapstack[geo]==0.7.0'
 openmapstack --version
 ```
 
@@ -246,7 +249,7 @@ With [uv](https://docs.astral.sh/uv/):
 
 ```bash
 uv venv .venv
-uv pip install --python .venv/bin/python 'openmapstack[geo]==0.6.0'
+uv pip install --python .venv/bin/python 'openmapstack[geo]==0.7.0'
 .venv/bin/openmapstack --version
 ```
 
@@ -254,11 +257,12 @@ With [pipx](https://pipx.pypa.io/), which gives the CLI its own environment. If
 pipx warns that `~/.local/bin` is not on your `PATH`, run `pipx ensurepath` once:
 
 ```bash
-pipx install 'openmapstack[geo]==0.6.0'
+pipx install 'openmapstack[geo]==0.7.0'
 openmapstack --version
 ```
 
-On Windows, activate with `.venv\Scripts\activate`. From a checkout, install
+On Windows, activate with `.venv\Scripts\activate`. The 0.7.0 package is
+unavailable until it is published; before that, and from a checkout, install
 `'.[geo]'` instead of the release. Check that `openmapstack --version` matches
 the project skill's `metadata.version`. For unreleased checkouts, a wheel or
 pinned Git commit from the matching revision is the supported alternative.
@@ -325,11 +329,10 @@ does not require a project; material multi-stage analyses retain the complete
 reproducibility contract. Casual place lookups and ordinary non-spatial coding
 are outside the collection's scope.
 
-See the [0.6.0 release notes](docs/release-0.6.0.md) and
-[published GitHub release](https://github.com/jaakla/openmapstack-skills/releases/tag/v0.6.0)
-for current changes and verification. The published [0.5.0 release notes](https://github.com/jaakla/openmapstack-skills/releases/tag/v0.5.0)
-and [0.5.0 acceptance record](docs/acceptance-0.5.0-final.json) retain the
-previous release's validation and installation evidence.
+See the [0.7.0 release preparation](docs/release-0.7.0.md) for current changes
+and release verification. The published [0.5.0 release notes](https://github.com/jaakla/openmapstack-skills/releases/tag/v0.5.0)
+and [0.5.0 acceptance record](docs/acceptance-0.5.0-final.json) are kept as
+historical validation and installation evidence.
 
 ## Use your established stack
 

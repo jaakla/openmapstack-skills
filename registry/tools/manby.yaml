@@ -20,13 +20,15 @@ review:
   date: "2026-12-15"
   version: "0.2.20"
   tested: >-
-    Eleven cases on a regional OSM extract plus 8M synthetic points against
-    Tippecanoe 2.82.0: about 158,000 tiles byte-identical after decompression,
-    same metadata and exit codes, 4.6-22 times faster. A parity test runs in
-    CI against pinned releases of both tools. Re-checked against 0.2.20 on
-    2026-12-15: the CI parity test against Tippecanoe 2.82.0 passes, and a
-    FlatGeobuf point in EPSG:3301 is now reprojected from the file's CRS
-    (0.2.10 wrote an empty archive for it).
+    Measured on 0.2.10 (one-off comparison of 2026-11-24, evals/manby.md):
+    eleven cases on a regional OSM extract plus 8M synthetic points against
+    Tippecanoe 2.82.0 gave about 158,000 tiles byte-identical after
+    decompression, the same metadata and exit codes, and were 4.6-22 times
+    faster. That comparison was not repeated for 0.2.20. A parity test runs
+    in CI against pinned releases of both tools; with 0.2.20 it passed
+    against Tippecanoe 2.82.0 (run 49520875751). Separately, a local check on
+    2026-12-15 found that 0.2.20 reprojects a FlatGeobuf point in EPSG:3301
+    from the file's CRS, where 0.2.10 wrote an empty archive.
   evidence:
     - evals/manby.md
     - tests/test_manby.py
