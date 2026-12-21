@@ -72,7 +72,9 @@ of `AGENTS.md`. `X.Y.Z` is the new version, `P` the previous one and `vP` its ta
      - `evals.yml` runs `fixture-evals` and `duckdb-compatibility` on DuckDB 1.5.3 and 2.0.x, plus `tylertoo-integration` and `manby-parity`;
      - `example.yml` runs `worked-example`, because the bump touches `openmapstack/`;
      - `city2graph-examples.yml` runs `city2graph-integration`, because the bump touches `SKILL.md`;
-     - `plugin.yml` runs `validate-manifests`.
+     - `plugin.yml` runs `validate-manifests` and `skills-cli-install`, which installs all skills and one skill with the pinned `skills` CLI;
+     - `raster-examples.yml` runs `raster-integration`, because the bump touches `pyproject.toml`;
+     - `pages.yml` runs the homepage `build`, because the bump touches `site/index.html`.
    - Local check: `python evals/run.py --mode fixture`.
    - Evidence: the run links in the notes.
 7. **Release notes.** Write `docs/release-X.Y.Z.md` from the template below.

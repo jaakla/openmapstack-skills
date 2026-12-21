@@ -1,8 +1,8 @@
 # OpenMapStack 0.7.0 release notes
 
-Status: **Prepared for release on 2026-12-21** from `main` at `1e377c5`. Changes cover `v0.6.0` through that commit. The freeze was at `8ad778f`; the owner then approved [#207](https://github.com/jaakla/openmapstack-skills/pull/207) and [#208](https://github.com/jaakla/openmapstack-skills/pull/208) for this release. The coordinated CLI, collection, plugin and four skill versions are `0.7.0`. Version rule: minor, because [#171](https://github.com/jaakla/openmapstack-skills/issues/171) and [#190](https://github.com/jaakla/openmapstack-skills/issues/190) are labelled `capability`. The other issues are labelled `pins` or `enhancement`, or are corrections; none changes a manifest or schema.
+Status: **Prepared for release on 2026-12-21** from `main` at `3084478`. Changes cover `v0.6.0` through that commit, plus the owner's commit `48cfd27` on the release branch. The freeze was at `8ad778f`. The owner then approved [#207](https://github.com/jaakla/openmapstack-skills/pull/207) and [#208](https://github.com/jaakla/openmapstack-skills/pull/208), and later [#214](https://github.com/jaakla/openmapstack-skills/pull/214), [#205](https://github.com/jaakla/openmapstack-skills/pull/205) and [#206](https://github.com/jaakla/openmapstack-skills/pull/206), for this release. The coordinated CLI, collection, plugin and four skill versions are `0.7.0`. Version rule: minor, because [#171](https://github.com/jaakla/openmapstack-skills/issues/171) and [#190](https://github.com/jaakla/openmapstack-skills/issues/190) are labelled `capability`. The other issues are labelled `pins`, `enhancement` or `documentation`, or are corrections; none changes a manifest or schema.
 
-OpenMapStack 0.7.0 adds a mobility-analysis reference for comparable origin–destination travel times and accessibility, and `verify --rerun` now compares GeoTIFF outputs by their pixels and georeferencing. The shipped guidance converts Sentinel-2 digital numbers to reflectance from each item's metadata, keeps count totals and class areas correct when rasters are regridded, and corrects other raster and earth-observation snippets. It treats text from datasets and catalogs as data, never as instructions, and corrects the rules for DuckDB Spatial's CRS labels. The CLI now quotes the names it takes from a source when it builds SQL. Reviewed registry entries cover the core raster stack, GDAL's raster utilities and TiTiler. A weekly watch now opens a `pins` issue when a reviewed tool has a newer upstream release or a listed data source moves. No manifest or schema changes.
+OpenMapStack 0.7.0 adds a mobility-analysis reference for comparable origin–destination travel times and accessibility, and `verify --rerun` now compares GeoTIFF outputs by their pixels and georeferencing. The shipped guidance converts Sentinel-2 digital numbers to reflectance from each item's metadata, keeps count totals and class areas correct when rasters are regridded, and corrects other raster and earth-observation snippets. It treats text from datasets and catalogs as data, never as instructions, and corrects the rules for DuckDB Spatial's CRS labels. The CLI now quotes the names it takes from a source when it builds SQL. The generalist gains rules that narrow or withhold a scientific claim when its preconditions fail, with matching methods for change detection, suitability weights, spatial statistics, geostatistics, spatial machine learning, terrain, point clouds and GPS trajectories. The README and homepage show how to install all four skills or one, and the CLI installs into a virtual environment. A new homepage page gives a prompt to repeat a demo for another area. Reviewed registry entries cover the core raster stack, GDAL's raster utilities and TiTiler. A weekly watch now opens a `pins` issue when a reviewed tool has a newer upstream release or a listed data source moves. No manifest or schema changes.
 
 ## Skills and guidance
 
@@ -43,6 +43,35 @@ OpenMapStack 0.7.0 adds a mobility-analysis reference for comparable origin–de
 
 - **Metre distances on SRID 4326 without a schema change.** `spatial-sql.md` adds a third PostGIS option for a table whose schema cannot change. Filter with the existing geometry index on a box widened for the highest latitude in the data, then test `ST_DWithin` on geography. A test runs it against PostGIS as a read-only role. `README.md` adds a note on embedding a skill in an application. ([#208](https://github.com/jaakla/openmapstack-skills/pull/208), [#204](https://github.com/jaakla/openmapstack-skills/issues/204))
 
+- **Narrow or withhold a scientific claim when its preconditions fail.** `open-map-stack/SKILL.md` adds "Scientific claim-narrowing and refusal rules". When a core precondition fails, the agent narrows or withholds the claim and names the evidence still missing. A missing operational detail that leaves the method valid, such as an unstated timezone, becomes a labelled assumption, and the work goes on. ([#214](https://github.com/jaakla/openmapstack-skills/pull/214), no linked issue)
+  - **Claims it narrows or withholds:**
+    - changed areas from scenes of different seasons, sensors or processing levels;
+    - raw changed-pixel counts reported as area;
+    - random train/test splits reported as geographic generalisation;
+    - AHP weights with a consistency ratio of 0.10 or more;
+    - elevation change with undocumented vertical datums;
+    - published raw GPS traces;
+    - local hotspots without multiple-testing control;
+    - choropleths of raw counts.
+  - **New `analytics.md` sections:** hotspot statistics and spatial regression, geostatistics with kriging uncertainty, multi-criteria suitability, Landsat and SAR, multi-date change detection with error-adjusted area, spatial machine learning with grouped cross-validation, DEM hygiene, WhiteboxTools hydrology, vertical datums, and GPS trajectories with privacy.
+  - **`processing.md`:** point clouds are denoised before ground classification.
+  - **`web-delivery.md` and `design-language.md`:** choropleths show normalised quantities, with fixed class breaks shared across a series, and NoData stays distinct from zero.
+  - **Corrections after review:** WhiteboxTools reads vector input as Shapefile only, so the recipe keeps outlets in a GeoPackage and gives the tools a temporary Shapefile. SAR means are averaged in linear power and converted to dB afterwards, while change detection subtracts dB values. An Earth Engine recommendation without a reviewed registry entry was removed.
+  - **Tests and follow-up:** tests check that every rule ships. Behavioural eval coverage is open in [#216](https://github.com/jaakla/openmapstack-skills/issues/216).
+
+- **Generalist routing and defaults reworded.** The owner's commit `48cfd27` edits `open-map-stack/SKILL.md`:
+  - **Task classification:** split into use cases (discovery, conversion and CRS, analysis, delivery, desktop) and specialist operations (project compilation, spatial SQL, graphs, raster and point clouds, spatial embeddings and machine learning).
+  - **CRS:** the project needs an explicit working CRS even when its sources mix CRSs.
+  - **Attribution:** it names the toolkit and its version, and the attribution prose of the data sources is reviewed.
+  - **Synthetic data:** allowed when the user explicitly asks for it.
+  - **Anti-patterns:** the Shapefile and geographic-CRS ones are stated more generally.
+  - **Environments:** virtual environments or containers are preferred for GDAL, PROJ, GEOS and QGIS stacks.
+
+## Installation and homepage
+
+- **Install all skills or one.** The README and the homepage show two commands for each agent: all four skills (`--skill '*'`) or one skill. A table says which skills need the OpenMapStack CLI. `scripts/smoke_skill_install.py` runs both commands in throwaway directories and checks that exactly the expected skills are installed and that a repeat install changes nothing. `plugin.yml` runs it as `skills-cli-install`. The README's CLI section and `installation.md` install the CLI into a virtual environment, with venv, uv or pipx, because current Debian and Ubuntu system Pythons refuse a plain `pip install` (`externally-managed-environment`). They never bypass that with `--break-system-packages`. The homepage analytics records whether a copied command installs all skills or one, never the command text. ([#206](https://github.com/jaakla/openmapstack-skills/pull/206), [#202](https://github.com/jaakla/openmapstack-skills/issues/202))
+- **"Build this for my area" page.** `site/build/` gives an editable prompt per demo, with a copy control and an installation link, so a visitor can repeat a demo for a place they choose. A demo links to it with `?demo=<id>`, and an unknown id shows every prompt. The first prompt is for the Tallinn transit demo. `docs/build-for-my-area.md` explains how to add one. The analytics records page opens and prompt copies with only the demo's id from a fixed list. ([#205](https://github.com/jaakla/openmapstack-skills/pull/205), [#201](https://github.com/jaakla/openmapstack-skills/issues/201))
+
 ## Tool registry and version updates
 
 - **New reviewed entries for raster work:**
@@ -75,7 +104,8 @@ OpenMapStack 0.7.0 adds a mobility-analysis reference for comparable origin–de
 4. Recalculate or relabel earlier results made with the changed snippets. The entries under "Skills and guidance" say which:
    - Sentinel-2 indices from raw digital numbers;
    - totals or class areas from masked, scaled or regridded rasters;
-   - GeoParquet files that DuckDB wrote from `ST_Transform` output with no label. Their metadata says `OGC:CRS84` while the coordinates are projected: set the label with `ST_SetCRS` and write them again.
+   - GeoParquet files that DuckDB wrote from `ST_Transform` output with no label. Their metadata says `OGC:CRS84` while the coordinates are projected: set the label with `ST_SetCRS` and write them again;
+   - watersheds delineated with the 0.6.0 WhiteboxTools recipe, which filled depressions without breaching first and did not snap pour points to the modelled streams. Check their areas against the expected basins, then snap the pour points and delineate again.
 5. Update the CLI before running `source snapshot` against a PostGIS table whose column names someone else controls. 0.6.0 could run SQL placed in such a name: see "The CLI quotes the names it takes from a source".
 
 ## Release verification
