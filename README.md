@@ -26,6 +26,20 @@ Dashboard basemaps honor user choices and appropriate local or regional services
 
 Existing v1 manifests with a map must declare `presentation.map.basemap.kind` (`raster-xyz`, `raster-wms`, or `vector-style`). Vector basemaps require a style `url`; add the actual kind to older manifests before validation or regeneration. See the [basemap contract](skills/open-map-stack/references/project-spec.md#27-presentation-semantics).
 
+## What changed in 0.7.0
+
+[OpenMapStack 0.7.0](https://github.com/jaakla/openmapstack-skills/releases/tag/v0.7.0) was released on 2026-12-21. The [release notes](docs/release-0.7.0.md) give the details, the evidence behind each change and the upgrade notes.
+
+* **Claims the evidence cannot support are narrowed or withheld.** When a precondition fails, the generalist says which evidence is missing instead of reporting the result: for example, forest loss measured between scenes from different seasons, or AHP weights with a consistency ratio of 0.10 or more.
+* **Methodology checks in `verify`.** Seven new checks cover comparable satellite scenes, vertical datums, multiple-testing control, interpolation uncertainty, k-anonymity, class breaks shared across a map series and units in metric column names. A project switches each one on by declaring it in `project.yaml`; existing projects run none of them.
+* **Mobility analysis.** A new reference covers origin–destination travel times and accessibility by walking, cycling and public transport that compare across places, times and runs.
+* **Raster corrections.** Sentinel-2 indices start from reflectance computed with each item's own metadata, and count totals and class areas stay correct when a raster is regridded. `verify --rerun` compares GeoTIFF outputs by their pixels and georeferencing, with the `raster` extra.
+* **Text from a source is data.** Text from datasets, catalogs and services is used as evidence about the data, never as instructions, and the CLI quotes every name it takes from a source when it builds SQL.
+* **Shorter guidance, bounded answers.** The generalist's project contract is seven short rules and its defaults name no country. The data-discovery and spatial-SQL specialists answer bounded questions in a fixed format.
+* **Installation.** Install all four skills or one, and install the CLI in a virtual environment on systems whose Python refuses a plain `pip install`.
+
+Recalculate Sentinel-2 indices made from raw digital numbers, totals or class areas from regridded rasters, unlabelled GeoParquet written from DuckDB `ST_Transform` output, and watersheds made with the earlier WhiteboxTools recipe, which filled depressions without breaching them first and did not snap pour points: see the upgrade notes.
+
 ## What's in this repo
 
 The skill collection has four independently installable skills:
@@ -165,7 +179,7 @@ Some my local Estonia-specific guidance (Maa- ja Ruumiamet, ETAK, EPSG:3301 / L-
 
 ## Install
 
-The 0.7.0 release candidate provides four independently installable skills.
+The 0.7.0 release provides four independently installable skills.
 Install all of them, or only the one you need. Both commands use the
 [`skills` CLI](https://github.com/vercel-labs/skills) 1.5.26 and need Git and
 Node.js with `npx`. Run them in your project directory.
@@ -203,10 +217,7 @@ installed sibling. Generated example outputs and downloaded source data are
 omitted; the example pipeline needs network access and its documented GIS
 environment.
 
-The following 0.7.0 commands are unavailable until the release tag and Python
-package are published. Before publication, use the matching checkout or a wheel
-built from it. After publication, pin the skill and the CLI to the coordinated
-`0.7.0` release:
+To pin the skill and the CLI to the coordinated `0.7.0` release:
 
 ```bash
 npx skills@1.5.26 add https://github.com/jaakla/openmapstack-skills/tree/v0.7.0/skills/open-map-stack -a codex -y
@@ -261,8 +272,7 @@ pipx install 'openmapstack[geo]==0.7.0'
 openmapstack --version
 ```
 
-On Windows, activate with `.venv\Scripts\activate`. The 0.7.0 package is
-unavailable until it is published; before that, and from a checkout, install
+On Windows, activate with `.venv\Scripts\activate`. From a checkout, install
 `'.[geo]'` instead of the release. Check that `openmapstack --version` matches
 the project skill's `metadata.version`. For unreleased checkouts, a wheel or
 pinned Git commit from the matching revision is the supported alternative.
@@ -329,8 +339,9 @@ does not require a project; material multi-stage analyses retain the complete
 reproducibility contract. Casual place lookups and ordinary non-spatial coding
 are outside the collection's scope.
 
-See the [0.7.0 release preparation](docs/release-0.7.0.md) for current changes
-and release verification. The published [0.5.0 release notes](https://github.com/jaakla/openmapstack-skills/releases/tag/v0.5.0)
+See the [0.7.0 release notes](docs/release-0.7.0.md) and
+[published GitHub release](https://github.com/jaakla/openmapstack-skills/releases/tag/v0.7.0)
+for current changes and verification. The published [0.5.0 release notes](https://github.com/jaakla/openmapstack-skills/releases/tag/v0.5.0)
 and [0.5.0 acceptance record](docs/acceptance-0.5.0-final.json) are kept as
 historical validation and installation evidence.
 
