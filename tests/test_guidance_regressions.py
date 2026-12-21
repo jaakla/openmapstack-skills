@@ -521,15 +521,26 @@ class ScientificMethodologyGuidanceTests(GuidanceCase):
     change detection, MCDA, trajectories, cartographic honesty and claim refusal.
     """
 
-    def test_terrain_and_hydrology_fixes_ship_and_retract_shapefile_outlets(self) -> None:
+    def test_terrain_and_hydrology_fixes_ship_and_whitebox_gets_a_shapefile(self) -> None:
         for path, text in _shipped_copies("analytics.md").items():
             with self.subTest(path=path):
-                self.assertRetracted(text, '"outlets.shp"', path)
                 self.assertShips(text, "breach_depressions_least_cost", path)
                 self.assertShips(text, "jenson_snap_pour_points", path)
-                self.assertShips(text, "outlets.gpkg", path)
                 self.assertShips(text, "DTM vs DSM", path)
                 self.assertShips(text, "Circular aspect", path)
+                # WhiteboxTools reads vector input as Shapefile only, and `watershed`
+                # opens a path not ending in .shp as a raster: the project keeps its
+                # outlets in a GeoPackage and the tools get a temporary Shapefile.
+                self.assertShips(text, "WhiteboxTools reads vector input as Shapefile only", path)
+                self.assertShips(text, 'gpd.read_file("outlets.gpkg", layer="outlets")', path)
+                self.assertShips(text, 'str(Path(tmp) / "outlets.shp")', path)
+                calls = [
+                    line for line in text.splitlines()
+                    if "wbt.jenson_snap_pour_points(" in line or "wbt.watershed(" in line
+                ]
+                self.assertEqual(len(calls), 2, f"{path}: expected one snap and one watershed call")
+                for line in calls:
+                    self.assertNotIn(".gpkg", line, f"{path}: WhiteboxTools cannot read a GeoPackage: {line.strip()}")
 
     def test_point_cloud_pipelines_denoise_before_smrf_and_record_vertical_datum(self) -> None:
         for ref in ("analytics.md", "processing.md"):

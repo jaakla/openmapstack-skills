@@ -553,7 +553,12 @@ Hillshade is a cartographic backdrop, never an analytical input. For viewsheds b
 Condition in order: **fill voids → breach depressions first → fill only remaining pits → flow direction → flow accumulation → streams → snap pour points → watersheds.**
 
 ```python
+import tempfile
+from pathlib import Path
+
+import geopandas as gpd
 from whitebox import WhiteboxTools
+
 wbt = WhiteboxTools()
 
 # 1. Breach barriers (road embankments/culverts) before filling remaining sinks
@@ -567,15 +572,27 @@ wbt.d8_flow_accumulation("d8.tif", "flowacc.tif", out_type="cells")
 # 3. Stream threshold is a modeling choice: calibrate against mapped streams and test alternatives
 wbt.extract_streams("flowacc.tif", "streams.tif", threshold=1000)
 
-# 4. Snap pour points to the modeled stream channel before delineating watersheds
-wbt.jenson_snap_pour_points("outlets.gpkg", "streams.tif", "snapped_outlets.gpkg", snap_dist=30.0)
-wbt.watershed("d8.tif", "snapped_outlets.gpkg", "watersheds.tif")
+# 4. Snap pour points to the modeled stream channel before delineating watersheds.
+#    These two tools read and write vector data as Shapefile only, so keep the outlets
+#    in the project GeoPackage and give the tools a temporary Shapefile copy.
+#    The outlets must be in the DTM's CRS: snap_dist is in its map units.
+outlets = gpd.read_file("outlets.gpkg", layer="outlets")  # integer outlet_id
+with tempfile.TemporaryDirectory() as tmp:
+    pour_pts = str(Path(tmp) / "outlets.shp")
+    snapped = str(Path(tmp) / "snapped_outlets.shp")
+    outlets[["outlet_id", "geometry"]].to_file(pour_pts)
+    wbt.jenson_snap_pour_points(pour_pts, "streams.tif", snapped, snap_dist=30.0)
+    wbt.watershed("d8.tif", snapped, "watersheds.tif")
+    # Watershed value n is the area draining to record n (1-based) of the snapped
+    # file, which keeps the order and outlet_id of `outlets`. Keep it in the GeoPackage.
+    gpd.read_file(snapped).to_file("outlets.gpkg", layer="snapped_outlets")
 ```
 
 Traps to flag and verify:
 
 * **Pure filling across road embankments** creates large artificial flat lakes with arbitrary flow paths — prefer least-cost breaching first, and do not blindly condition away genuine closed basins (karst, prairie potholes, reservoirs); model real sinks explicitly and disclose them.
 * **Unsnapped pour points** routinely land one cell off the modeled channel and silently produce a 1–3 cell "watershed". Always snap pour points, inspect the snap distances, and cross-check delineated watershed areas against authoritative basin boundaries and stream overlays on imagery.
+* **Pour points in another vector format:** WhiteboxTools reads vector input as Shapefile only. `watershed` opens any pour-point path that does not end in `.shp` as a raster, so a GeoPackage path is not read as points. Convert to a temporary Shapefile, as above.
 * **Arbitrary stream thresholds:** never present a single accumulation threshold as "the" stream network without calibrating against a reference hydrography layer or showing threshold sensitivity.
 
 ### GRASS for serious hydrology
