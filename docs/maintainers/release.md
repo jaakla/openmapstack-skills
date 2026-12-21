@@ -32,6 +32,17 @@ correction. A release with only version updates still goes out.
 | Friday | Acceptance: every issue in the release has its acceptance boxes ticked and its pull request merged after review. After the freeze, only fixes for issues already in the release may merge; rebase the release pull request on them. |
 | Monday | The release pull request merges, the maintainer publishes it, and the post-release checks run. |
 
+## Homepage changes
+
+The homepage and the "Build this for my area" files under `site/` do not depend
+on a skill release, so they ship continuously. A merge to `main` that touches
+them deploys them through `pages.yml`; they do not wait for the next scheduled
+release. Every demo loads `site/build/banner.js` from the homepage, so a merge
+that changes it changes every demo at once. `pages.yml` therefore runs the
+banner's browser test before it deploys, and its pull request leg runs the same
+test. The version line in `site/index.html` still changes only with a release
+(step 2).
+
 ## Checklist
 
 Run the local commands from the repository root in the Python 3.12 environment
