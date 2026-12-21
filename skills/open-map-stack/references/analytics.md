@@ -202,7 +202,8 @@ r = requests.get(
 ).json()
 ```
 ### LandCheck
-Is this lat/long point on land or in the sea can get answered anywhere on Earth in ~1–13 µs, fully offline, from a small (below 1MB)  bundled dataset,  with a confidence value for every answer. Works with Python and JavaScript. 
+
+Offline, zero-dependency global land-versus-sea point lookup from a sub-1 MB bundled dataset on a coarse Trifold grid, with cells kilometres across, returning a `kind` and confidence score for every answer. Works in Python and JavaScript.
 
 Install: `pip install landcheck` / `npm install landcheck`
 
@@ -210,49 +211,63 @@ Install: `pip install landcheck` / `npm install landcheck`
 from landcheck import LandCheck
 
 lc = LandCheck()
-lc.is_land(24.7536, 59.4370)          # True   (lon, lat — Tallinn)
-lc.check(-0.1276, 51.5072)
+lc.is_land(lon=24.7536, lat=59.4370)          # True (Tallinn)
+lc.check(lon=-0.1276, lat=51.5072)
 # LandResult(land=True, kind='land', confidence=1.0, land_fraction=1.0,
 #            cell='TFA95BM', refined=False)
 ```
 
 ```typescript
-import { LandCheck } from "./landcheck/js/landcheck.mjs";
-const lc = await LandCheck.fromFile();          // NodeJs takes bundled data directly
-// OR:
-const lc = await LandCheck.fromUrl("/data/landsea_L10.tfls"); // browser needs to load data file online
-lc.isLand(24.7536, 59.437);           // true
+import { LandCheck } from "landcheck";
+const lc = await LandCheck.fromFile();          // Node.js loads the bundled dataset directly
+// OR in a browser:
+const lc = await LandCheck.fromUrl("/data/landsea_L10.tfls");
+lc.isLand(24.7536, 59.437);                     // true (lon, lat)
 lc.check(-0.1276, 51.5072);
 // { land: true, kind: 'land', confidence: 1, landFraction: 1,
 //   cell: 'TFA95BM', refined: false }
 ```
 
+Use for fast offline screening and edge/browser filtering; do not use for legal coastlines, precision finer than a grid cell, or inland-water masking. Traps:
+
+* **Coordinate order is `(lon, lat)`.** Pass keyword arguments (`lon=..., lat=...`) in Python so swapped `(lat, lon)` pairs do not silently resolve to another region.
+* **Check `kind == 'coast'` and `confidence`.** The grid trades coastal and microstate resolution for speed and small size; fall back to authoritative coastline polygons when exact coastal classification matters.
+* **Ocean/sea mask only.** Large inland lakes return `land=True`; use hydrography polygons for inland water.
+* **Batch & polyline APIs.** `is_land_batch(lons, lats)` takes separate coordinate sequences and needs the optional `[batch]` extra; verify polyline support on the installed release before relying on it.
+
 ### CountryCheck
 
-Which country is this lat/long point in gets answered anywhere on Earth in ~1–13 µs, fully offline, from a small below 1MB bundled dataset — with a confidence value for every answer. Works with Python and JavaScript. Country polygons are extended with coastal waters, so points slightly offshore still resolve to the nearest coastal country; open ocean returns "no country".
+Offline, zero-dependency global country point lookup from a sub-1 MB bundled dataset on a coarse Trifold grid, with cells kilometres across, returning a `kind` and confidence score for every answer. Works in Python and JavaScript. Country coverage extends into coastal waters so nearshore points resolve to the adjacent country, while open ocean returns `None`.
 
 Install: `pip install countrycheck` / `npm install countrycheck`
 
 ```python
-from countrycheck import CountryCheck   
+from countrycheck import CountryCheck
 
 cc = CountryCheck()
-cc.country(24.7536, 59.4370)          # 'EST'   (lon, lat — Tallinn)
-cc.check(-0.1276, 51.5072)
+cc.country(lon=24.7536, lat=59.4370)          # 'EST' (Tallinn)
+cc.check(lon=-0.1276, lat=51.5072)
 # CountryResult(country='GBR', iso2='GB', name='United Kingdom', kind='country',
 #               confidence=1.0, share=1.0, cell='TFA95BM', refined=False)
 ```
 
 ```typescript
-import { CountryCheck } from "./countrycheck/js/countrycheck.mjs";
-const cc = await CountryCheck.fromFile();          // NodeJs takes bundled data directly
-// OR:
-const cc = await CountryCheck.fromUrl("/data/countries_L10.tfcs"); // browser needs to load data file online
-cc.country(24.7536, 59.437);          // 'EST'
+import { CountryCheck } from "countrycheck";
+const cc = await CountryCheck.fromFile();       // Node.js loads the bundled dataset directly
+// OR in a browser:
+const cc = await CountryCheck.fromUrl("/data/countries_L10.tfcs");
+cc.country(24.7536, 59.437);                    // 'EST' (lon, lat)
 cc.check(-0.1276, 51.5072);
 // { country: 'GBR', iso2: 'GB', name: 'United Kingdom', kind: 'country',
 //   confidence: 1, share: 1, cell: 'TFA95BM', refined: false }
 ```
+
+Use for fast offline global country tagging where tiny footprint and zero native GIS dependencies matter; do not use for legal border determination or for microstates smaller than a grid cell. Traps:
+
+* **Coordinate order is `(lon, lat)`.** Pass keyword arguments (`lon=..., lat=...`) in Python to avoid silent axis swaps.
+* **Codes that are not ISO countries, and missing `iso2`.** The bundled code table can contain entries that are not ISO 3166-1 countries (disputed territories, water bodies) and entries with no two-letter code. List `cc.countries` on the installed release, treat an empty or `None` `iso2` as missing, and do not assume every returned code is a sovereign state before joining to ISO tables.
+* **Check `kind == 'border'` and `share`/`confidence`.** Microstates smaller than a grid cell, such as Vatican City, can resolve to the enclosing country; fall back to authoritative boundary polygons for exact border or microstate assignment.
+* **Batch & polyline APIs.** `country_batch(lons, lats)` requires the optional `[batch]` extra; verify polyline support on the installed release before relying on it.
 ## Raster analytics
 
 ### Sentinel-2 reflectance from item metadata

@@ -106,6 +106,8 @@ jobs:
         run: |
           pip install -r evals/requirements.txt "duckdb==${{ matrix.requirement }}"
           pip install "playwright>=1.40"
+          # Reviewed pins for tests/test_landcheck_countrycheck.py, which skips without them.
+          pip install "landcheck==0.1.1" "countrycheck==0.1.1"
           pip install .
 
       - name: Install headless Chromium for browser-assertion tests
