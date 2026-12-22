@@ -8,7 +8,7 @@ verdict: unreviewed
 aliases: [pandas]
 modules: [pandas]
 guidance:
-  - skills/open-map-stack/references/analytics.md
+  - skills/open-map-stack/references/remote-sensing-and-change.md
   - skills/open-map-stack/references/spatial-graphs.md
 upstream:
   checked: "2026-12-07"

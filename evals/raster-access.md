@@ -40,7 +40,7 @@ annotation dataclasses import successfully, a failed import removes a partial
 module, and a failed replacement restores the preceding module registration.
 
 The same workflow runs `tests.test_raster_reference_snippets` (#158). It executes
-the shipped `analytics.md` cloud-masking and time-series blocks on a synthetic
+the shipped `remote-sensing-and-change.md` cloud-masking and time-series blocks on a synthetic
 cube: the composite must exclude a masked cloud and the NDVI trend must be per
 year. The trend line shipped before #158, compositing before masking and a per-nanosecond
 slope must each fail that oracle.

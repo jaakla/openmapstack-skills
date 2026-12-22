@@ -56,6 +56,33 @@ def current_version():
     return re.search(r'^version = "([^"]+)"', text, re.M).group(1)
 
 
+SHORT_BODY_SECTIONS = ["Highlights", "Corrected guidance", "Security", "Tool registry", "Upgrade notes"]
+SHORT_BODY_LIMIT = 7000  # step 7 asks for about 6000 characters
+
+
+def short_body_problems(text, version):
+    """Ways a GitHub release body departs from the short form of step 7."""
+    problems = []
+    if len(text) > SHORT_BODY_LIMIT:
+        problems.append(f"{len(text)} characters, over {SHORT_BODY_LIMIT}")
+    intro = text.split("\n#", 1)[0].strip()
+    if not intro or intro.startswith(("#", "Status:")):
+        problems.append("no intro paragraph before the first section")
+    if re.search(r"^Status:", text, re.M):
+        problems.append("a status paragraph")
+    headings = re.findall(r"^#+ +(.+?)\s*$", text, re.M)
+    extra = [heading for heading in headings if heading not in SHORT_BODY_SECTIONS]
+    if extra:
+        problems.append(f"sections outside the short form: {extra}")
+    order = [SHORT_BODY_SECTIONS.index(heading) for heading in headings if heading in SHORT_BODY_SECTIONS]
+    if order != sorted(set(order)):
+        problems.append(f"sections out of order or repeated: {headings}")
+    full_notes = f"https://github.com/jaakla/openmapstack-skills/blob/v{version}/docs/release-{version}.md"
+    if full_notes not in text.rstrip().rsplit("\n", 1)[-1]:
+        problems.append(f"the last line does not link {full_notes}")
+    return problems
+
+
 class ReleaseChecklistTests(unittest.TestCase):
     def test_every_named_workflow_script_and_test_exists(self):
         paths = named_paths(CHECKLIST.read_text(encoding="utf-8"))
@@ -97,6 +124,32 @@ class ReleaseChecklistTests(unittest.TestCase):
         self.assertIn("skills/*/SKILL.md", bump_sites(text))
         self.assertNotIn("metadata.version", bump_sites(text))
         self.assertEqual(unlisted(["README.md", "skills/spatial-sql/SKILL.md", "docs/x.md"], bump_sites(text)), ["docs/x.md"])
+
+    def test_the_release_publishes_the_short_body(self):
+        text = CHECKLIST.read_text(encoding="utf-8")
+        self.assertIn("--notes-file docs/release-X.Y.Z-github.md", text)
+        self.assertNotIn("--notes-file docs/release-X.Y.Z.md", text)
+
+    def test_the_current_release_has_a_short_body(self):
+        version = current_version()
+        body = ROOT / f"docs/release-{version}-github.md"
+        self.assertTrue(body.is_file(), f"step 7 writes {body.relative_to(ROOT)}")
+        self.assertEqual(short_body_problems(body.read_text(encoding="utf-8"), version), [])
+
+    def test_the_full_notes_are_not_a_short_body(self):
+        version = current_version()
+        notes = (ROOT / f"docs/release-{version}.md").read_text(encoding="utf-8")
+        problems = " | ".join(short_body_problems(notes, version))
+        for expected in ("characters, over", "a status paragraph", "Release verification", "the last line does not link"):
+            self.assertIn(expected, problems)
+
+    def test_a_short_body_out_of_order_is_caught(self):
+        link = "[full notes](https://github.com/jaakla/openmapstack-skills/blob/v1.2.3/docs/release-1.2.3.md)"
+        healthy = f"Intro.\n\n## Highlights\n- a\n\n## Upgrade notes\n1. b\n\n{link}\n"
+        self.assertEqual(short_body_problems(healthy, "1.2.3"), [])
+        swapped = f"Intro.\n\n## Upgrade notes\n1. b\n\n## Highlights\n- a\n\n{link}\n"
+        self.assertEqual(len(short_body_problems(swapped, "1.2.3")), 1)
+        self.assertEqual(len(short_body_problems(healthy.replace("Intro.\n\n", ""), "1.2.3")), 1)
 
     def test_a_missing_name_is_caught(self):
         self.assertIn(".github/workflows/no-such.yml", named_paths("run `no-such.yml` then `tests.test_release`"))

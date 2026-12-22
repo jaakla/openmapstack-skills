@@ -13,7 +13,11 @@ Rendered maps are validation surfaces. Do not claim visual insights until the ma
 * Choose the layer for the question, not just the data shape: points for positions, H3/hexbin for normalized density, lines for paths, arcs for origin-destination flows, polygons for regions, and 3D only when height carries useful magnitude.
 * Avoid redundant layers: do not stack heatmap and points for the same signal unless each answers a distinct question; do not color both fill and outline by the same metric.
 * Use restrained defaults: point radius 2-4 px, dense point opacity around 0.6-0.8, network stroke 0.5-1.5 px, polygon borders 0.5-1 px, and lower opacity for overlapping flows.
-* Use perceptual palettes: sequential for magnitude, diverging for signed values with a meaningful midpoint, qualitative for small category sets; avoid rainbow/jet.
+* Normalize area-based choropleths: raw counts on uneven polygons produce population maps in disguise. Map rates, densities, or per-capita values on choropleths, and use proportional symbols for raw magnitudes.
+* Fix class breaks across comparable maps: never compare per-date Jenks / natural breaks across time steps or multi-panel series — define one shared manual or pooled break set across all panels and state the classification scheme in the legend or caption.
+* Use perceptual, colorblind-safe palettes: sequential for magnitude, diverging for signed values with a labeled midpoint, qualitative for small category sets (≤ 8); avoid rainbow/jet and unchecked red-green diverging ramps.
+* Keep NoData distinct from zero: render missing or masked values in a neutral tone with their own legend entry, never as the bottom class of the data ramp.
+* Keep display projections and scale bars honest: Web Mercator is fine for interactive city/regional views, but static continental thematic comparisons should use an equal-area projection; never place a linear scale bar on an unprojected (degree) map.
 * Lock the initial view to the scale where the insight is visible. A city-scale result should not open at world view.
 * Inspect for blank layers, wrong CRS, swapped latitude/longitude, bbox-only rectangular overshoot, duplicate features, missing coverage, and broken attribution before delivery.
 
@@ -249,7 +253,7 @@ tylertoo export-pmtiles overview.parquet overview.pmtiles --layer-name features
 ```
 
 Overview GeoParquet is not uniformly lossy. The upstream
-[overview contract](https://github.com/geoparquet-io/tylertoo/blob/v0.8.0/context/OVERVIEWS_SPEC.md#24-canonical-fidelity-normative)
+[overview contract](https://github.com/geoparquet-io/tylertoo/blob/v0.9.2/context/OVERVIEWS_SPEC.md#24-canonical-fidelity-normative)
 preserves source geometry and attribute values at the finest canonical level in
 `duplicating` mode; select that level using the file's metadata rather than
 counting all duplicated rows. In `partitioning` mode, features appear once,

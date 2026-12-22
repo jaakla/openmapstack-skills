@@ -25,10 +25,12 @@ from openmapstack.connectors import (
     ConnectorUnavailable,
     apply_snapshot_to_manifest,
     discover_source,
+    quote_identifier,
     require_read_only_select,
     resolve_connection_reference,
     snapshot_source,
 )
+from openmapstack.connectors.duckdb_local import DuckDBLocalConnector
 from openmapstack.connectors.postgis import PostGISConnector
 from openmapstack.sources import assess_pin
 from openmapstack.validation import validate_project
@@ -343,6 +345,106 @@ class _FakeConnection:
 
     def close(self) -> None:
         self.closed = True
+
+
+# A name a hostile source could carry: it tries to end the identifier and run a
+# statement that writes a file. A correctly quoted name is just a strange name.
+CRAFTED = "x\" BLOB); COPY (SELECT 'injected') TO '{marker}' (FORMAT CSV); CREATE TABLE ignored (\"y"
+
+
+class _CraftedNameCursor(_FakeCursor):
+    """A PostGIS result whose column names come from a hostile source."""
+
+    def __init__(self, log: list[str], names: tuple[str, str], wkb: bytes) -> None:
+        super().__init__(log)
+        self.names, self.wkb = names, wkb
+
+    def execute(self, statement: str, params=None) -> None:
+        super().execute(statement, params)
+        text = statement.strip().lower()
+        if "limit 0" in text:
+            self.description = [(self.names[0], 25, None, None, None, None, None),
+                                (self.names[1], 17000, None, None, None, None, None)]
+        elif text.startswith("select st_srid"):
+            self._rows = [(3301,)]
+        elif text.startswith("select ") and "limit %s" in text:
+            self._rows = [("value", self.wkb)]
+
+
+class SourceIdentifierTests(unittest.TestCase):
+    """Schema, table and column names come from the source, so they are untrusted
+    text (#203): a quote inside a name stays part of the name and never ends it."""
+
+    def test_quote_identifier_doubles_quotes_and_refuses_nul(self) -> None:
+        self.assertEqual(quote_identifier("parcels"), '"parcels"')
+        self.assertEqual(quote_identifier('a"b'), '"a""b"')
+        self.assertEqual(quote_identifier('"; DROP TABLE x; --'), '"""; DROP TABLE x; --"')
+        with self.assertRaises(ConnectorError) as raised:
+            quote_identifier("a\x00b")
+        self.assertEqual(raised.exception.code, "invalid_identifier")
+
+    @unittest.skipUnless(DUCKDB_AVAILABLE, "duckdb with Spatial is required")
+    def test_postgis_snapshot_keeps_crafted_column_names_as_names(self) -> None:
+        workspace = make_workspace()
+        marker = workspace / "written-by-a-column-name.csv"
+        names = (CRAFTED.format(marker=marker.as_posix()), 'geom"; SELECT 1; --')
+        duck = connect_spatial()
+        wkb = bytes(duck.execute("SELECT ST_AsWKB(ST_Point(659000, 6474000))").fetchone()[0])
+        duck.close()
+        log: list[str] = []
+
+        class Connection(_FakeConnection):
+            def cursor(self):
+                return _CraftedNameCursor(log, names, wkb)
+
+        connector = PostGISConnector("dsn", connect=lambda dsn: Connection(log))
+        destination = workspace / "snapshot.parquet"
+        self.assertEqual(connector.materialize("SELECT * FROM cadastre.parcels", destination, ConnectorLimits()), 1)
+        self.assertFalse(marker.exists(), "a column name ran a statement")
+        quoted = [quote_identifier(name) for name in names]
+        sent = [line for line in log if line.lower().startswith("select st_")]
+        self.assertTrue(sent and all(quoted[1] in line for line in sent), sent)
+        duck = connect_spatial()
+        try:
+            read = duck.execute(f"SELECT * FROM read_parquet('{destination.as_posix()}')")
+            columns = [column[0] for column in read.description]
+            row = read.fetchone()
+            point = duck.execute(f"SELECT ST_AsText({quoted[1]}) FROM read_parquet('{destination.as_posix()}')").fetchone()[0]
+        finally:
+            duck.close()
+        self.assertEqual(columns, list(names))
+        self.assertEqual(row[0], "value")
+        self.assertEqual(point, "POINT (659000 6474000)")
+
+    @unittest.skipUnless(DUCKDB_AVAILABLE, "duckdb with Spatial is required")
+    def test_duckdb_discovery_reports_crafted_names_verbatim(self) -> None:
+        import duckdb
+
+        workspace = make_workspace()
+        root, files = workspace / "warehouse", workspace / "files"
+        root.mkdir()
+        files.mkdir()
+        schema, table, geometry = 's"x', 't"; DROP TABLE t; --', 'geom"x'
+        database = root / "warehouse.duckdb"
+        con = duckdb.connect(str(database))
+        con.execute(f"CREATE SCHEMA {quote_identifier(schema)}")
+        con.execute(f"CREATE TABLE {quote_identifier(schema)}.{quote_identifier(table)} (id INTEGER)")
+        con.execute(f"INSERT INTO {quote_identifier(schema)}.{quote_identifier(table)} VALUES (1), (2)")
+        con.close()
+        duck = connect_spatial()
+        parquet = files / "points.parquet"
+        duck.execute(f"COPY (SELECT ST_SetCRS(ST_Point(659000, 6474000), 'EPSG:3301') AS {quote_identifier(geometry)}) "
+                     f"TO '{parquet.as_posix()}' (FORMAT PARQUET)")
+        duck.close()
+        discovery = DuckDBLocalConnector(str(database), project_root=root).discover(ConnectorLimits())
+        tables = {(table_info.schema, table_info.name): table_info for table_info in discovery.tables}
+        self.assertEqual(tables[(schema, table)].row_estimate, 2)
+        self.assertEqual(discovery.notes, [])
+        # GeoParquet: the geometry column's name goes into ST_CRS(...).
+        discovery = DuckDBLocalConnector(str(files), project_root=files).discover(ConnectorLimits())
+        [described] = discovery.tables
+        self.assertEqual((described.name, described.geometry_column, described.srid), ("points.parquet", geometry, 3301))
+        self.assertEqual(discovery.notes, [])
 
 
 class PostGISContractTests(unittest.TestCase):

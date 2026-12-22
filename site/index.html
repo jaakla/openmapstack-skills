@@ -55,7 +55,7 @@
 
       <section class="installation" id="install" aria-labelledby="install-title">
         <h2 id="install-title">Bring OpenMapStack to your AI client</h2>
-        <p class="section-intro">v0.6.0 · <code>open-map-stack</code> covers the full GIS workflow. Specialist skills offer a narrower scope.</p>
+        <p class="section-intro">v0.7.0 · <code>open-map-stack</code> covers the full GIS workflow. Specialist skills offer a narrower scope.</p>
         <div class="install-tabs" role="tablist" aria-label="AI client installation" hidden>
           <button type="button" id="tab-chatgpt" role="tab" aria-controls="install-chatgpt">ChatGPT</button>
           <button type="button" id="tab-claude" role="tab" aria-controls="install-claude">Claude</button>
@@ -74,7 +74,7 @@
               <pre><code id="command-chatgpt">Use the Skill Installer to install open-map-stack from
 https://github.com/jaakla/openmapstack-skills/tree/main/skills/open-map-stack
 Include the complete skill folder with its references and templates.</code></pre>
-              <button type="button" class="copy-button" data-copy="command-chatgpt" hidden>Copy request</button>
+              <button type="button" class="copy-button" data-copy="command-chatgpt" data-scope="skill" hidden>Copy request</button>
             </div>
             <p>Open <strong>Skills</strong> in the sidebar to confirm the skill is available, then start a new conversation and try the prompt below.</p>
             <p class="install-note">This path uses standalone skills in the desktop app. For ChatGPT on the web or mobile, reusable skills are distributed through plugins; this repository currently provides direct skill folders and a Claude plugin.</p>
@@ -87,8 +87,9 @@ Include the complete skill folder with its references and templates.</code></pre
             <div class="code-block">
               <pre><code id="command-claude">/plugin marketplace add jaakla/openmapstack-skills
 /plugin install open-map-stack@open-map-stack</code></pre>
-              <button type="button" class="copy-button" data-copy="command-claude" hidden>Copy commands</button>
+              <button type="button" class="copy-button" data-copy="command-claude" data-scope="collection" hidden>Copy commands</button>
             </div>
+            <p>The plugin always installs the full collection. For one skill, run <code>npx skills@1.5.26 add jaakla/openmapstack-skills --skill open-map-stack -a claude-code -y</code> in your project.</p>
             <p>Start a new session and ask Claude to use <code>open-map-stack</code>.</p>
             <details class="install-details">
               <summary>Using Claude on the web or desktop?</summary>
@@ -97,7 +98,7 @@ Include the complete skill folder with its references and templates.</code></pre
                 <li>Download <a href="./skills/open-map-stack.zip" download>open-map-stack.zip</a>.</li>
                 <li>Open <strong>Customize → Skills → + → Create skill → Upload a skill</strong>, upload the ZIP, and enable it.</li>
               </ol>
-              <p>The specialist guidance is already included in <code>open-map-stack.zip</code>. These separate skills offer a narrower scope; upload only the ZIPs you want to use:</p>
+              <p>Each ZIP holds one skill. The specialist guidance is already included in <code>open-map-stack.zip</code>. These separate skills offer a narrower scope; upload only the ZIPs you want to use:</p>
               <ul class="skill-downloads">
                 <li><a href="./skills/reproducible-gis-project.zip" download>reproducible-gis-project.zip</a></li>
                 <li><a href="./skills/geospatial-data-discovery.zip" download>geospatial-data-discovery.zip</a></li>
@@ -112,24 +113,52 @@ Include the complete skill folder with its references and templates.</code></pre
           <article class="install-panel" id="install-codex" aria-labelledby="codex-title">
             <p class="install-label">Codex · Local CLI and IDE extension</p>
             <h3 id="codex-title">Install from your terminal</h3>
-            <p>With Git and Node.js (including <code>npx</code>) installed, run this in your project directory:</p>
-            <div class="code-block">
-              <pre><code id="command-codex">npx skills add jaakla/openmapstack-skills --skill open-map-stack -a codex -y</code></pre>
-              <button type="button" class="copy-button" data-copy="command-codex" hidden>Copy command</button>
+            <p>With Git and Node.js (including <code>npx</code>) installed, run one of these in your project directory:</p>
+            <div class="install-choices">
+              <section class="install-choice" aria-labelledby="codex-all-title">
+                <h4 id="codex-all-title">All skills</h4>
+                <p>The full collection of four skills.</p>
+                <div class="code-block">
+                  <pre><code id="command-codex-all">npx skills@1.5.26 add jaakla/openmapstack-skills --skill '*' -a codex -y</code></pre>
+                  <button type="button" class="copy-button" data-copy="command-codex-all" data-scope="collection" aria-label="Copy command for all skills" hidden>Copy command</button>
+                </div>
+              </section>
+              <section class="install-choice" aria-labelledby="codex-one-title">
+                <h4 id="codex-one-title">One skill</h4>
+                <p>Only <code>open-map-stack</code>; put the skill you need in its place.</p>
+                <div class="code-block">
+                  <pre><code id="command-codex">npx skills@1.5.26 add jaakla/openmapstack-skills --skill open-map-stack -a codex -y</code></pre>
+                  <button type="button" class="copy-button" data-copy="command-codex" data-scope="skill" aria-label="Copy command for one skill" hidden>Copy command</button>
+                </div>
+              </section>
             </div>
-            <p>Add <code>-g</code> to use the skill across your local projects.</p>
+            <p>Keep the quotes around <code>*</code>. Add <code>-g</code> to use the skills across your local projects.</p>
             <p>Open Codex in the project and select <code>$open-map-stack</code>. If it does not appear, restart Codex.</p>
             <a class="text-link" href="https://learn.chatgpt.com/docs/build-skills#where-codex-loads-local-skills">Codex skills documentation <span aria-hidden="true">↗</span></a>
           </article>
           <article class="install-panel" id="install-cursor" aria-labelledby="cursor-title">
             <p class="install-label">Cursor · Local Agent</p>
             <h3 id="cursor-title">Install in your Cursor project</h3>
-            <p>Open the project's integrated terminal. With Git and Node.js (including <code>npx</code>) installed, run:</p>
-            <div class="code-block">
-              <pre><code id="command-cursor">npx skills add jaakla/openmapstack-skills --skill open-map-stack -a cursor -y</code></pre>
-              <button type="button" class="copy-button" data-copy="command-cursor" hidden>Copy command</button>
+            <p>Open the project's integrated terminal. With Git and Node.js (including <code>npx</code>) installed, run one of these:</p>
+            <div class="install-choices">
+              <section class="install-choice" aria-labelledby="cursor-all-title">
+                <h4 id="cursor-all-title">All skills</h4>
+                <p>The full collection of four skills.</p>
+                <div class="code-block">
+                  <pre><code id="command-cursor-all">npx skills@1.5.26 add jaakla/openmapstack-skills --skill '*' -a cursor -y</code></pre>
+                  <button type="button" class="copy-button" data-copy="command-cursor-all" data-scope="collection" aria-label="Copy command for all skills" hidden>Copy command</button>
+                </div>
+              </section>
+              <section class="install-choice" aria-labelledby="cursor-one-title">
+                <h4 id="cursor-one-title">One skill</h4>
+                <p>Only <code>open-map-stack</code>; put the skill you need in its place.</p>
+                <div class="code-block">
+                  <pre><code id="command-cursor">npx skills@1.5.26 add jaakla/openmapstack-skills --skill open-map-stack -a cursor -y</code></pre>
+                  <button type="button" class="copy-button" data-copy="command-cursor" data-scope="skill" aria-label="Copy command for one skill" hidden>Copy command</button>
+                </div>
+              </section>
             </div>
-            <p>Add <code>-g</code> to use the skill across your local projects.</p>
+            <p>Keep the quotes around <code>*</code>. Add <code>-g</code> to use the skills across your local projects.</p>
             <p>Start a new Agent chat and ask it to use <code>open-map-stack</code>. For Cloud Agents, commit project skills to the repository; global skills stay on your machine.</p>
             <a class="text-link" href="https://cursor.com/docs/skills">Cursor skills documentation <span aria-hidden="true">↗</span></a>
           </article>
@@ -142,8 +171,14 @@ Include the complete skill folder with its references and templates.</code></pre
           </div>
           <div>
             <h3>Full workflow or focused task</h3>
-            <p><code>open-map-stack</code> includes all the guidance. <code>reproducible-gis-project</code> handles manifests and reruns; <code>geospatial-data-discovery</code> finds sources; <code>spatial-sql</code> works with a chosen SQL engine.</p>
-            <p>The Python CLI is a separate setup for executing and validating projects. See the <a href="https://github.com/jaakla/openmapstack-skills#install">full installation guide</a> for CLI setup, manual installs, and version pinning.</p>
+            <p>All skills installs these four; one skill installs only the one you name:</p>
+            <ul class="collection-skills" id="collection-skills">
+              <li><code>open-map-stack</code> includes all the guidance. Uses the CLI.</li>
+              <li><code>reproducible-gis-project</code> handles manifests and reruns. Uses the CLI.</li>
+              <li><code>geospatial-data-discovery</code> finds sources. No CLI needed.</li>
+              <li><code>spatial-sql</code> works with a chosen SQL engine. No CLI needed.</li>
+            </ul>
+            <p>The Python CLI is a separate setup for executing and validating projects. Install it in a virtual environment; see the <a href="https://github.com/jaakla/openmapstack-skills#openmapstack-cli">CLI installation guide</a>, and the <a href="https://github.com/jaakla/openmapstack-skills#install">full installation guide</a> for manual installs and version pinning.</p>
           </div>
         </div>
       </section>
@@ -186,6 +221,13 @@ Include the complete skill folder with its references and templates.</code></pre
               <p>Explore more geospatial projects built with OpenMapStack.</p>
             </div>
             <a class="text-link" href="https://jaakla.github.io/openmapstack-samples/">Browse the gallery <span aria-hidden="true">↗</span></a>
+          </article>
+          <article class="example gallery-link">
+            <div class="example-copy">
+              <h3>Build this for my area</h3>
+              <p>Copy a prompt that asks your agent to repeat a demo for your own city or area.</p>
+            </div>
+            <a class="text-link" href="./build/">Choose a prompt <span aria-hidden="true">→</span></a>
           </article>
         </section>
       </div>

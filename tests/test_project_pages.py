@@ -6,6 +6,7 @@ import json
 from html.parser import HTMLParser
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -15,6 +16,7 @@ from unittest.mock import patch
 from xml.etree import ElementTree
 from zipfile import ZipFile
 
+from scripts import build_prompt_page
 from scripts.build_project_pages import ROOT, build
 
 
@@ -63,6 +65,64 @@ class _SampleSections(HTMLParser):
             self.depth -= 1
             if self.depth == 0:
                 self.active = None
+
+
+class _BuildPage(HTMLParser):
+    """Read the "Build this for my area" page as a browser without JavaScript sees it."""
+
+    def __init__(self, markup: str):
+        super().__init__()
+        self.prompts = {}
+        self.scripts = []
+        self.inline_scripts = 0
+        self.article = None
+        self.field = None
+        self.install = False
+        self.code = False
+        self.feed(markup)
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == 'script':
+            if attrs.get('src'):
+                self.scripts.append(attrs)
+            else:
+                self.inline_scripts += 1
+        if tag == 'article' and 'data-demo' in attrs:
+            self.article = {'id': attrs.get('id'), 'hidden': 'hidden' in attrs, 'fields': {}, 'forms': [],
+                            'buttons': [], 'install_links': [], 'install_skills': []}
+            self.prompts[attrs['data-demo']] = self.article
+        if self.article is None:
+            return
+        if tag == 'div' and 'build-form' in attrs.get('class', '').split():
+            self.article['forms'].append(attrs.get('data-demo'))
+        elif tag == 'textarea':
+            self.field = attrs['id']
+            self.article['fields'][self.field] = ''
+        elif tag == 'button':
+            self.article['buttons'].append(attrs)
+        elif tag == 'p' and 'build-install' in attrs.get('class', ''):
+            self.install = True
+        elif tag == 'a' and self.install:
+            self.article['install_links'].append(attrs['href'])
+        elif tag == 'code' and self.install:
+            self.code = True
+
+    def handle_data(self, data):
+        if self.field:
+            self.article['fields'][self.field] += data
+        elif self.code:
+            self.article['install_skills'].append(data)
+
+    def handle_endtag(self, tag):
+        if tag == 'textarea':
+            self.field = None
+        elif tag == 'code':
+            self.code = False
+        elif tag == 'p':
+            self.install = False
+        elif tag == 'article':
+            self.article = None
 
 
 class SkillPackageFooterTests(unittest.TestCase):
@@ -133,7 +193,8 @@ class SkillPackageFooterTests(unittest.TestCase):
 
 
 class ProjectPagesTests(unittest.TestCase):
-    def bundles(self, root: Path) -> Path:
+    @staticmethod
+    def bundles(root: Path) -> Path:
         projects = root / "projects"
         for city in ("nyc", "tartu"):
             bundle = projects / city / "views/observable"
@@ -161,8 +222,9 @@ class ProjectPagesTests(unittest.TestCase):
                 './demos/tartu/', './demos/tartu-observable/',
             })
             self.assertEqual(gallery['h2'], ['More examples'])
-            self.assertEqual(gallery['articles'], 1)
-            self.assertEqual(gallery['links'], ['https://jaakla.github.io/openmapstack-samples/'])
+            self.assertEqual(gallery['h3'], ['OpenMapStack samples gallery', 'Build this for my area'])
+            self.assertEqual(gallery['articles'], 2)
+            self.assertEqual(gallery['links'], ['https://jaakla.github.io/openmapstack-samples/', './build/'])
             renderer = (output / "langsmith/index.html").read_text(encoding="utf-8")
             self.assertIn('/* SAVED_REVIEW_DATA */ null', renderer)
             self.assertIn("Waiting for LangSmith", renderer)
@@ -264,6 +326,103 @@ class ProjectPagesTests(unittest.TestCase):
             stale.write_text("obsolete runtime")
             build(root / "site", observable_projects=projects)
             self.assertFalse(stale.exists())
+
+
+class BuildForMyAreaPageTests(unittest.TestCase):
+    """The page works without JavaScript and is written from the prompt definitions."""
+
+    CLIENTS = ("chatgpt", "claude", "codex", "cursor")
+
+    def setUp(self) -> None:
+        self.markup = (ROOT / "site/build/index.html").read_text(encoding="utf-8")
+        self.page = _BuildPage(self.markup)
+        self.definitions = json.loads((ROOT / "site/build/prompts.json").read_text(encoding="utf-8"))
+        self.demos = {demo["id"]: demo for demo in self.definitions["demos"]}
+
+    def test_every_prompt_is_readable_and_editable_without_javascript(self) -> None:
+        self.assertEqual(list(self.page.prompts), list(self.demos))
+        for demo, prompt in self.page.prompts.items():
+            with self.subTest(demo=demo):
+                self.assertRegex(demo, r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+                self.assertEqual(prompt["id"], demo)
+                self.assertFalse(prompt["hidden"], "no-JS visitors must see every prompt")
+                # banner.js replaces this block with the form; without it, the text stays.
+                self.assertEqual(prompt["forms"], [demo])
+                (field, text), = prompt["fields"].items()
+                self.assertEqual(field, f"prompt-{demo}")
+                self.assertEqual(text, build_prompt_page.render(self.demos[demo], placeholders=True))
+                self.assertIn(f"<{self.demos[demo]['parameters'][0]['placeholder']}>", text)
+                self.assertGreater(len(text.strip()), 200)
+                self.assertEqual(prompt["buttons"], [], "a button without JavaScript would do nothing")
+
+    def test_the_page_is_written_from_prompts_json(self) -> None:
+        self.assertEqual(build_prompt_page.main(["--check"]), 0)
+        changed = json.loads(json.dumps(self.definitions))
+        changed["demos"][0]["prompt"][0] += " Changed."
+        self.assertNotEqual(build_prompt_page.page(self.markup, changed), self.markup)
+        with self.assertRaises(ValueError):
+            build_prompt_page.page(self.markup.replace(build_prompt_page.END, ""), self.definitions)
+
+    def test_every_prompt_keeps_its_source_rules(self) -> None:
+        for demo in self.definitions["demos"]:
+            with self.subTest(demo=demo["id"]):
+                text = build_prompt_page.render(demo)
+                self.assertIn("\nReplace the demo's sample data: ", text)
+                self.assertIn("list each source with its publisher, licence and date", text)
+                self.assertIn(demo["url"], text)
+
+    def test_a_typed_unit_is_dropped_as_banner_js_drops_it(self) -> None:
+        # The same cases as tests/site_build_page.test.mjs, for render() in banner.js.
+        pv, walk, tram = (self.demos[name] for name in ("pv-location", "tartu-school-walk", "tallinn-tram-options"))
+        cases = [(pv, "capacity", typed, ", starting at 20 kWp, ") for typed in ("20", "20 kWp", "20kWp", "20 KWP", "20 kW")]
+        cases += [(walk, "minutes", typed, "more than a 12-minute walk") for typed in ("12 minutes", "12 min", "12mins")]
+        cases += [(tram, "distance", typed, "within 400 m of its stops") for typed in ("400 m", "400m", "400 metres")]
+        cases += [(tram, "distance", "1 km", "within 1 km m of"), (tram, "distance", "m", "within m m of"),
+                  (pv, "capacity", "about 20", "starting at about 20 kWp")]
+        for demo, name, typed, expected in cases:
+            with self.subTest(typed=typed):
+                self.assertIn(expected, build_prompt_page.render(demo, {"place": "Gent", name: typed}))
+
+    def test_install_links_reach_the_homepage_tabs_and_a_shipped_skill(self) -> None:
+        homepage = (ROOT / "site/index.html").read_text(encoding="utf-8")
+        skills = {skill["name"] for skill in json.loads((ROOT / "collection.json").read_text())["skills"]}
+        for demo, prompt in self.page.prompts.items():
+            with self.subTest(demo=demo):
+                self.assertEqual(prompt["install_links"], [f"../#install-{client}" for client in self.CLIENTS])
+                self.assertEqual(prompt["install_skills"], [self.demos[demo]["skill"]])
+                self.assertIn(self.demos[demo]["skill"], skills)
+        for client in self.CLIENTS:
+            # installation.js opens the tab whose panel id the fragment names.
+            self.assertIn(f'<article class="install-panel" id="install-{client}"', homepage)
+            self.assertIn(f'aria-controls="install-{client}"', homepage)
+        self.assertIn('id="install"', homepage, "banner.js links the homepage's #install")
+
+    def test_page_runs_only_its_own_scripts_and_analytics_knows_every_prompt(self) -> None:
+        self.assertEqual(self.page.inline_scripts, 0)
+        self.assertEqual([script["src"] for script in self.page.scripts], ["../analytics.js", "./banner.js"])
+        self.assertEqual(self.page.scripts[0].get("data-release"), "local-build")
+        self.assertEqual(self.page.scripts[1].get("data-mode"), "page")
+        self.assertIn("defer", self.page.scripts[1])
+        analytics = (ROOT / "site/analytics.js").read_text(encoding="utf-8")
+        declared = re.search(r"const buildDemos = \[([^\]]*)\];", analytics)
+        self.assertIsNotNone(declared)
+        self.assertEqual(re.findall(r"'([^']+)'", declared.group(1)), list(self.demos))
+        # The id table is the first table, before the first section.
+        documented = (ROOT / "docs/build-for-my-area.md").read_text(encoding="utf-8").split("\n## ", 1)[0]
+        self.assertEqual(re.findall(r"^\| `([^`]+)` \|", documented, re.M), list(self.demos))
+
+    def test_build_publishes_the_page_script_and_prompts(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            projects = ProjectPagesTests.bundles(root)
+            with patch.dict(os.environ, {"GITHUB_SHA": "0123abcd"}):
+                build(root / "site", observable_projects=projects)
+            published = (root / "site/build/index.html").read_text(encoding="utf-8")
+            self.assertEqual(published, self.markup.replace('data-release="local-build"',
+                                                            'data-release="0123abcd"'))
+            for name in ("banner.js", "prompts.json"):
+                self.assertEqual((root / "site/build" / name).read_bytes(), (ROOT / "site/build" / name).read_bytes())
+            self.assertFalse((root / "site/build/build.js").exists())
 
 
 if __name__ == "__main__":

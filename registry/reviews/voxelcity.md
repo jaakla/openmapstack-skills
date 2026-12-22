@@ -4,7 +4,7 @@ Reviewed 2026-12-04. VoxelCity (`kunifujiwara/VoxelCity`; the PyPI distribution,
 module and CLI are `voxcity`) 1.9.0 on Python 3.12.14, Linux x86_64, CPU only,
 no Earth Engine or other credentials on the host. Verdict: **situational**.
 The shipped guidance is in
-[analytics.md](../../skills/open-map-stack/references/analytics.md#voxel-city-models-for-microclimate-simulation);
+[terrain-and-point-clouds.md](../../skills/open-map-stack/references/terrain-and-point-clouds.md#voxel-city-models-for-microclimate-simulation);
 `tests/test_voxelcity.py` holds the offline checks.
 
 ## Install

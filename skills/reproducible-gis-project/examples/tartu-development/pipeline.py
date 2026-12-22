@@ -68,6 +68,7 @@ ANALYSIS_CRS = 3301   # L-EST97 metric CRS
 STORAGE_CRS = 4326    # WGS84 for MapLibre rendering
 MIN_PARCEL_AREA_M2 = 20000    # accepted minimum developable parcel size
 MAX_ROAD_DISTANCE_M = 2000    # accepted highway-accessibility threshold
+METRIC_CRS = "EPSG:3301"      # CRS the planar distances are measured in
 CANONICAL_WALK_MINUTES = 25
 WALK_THRESHOLDS_MINUTES = (15, 20, 25, 30, 40)
 
@@ -744,6 +745,14 @@ def load_roads(con, roads_geojson: Path) -> None:
     """)
 
 
+def _metric(geometry: str) -> str:
+    """SQL for an EPSG:3301 geometry in the CRS distances are measured in."""
+    analysis_crs = f"EPSG:{ANALYSIS_CRS}"
+    if METRIC_CRS == analysis_crs:
+        return geometry
+    return f"ST_Transform({geometry}, '{analysis_crs}', '{METRIC_CRS}', always_xy := true)"
+
+
 def run_pipeline(
     con: duckdb.DuckDBPyConnection, cadastre_gpkg: Path, roads_geojson: Path, pois_geojson: Path
 ) -> list[dict]:
@@ -827,32 +836,33 @@ def run_pipeline(
     # - Distance to highway network (<= 2000 m)
     con.execute(f"""
         CREATE OR REPLACE TABLE candidate_parcels AS
-        WITH official_road_geom AS (SELECT ST_Union_Agg(geometry) AS u FROM official_roads),
-             scenario_road_geom AS (SELECT ST_Union_Agg(geometry) AS u FROM scenario_roads),
-             school_geom AS (SELECT ST_Union_Agg(geometry) AS u FROM schools),
-             kg_geom AS (SELECT ST_Union_Agg(geometry) AS u FROM kindergartens),
-             school_src_geom AS (SELECT ST_Union_Agg(geometry) AS u FROM schools_source),
-             kg_src_geom AS (SELECT ST_Union_Agg(geometry) AS u FROM kindergartens_source)
+        WITH official_road_geom AS (SELECT {_metric("ST_Union_Agg(geometry)")} AS u FROM official_roads),
+             scenario_road_geom AS (SELECT {_metric("ST_Union_Agg(geometry)")} AS u FROM scenario_roads),
+             school_geom AS (SELECT {_metric("ST_Union_Agg(geometry)")} AS u FROM schools),
+             kg_geom AS (SELECT {_metric("ST_Union_Agg(geometry)")} AS u FROM kindergartens),
+             school_src_geom AS (SELECT {_metric("ST_Union_Agg(geometry)")} AS u FROM schools_source),
+             kg_src_geom AS (SELECT {_metric("ST_Union_Agg(geometry)")} AS u FROM kindergartens_source),
+             measured_parcels AS (SELECT *, {_metric("geometry")} AS m FROM large_parcels)
         SELECT p.cadastral_id,
                p.address,
                p.municipality,
                p.settlement,
                p.land_use,
                p.area_m2,
-               round(least(ST_Distance(p.geometry, r.u), ST_Distance(p.geometry, sr.u)), 1) AS dist_main_road_m,
-               round(ST_Distance(p.geometry, r.u), 1) AS dist_official_road_m,
-               round(ST_Distance(p.geometry, sr.u), 1) AS dist_scenario_road_m,
-               CASE WHEN ST_Distance(p.geometry, sr.u) < ST_Distance(p.geometry, r.u)
+               round(least(ST_Distance(p.m, r.u), ST_Distance(p.m, sr.u)), 1) AS dist_main_road_m,
+               round(ST_Distance(p.m, r.u), 1) AS dist_official_road_m,
+               round(ST_Distance(p.m, sr.u), 1) AS dist_scenario_road_m,
+               CASE WHEN ST_Distance(p.m, sr.u) < ST_Distance(p.m, r.u)
                     THEN 'scenario' ELSE 'official' END AS nearest_road_source,
-               round(ST_Distance(p.geometry, s.u), 1) AS dist_school_m,
-               round(ST_Distance(p.geometry, k.u), 1) AS dist_kg_m,
-               round(ST_Distance(p.geometry, ss.u), 1) AS dist_school_baseline_m,
-               round(ST_Distance(p.geometry, ks.u), 1) AS dist_kg_baseline_m,
+               round(ST_Distance(p.m, s.u), 1) AS dist_school_m,
+               round(ST_Distance(p.m, k.u), 1) AS dist_kg_m,
+               round(ST_Distance(p.m, ss.u), 1) AS dist_school_baseline_m,
+               round(ST_Distance(p.m, ks.u), 1) AS dist_kg_baseline_m,
                ''::VARCHAR AS suitability_tier,
                p.geometry
-        FROM large_parcels p, official_road_geom r, scenario_road_geom sr, school_geom s, kg_geom k,
+        FROM measured_parcels p, official_road_geom r, scenario_road_geom sr, school_geom s, kg_geom k,
              school_src_geom ss, kg_src_geom ks
-        WHERE least(ST_Distance(p.geometry, r.u), ST_Distance(p.geometry, sr.u)) <= {MAX_ROAD_DISTANCE_M}
+        WHERE least(ST_Distance(p.m, r.u), ST_Distance(p.m, sr.u)) <= {MAX_ROAD_DISTANCE_M}
     """)
     n_cand = con.execute("SELECT count(*) FROM candidate_parcels").fetchone()[0]
     log.info("Identified %d road-accessible candidate parcels across all suitability tiers", n_cand)
@@ -1146,6 +1156,10 @@ def _check_view_controls(con: duckdb.DuckDBPyConnection) -> dict:
     expect("education_threshold", "canonical", CANONICAL_WALK_MINUTES)
     expect("land_use", "canonical", land_use)
 
+    measured = next(step for step in PROJECT["processing"]["steps"] if step["id"] == "multi_criteria_accessibility")
+    if measured.get("crs") != METRIC_CRS:
+        mismatches.append(f"multi_criteria_accessibility.crs: declared {measured.get('crs')!r}, pipeline measured in {METRIC_CRS!r}")
+
     options = list(filters.get("education_threshold", {}).get("options", []))
     if options != list(WALK_THRESHOLDS_MINUTES):
         mismatches.append(
@@ -1178,7 +1192,7 @@ def write_validation(con: duckdb.DuckDBPyConnection, run_id: str, override_resul
     dup_ids = n("SELECT COUNT(*) - COUNT(DISTINCT cadastral_id) FROM candidate_parcels")
     null_ids = n("SELECT COUNT(*) FROM candidate_parcels WHERE cadastral_id IS NULL")
     out_of_range = n("SELECT COUNT(*) FROM candidate_parcels WHERE area_m2 <= 0 OR area_m2 >= 100000000")
-    bad_road_distance = n("SELECT COUNT(*) FROM candidate_parcels WHERE dist_main_road_m > 2000")
+    bad_road_distance = n(f"SELECT COUNT(*) FROM candidate_parcels WHERE dist_main_road_m > {MAX_ROAD_DISTANCE_M}")
     bad_education_semantics = n(
         "SELECT (SELECT COUNT(*) FROM schools WHERE ownership <> 'municipal' OR NOT active) + "
         "(SELECT COUNT(*) FROM kindergartens WHERE ownership <> 'municipal' OR NOT active)"
@@ -1804,6 +1818,12 @@ def render_dashboard(con: duckdb.DuckDBPyConnection, validation: dict, manifest:
     log.info("Rendered dashboard: %s (%0.1f KB)", out, len(html) / 1024)
 
 
+def _epsg_code(value: str) -> str:
+    if not (value.startswith("EPSG:") and value[5:].isdigit()):
+        raise argparse.ArgumentTypeError(f"expected an EPSG code such as EPSG:3301, got {value!r}")
+    return value
+
+
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Regenerate the Tartu worked example from its authoritative sources."
@@ -1817,6 +1837,15 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             "expires on its own, and CI always starts cold."
         ),
     )
+    variants = parser.add_argument_group(
+        "variant runs",
+        "Knobs declared in runtime.implementation.parameters. `openmapstack verify --metamorphic` turns them in "
+        "a throwaway copy. The accepted run passes neither: a run at another value fails view_controls_match_pipeline.",
+    )
+    variants.add_argument("--max-road-distance-m", type=float, default=MAX_ROAD_DISTANCE_M,
+                          help="main-road distance threshold in metres (default: %(default)s)")
+    variants.add_argument("--metric-crs", type=_epsg_code, default=METRIC_CRS,
+                          help="projected CRS to measure planar distances in (default: %(default)s)")
     return parser.parse_args(argv)
 
 
@@ -1828,7 +1857,13 @@ def _connect_spatial():
 
 
 def main(argv: list[str] | None = None) -> None:
+    global MAX_ROAD_DISTANCE_M, METRIC_CRS
     args = _parse_args(argv)
+    # Every later stage reads the values this run really used, so a variant's
+    # findings and checks cannot describe the accepted settings.
+    distance = args.max_road_distance_m
+    MAX_ROAD_DISTANCE_M = int(distance) if float(distance).is_integer() else distance
+    METRIC_CRS = args.metric_crs
     started_at = datetime.datetime.now(datetime.timezone.utc).isoformat()
     run_id = _run_id()
     for d in (DERIVED, VALIDATION, RUNS, SOURCE):

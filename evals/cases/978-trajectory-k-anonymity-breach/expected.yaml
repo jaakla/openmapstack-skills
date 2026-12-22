@@ -1,0 +1,20 @@
+id: 978-trajectory-k-anonymity-breach
+case_type: mutation
+modes:
+- fixture
+score_types:
+  fixture: mutation_tests
+project_dir: project
+hard_gate: true
+mutation:
+  control_generator: '{python} {evals_dir}/fixtures/methodology/gen.py {project_dir}'
+fixture:
+  generator: '{python} {evals_dir}/fixtures/methodology/gen.py {project_dir} --break privacy'
+assertions:
+- assert: methodology.privacy_k_anonymity
+  args:
+    path: data/derived/od_zones.csv
+    count_column: n_objects
+    min_k: 5
+  expect: failed
+  expect_code: k_anonymity_violation

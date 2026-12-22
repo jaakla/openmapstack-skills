@@ -1,0 +1,37 @@
+id: landcheck
+name: LandCheck
+kind: python-package
+homepage: https://github.com/jaakla/trifold
+license: MIT
+purpose: Offline, zero-dependency global land-versus-sea point lookup from a sub-1 MB Trifold T3 triangular DGGS dataset in Python and JavaScript.
+verdict: situational
+use_when: You need fast, offline, coarse global land/sea screening or browser/edge filtering where a tiny (<1 MB) footprint and zero native GIS dependencies matter.
+avoid_when: You need coastal precision finer than the ~7 km grid, small-island/microstate fidelity without refinement, or inland freshwater lake masking; use authoritative coastline/water polygons in DuckDB or GeoPandas instead.
+aliases: [landcheck]
+modules: [landcheck]
+guidance:
+  - skills/open-map-stack/references/analytics.md
+upstream:
+  checked: "2026-12-21"
+  latest_version: "0.1.1"
+  latest_release: "2026-10-22"
+  last_commit: "2026-09-25"
+  archived: false
+review:
+  date: "2026-12-21"
+  version: "0.1.1"
+  tested: >-
+    Installed standalone landcheck==0.1.1 in an isolated Python 3.12.14 venv
+    and probed 26 interior, coastal, offshore, microstate, inland-lake,
+    antimeridian, polar, swapped-axis, and invalid-input cases against the
+    bundled 182 KB landsea_L10.tfls dataset, plus 10k-call latency (~26 us/call)
+    and batch/polyline API behavior.
+  evidence:
+    - registry/reviews/landcheck-countrycheck.md
+    - tests/test_landcheck_countrycheck.py
+  traps:
+    - Takes positional (lon, lat); swapping (lat, lon) stays within valid bounds for many regions and silently returns the wrong cell (tracked in jaakla/trifold#29).
+    - Default L10 grid (~7 km triangles) trades coastal/microstate precision for tiny size and speed; inspect kind=='coast' and confidence/land_fraction before treating coastal answers as exact.
+    - "Ocean/sea mask only: large inland freshwater lakes (e.g. Lake Superior, Lake Peipus) return land=True while the Caspian Sea returns kind=='sea'."
+    - check_polyline / is_land_polyline fail on standalone PyPI 0.1.1 installs with ModuleNotFoundError for trifold, and is_land_batch requires the optional [batch] extra (tracked in jaakla/trifold#30).
+  next_review: "2027-06-21"

@@ -32,13 +32,27 @@ correction. A release with only version updates still goes out.
 | Friday | Acceptance: every issue in the release has its acceptance boxes ticked and its pull request merged after review. After the freeze, only fixes for issues already in the release may merge; rebase the release pull request on them. |
 | Monday | The release pull request merges, the maintainer publishes it, and the post-release checks run. |
 
+## Homepage changes
+
+The homepage and the "Build this for my area" files under `site/` do not depend
+on a skill release, so they ship continuously. A merge to `main` that touches
+them deploys them through `pages.yml`; they do not wait for the next scheduled
+release. Every demo loads `site/build/banner.js` from the homepage, so a merge
+that changes it changes every demo at once. `pages.yml` therefore runs the
+banner's browser test before it deploys, and its pull request leg runs the same
+test. The version line in `site/index.html` still changes only with a release
+(step 2).
+
 ## Checklist
 
 Run the local commands from the repository root in the Python 3.12 environment
 of `AGENTS.md`. `X.Y.Z` is the new version, `P` the previous one and `vP` its tag.
 
 1. **Scope.** List what is in the release, then pick the version by the rule above.
-   - Commands: `git log --oneline vP..origin/main` and `gh pr list --state merged --base main --search "merged:>=<date of vP>" --json number,title,closingIssuesReferences`.
+   - Commands:
+     - `git log --oneline vP..origin/main` lists the commits. Each squash merge ends its subject with `(#n)`, the pull request.
+     - For each `n`: `gh pr view n --json number,title,closingIssuesReferences`, then `gh issue view <issue> --json labels` for each issue it closes.
+     - Do not select pull requests by merge date: on the day of `vP`, a search by date also returns the pull requests that went into `vP`.
    - Evidence: the list of pull requests and issues in the release notes.
 2. **Version bump.** Set `X.Y.Z` in these places:
    - `pyproject.toml` and `openmapstack/__init__.py`;
@@ -69,18 +83,23 @@ of `AGENTS.md`. `X.Y.Z` is the new version, `P` the previous one and `vP` its ta
      - `evals.yml` runs `fixture-evals` and `duckdb-compatibility` on DuckDB 1.5.3 and 2.0.x, plus `tylertoo-integration` and `manby-parity`;
      - `example.yml` runs `worked-example`, because the bump touches `openmapstack/`;
      - `city2graph-examples.yml` runs `city2graph-integration`, because the bump touches `SKILL.md`;
-     - `plugin.yml` runs `validate-manifests`.
+     - `plugin.yml` runs `validate-manifests` and `skills-cli-install`, which installs all skills and one skill with the pinned `skills` CLI;
+     - `raster-examples.yml` runs `raster-integration`, because the bump touches `pyproject.toml`;
+     - `pages.yml` runs the homepage `build`, because the bump touches `site/index.html`.
    - Local check: `python evals/run.py --mode fixture`.
    - Evidence: the run links in the notes.
-7. **Release notes.** Write `docs/release-X.Y.Z.md` from the template below.
-   - Command: `gh pr create` for the release pull request (version bump and notes). It merges after independent review.
+7. **Release notes.** Write two files:
+   - `docs/release-X.Y.Z.md`, the full notes, from the [release notes template](#release-notes-template). They stay in the repository as the record of the release.
+   - `docs/release-X.Y.Z-github.md`, the body of the GitHub release, from the [short release body template](#short-release-body-template). It is about 6000 characters and lists only the changes that a user of the skills or the CLI notices. It has no status paragraph, no release verification and no test, eval or maintenance detail. It ends with a link to the full notes at the tag.
+   - Command: `gh pr create` for the release pull request (version bump and both files). It merges after independent review, so the reviewer reads the short body before it is published.
+   - Check: `python -m unittest -v tests.test_release_checklist` checks the sections of the short body and its link to the full notes.
 8. **Tag and GitHub release.** The maintainer does this, from the merge commit:
 
    ```
-   gh release create vX.Y.Z --target <merge sha> --title "OpenMapStack X.Y.Z" --notes-file docs/release-X.Y.Z.md
+   gh release create vX.Y.Z --target <merge sha> --title "OpenMapStack X.Y.Z" --notes-file docs/release-X.Y.Z-github.md
    ```
 
-   Nobody else tags or publishes.
+   The release body is the short form; the full notes stay in `docs/`. Nobody else tags or publishes.
 9. **`publish.yml`.** Publishing the release starts it. It refuses a tag that differs from `pyproject.toml`, then builds, checks and uploads to PyPI with attestations.
    - Command: `gh run list --workflow publish.yml -L 1`, then `gh run watch <id>`.
    - Evidence: the run link.
@@ -108,7 +127,6 @@ until it is fixed, or until it is added here with its issue.
 | Check | Why it does not block | Tracked in |
 |---|---|---|
 | `example.yml`, scheduled (worked example against live sources) | the drift is in third-party data; the PR leg of the same job gates the code | [#164](https://github.com/jaakla/openmapstack-skills/issues/164) |
-| `claude-review` on pull requests opened by the team bot | an extra reader; the independent review decides the merge | [#161](https://github.com/jaakla/openmapstack-skills/issues/161) |
 
 Remove a row in the same pull request that closes its issue.
 
@@ -117,8 +135,9 @@ the release gate. A live benchmark is a separate, agreed run (see `AGENTS.md`).
 
 ## Release notes template
 
-Copy this into `docs/release-X.Y.Z.md`, and use the same text as the body of
-the GitHub release. Drop any section that would be empty.
+Copy this into `docs/release-X.Y.Z.md`. These full notes are the record of the
+release; the GitHub release uses the short body below. Drop any section that
+would be empty.
 
 ```markdown
 # OpenMapStack X.Y.Z release notes
@@ -152,4 +171,32 @@ Status: **Prepared for release on YYYY-MM-DD** from `main` at `<sha>`. Changes c
 - No live or paid model evaluation was run for this release. <Or: name the agreed run, its models, trial count and spend.>
 
 Prior release: [vP notes](release-P.md).
+```
+
+## Short release body template
+
+Copy this into `docs/release-X.Y.Z-github.md`. Keep the sections in this order
+and drop any that would be empty. Write for a user of the skills: what changed
+for them and what they must do. Leave out what only a maintainer needs.
+
+```markdown
+<One paragraph: what this release is about. Name the coordinated version `X.Y.Z` and say whether projects need a migration.>
+
+## Highlights
+- **<Change.>** <What a user can now do.> ([#n](https://github.com/jaakla/openmapstack-skills/pull/n))
+
+## Corrected guidance
+- **<Topic.>** <What the guidance said before, and what to do now.> ([#n](...))
+
+## Security
+- **<Change.>** <Who is affected and what to do.> ([#n](...))
+
+## Tool registry
+- **<New reviewed entries, or updates.>** ([#n](...))
+
+## Upgrade notes
+1. Refresh the installed skills and the CLI together at `X.Y.Z`.
+2. <Results to recalculate, or say nothing is needed.>
+
+Full notes with every change and the release verification: [docs/release-X.Y.Z.md](https://github.com/jaakla/openmapstack-skills/blob/vX.Y.Z/docs/release-X.Y.Z.md). Previous release: [vP](https://github.com/jaakla/openmapstack-skills/releases/tag/vP).
 ```

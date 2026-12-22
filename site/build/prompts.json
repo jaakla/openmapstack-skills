@@ -1,0 +1,82 @@
+{
+  "schema": "openmapstack-build-prompts/v1",
+  "demos": [
+    {
+      "id": "tallinn-transit",
+      "label": "Tallinn transit",
+      "title": "Public transport map and journey planner",
+      "url": "https://jaakla.github.io/tallinn-transit/",
+      "summary": "a timetable map and door-to-door journey planner whose routing also works offline.",
+      "skill": "open-map-stack",
+      "parameters": [
+        {"name": "place", "label": "Place", "hint": "A city, region or country.", "placeholder": "your city or area"},
+        {"name": "feed", "label": "GTFS feed address", "hint": "Optional. Leave it empty and the agent looks for the official feeds.", "placeholder": "GTFS feed URL, or delete this part", "type": "url", "text": " (start from this feed: {value})", "empty": ""}
+      ],
+      "prompt": [
+        "Use the open-map-stack skill to build a public transport map and door-to-door journey planner for {place}, like the Tallinn transit demo at https://jaakla.github.io/tallinn-transit/.",
+        "Replace the demo's sample data: its Tallinn and Elron GTFS feeds with the official GTFS feeds for my area{feed}, and its dated OSM extract of Tallinn with a dated OSM extract of my area.",
+        "If no official GTFS feed covers my area, tell me before you use any other timetable source, and say what it leaves out.",
+        "Before building anything, list each source with its publisher, licence and date, and pin the exact files. Then build it as a reproducible project, run it, validate it, and tell me what could not be checked."
+      ]
+    },
+    {
+      "id": "tartu-school-walk",
+      "label": "Tartu school walk",
+      "title": "Walking distance to schools",
+      "url": "https://jaakla.github.io/openmapstack-samples/tartu-school-walk/",
+      "summary": "which parts of a city, and what share of its residents, are more than a 15-minute walk from a school.",
+      "skill": "open-map-stack",
+      "parameters": [
+        {"name": "place", "label": "Place", "hint": "A city or municipality.", "placeholder": "your city or area"},
+        {"name": "minutes", "label": "Walking time, minutes", "hint": "The demo uses 15 minutes at 4.8 km/h, which is 1,200 m.", "placeholder": "minutes", "type": "number", "units": ["minutes", "minute", "mins", "min"], "default": "15"},
+        {"name": "schools", "label": "School list address", "hint": "Optional. An official list or map service of schools. Leave it empty and the agent looks for one.", "placeholder": "address of an official school list, or delete this part", "type": "url", "text": " (start from: {value})", "empty": ""}
+      ],
+      "prompt": [
+        "Use the open-map-stack skill to find which parts of {place}, and what share of its residents, are more than a {minutes}-minute walk from a school, like the Tartu school walk demo at https://jaakla.github.io/openmapstack-samples/tartu-school-walk/.",
+        "Replace the demo's sample data: Tartu's official school layer with the official list of schools for my area{schools}; Statistics Estonia's population grid with an official population grid for my area, or a global grid such as GHSL if there is none; and the Overture Maps paths and buildings of Tartu with those of my area.",
+        "If there is no official school list, tell me before you use OpenStreetMap or Overture places instead, and say which kinds of school you count. Measure the walk along the path network at 4.8 km/h, and estimate the residents of each building.",
+        "Before building anything, list each source with its publisher, licence and date, and pin the exact files. Then build it as a reproducible project, run it, validate it, and tell me what could not be checked."
+      ]
+    },
+    {
+      "id": "pv-location",
+      "label": "PV location",
+      "title": "Solar panel production and shading",
+      "url": "https://jaakla.github.io/openmapstack-samples/pv-location/",
+      "summary": "draw a solar panel area and compare its clear-sky, weather-adjusted and locally shaded production.",
+      "skill": "open-map-stack",
+      "parameters": [
+        {"name": "place", "label": "Place", "hint": "A town, or a district of a city. The demo covers 2 × 2 km.", "placeholder": "your town or district"},
+        {"name": "capacity", "label": "Panel capacity, kWp", "hint": "The demo starts with 20 kWp.", "placeholder": "capacity in kWp", "type": "number", "units": ["kWp", "kW"], "default": "20"},
+        {"name": "surface", "label": "Surface model address", "hint": "Optional. A surface model (DSM) of 1 m or finer, for shading. Leave it empty and the agent looks for one.", "placeholder": "DSM address, or delete this part", "type": "url", "text": " (start from: {value})", "empty": ""},
+        {"name": "prices", "label": "Electricity price area", "hint": "Optional. A day-ahead market area such as EE or DE-LU, for the value of the energy. Leave it empty to leave out the value.", "placeholder": "price area, or delete this sentence", "text": " Value the energy with the day-ahead spot prices of the {value} price area.", "empty": " Leave out the value of the energy."}
+      ],
+      "prompt": [
+        "Use the open-map-stack skill to build a solar panel planning tool for a 2 × 2 km area of {place}, like the PV location demo at https://jaakla.github.io/openmapstack-samples/pv-location/: draw a panel area, set its orientation, tilt and capacity, starting at {capacity} kWp, and compare clear-sky, weather-adjusted and locally shaded production.",
+        "Replace the demo's sample data: the Estonian Land and Spatial Development Board's surface and terrain models with models of 1 m or finer for my area{surface}, and its aerial image and buildings with those of my area. Keep the ERA5 weather, which covers the world.{prices}",
+        "If no surface model of 1 m or finer covers my area, tell me, and report production without local shading rather than shading from a coarse global elevation model.",
+        "Before building anything, list each source with its publisher, licence and date, and pin the exact files. Then build it as a reproducible project, run it, validate it, and tell me what could not be checked."
+      ]
+    },
+    {
+      "id": "tallinn-tram-options",
+      "label": "Tallinn tram options",
+      "title": "Compare new tram line options",
+      "url": "https://jaakla.github.io/openmapstack-samples/tallinn-tram-options/",
+      "summary": "which of the tram lines a city is discussing would put the most residents, workplaces and services within a walk of a stop.",
+      "skill": "open-map-stack",
+      "parameters": [
+        {"name": "place", "label": "Place", "hint": "The city whose tram plans you want to compare.", "placeholder": "your city"},
+        {"name": "options", "label": "Line options", "hint": "The routes being discussed, or the plan or study that draws them. The agent does not invent routes.", "placeholder": "the line options, or the plan that draws them"},
+        {"name": "distance", "label": "Walk to a stop, metres", "hint": "The demo uses 500 m.", "placeholder": "metres", "type": "number", "units": ["metres", "meters", "metre", "meter", "m"], "default": "500"}
+      ],
+      "prompt": [
+        "Use the open-map-stack skill to compare the new tram line options discussed for {place}, like the Tallinn tram options demo at https://jaakla.github.io/openmapstack-samples/tallinn-tram-options/: for each option, count the residents, workplace floor area and services within {distance} m of its stops, and how many of those residents have no tram stop within that distance today.",
+        "Replace the demo's sample data: Tallinn's line options, plans and strategies with those for my area ({options}), Statistics Estonia's population grid with an official population grid for my area, or a global grid such as GHSL if there is none, Tallinn's buildings and services with those of my area, and Tallinn's tram network with the current network of my area.",
+        "If no register for my area records the floor area of workplaces, tell me, and count jobs from an official employment grid instead or leave workplaces out; do not estimate it from building outlines.",
+        "Take each option from a plan, study or public decision, with its source. Do not invent routes; if you cannot find the options, ask me. Rank the options under more than one weighting and say which results change.",
+        "Before building anything, list each source with its publisher, licence and date, and pin the exact files. Then build it as a reproducible project, run it, validate it, and tell me what could not be checked."
+      ]
+    }
+  ]
+}

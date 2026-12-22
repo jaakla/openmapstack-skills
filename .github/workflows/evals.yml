@@ -78,7 +78,7 @@ jobs:
       - run: python evals/prepare_spatial.py
       - name: Check setup, coordinates, GDAL exports and template
         run: |
-          python -m unittest -v tests.evals.test_spatial tests.evals.test_duckdb_axis_order tests.test_duckdb_pipelines tests.test_template_pipeline
+          python -m unittest -v tests.evals.test_spatial tests.evals.test_duckdb_axis_order tests.test_duckdb_pipelines tests.test_template_pipeline tests.test_duckdb_crs_snippets
           python evals/run.py --mode fixture --case 005-reproducible-rerun --case 970-duckdb-axis-setting-missing --case 971-duckdb-axis-setting-wrong
       - name: Check CRS-metadata APIs and NYC
         run: python -m unittest -v tests.evals.test_live_output_contract tests.test_nyc_dashboard
@@ -106,6 +106,8 @@ jobs:
         run: |
           pip install -r evals/requirements.txt "duckdb==${{ matrix.requirement }}"
           pip install "playwright>=1.40"
+          # Reviewed pins for tests/test_landcheck_countrycheck.py, which skips without them.
+          pip install "landcheck==0.1.1" "countrycheck==0.1.1"
           pip install .
 
       - name: Install headless Chromium for browser-assertion tests
@@ -128,6 +130,8 @@ jobs:
       - name: Run unit tests with assertion coverage gate
         env:
           OPENMAPSTACK_REQUIRE_SANDBOX: "1"
+          # Chromium is installed above, so the banner's browser test must run.
+          OPENMAPSTACK_REQUIRE_BROWSER: "1"
         run: |
           python -m coverage run -m unittest discover -v
           python -m coverage report

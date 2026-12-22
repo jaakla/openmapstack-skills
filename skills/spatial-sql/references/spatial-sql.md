@@ -93,7 +93,18 @@ CREATE INDEX parcels_3301_gix ON parcels USING GIST (ST_Transform(geom, 3301));
 SELECT DISTINCT p.id
 FROM stops s
 JOIN parcels p ON ST_DWithin(ST_Transform(p.geom, 3301), ST_Transform(s.geom, 3301), 500);
+
+-- Option 3: the schema cannot change and only a GIST index on the stored geom exists (both columns
+-- lon/lat EPSG:4326, example data up to 59°N). A bounding box in degrees, served by the geom index,
+-- comes first; the exact geography test then decides. Choose the box width as described below.
+SELECT DISTINCT p.id
+FROM stops s
+JOIN parcels p
+  ON p.geom && ST_Expand(s.geom, 500 / (111319 * cos(radians(59.1))), 500 / 110574.0)
+ AND ST_DWithin(p.geom::geography, s.geom::geography, 500);
 ```
+
+Option 3 returns the right rows only if the box covers the whole distance, because the exact test sees only the rows the box lets through; a box that is too narrow loses matches without any error. For a distance `d` in metres, take `φmax`: the largest absolute latitude in the data plus the search distance, rounded up (59.1° in the example). A degree of latitude is never shorter than 110,574 m, so `d / 110574` degrees covers `d` north–south. A degree of longitude is at least `111319 · cos φ` metres, so `d / (111319 · cos φmax)` degrees covers `d` east–west everywhere up to `φmax`. Do not use one width for both axes: away from the equator a degree of longitude is much shorter than a degree of latitude. The box does not work near the poles or across the antimeridian; use Option 1 or 2 there. Check the plan: the GIST index on `geom` must appear with `&&` in its `Index Cond`.
 
 `geom::geography` requires a supported longitude/latitude CRS. PostGIS 2.2+ supports geodetic CRSs beyond EPSG:4326; projected coordinates must first be transformed to a supported geodetic CRS, for example `ST_Transform(geom, 4326)::geography`. Index that exact expression when using it in the predicate. A suitable local projected CRS with metre units is another option, not the only option for non-4326 inputs. Establish the real source CRS; do not relabel projected or unknown coordinates as 4326.
 
@@ -105,12 +116,15 @@ Source: [PostGIS geography documentation](https://postgis.net/docs/using_postgis
 
 ### DuckDB Spatial
 
-OpenMapStack requires `duckdb>=1.5.3`: the first release combining
-`geometry_always_xy` with `ST_SymDifference`. Older versions can export
-CRS-less GeoJSON, so they cannot satisfy the complete project checks.
+From DuckDB 1.5.3, `geometry_always_xy` and `ST_SymDifference` are both
+available. Older versions can export GeoJSON without a CRS, so check the
+version before relying on either.
 
-After loading Spatial, explicitly configure axis order on **each connection**
-before reprojection or GDAL I/O, including `COPY … (FORMAT GDAL, … SRS …)`:
+After loading Spatial, set `geometry_always_xy = true` on **each connection**
+before reprojection or GDAL I/O, including `COPY … (FORMAT GDAL, … SRS …)`.
+The setting belongs to the connection. Unset, its behaviour depends on the
+version: DuckDB 1.5 keeps the authority axis order and warns, 2.0 makes the
+affected functions fail, and 2.1 is announced to default to `true`:
 
 ```sql
 LOAD spatial;
@@ -121,15 +135,17 @@ Normally use `true`: GIS `[x, y]`, or `[longitude, latitude]` for geographic
 coordinates. Use `false` only for an intentional, documented authority-axis
 workflow with independent coordinate checks. Do not depend on a version's
 default, or assume the per-call `always_xy` argument configures GDAL exports.
-The packaged Python helper is
-`openmapstack.checks.spatial.configure_spatial_axes(connection)`. Keep explicit
-`always_xy := true` on transforms when it makes the x/y contract clearer.
-Verify an asymmetric known point against its source before delivery; a
-swapped point must fail that assertion. The static
-`project.duckdb_axis_order_explicit` check warns when sensitive literal SQL has
-no explicit setup evidence; otherwise it returns `not_testable`, never `passed`.
-Static analysis cannot prove axis order: the independent runtime coordinate-order
-assertion is the guarantee. See [DuckDB's axis-order migration](https://duckdb.org/2026/03/09/announcing-duckdb-150#breaking-change-flipping-of-axis-order).
+Keep explicit `always_xy := true` on transforms when it makes the x/y contract
+clearer. Verify an asymmetric known point against its source before delivery; a
+swapped point must fail that assertion. Reading the SQL cannot prove axis order:
+the independent runtime coordinate-order assertion is the guarantee. See
+[DuckDB's axis-order migration](https://duckdb.org/2026/03/09/announcing-duckdb-150#breaking-change-flipping-of-axis-order).
+
+> **If OpenMapStack is installed:** it requires `duckdb>=1.5.3` for the reason
+> above. `openmapstack.checks.spatial.configure_spatial_axes(connection)` sets
+> the axis order on a connection. The static `project.duckdb_axis_order_explicit`
+> check warns when sensitive literal SQL has no explicit setup evidence;
+> otherwise it returns `not_testable`, never `passed`.
 
 For Overture and other GeoParquet datasets with a `bbox` struct, use bbox overlap for predicate pushdown:
 

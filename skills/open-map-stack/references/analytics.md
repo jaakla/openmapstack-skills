@@ -1,6 +1,15 @@
 # Analytics
 
-Concrete patterns for vector, raster, terrain, network, and point cloud analysis. The general rule: choose the layer (DuckDB / PostGIS / xarray / specialized tool) by data shape, not by familiarity.
+Concrete patterns for vector, network, and mobility analysis, plus routing to
+focused domain modules. The general rule: choose the layer (DuckDB / PostGIS /
+xarray / specialized tool) by data shape, not by familiarity.
+
+Related analytics modules:
+* [Remote Sensing, Raster Analytics & Change Detection](remote-sensing-and-change.md) — Sentinel-2/Landsat reflectance, cloud masking, SAR, change detection, vegetation indices, time-series reductions, and zonal statistics
+* [Spatial Statistics, Geostatistics, MCDA & Machine Learning](spatial-statistics-and-ml.md) — Moran's I / LISA / FDR, spatial regression, kriging, multi-criteria suitability (AHP), and spatial block CV
+* [Terrain, Hydrology & Point Clouds](terrain-and-point-clouds.md) — DEM hygiene, terrain derivatives, hydrological conditioning & watersheds, LiDAR/point clouds, and voxel city models
+* [Mobility Analysis](mobility-analysis.md) — comparable OD travel times, methodology presets, time windows, and unreachable-trip rules
+* [Spatial Graphs](spatial-graphs.md) — building–street, GTFS, OD, and proximity graphs
 
 ## Vector analytics
 
@@ -63,21 +72,6 @@ gdf["cluster"] = labels  # -1 means noise
 -- KMeans in PostGIS
 SELECT id, geom, ST_ClusterKMeans(geom, 10) OVER () AS cluster_id
 FROM points;
-```
-
-### Hotspot detection
-
-PySAL covers spatial autocorrelation as following:
-
-```python
-from libpysal.weights import Queen
-from esda.moran import Moran_Local
-
-w = Queen.from_dataframe(gdf)
-w.transform = "r"
-li = Moran_Local(gdf["value"], w)
-gdf["lisa_p"] = li.p_sim
-gdf["lisa_q"] = li.q  # quadrant: 1=HH, 2=LH, 3=LL, 4=HL
 ```
 
 ### Urban form (building and street morphology)
@@ -163,8 +157,10 @@ r = requests.get(
     params={"q": "Tartu mnt 25, Tallinn", "format": "json", "limit": 1},
 ).json()
 ```
+
 ### LandCheck
-Is this lat/long point on land or in the sea can get answered anywhere on Earth in ~1–13 µs, fully offline, from a small (below 1MB)  bundled dataset,  with a confidence value for every answer. Works with Python and JavaScript. 
+
+Offline, zero-dependency global land-versus-sea point lookup from a sub-1 MB bundled dataset on a coarse Trifold grid, with cells kilometres across, returning a `kind` and confidence score for every answer. Works in Python and JavaScript.
 
 Install: `pip install landcheck` / `npm install landcheck`
 
@@ -172,312 +168,63 @@ Install: `pip install landcheck` / `npm install landcheck`
 from landcheck import LandCheck
 
 lc = LandCheck()
-lc.is_land(24.7536, 59.4370)          # True   (lon, lat — Tallinn)
-lc.check(-0.1276, 51.5072)
+lc.is_land(lon=24.7536, lat=59.4370)          # True (Tallinn)
+lc.check(lon=-0.1276, lat=51.5072)
 # LandResult(land=True, kind='land', confidence=1.0, land_fraction=1.0,
 #            cell='TFA95BM', refined=False)
 ```
 
 ```typescript
-import { LandCheck } from "./landcheck/js/landcheck.mjs";
-const lc = await LandCheck.fromFile();          // NodeJs takes bundled data directly
-// OR:
-const lc = await LandCheck.fromUrl("/data/landsea_L10.tfls"); // browser needs to load data file online
-lc.isLand(24.7536, 59.437);           // true
+import { LandCheck } from "landcheck";
+const lc = await LandCheck.fromFile();          // Node.js loads the bundled dataset directly
+// OR in a browser:
+const lc = await LandCheck.fromUrl("/data/landsea_L10.tfls");
+lc.isLand(24.7536, 59.437);                     // true (lon, lat)
 lc.check(-0.1276, 51.5072);
 // { land: true, kind: 'land', confidence: 1, landFraction: 1,
 //   cell: 'TFA95BM', refined: false }
 ```
 
+Use for fast offline screening and edge/browser filtering; do not use for legal coastlines, precision finer than a grid cell, or inland-water masking. Traps:
+
+* **Coordinate order is `(lon, lat)`.** Pass keyword arguments (`lon=..., lat=...`) in Python so swapped `(lat, lon)` pairs do not silently resolve to another region.
+* **Check `kind == 'coast'` and `confidence`.** The grid trades coastal and microstate resolution for speed and small size; fall back to authoritative coastline polygons when exact coastal classification matters.
+* **Ocean/sea mask only.** Large inland lakes return `land=True`; use hydrography polygons for inland water.
+* **Batch & polyline APIs.** `is_land_batch(lons, lats)` takes separate coordinate sequences and needs the optional `[batch]` extra; verify polyline support on the installed release before relying on it.
+
 ### CountryCheck
 
-Which country is this lat/long point in gets answered anywhere on Earth in ~1–13 µs, fully offline, from a small below 1MB bundled dataset — with a confidence value for every answer. Works with Python and JavaScript. Country polygons are extended with coastal waters, so points slightly offshore still resolve to the nearest coastal country; open ocean returns "no country".
+Offline, zero-dependency global country point lookup from a sub-1 MB bundled dataset on a coarse Trifold grid, with cells kilometres across, returning a `kind` and confidence score for every answer. Works in Python and JavaScript. Country coverage extends into coastal waters so nearshore points resolve to the adjacent country, while open ocean returns `None`.
 
 Install: `pip install countrycheck` / `npm install countrycheck`
 
 ```python
-from countrycheck import CountryCheck   
+from countrycheck import CountryCheck
 
 cc = CountryCheck()
-cc.country(24.7536, 59.4370)          # 'EST'   (lon, lat — Tallinn)
-cc.check(-0.1276, 51.5072)
+cc.country(lon=24.7536, lat=59.4370)          # 'EST' (Tallinn)
+cc.check(lon=-0.1276, lat=51.5072)
 # CountryResult(country='GBR', iso2='GB', name='United Kingdom', kind='country',
 #               confidence=1.0, share=1.0, cell='TFA95BM', refined=False)
 ```
 
 ```typescript
-import { CountryCheck } from "./countrycheck/js/countrycheck.mjs";
-const cc = await CountryCheck.fromFile();          // NodeJs takes bundled data directly
-// OR:
-const cc = await CountryCheck.fromUrl("/data/countries_L10.tfcs"); // browser needs to load data file online
-cc.country(24.7536, 59.437);          // 'EST'
+import { CountryCheck } from "countrycheck";
+const cc = await CountryCheck.fromFile();       // Node.js loads the bundled dataset directly
+// OR in a browser:
+const cc = await CountryCheck.fromUrl("/data/countries_L10.tfcs");
+cc.country(24.7536, 59.437);                    // 'EST' (lon, lat)
 cc.check(-0.1276, 51.5072);
 // { country: 'GBR', iso2: 'GB', name: 'United Kingdom', kind: 'country',
 //   confidence: 1, share: 1, cell: 'TFA95BM', refined: false }
 ```
-## Raster analytics
 
-### Sentinel-2 reflectance from item metadata
+Use for fast offline global country tagging where tiny footprint and zero native GIS dependencies matter; do not use for legal border determination or for microstates smaller than a grid cell. Traps:
 
-Sentinel-2 L2A assets store digital numbers (DN), not reflectance:
-reflectance = DN × scale + offset. From processing baseline 04.00
-(25 January 2022), ESA shifts L2A digital numbers up by 1000 so that negative
-reflectance can be stored (`BOA_ADD_OFFSET` −1000 in the product metadata). An
-index computed on digital numbers is then biased, and a series jumps at that
-date while nothing changes on the ground. Take scale and offset from
-the item, never from constants in your code:
-
-1. Use the scale and offset the asset declares: in `raster:bands` (STAC 1.0
-   raster extension), or as `raster:scale` and `raster:offset` on the asset
-   (STAC 1.1).
-2. When the asset declares neither, use ESA's encoding for the item's
-   processing baseline: reflectance × 10000, plus 1000 from baseline 04.00 on.
-3. Never apply an offset that the catalog says it has already applied. Earth
-   Search's `sentinel-2-l2a` subtracts the 1000 from the pixels of baseline
-   04.00 and later scenes and sets `earthsearch:boa_offset_applied: true`, but
-   still declares offset −0.1 in `raster:bands`.
-
-Asset keys and these properties differ by catalog and change with
-reprocessing. On 2026-12-16 the red band was `red` in Earth Search, `B04` in
-Planetary Computer (with no declared scale) and `B04_10m` in the Copernicus
-Data Space Ecosystem, whose baseline property is `processing:version`. Print
-one live item's assets and properties before you trust any key. The snippets
-below use Earth Search keys, like the search example in `data-sources.md`;
-Earth Search needs no account and no URL signing.
-
-```python
-BASELINE_PROPERTIES = ("s2:processing_baseline", "processing:version")
-OFFSET_ALREADY_APPLIED = ("earthsearch:boa_offset_applied",)
-
-def reflectance_coefficients(item, key):
-    """Return (scale, offset) such that reflectance = DN * scale + offset."""
-    asset = item.assets[key].extra_fields
-    band = (asset.get("raster:bands") or [{}])[0]
-    scale = asset.get("raster:scale", band.get("scale"))
-    offset = asset.get("raster:offset", band.get("offset"))
-    if scale is None and offset is not None:
-        raise ValueError(f"{item.id}: {key} declares an offset but no scale")
-    if scale is None:
-        # Nothing declared: ESA's L2A encoding for the item's processing baseline.
-        baselines = [item.properties[name] for name in BASELINE_PROPERTIES
-                     if name in item.properties]
-        if not baselines:
-            raise ValueError(f"{item.id}: no scale, offset or processing baseline")
-        baseline = tuple(int(part) for part in baselines[0].split("."))
-        scale, offset = 1e-4, (-0.1 if baseline >= (4, 0) else 0.0)
-    if offset is None:
-        offset = 0.0  # a scale without an offset: STAC's default offset is 0
-    if any(item.properties.get(name) for name in OFFSET_ALREADY_APPLIED):
-        offset = 0.0  # the pixels are already shifted: never apply the offset twice
-    return scale, offset
-```
-
-**Long series.** Removing the offset does not make scenes from different
-processing baselines comparable in every other respect. For a trend that
-crosses January 2022, prefer a reprocessed collection such as ESA's
-Collection 1 (Earth Search `sentinel-2-c1-l2a`; in the items sampled on
-2026-12-16, scenes before 2022 were reprocessed with baseline 05.00, and every
-item declared the same offset).
-Prefer NASA's Harmonized Landsat and Sentinel-2 (HLS), at 30 m, when the series
-also needs Landsat or a denser revisit.
-
-### Cloud masking for Sentinel-2
-
-Mask with the Scene Classification Layer (SCL) of the L2A product and with
-each band's own NoData (digital number 0, which a clear SCL class does not
-rule out), then convert the remaining pixels to reflectance. Load the items
-that share coefficients together, all on one explicit grid, so that each load
-converts with one scale and offset:
-
-```python
-import xarray as xr
-
-BANDS = ["green", "red", "nir", "swir16"]  # Earth Search keys for B03, B04, B08, B11
-grid = {"bbox": bbox, "crs": "EPSG:3301", "resolution": 10}  # the same grid for every load
-
-# SCL classes: 0=NoData, 1=Saturated, 3=CloudShadow, 8=CloudMedium, 9=CloudHigh, 10=ThinCirrus
-NOT_CLEAR = [0, 1, 3, 8, 9, 10]
-
-groups = {}
-for item in items:
-    coefficients = tuple(reflectance_coefficients(item, band) for band in BANDS)
-    groups.setdefault(coefficients, []).append(item)
-
-scenes = []
-for coefficients, group in groups.items():
-    ds = odc.stac.load(group, bands=BANDS + ["scl"], chunks={"x": 1024}, **grid)
-    clear_sky = ds.scl.notnull() & ~ds.scl.isin(NOT_CLEAR)  # a missing class is not clear
-    clear = ds[BANDS].where(clear_sky)  # mask first: SCL holds class codes
-    for band, (scale, offset) in zip(BANDS, coefficients):
-        valid = clear[band].where(ds[band] != 0)  # the band's NoData, whatever SCL says
-        # Then convert. Shift, then scale: in float32, DN * scale + offset makes DN 1000
-        # at offset -0.1 into -7e-9, not 0, and the guards below then treat the same
-        # surface differently with and without an offset.
-        clear[band] = (valid + offset / scale) * scale
-    scenes.append(clear)
-clean = xr.concat(scenes, dim="time").sortby("time")  # masked reflectance
-```
-
-For higher quality, use `s2cloudless` masks where available.
-
-### Vegetation indices and band math
-
-Compute indices on masked reflectance (`clean`, above), never on digital
-numbers. xarray makes this trivial — no need for `gdal_calc.py` for anything
-Python-side. Reflectance can be negative over dark surfaces: a negative band
-gives an index outside −1 to 1, and a band sum near zero gives a huge one, and
-either can win a maximum composite. Mask both, which also drops some very dark
-pixels, such as deep water and shadow. On 2026-12-16, Earth Search's
-`sentinel-2-l2a` had already clipped negative reflectance to 0.0001 in the
-scenes checked, so the sign test cannot find those pixels there: use Collection
-1 (`sentinel-2-c1-l2a`) when very dark surfaces matter. The threshold below is
-a choice; report it with the results.
-
-```python
-import rioxarray  # registers .rio, used for the write below
-
-MIN_BAND_SUM = 0.01  # reflectance; a choice to report, not a standard
-
-def normalized_difference(a, b):
-    """(a - b) / (a + b), masked where a band is negative or a + b < MIN_BAND_SUM."""
-    total = a + b
-    return ((a - b) / total).where((a >= 0) & (b >= 0) & (total >= MIN_BAND_SUM))
-
-ndvi = normalized_difference(clean.nir, clean.red)        # vegetation
-ndwi = normalized_difference(clean.green, clean.nir)      # open water (McFeeters)
-mndwi = normalized_difference(clean.green, clean.swir16)  # open water, urban-resistant
-ndmi = normalized_difference(clean.nir, clean.swir16)     # vegetation moisture (Gao NDWI)
-ndbi = normalized_difference(clean.swir16, clean.nir)     # built-up
-
-ndvi_max = ndvi.max(dim="time")
-# The bands' NoData attribute (0) travels to ndvi_max, but 0 is a valid index value.
-ndvi_max = ndvi_max.rio.write_nodata(float("nan"), encoded=False)
-ndvi_max.rio.to_raster("ndvi_max.tif", driver="COG")
-```
-
-### Time-series reductions
-
-Mask first, then composite: a median of unmasked scenes keeps persistent cloud, shadow and NoData.
-A pixel that is clear in only one or two scenes still gets a slope, so mask
-pixels with fewer clear observations than a minimum. The minimum is a choice,
-like `MIN_BAND_SUM`; report it with the results.
-
-```python
-# Median over time of the masked reflectance (cloud-robust composite)
-median = clean.median(dim="time")
-
-# Anomaly vs long-term mean
-anomaly = clean - clean.mean(dim="time")
-
-# Linear trend per pixel. Dataset.polyfit names each output "<var>_polyfit_coefficients".
-# On a datetime coordinate xarray fits against nanoseconds since 1970, so the raw slope
-# is per nanosecond whatever the coordinate's resolution: rescale it.
-NS_PER_YEAR = 365.25 * 86400 * 1e9
-MIN_OBSERVATIONS = 3  # clear scenes per pixel; a choice to report, not a standard
-ndvi = normalized_difference(clean.nir, clean.red).to_dataset(name="ndvi")  # helper above
-enough = ndvi.ndvi.count(dim="time") >= MIN_OBSERVATIONS
-fit = ndvi.polyfit(dim="time", deg=1)
-ndvi_trend_per_year = fit.ndvi_polyfit_coefficients.sel(degree=1).where(enough) * NS_PER_YEAR
-```
-
-### Zonal statistics — use `exactextract`
-
-`exactextract` is significantly faster than `rasterstats` and handles partial pixel coverage correctly (which matters for any AOI smaller than ~100 pixels).
-
-```python
-from exactextract import exact_extract
-import geopandas as gpd
-
-zones = gpd.read_file("zones.gpkg")
-result = exact_extract(
-    "ndvi.tif",
-    zones,
-    ops=["mean", "stdev", "min", "max", "count"],
-    output="pandas",
-)
-zones = zones.join(result)
-```
-
-For pure raster-on-raster analytics (slope, viewshed, zonal stats), `xrspatial` (xarray-spatial) is recommended as it integrates natively with Dask and xarray.
-
-In PostGIS:
-
-```sql
-SELECT z.id, (ST_SummaryStats(ST_Clip(r.rast, z.geom))).*
-FROM zones z, rasters r
-WHERE ST_Intersects(r.rast, z.geom);
-```
-
-### Raster correctness checklist
-
-For operation-level laziness, explicit destination grids, bounded async COG
-reads and executable examples, see [Processing Stack](processing.md#reprojection-and-materialization-boundaries).
-Before computing indices or statistics:
-
-* Confirm band names, units, scale/offset, and NoData from `gdalinfo` or STAC asset metadata, and apply scale and offset before computing indices (for Sentinel-2, see [reflectance from item metadata](#sentinel-2-reflectance-from-item-metadata)).
-* Align mixed-resolution bands deliberately. Sentinel-2 B03/B04/B08 are 10m; B11 is 20m, so choose resampling intentionally before NDMI/MNDWI/NDBI.
-* Keep categorical bands and masks on nearest-neighbor resampling.
-* Preserve CRS and transform after xarray operations; verify `rio.crs`, `rio.transform()`, and output bounds.
-* Avoid calling `.values` on large Dask-backed arrays. Check the graph after warping/clipping and at reductions/writes; opening with chunks does not guarantee lazy processing. Budget source tiles, output chunks, masks, intermediates and worker concurrency. Sample training pixels or process by chunks.
-
-### Classification
-
-For land cover classification on raster stacks, scikit-learn fits well:
-
-```python
-import xarray as xr
-from sklearn.ensemble import RandomForestClassifier
-
-# Stack bands as features. For full scenes, sample pixels or train chunk-wise;
-# do not materialize a continental stack with `.values`.
-features = xr.concat([ds.B02, ds.B03, ds.B04, ds.B08], dim="band").transpose(..., "band")
-X = features.values.reshape(-1, features.sizes["band"])  # only for small AOIs
-X_train = ...  # sampled labelled pixels
-y_train = ...  # from labelled samples
-
-clf = RandomForestClassifier(n_estimators=100).fit(X_train, y_train)
-y_pred = clf.predict(X)
-classified = y_pred.reshape(features.shape[:-1])
-```
-
-For deep learning on EO data, **TorchGeo** ships pretrained models on Sentinel-2 and Landsat. **segment-geospatial** (samgeo) wraps Segment Anything for satellite imagery — useful for footprint extraction.
-
-## Terrain & hydrology
-
-`gdaldem` covers basics; **WhiteboxTools** is the comprehensive open suite. **GRASS** has the deepest hydrology routines.
-
-For global elevation point queries, elevation profiles in apps, or 3D terrain rendering, prefer prebuilt elevation APIs/terrain tiles when they meet accuracy and licensing needs. See `services-and-scale.md`.
-
-### Quick terrain derivatives via GDAL
-
-`gdaldem` assumes horizontal and vertical units match. Reproject a DEM in a geographic CRS (degrees) to a projected metric CRS before deriving slope or hillshade. Without that, GDAL before 3.11, or a DEM whose CRS is missing, treats degrees as metres and returns near-vertical slopes. A fixed `-s 111120` is right only near the equator; at 58°N it halves east–west gradients. GDAL 3.11+ derives the ratio from a geographic CRS, but its manual warns that results at high latitudes may still be wrong.
-
-```bash
-# A metric CRS for the area, here Estonia; nodata keeps the warped corners from becoming cliffs
-gdalwarp -t_srs EPSG:3301 -r bilinear -dstnodata -9999 dtm_wgs84.tif dtm.tif
-gdaldem slope dtm.tif slope.tif -compute_edges
-gdaldem aspect dtm.tif aspect.tif
-gdaldem hillshade dtm.tif hillshade.tif -z 1.0 -az 315 -alt 45
-gdaldem TPI dtm.tif tpi.tif    # topographic position index
-gdaldem roughness dtm.tif roughness.tif
-```
-
-### Whitebox Tools — broader analysis
-
-```python
-from whitebox import WhiteboxTools
-wbt = WhiteboxTools()
-
-wbt.fill_depressions("dtm.tif", "filled.tif")
-wbt.d8_pointer("filled.tif", "d8.tif")
-wbt.d8_flow_accumulation("d8.tif", "flowacc.tif", out_type="cells")
-wbt.extract_streams("flowacc.tif", "streams.tif", threshold=1000)
-wbt.watershed("d8.tif", "outlets.shp", "watersheds.tif")
-```
-
-### GRASS for serious hydrology
-
-`r.watershed`, `r.terraflow`, `r.stream.extract` — all more rigorous than GDAL's basics. Run one-shot scripts with `grass --tmp-project dtm.tif --exec script.py`, which creates a temporary project in the DEM's CRS, or via the `grass-session` Python package. `--tmp-project` needs GRASS 8.4+; on 8.3 and older use `--tmp-location`, which 8.4+ still accepts with a deprecation warning.
+* **Coordinate order is `(lon, lat)`.** Pass keyword arguments (`lon=..., lat=...`) in Python to avoid silent axis swaps.
+* **Codes that are not ISO countries, and missing `iso2`.** The bundled code table can contain entries that are not ISO 3166-1 countries (disputed territories, water bodies) and entries with no two-letter code. List `cc.countries` on the installed release, treat an empty or `None` `iso2` as missing, and do not assume every returned code is a sovereign state before joining to ISO tables.
+* **Check `kind == 'border'` and `share`/`confidence`.** Microstates smaller than a grid cell, such as Vatican City, can resolve to the enclosing country; fall back to authoritative boundary polygons for exact border or microstate assignment.
+* **Batch & polyline APIs.** `country_batch(lons, lats)` requires the optional `[batch]` extra; verify polyline support on the installed release before relying on it.
 
 ## Network analysis
 
@@ -577,47 +324,9 @@ nodes, edges = ox.graph_to_gdfs(G)
 ```
 
 > [!WARNING]
-> `osmnx` builds the graph entirely in memory. It will crash for large regions like a whole country. For large network extracts, use `pyrosm` or parse PBFs with `pyosmium`.
+> `osmnx` builds the graph entirely in memory, so it cannot hold a whole country. Cut a country-sized PBF to the study area with `osmium-tool` first, or stream it with `pyosmium` handlers; `pyrosm` can then read the city- or region-sized extract into GeoDataFrames or a graph.
 
-For accessibility analysis (population within X minutes), use **pandana** (contraction hierarchies, very fast for many origins) or **r5py** (multi-modal with transit).
-
-## Point cloud analytics
-
-### Standard workflow
-
-1. **Inspect** — `pdal info input.laz --stats` — confirm classification status, density, extent.
-2. **Classify ground** if not already — PDAL `filters.smrf` (Simple Morphological Filter) is the standard.
-3. **Extract DTM** — ground points → raster minimum or TIN.
-4. **Extract DSM** — all returns → raster maximum.
-5. **Compute CHM** — DSM − DTM = canopy height model.
-6. **Per-feature heights** — zonal statistics of CHM over building footprints.
-
-### Building height per footprint (concrete recipe)
-
-```bash
-# 1. Generate DTM (ground only, 1m resolution)
-pdal pipeline dtm-pipeline.json    # uses filters.smrf + writers.gdal min
-
-# 2. Generate DSM (all returns)
-pdal pipeline dsm-pipeline.json    # writers.gdal max
-
-# 3. CHM
-gdal_calc.py -A dsm.tif -B dtm.tif --outfile=chm.tif --calc="A-B"
-
-# 4. Median CHM per building footprint
-exactextract -p buildings.gpkg -r chm.tif -s "median" \
-  -o buildings_with_height.gpkg
-```
-
-### Voxel city models for microclimate simulation
-
-When the deliverable is a gridded 3D city model (buildings, tree canopy, land cover and terrain as voxels) for a microclimate simulator such as ENVI-met, PALM or CityLES, or a first shadow / sky-view map of a few blocks, **VoxelCity** (installed and imported as `voxcity`) builds and exports it on CPU, and its OpenStreetMap and open-raster sources need no account. It is an assembler, not a height source: where LiDAR heights exist, derive them with the recipe above and feed them in. Do not use it for parcel-level solar yield or as evidence of building heights.
-
-* **Pin the inputs yourself.** Its own downloads query live services, cache responses without expiry, and the saved model keeps source names only: no snapshot date, licence or version. For reproducible work build the footprint, land-cover, terrain and canopy inputs from pinned sources and voxelise those; record every source and its licence in the project, since each fetched dataset has its own and automatic source choice can pick a non-commercial one.
-* **Missing heights become a fixed default.** Footprints without a height or level count get one default height, or no volume at all in the lower-level functions. Count them, replace them from surveyed data where possible, and report the share.
-* **Sources behind an Earth Engine login fail soft.** Without credentials the run still succeeds with flat terrain or no canopy, and the saved model names the source that was requested. Name every source explicitly and check that terrain and canopy are not constant.
-* **The grid is geographic, not national.** Cells are metric but aligned to true north from the south-west corner, indexed north, east, up; they do not line up with rasters on a projected national grid. A surface model used as terrain already contains the buildings.
-* **Coarse voxels overstate built area.** A cell can count as building when a footprint covers only part of it. Compare built area with the source footprints before reporting density, and choose the voxel size for the simulator, not for speed.
+For accessibility analysis (population within X minutes), use **pandana** (contraction hierarchies, very fast for many origins on a static network; it snaps points by planar distance, so pass projected coordinates, and check its licence before using it in a hosted service) or **r5py** (multi-modal with transit).
 
 ## Mobility / accessibility analysis
 
@@ -635,18 +344,30 @@ Data sources and methods:
 `r5py` handles steps 3–5; it's the go-to for multi-modal accessibility with realistic transit schedules (GTFS).
 Always load the population raster by the mask and scale/offset rules in [regridding counts](processing.md#regridding-counts), also when you do not regrid: a plain `read(1)` can count masked cells as people. Sum population on its native grid: regridding can move people across the isochrone boundary even when the overall total is unchanged. If the raster stores density, or you must regrid it, follow the rest of that section and compare the inside and outside totals too.
 
+### Observed GPS trajectories and privacy
+
+For observed timestamped movement tracks `(object_id, timestamp, x, y, [accuracy])` — distinct from hypothetical network routing — enforce CRS, time-base, cleaning order, and disclosure controls:
+
+* **Projected CRS and UTC time base first:** reproject tracks to a metric CRS before applying any stop radius or speed threshold, and normalize timestamps to timezone-aware UTC (naive local times across DST boundaries silently add or drop an hour on dwell durations). Report fix count, time span, and median sampling interval per object before choosing parameters.
+* **Cleaning order (report fixes in → out at each step):** deduplicate identical `(object_id, timestamp)` fixes → filter high-HDOP/low-accuracy fixes → iteratively filter physically impossible speeds for the mode → split trajectories at temporal gaps (e.g., > 5× median interval; never interpolate across tunnels or power-off gaps) → apply smoothing only *after* outlier removal.
+* **Stops, map matching, and density bias:** run sensitivity checks (e.g., ±50%) on stop radius and minimum dwell duration; ensure stop diameter exceeds GPS noise. For road-referenced distance or street flows, HMM map-match first (and report match confidence and unmatched share) rather than summing raw jittery segments, which inflates path length. Distinguish trip-based density from raw fix-density (fixes overweight slow/dwelling objects).
+* **Privacy and disclosure control (non-optional):** individual trajectories are personal data and are highly re-identifiable from home/work anchors. Aggregate before sharing (zones/cells with `>= k` distinct objects, suppressing cells `< k`, typically `k = 5–10`), truncate trip ends near residential origins/destinations, and never publish raw individual traces without explicit clearance. Record the anonymization method and threshold `k` in the deliverable.
+
 ## Quick selection guide
 
-| Question shape | Tool |
-|---|---|
-| "How many X within Y of Z?" | DuckDB or PostGIS spatial join |
-| "Hotspots / clusters of X?" | DBSCAN (small), H3 aggregation (large), PySAL LISA (statistical) |
-| "Building form, plots, street-network structure?" | momepy on projected, cleaned footprints and split street segments |
-| "Time-series of vegetation / water / built-up?" | xarray + odc.stac on Sentinel-2 |
-| "Travel time / accessibility?" | Valhalla, OSRM, or r5py |
-| "Statistics per zone?" | exactextract (fast) or PostGIS ST_SummaryStats |
-| "Slope / aspect / hillshade?" | gdaldem |
-| "Watershed / flow accumulation?" | WhiteboxTools or GRASS |
-| "Building heights from LiDAR?" | PDAL + exactextract over CHM |
-| "Voxel 3D city model for a microclimate simulator?" | VoxelCity on pinned inputs |
-| "Land cover classification?" | scikit-learn or TorchGeo on Sentinel stacks |
+| Question shape | Tool | Reference |
+|---|---|---|
+| "How many X within Y of Z?" | DuckDB or PostGIS spatial join | [Spatial joins at scale](#spatial-joins-at-scale) |
+| "Hotspots / clusters / spatial regression?" | DBSCAN (small), H3 aggregation (large), PySAL Moran/LISA with FDR (statistical) | [Clustering](#clustering) & [spatial-statistics-and-ml.md](spatial-statistics-and-ml.md) |
+| "Interpolate continuous surface from points?" | Ordinary/universal/regression kriging with variogram + SD uncertainty raster | [spatial-statistics-and-ml.md](spatial-statistics-and-ml.md) |
+| "Site suitability / weighted overlay?" | Binary constraint mask + standardized factors + AHP (CR < 0.10) + sensitivity | [spatial-statistics-and-ml.md](spatial-statistics-and-ml.md) |
+| "Building form, plots, street-network structure?" | momepy on projected, cleaned footprints and split street segments | [Urban form](#urban-form-building-and-street-morphology) |
+| "Time-series / change detection on satellite imagery?" | xarray + odc.stac on harmonized reflectance + Olofsson adjusted area | [remote-sensing-and-change.md](remote-sensing-and-change.md) |
+| "Travel time / accessibility?" | Valhalla, OSRM, or r5py (see `mobility-analysis.md`) | [Network analysis](#network-analysis) & [mobility-analysis.md](mobility-analysis.md) |
+| "Observed GPS tracks / stops / OD flows?" | Projected metric CRS + UTC cleaning pipeline + k-anonymity aggregation | [Observed GPS trajectories](#observed-gps-trajectories-and-privacy) |
+| "Statistics per zone?" | exactextract (fast) or PostGIS ST_SummaryStats | [remote-sensing-and-change.md](remote-sensing-and-change.md) |
+| "Slope / aspect / hillshade?" | gdaldem (projected metric DTM; circular aspect mean) | [terrain-and-point-clouds.md](terrain-and-point-clouds.md) |
+| "Watershed / flow accumulation?" | WhiteboxTools (breach before fill + snapped pour points) or GRASS | [terrain-and-point-clouds.md](terrain-and-point-clouds.md) |
+| "Building heights from LiDAR?" | PDAL (`filters.outlier` → `filters.smrf`, vertical datum recorded) + exactextract | [terrain-and-point-clouds.md](terrain-and-point-clouds.md) |
+| "Voxel 3D city model for a microclimate simulator?" | VoxelCity on pinned inputs | [terrain-and-point-clouds.md](terrain-and-point-clouds.md) |
+| "Land cover classification / spatial ML?" | scikit-learn or TorchGeo with spatial block CV (`GroupKFold`) | [spatial-statistics-and-ml.md](spatial-statistics-and-ml.md) |

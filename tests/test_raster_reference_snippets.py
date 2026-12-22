@@ -1,4 +1,4 @@
-"""Execute the shipped analytics.md raster snippets against synthetic items.
+"""Execute the shipped remote-sensing-and-change.md raster snippets against synthetic items.
 
 Opt in with OPENMAPSTACK_RASTER_TESTS=1 after installing
 examples/raster-access/requirements.txt. Missing dependencies then fail, never
@@ -24,7 +24,7 @@ import unittest
 
 
 REFERENCES = Path(__file__).resolve().parents[1] / "skills/open-map-stack/references"
-GUIDE = REFERENCES / "analytics.md"
+GUIDE = REFERENCES / "remote-sensing-and-change.md"
 PROCESSING = REFERENCES / "processing.md"
 NDVI_START, NDVI_PER_YEAR = 0.30, 0.02
 CLOUD = (3, 0, 0)  # (scene, y, x): one bright cloud, flagged SCL=9

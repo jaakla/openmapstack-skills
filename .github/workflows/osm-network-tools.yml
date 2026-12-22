@@ -1,0 +1,36 @@
+name: Optional OSM and network tool reviews
+
+on:
+  pull_request:
+    paths:
+      - 'registry/tools/osmnx.yaml'
+      - 'registry/tools/overturemaps.yaml'
+      - 'registry/tools/pyrosm.yaml'
+      - 'registry/tools/pandana.yaml'
+      - 'tests/test_osm_network_tools.py'
+      - 'evals/requirements-osm-network.txt'
+      - '.github/workflows/osm-network-tools.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  osm-network-tools:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the reviewed tool versions
+        run: pip install -r evals/requirements-osm-network.txt
+      - name: Record resolved dependency versions
+        run: pip freeze
+      # The test classes skip when their package is missing; a failed import
+      # must fail this job instead of turning the evidence into skips.
+      - name: Import every reviewed package
+        run: python -c "import osmnx, overturemaps, pyrosm, pandana"
+      - name: Check the registry evidence
+        run: python -m unittest -v tests.test_osm_network_tools
