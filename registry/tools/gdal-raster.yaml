@@ -15,6 +15,7 @@ guidance:
   - skills/open-map-stack/references/formats-and-crs.md
   - skills/open-map-stack/references/processing.md
   - skills/open-map-stack/references/services-and-scale.md
+  - skills/open-map-stack/references/terrain-and-point-clouds.md
 upstream:
   checked: "2026-12-12"
   latest_version: "3.13.4"

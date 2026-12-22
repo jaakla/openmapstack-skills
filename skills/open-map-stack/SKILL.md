@@ -60,7 +60,10 @@ Use `templates/` (including `templates/dashboard.html`) and the worked
 | Compiling a reproducible GIS project artifact (`project.yaml`, pipeline, overrides, validation, presentation) | `references/project-spec.md` + `templates/` |
 | Running GDAL/OGR, GeoPandas, xarray, DuckDB, PostGIS, or PDAL — the actual processing | `references/processing.md` |
 | Writing or reviewing spatial SQL / GeoSQL in DuckDB Spatial, PostGIS, BigQuery GIS, Snowflake, or Sedona | `references/spatial-sql.md` |
-| Vector analytics, raster analytics, terrain/hydrology, network analysis, point cloud workflows | `references/analytics.md` |
+| Vector analytics, clustering, urban form, POI dedup, geocoding, network routing & isochrones, mobility & GPS trajectories | `references/analytics.md` |
+| Remote sensing, Sentinel-2/Landsat reflectance & cloud masking, SAR, change detection, vegetation indices, time-series & zonal stats | `references/remote-sensing-and-change.md` |
+| Spatial statistics (Moran/LISA/FDR), geostatistics & kriging, multi-criteria suitability (MCDA/AHP), spatial ML & block CV | `references/spatial-statistics-and-ml.md` |
+| Terrain & hydrology (DEM hygiene, GDAL, WhiteboxTools, GRASS), point cloud / LiDAR workflows (PDAL) & voxel 3D city models | `references/terrain-and-point-clouds.md` |
 | Comparable OD travel times and accessibility by walking, cycling or public transport: methodology presets, time profiles, metrics, unreachable trips | `references/mobility-analysis.md` |
 | Constructing GIS graphs, composing typed spatial relations or GeoPandas–NetworkX–PyG interchange; optional City2Graph workflows | `references/spatial-graphs.md` |
 | Tile generation (PMTiles, MVT), tile servers (Martin, TiTiler), delivered rendering (MapLibre, deck.gl), or exploration rendering (kepler.gl, lonboard) | `references/web-delivery.md` |
@@ -138,7 +141,7 @@ For simple one-shot questions (for example single CRS conversion, one `ogr2ogr` 
 A command that exits 0 can still produce a scientifically invalid geographic claim. Narrow or withhold the claim — and state the exact missing evidence needed to proceed — whenever core preconditions fail:
 
 * **Incomparable multi-date imagery:** refuse changed-hectares claims across mismatched seasons/phenology, unharmonized sensors or processing levels (TOA vs surface reflectance), or uncorrected Sentinel-2 processing-baseline jumps.
-* **Biased area and leaked ML claims:** do not report raw changed-pixel counts as unbiased area (require stratified error-adjusted estimates with confidence intervals), and do not report random train/test splits on spatial data as geographic generalization (require spatial block CV; see `references/analytics.md`).
+* **Biased area and leaked ML claims:** do not report raw changed-pixel counts as unbiased area (require stratified error-adjusted estimates with confidence intervals; see `references/remote-sensing-and-change.md`), and do not report random train/test splits on spatial data as geographic generalization (require spatial block CV; see `references/spatial-statistics-and-ml.md`).
 * **Inconsistent suitability weights:** refuse AHP pairwise matrices with consistency ratio `CR >= 0.10` and require revision plus sensitivity testing before mapping.
 * **Unresolved vertical datums:** do not ship elevation-change or subsidence claims when horizontal/vertical datums or geoid transformations are undocumented; write resolved vertical CRS and geoid metadata into the output file or sidecar, not only prose.
 * **Unsafe trajectory disclosure:** do not publish raw individual GPS traces without explicit clearance; aggregate to zones with `>= k` distinct objects (suppressing `< k`) and truncate residential endpoints.
@@ -152,7 +155,7 @@ Before diving into a task, classify it:
 a) Use cases
 1. **Discovery** ("what data exists for…?", "is there a dataset of…?", "read this catalog") → start with `data-sources.md`. STAC search if raster; Overture or OSM if vector basemap; for a Portolan catalog read its `AGENTS.md` before querying. Many analysis pipelines start with a discovery step, but not all discovery tasks require a full project artifact.
 2. **Conversion / CRS** ("convert this to…", "reproject to…", "the projection looks wrong") → `formats-and-crs.md`. Usually one `ogr2ogr` or `gdalwarp` call. Often needed as implicit intermediate step of analyses.
-3. **Analysis** ("what's the average elevation in…", "how many buildings within 500m of…", "where are the hotspots?") → `analytics.md` and likely `processing.md`. Push to DuckDB/PostGIS first.
+3. **Analysis** ("how many buildings within 500m of…", "15-minute walk isochrones") → `analytics.md` and likely `processing.md`. Push to DuckDB/PostGIS first. Imagery, change detection or zonal stats ("what's the average elevation in…") → `remote-sensing-and-change.md`; hotspots, kriging, MCDA or spatial ML ("where are the hotspots?") → `spatial-statistics-and-ml.md`; DEMs, watersheds or LiDAR → `terrain-and-point-clouds.md`.
 4. **Delivery** ("publish this as a web map", "generate tiles for…") → `web-delivery.md`. PMTiles + Martin + MapLibre is the default.
 5. **Desktop / cartography** ("style this in QGIS", "make a print map", "automate this in QGIS") → `qgis.md`. Consider QGIS MCP for agentic workflows.
 
@@ -160,8 +163,8 @@ b) Specialist operations
 6. **Project compilation** ("make a reproducible project", "rerun this analysis") → `project-spec.md` + `templates/`. Finish with `openmapstack verify --rerun`.
 7. **Spatial SQL** ("write this spatial query", "optimize this join") → `spatial-sql.md`.
 8. **Graph / GeoAI** ("build a graph from these features", "convert to NetworkX or PyG") → `spatial-graphs.md`.
-9. **Raster / point cloud** ("analyze this DEM", "process this LiDAR") → `processing.md` + `analytics.md`.
-10. **Spatial embeddings / ML** ("analyze locations using embeddings", "compute embeddings for these features", "train a model on this spatial data") → `analytics.md`.
+9. **Raster / point cloud** ("analyze this DEM", "process this LiDAR") → `processing.md` + `terrain-and-point-clouds.md`, or `remote-sensing-and-change.md` for imagery.
+10. **Spatial embeddings / ML** ("analyze locations using embeddings", "compute embeddings for these features", "train a model on this spatial data") → `spatial-statistics-and-ml.md`.
 
 When a specialist operation is a step of a material analysis, it belongs to the compiled project, and that project's `openmapstack verify --rerun` covers it. A bounded one-shot question, such as reviewing one spatial SQL query, needs no project and no rerun (see the bounded one-shot exemption above).
 

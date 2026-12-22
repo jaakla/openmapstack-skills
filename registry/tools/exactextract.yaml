@@ -11,6 +11,8 @@ aliases: [exactextract, exact_extract]
 modules: [exactextract]
 guidance:
   - skills/open-map-stack/references/analytics.md
+  - skills/open-map-stack/references/remote-sensing-and-change.md
+  - skills/open-map-stack/references/terrain-and-point-clouds.md
 upstream:
   checked: "2026-12-12"
   latest_version: "0.3.0"

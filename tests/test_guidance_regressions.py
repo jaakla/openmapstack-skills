@@ -26,6 +26,7 @@ re-running the owning live case, not just relaxing the string.
 
 from __future__ import annotations
 
+import re
 import unittest
 from pathlib import Path
 
@@ -522,7 +523,7 @@ class ScientificMethodologyGuidanceTests(GuidanceCase):
     """
 
     def test_terrain_and_hydrology_fixes_ship_and_whitebox_gets_a_shapefile(self) -> None:
-        for path, text in _shipped_copies("analytics.md").items():
+        for path, text in _shipped_copies("terrain-and-point-clouds.md").items():
             with self.subTest(path=path):
                 self.assertShips(text, "breach_depressions_least_cost", path)
                 self.assertShips(text, "jenson_snap_pour_points", path)
@@ -543,7 +544,7 @@ class ScientificMethodologyGuidanceTests(GuidanceCase):
                     self.assertNotIn(".gpkg", line, f"{path}: WhiteboxTools cannot read a GeoPackage: {line.strip()}")
 
     def test_sar_averages_in_linear_power_and_takes_change_as_a_db_difference(self) -> None:
-        for path, text in _shipped_copies("analytics.md").items():
+        for path, text in _shipped_copies("remote-sensing-and-change.md").items():
             with self.subTest(path=path):
                 self.assertRetracted(text, "summary statistics in **dB**", path)
                 self.assertShips(text, "average σ⁰ in linear power and convert the result to dB afterwards", path)
@@ -552,12 +553,18 @@ class ScientificMethodologyGuidanceTests(GuidanceCase):
     def test_earth_engine_is_not_recommended_without_a_registry_review(self) -> None:
         # AGENTS.md: guidance that recommends a tool rests on a reviewed entry in
         # registry/tools/. Earth Engine has none, so the PR's recommendation was removed.
-        for path, text in _shipped_copies("analytics.md").items():
-            with self.subTest(path=path):
-                self.assertRetracted(text, "Server-side archive compute (e.g. Google Earth Engine)", path)
+        for ref in (
+            "analytics.md",
+            "remote-sensing-and-change.md",
+            "spatial-statistics-and-ml.md",
+            "terrain-and-point-clouds.md",
+        ):
+            for path, text in _shipped_copies(ref).items():
+                with self.subTest(path=path):
+                    self.assertRetracted(text, "Server-side archive compute (e.g. Google Earth Engine)", path)
 
     def test_point_cloud_pipelines_denoise_before_smrf_and_record_vertical_datum(self) -> None:
-        for ref in ("analytics.md", "processing.md"):
+        for ref in ("terrain-and-point-clouds.md", "processing.md"):
             for path, text in _shipped_copies(ref).items():
                 with self.subTest(path=path):
                     self.assertShips(text, "filters.outlier", path)
@@ -567,7 +574,7 @@ class ScientificMethodologyGuidanceTests(GuidanceCase):
                         f"{path}: filters.outlier must precede filters.smrf",
                     )
                     self.assertShips(text, "vertical", path)
-        for path, text in _shipped_copies("analytics.md").items():
+        for path, text in _shipped_copies("terrain-and-point-clouds.md").items():
             with self.subTest(path=path):
                 self.assertRetracted(text, '--calc="A-B"', path)
                 self.assertShips(text, '--calc="maximum(A-B, 0)"', path)
@@ -575,15 +582,19 @@ class ScientificMethodologyGuidanceTests(GuidanceCase):
                 self.assertShips(text, "Photogrammetric (SfM) clouds are not LiDAR", path)
 
     def test_spatial_stats_geostatistics_ml_change_mcda_and_trajectories_ship(self) -> None:
-        for path, text in _shipped_copies("analytics.md").items():
+        for path, text in _shipped_copies("spatial-statistics-and-ml.md").items():
             with self.subTest(path=path):
                 self.assertShips(text, "w.islands", path)
                 self.assertShips(text, "lisa_p_fdr", path)
                 self.assertShips(text, "Empirical Bayes", path)
                 self.assertShips(text, "kriging standard-deviation", path)
                 self.assertShips(text, "CR >= 0.10", path)
-                self.assertShips(text, "Olofsson protocol", path)
                 self.assertShips(text, "GroupKFold", path)
+        for path, text in _shipped_copies("remote-sensing-and-change.md").items():
+            with self.subTest(path=path):
+                self.assertShips(text, "Olofsson protocol", path)
+        for path, text in _shipped_copies("analytics.md").items():
+            with self.subTest(path=path):
                 self.assertShips(text, "Observed GPS trajectories and privacy", path)
                 self.assertShips(text, "k = 5–10", path)
 
@@ -604,6 +615,31 @@ class ScientificMethodologyGuidanceTests(GuidanceCase):
         self.assertShips(skill, "## Scientific claim-narrowing and refusal rules", "skills/open-map-stack/SKILL.md")
         self.assertShips(skill, "CR >= 0.10", "skills/open-map-stack/SKILL.md")
         self.assertShips(skill, "Assumptions vs hard stops", "skills/open-map-stack/SKILL.md")
+
+
+class QuickSelectionGuideTests(GuidanceCase):
+    """The quick selection guide in analytics.md names concrete tools, and each row links
+    to the reference that holds the method (#221 split analytics.md into four files)."""
+
+    TOOLS = ("DuckDB or PostGIS", "DBSCAN", "PySAL Moran/LISA", "Ordinary/universal/regression kriging",
+             "AHP (CR < 0.10)", "momepy", "xarray + odc.stac", "Olofsson", "Valhalla, OSRM, or r5py",
+             "exactextract", "ST_SummaryStats", "gdaldem", "WhiteboxTools", "GRASS", "PDAL",
+             "filters.smrf", "VoxelCity", "scikit-learn or TorchGeo", "GroupKFold")
+
+    def test_quick_selection_guide_names_tools_and_links_each_reference(self) -> None:
+        for path, text in _shipped_copies("analytics.md").items():
+            with self.subTest(path=path):
+                guide = text[text.index("## Quick selection guide"):]
+                rows = [line for line in guide.splitlines() if line.startswith('| "')]
+                self.assertEqual(len(rows), 14, path)
+                tools = "\n".join(line.split(" | ")[1] for line in rows)
+                for tool in self.TOOLS:
+                    self.assertShips(tools, tool, path)
+                folder = (REPO_ROOT / path).parent
+                for row in rows:
+                    links = re.findall(r"\]\(([^)#]+\.md)\)", row.split(" | ")[-1])
+                    for target in links:
+                        self.assertTrue((folder / target).exists(), f"{path} links to missing {target}")
 
 
 class GeneralistWordingTests(GuidanceCase):
