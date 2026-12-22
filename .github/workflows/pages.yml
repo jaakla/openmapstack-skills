@@ -7,15 +7,18 @@ on:
       - .github/workflows/pages.yml
       - site/**
       - scripts/build_project_pages.py
+      - scripts/build_prompt_page.py
       - tests/test_project_pages.py
       - tests/site_analytics.test.mjs
       - tests/site_build_page.test.mjs
+      - tests/test_build_banner_browser.py
   push:
     branches: [main]
     paths:
       - .github/workflows/pages.yml
       - site/**
       - scripts/build_project_pages.py
+      - scripts/build_prompt_page.py
       - scripts/build-claude-skill-package.sh
       - scripts/sync_skill_assets.py
       - collection.json
@@ -25,6 +28,7 @@ on:
       - tests/test_project_pages.py
       - tests/site_analytics.test.mjs
       - tests/site_build_page.test.mjs
+      - tests/test_build_banner_browser.py
       - tests/test_observable_cities.py
       - examples/observable-cities/**
       - examples/delivery-profiles/**
@@ -59,6 +63,16 @@ jobs:
         run: python3 -m pip install -e .
       - name: Test homepage analytics privacy and production guards
         run: node --test tests/site_analytics.test.mjs tests/site_build_page.test.mjs
+      # Every demo loads build/banner.js from the deployed homepage, so a
+      # broken banner must stop the deploy, not reach the demos.
+      - name: Install headless Chromium for the banner test
+        run: |
+          python3 -m pip install "playwright>=1.40"
+          python3 -m playwright install --with-deps chromium
+      - name: Test the banner in a browser on hostile and plain host pages
+        env:
+          OPENMAPSTACK_REQUIRE_BROWSER: "1"
+        run: python3 -m unittest -v tests.test_build_banner_browser
       - name: Test and assemble static site
         run: |
           python3 -m unittest -v tests.test_project_pages tests.test_observable_cities
