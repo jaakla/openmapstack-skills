@@ -51,6 +51,48 @@ class LandBoardLicenceTests(unittest.TestCase):
         for key in ("cadastral_parcels", "roads"):
             self.assertIn(" ".join(self.sources[key]["license"]["name"].split()), dashboard)
 
+    def test_dashboard_embeds_each_licence_address_beside_the_data(self) -> None:
+        # The open data licence asks for the licence or its address beside
+        # redistributed data, and the dashboard embeds the road geometries.
+        dashboard = (EXAMPLE / "dashboard.html").read_text(encoding="utf-8")
+        for key in ("cadastral_parcels", "roads"):
+            with self.subTest(source=key):
+                self.assertIn(f'"license_url":"{self.sources[key]["license"]["url"]}"', dashboard)
+
+    def test_dashboard_shows_the_licence_address_as_a_link_on_the_source_card(self) -> None:
+        try:
+            from playwright.sync_api import Error, sync_playwright
+        except ImportError:
+            self.skipTest("Playwright unavailable")
+        from tests.test_tartu_dashboard_sources import route_basemap
+
+        with sync_playwright() as runtime:
+            try:
+                browser = runtime.chromium.launch(headless=True)
+            except Error as error:
+                self.skipTest(f"Chromium unavailable: {error}")
+            with browser:
+                page = browser.new_page(viewport={"width": 1440, "height": 960})
+                page.route("http*://**", lambda route: route.abort())
+                route_basemap(page)
+                page.goto((EXAMPLE / "dashboard.html").as_uri(), wait_until="load")
+                page.click("#tab-provenance")
+                links = page.evaluate(
+                    """() => Object.fromEntries([...document.querySelectorAll('#panel-provenance .card')]
+                        .filter((card) => card.querySelector('.card-head .t'))
+                        .map((card) => [card.querySelector('.card-head .t').textContent,
+                                        (card.querySelector('a[data-license-url]') || {}).href || null]))"""
+                )
+                for key in ("cadastral_parcels", "roads"):
+                    with self.subTest(source=key):
+                        self.assertEqual(links.get(key), self.sources[key]["license"]["url"])
+                        self.assertTrue(page.locator(f'#panel-provenance a[href="{links[key]}"][data-license-url]').first.is_visible())
+
+    def test_source_text_carries_no_parcel_count_that_can_disagree_with_row_count(self) -> None:
+        # The text said "79,082 parcels" beside row_count 79313.
+        text = " ".join(str(self.sources["cadastral_parcels"]).split())
+        self.assertNotRegex(text, r"\d{2},\d{3}\s+parcels")
+
     def test_installed_copies_match(self) -> None:
         canonical = (EXAMPLE / "project.yaml").read_bytes()
         for skill in ("open-map-stack", "reproducible-gis-project"):

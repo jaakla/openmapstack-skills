@@ -5,8 +5,9 @@ question: Identify potentially developable parcels meeting accessibility, educat
   catchment (25-minute walking distance to city-owned kindergarten and school), and
   land-use criteria in Tartu, and show them on an interactive map with education POIs
   and catchment areas.
-run_id: run-20261223-221645
-scope: Tartu linn land screening using pinned source snapshots captured 2026-12-23
+run_id: run-20261223-230232
+scope: Tartu linn land screening using pinned source snapshots captured 2026-12-03,
+  2026-12-15
 validation:
   status: warning
   checks:
@@ -47,7 +48,7 @@ validation:
   - id: education_access_method
     status: passed
 validation_report: validation/latest-report.json
-context_sha256: sha256:224267d6ac402d2f100c1b48cba17042cb8569dbc2cd667b0bf82412d04b88c1
+context_sha256: sha256:64b44d214903c25f46a0d828e1468da972b8f504475c9df3b134c0eb97b96e18
 assumptions:
 - id: A1
   statement: '"Near a main road" is interpreted as <= 2000 m planar distance to a
@@ -151,7 +152,7 @@ evidence:
       generated_by: multi_criteria_accessibility
     files:
     - path: data/derived/final-candidates.json
-      sha256: sha256:ff0cca98e1dd283b90572cdc315ed7b3f3e68c73a8d71b72d88e1e04de7cc361
+      sha256: sha256:1ebca73e085a5c02b08bebc738625c851061578de88898db8fd598d1459c51f4
   candidate_parcels_parquet:
     definition:
       path: data/derived/final-candidates.parquet
@@ -159,7 +160,7 @@ evidence:
       generated_by: multi_criteria_accessibility
     files:
     - path: data/derived/final-candidates.parquet
-      sha256: sha256:e19311a3a7565103c179d0b789e1ff23ce5d55253d1f562466f24070a6bef811
+      sha256: sha256:24d60dcf9128ec2bef49251e6ee6934b82ac984b6fe044783a39928386f27f7e
   candidate_parcels_gpkg:
     definition:
       path: data/derived/final-candidates.gpkg
@@ -167,7 +168,7 @@ evidence:
       generated_by: multi_criteria_accessibility
     files:
     - path: data/derived/final-candidates.gpkg
-      sha256: sha256:e79687bf14a9a745faa322ebf65a6e2df586631b6d51053eda94b9a7e92435ca
+      sha256: sha256:d57cef59f34f914f1251d50c3c5d5f9797e6cddf6e415d12ff5e4890fa258d9f
   education_catchments_geojson:
     definition:
       path: data/derived/education_catchments.json
@@ -183,7 +184,7 @@ evidence:
       generated_by: load_roads
     files:
     - path: data/derived/main_roads.json
-      sha256: sha256:4d4a89540f2698e238d5c3785d476911a8a5b89f108832113edec297638676f2
+      sha256: sha256:5a5a1fadc037e859dd16a230b3923f76c0b87490bc0a0cc33e7889bd01fc7c16
   education_pois_geojson:
     definition:
       path: data/derived/education_pois.json
@@ -208,7 +209,7 @@ evidence:
 
 Identify potentially developable parcels meeting accessibility, education catchment (25-minute walking distance to city-owned kindergarten and school), and land-use criteria in Tartu, and show them on an interactive map with education POIs and catchment areas.
 
-Scope: Tartu linn land screening using pinned source snapshots captured 2026-12-23. Run: `run-20261223-221645`. Validation: **warning**.
+Scope: Tartu linn land screening using pinned source snapshots captured 2026-12-03, 2026-12-15. Run: `run-20261223-230232`. Validation: **warning**.
 
 ## screened_parcels_and_education_tiers
 
