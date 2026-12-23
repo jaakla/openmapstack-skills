@@ -479,12 +479,12 @@ project.yaml
    Both traps are specific to hand-written XML — PyQGIS serialises all of this for you. Copy the exact strings from `QgsCoordinateReferenceSystem("EPSG:…").toWkt()` / `.toProj()` rather than hand-typing them.
 
 4. **Layer ids longer than ten characters:**
-   QGIS keeps a layer id from a hand-written project file only when it has more than ten characters, and replaces a shorter one on every load. The layer tree then names a layer that does not exist: the layers are valid and the layer panel is empty. Write the same long id in both places:
+   QGIS keeps a layer id it reads from a project file only when the id has more than ten characters, and replaces a shorter one on every load. The layer tree entry still names the id in the file, so it holds no layer: the layer panel lists the name without a symbol, and the map draws without the layer, although the layer loads as valid. Write the same long id in both places, as plain characters with no white space around it:
    ```xml
    <layer-tree-layer id="candidate_parcels_layer" name="Candidate parcels" checked="Qt::Checked"/>
    <maplayer type="vector" geometry="Polygon"><id>candidate_parcels_layer</id> ... </maplayer>
    ```
-   A project written through the PyQGIS API gets its ids from QGIS and is not affected.
+   Ids that QGIS generates are long. A PyQGIS script that sets its own with `setId()` must follow the same rule.
 
 5. **Headless Generation Pattern (Pure Python, No QGIS Desktop Required):**
    A `.qgz` file is literally a zip archive containing the `project.qgs` XML document. In pipelines without PyQGIS/desktop dependencies, emit the well-formed XML string directly and zip it:
@@ -506,7 +506,7 @@ project.yaml
    p.write("project.qgz")
    ```
 
-6. **Style Synchronization with Web View:**
+7. **Style Synchronization with Web View:**
    Replicate the web map's categorized symbols (`<renderer-v2 type="categorizedSymbol" attr="...">`), line widths, semi-transparent catchment buffers, and marker colors so the desktop view matches the web dashboard 1:1. Deliberate edits made in editable layers can be saved back to `data/overrides/` to update the pipeline.
 
 

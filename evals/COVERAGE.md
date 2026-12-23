@@ -85,7 +85,7 @@ Legend: ✅ covered · ⚠️ partially covered · ❌ not covered (tracked belo
 | QGIS runtime load + non-blank render | 001, 006 (visual legs) | 910 `qgis-false-success` |
 | Every declared QGIS layer changes rendered pixels | 001, 006 (visual legs) + worked-example CI | 922 `qgis-incomplete-crs` (static twin) |
 | Manifest↔QGIS layer/CRS reconciliation | 001, 006 | — |
-| QGIS keeps every layer id, so the layer tree shows the layers | 001, 006, 020, 022 (from the document); 001, 006 visual legs (in QGIS) | 998 `qgis-layer-id-replaced` (an id of ten characters or fewer) |
+| QGIS keeps every layer id, so every layer tree entry holds its layer | 001, 006, 020, 022 (from the document); 001, 006 visual legs (in QGIS) | 998 `qgis-layer-id-replaced` (an id of ten characters or fewer) |
 | Interactive basemap (tiles + attribution) | 001, 006 (MapLibre + OSM XYZ) | 913 `basemap-missing` |
 | Manifest claims visible in the product | 001, 006 | 912 `dashboard-silent-warnings` |
 | Layer toggles / scenario distinguishability / canonical reset | 001, 006 | — |

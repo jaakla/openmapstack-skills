@@ -66,7 +66,7 @@ def main() -> None:
             # Contract fixture: complete CRS and portable source, not a claim of
             # native QGIS runtime success. That is checked independently.
             # The layer id has more than 10 characters on purpose: QGIS replaces
-            # a shorter id on load and the layer tree then shows no layer.
+            # a shorter id on load and the layer tree entry then holds no layer.
             crs = '<spatialrefsys><authid>EPSG:3301</authid><proj4>+proj=lcc +lat_1=59.33333333333334 +lat_2=58 +lat_0=57.51755393055556 +lon_0=24 +x_0=500000 +y_0=6375000 +ellps=GRS80 +units=m +no_defs</proj4></spatialrefsys>'
             findings_path = ROOT / project["outputs"][project["findings"]["output"]]["path"]
             findings_relative = Path(os.path.relpath(findings_path, path.parent)).as_posix()

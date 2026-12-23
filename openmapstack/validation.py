@@ -811,9 +811,12 @@ class _Validator:
     def _qgis_layer_ids(self) -> None:
         """Delegates to ``verify``'s ``qgis.layer_ids_survive_load``.
 
-        QGIS replaces a layer id of ten characters or fewer on load; every
-        layer then loads as valid and the layer panel is empty. An unreadable
-        archive or one without layers is already reported by ``qgis.layer_crs``.
+        QGIS replaces a layer id of ten characters or fewer on load; the layer
+        still loads as valid, and its layer tree entry holds no layer. An
+        unreadable archive or one without layers is already reported by
+        ``qgis.layer_crs``. A document that is not well-formed XML is reported
+        here (``qgs_malformed``): the neighbouring checks read it with
+        patterns and do not notice.
         """
         result = qgis_checks.layer_ids_survive_load(self.root)
         if result.data.get("code") not in {"file_missing", "not_a_zip", "no_qgs_document", "no_layers"}:

@@ -367,106 +367,245 @@ def runtime_load(
 # QGIS keeps a layer id it reads from a project file only when the id is
 # longer than this many UTF-16 code units; a shorter one is replaced by a
 # generated id on every load. QgsMapLayer::readLayerXml, src/core/qgsmaplayer.cpp
-# (unchanged from QGIS 2.18 to 3.44): `mne.text().length() > 10`.
+# (the same line from QGIS 2.18 to 3.44): `mne.text().length() > 10`.
 QGIS_KEPT_LAYER_ID_MIN_LENGTH = 11
+
+_ASTRAL_REFERENCE = re.compile(r"&#(x[0-9a-fA-F]+|[0-9]+);")
+_TREE_ID_WITH_CONTROL_SPACE = re.compile(
+    r"<layer-tree-layer\b[^>]*?\sid\s*=\s*(?:\"[^\"]*[\t\r\n][^\"]*\"|'[^']*[\t\r\n][^']*')"
+)
 
 
 def _utf16_length(text: str) -> int:
-    return len(text.encode("utf-16-le")) // 2
+    return len(text.encode("utf-16-le", "surrogatepass")) // 2
 
 
-def _layer_ids_and_tree(xml: str) -> tuple[list[str], list[str]]:
-    """Layer ids as QGIS reads them, and the ids the project's layer tree names.
+def _kept_id_example(layer_id: str) -> str:
+    """An id QGIS keeps, built from the one it replaces."""
+    base = re.sub(r"\W+", "_", layer_id).strip("_") or "project"
+    example = f"{base}_layer"
+    return example if _utf16_length(example) >= QGIS_KEPT_LAYER_ID_MIN_LENGTH else f"{base}_map_layer"
 
-    An id is the whole text of the first `<id>` child of a `<maplayer>`, white
-    space included; a layer without one has the empty id. The layer tree is the
-    `<layer-tree-group>` directly under the document root: legends inside print
-    layouts carry their own copies and are not the layer panel.
+
+def _read_qgs_text(path: Path) -> str | None:
+    """The project document as QGIS decodes it, or None when the archive holds none.
+
+    QGIS reads a document without a byte order mark as UTF-8 whatever its XML
+    declaration says, and turns each invalid byte into U+FFFD. File and member
+    names are matched without regard to case, as QGIS matches them.
     """
-    import xml.etree.ElementTree as ET
+    if path.suffix.lower() == ".qgz":
+        with zipfile.ZipFile(path) as archive:
+            names = [name for name in archive.namelist() if name.lower().endswith(".qgs")]
+            if not names:
+                return None
+            raw = archive.read(names[0])
+    elif path.suffix.lower() == ".qgs":
+        raw = path.read_bytes()
+    else:
+        return None
+    if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return raw.decode("utf-16", errors="replace")
+    return raw.decode("utf-8-sig", errors="replace")
 
-    root = ET.fromstring(xml)
-    layer_ids = []
-    for layer in root.findall("./projectlayers/maplayer"):
-        element = layer.find("id")
-        layer_ids.append((element.text or "") if element is not None else "")
-    tree_ids = [node.get("id") or "" for group in root.findall("./layer-tree-group")
-                for node in group.iter("layer-tree-layer")]
-    return layer_ids, tree_ids
+
+def _id_text(element: Any) -> tuple[str, bool]:
+    """The text of an `<id>` element, and whether it is one plain run of text.
+
+    Plain means: a single text node and nothing else. With a comment, a CDATA
+    section or a child element inside `<id>`, XML readers put the id together
+    differently, so the check does not judge such an id.
+    """
+    children = list(element.childNodes)
+    text = "".join(node.data for node in children if node.nodeType in (node.TEXT_NODE, node.CDATA_SECTION_NODE))
+    plain = len(children) <= 1 and all(node.nodeType == node.TEXT_NODE for node in children)
+    return text, plain
+
+
+def _has_odd_space(text: str) -> bool:
+    """White space other than single spaces inside the id: readers do not treat it alike."""
+    return text != text.strip() or any(character.isspace() and character != " " for character in text)
+
+
+def _layer_ids_and_tree(xml: str) -> dict[str, Any]:
+    """Layer ids and layer tree entries of a project document, read as QGIS 3.44 reads them.
+
+    - Layers are the `<maplayer>` children of the first `<projectlayers>` under
+      the root. A layer's id is the text of its first `<id>` child; a layer
+      without one has the empty id. An embedded layer (`embedded="1"`) carries
+      its id in an attribute and takes its definition from another project.
+    - The layer tree is the first `<layer-tree-group>` under the root, followed
+      through nested groups only. Copies of the tree inside print layouts and
+      map themes are not the layer panel.
+    - Element names are compared as written; QGIS does no namespace processing.
+    """
+    from xml.dom import minidom
+
+    document = minidom.parseString(xml)
+    root = document.documentElement
+
+    def children(parent: Any, name: str) -> list[Any]:
+        return [node for node in parent.childNodes if node.nodeType == node.ELEMENT_NODE and node.tagName == name]
+
+    astral_references = any(
+        int(match.group(1)[1:], 16) > 0xFFFF if match.group(1).startswith("x") else int(match.group(1)) > 0xFFFF
+        for match in _ASTRAL_REFERENCE.finditer(xml)
+    )
+
+    def not_plain(text: str) -> bool:
+        return _has_odd_space(text) or (astral_references and any(ord(character) > 0xFFFF for character in text))
+
+    layer_ids: list[str] = []
+    embedded: list[str] = []
+    odd: list[str] = []
+    containers = children(root, "projectlayers")
+    for layer in children(containers[0], "maplayer") if containers else []:
+        if layer.getAttribute("embedded") == "1":
+            embedded.append(layer.getAttribute("id"))
+            continue
+        id_elements = children(layer, "id")
+        text, plain = _id_text(id_elements[0]) if id_elements else ("", True)
+        layer_ids.append(text)
+        if not plain or not_plain(text):
+            odd.append(text)
+
+    tree_ids: list[str] = []
+
+    def walk(group: Any) -> None:
+        for node in group.childNodes:
+            if node.nodeType != node.ELEMENT_NODE:
+                continue
+            if node.tagName == "layer-tree-layer":
+                tree_ids.append(node.getAttribute("id"))
+            elif node.tagName == "layer-tree-group":
+                walk(node)
+
+    trees = children(root, "layer-tree-group")
+    if trees:
+        walk(trees[0])
+    odd.extend(tree_id for tree_id in tree_ids if not_plain(tree_id))
+    return {
+        "layer_ids": layer_ids,
+        "embedded_ids": embedded,
+        "tree_ids": tree_ids,
+        "odd_ids": sorted(set(odd)),
+        # The XML parser turns a tab or line break inside an attribute into a space; QGIS keeps it.
+        "tree_id_with_line_break": bool(_TREE_ID_WITH_CONTROL_SPACE.search(xml)),
+        "has_tree": bool(trees),
+        "has_legacy_legend": bool(children(root, "legend")),
+    }
 
 
 def layer_ids_survive_load(workspace: Path, path: str = "project.qgz", project_dir: str = ".") -> AssertionResult:
-    """Every layer keeps its id when QGIS opens the project, and the layer tree names only such ids.
+    """Every layer keeps its id when QGIS opens the project, and every layer tree entry names such an id.
 
     QGIS replaces a layer id of ten characters or fewer with a generated one
-    on every load. The layer tree still names the id from the file, so the
-    layer panel shows no such layer and the map draws without it, while the
-    layer itself loads as valid. This check reads the document only: it needs
-    no QGIS. `qgis.layer_tree_resolves` asks QGIS itself.
+    on every load. The layer tree still names the id from the file, so its
+    entry holds no layer: the layer panel lists the name without a symbol and
+    the map draws without the layer, while the layer itself loads as valid.
+    This check reads the document only and needs no QGIS;
+    `qgis.layer_tree_resolves` asks QGIS itself.
 
-    Fails for an id that is too short, an id used by two layers (QGIS loads
-    only the first) and a tree entry that names no kept layer id, the exact
-    text of its `<id>` element. A layer that is in no tree entry is a warning.
+    Fails for:
+    - an id that is too short (`layer_id_too_short`);
+    - an id used by two layers, of which QGIS loads the first (`layer_id_duplicate`);
+    - a tree entry whose id is not the exact text of a kept layer's `<id>` (`layer_tree_unresolved`);
+    - layers and no tree entry at all (`layer_tree_empty`);
+    - an id that is not plain text (`layer_id_not_plain`): white space other
+      than single spaces between characters, a comment, CDATA section or
+      element inside `<id>`, or a character outside the Basic Multilingual
+      Plane written as a numeric reference. XML readers do not treat these
+      alike, so the check does not predict what QGIS does with them. This is
+      stricter than QGIS, which opens some such projects correctly.
+
+    A layer that is in no tree entry, while others are, is a warning. The check
+    judges ids only: whether QGIS can create each layer is `qgis.runtime_load`'s
+    question.
     """
+    import zlib
+
     qgz_path = project_root(workspace, project_dir) / path
-    if not qgz_path.exists():
+    if not qgz_path.is_file():
         return failed(f"{path} does not exist", code="file_missing")
     try:
-        xml = _extract_qgs_xml(qgz_path)
-    except zipfile.BadZipFile:
-        return failed(f"{path} is not a valid zip archive", code="not_a_zip")
+        xml = _read_qgs_text(qgz_path)
+    except (zipfile.BadZipFile, zlib.error, OSError) as exc:
+        return failed(f"{path} cannot be read as a QGIS project archive: {exc}", code="not_a_zip")
     if xml is None:
         return failed(f"{path} does not contain a .qgs document", code="no_qgs_document")
     try:
-        layer_ids, tree_ids = _layer_ids_and_tree(xml)
-    except Exception as exc:  # noqa: BLE001 - ElementTree raises ParseError; a broken document is a finding
+        document = _layer_ids_and_tree(xml)
+    except Exception as exc:  # noqa: BLE001 - expat raises ExpatError; a broken document is a finding
         return failed(f"{path} is not well-formed XML: {exc}", code="qgs_malformed")
-    if not layer_ids and not tree_ids:
+    layer_ids, tree_ids, embedded = document["layer_ids"], document["tree_ids"], document["embedded_ids"]
+    if not layer_ids and not embedded and not tree_ids:
         return not_testable(f"{path} declares no map layers and no layer tree entries", code="no_layers")
 
-    # As QGIS decides it: the length of the whole text, white space included;
-    # a text of white space only is no id at all.
-    short = sorted({layer_id for layer_id in layer_ids
-                    if _utf16_length(layer_id) < QGIS_KEPT_LAYER_ID_MIN_LENGTH or not layer_id.strip()})
-    kept = [layer_id for layer_id in layer_ids if layer_id not in short]
-    evidence = {"layer_ids": layer_ids, "tree_ids": tree_ids, "minimum_length": QGIS_KEPT_LAYER_ID_MIN_LENGTH}
-    if short:
+    evidence = {"layer_ids": layer_ids, "tree_ids": tree_ids, "embedded_layer_ids": embedded,
+                "minimum_length": QGIS_KEPT_LAYER_ID_MIN_LENGTH}
+    if document["odd_ids"] or document["tree_id_with_line_break"]:
         return failed(
-            f"{path}: QGIS replaces layer id(s) {short} on load, because an id of 10 characters or fewer is not kept; "
-            "the layer tree then shows no such layer. Use ids of 11 characters or more, for example "
-            f"{(short[0].strip() or 'layer') + '_layer'!r}, in <id> and in <layer-tree-layer id=...>",
-            code="layer_id_too_short", replaced=short, **evidence,
+            f"{path}: layer id(s) {document['odd_ids'] or 'in the layer tree'} are not plain text: they hold white "
+            "space at an end, a tab or line break, markup inside <id>, or a numeric reference to a character outside "
+            "the Basic Multilingual Plane. XML readers do not treat these alike. Write each id as plain characters, "
+            "the same in <id> and in <layer-tree-layer id=...>",
+            code="layer_id_not_plain", not_plain=document["odd_ids"], **evidence,
         )
-    duplicates = sorted({layer_id for layer_id in kept if kept.count(layer_id) > 1})
+    short = sorted({layer_id for layer_id in layer_ids if _utf16_length(layer_id) < QGIS_KEPT_LAYER_ID_MIN_LENGTH})
+    if short:
+        example = _kept_id_example(short[0])
+        return failed(
+            f"{path}: QGIS replaces layer id(s) {short} on load, because it keeps an id only when it has more than "
+            "10 characters. The layer tree entry then holds no layer and the map draws without it. Use ids of 11 "
+            f"characters or more, for example {example!r}, in <id> and in <layer-tree-layer id=...>",
+            code="layer_id_too_short", replaced=short, example=example, **evidence,
+        )
+    duplicates = sorted({layer_id for layer_id in layer_ids if layer_ids.count(layer_id) > 1})
     if duplicates:
         return failed(
             f"{path}: layer id(s) {duplicates} are used by more than one layer; QGIS loads only the first",
             code="layer_id_duplicate", duplicates=duplicates, **evidence,
         )
-    unresolved = sorted({tree_id for tree_id in tree_ids if tree_id not in kept})
+    known = set(layer_ids) | set(embedded)
+    unresolved = sorted({tree_id for tree_id in tree_ids if tree_id not in known})
     if unresolved:
         return failed(
             f"{path}: layer tree entries {unresolved} name no layer; a tree entry's id must equal the text of a "
-            "layer's <id> element exactly, white space included",
+            "layer's <id> element exactly",
             code="layer_tree_unresolved", unresolved=unresolved, **evidence,
         )
-    outside = sorted({layer_id for layer_id in kept if layer_id not in tree_ids})
+    if not document["has_tree"] and document["has_legacy_legend"]:
+        return warning(
+            f"{path}: the project has a <legend> element and no <layer-tree-group> (written before QGIS 2.4); QGIS "
+            "builds the layer tree from the legend, which this check does not read",
+            code="legacy_legend_not_judged", **evidence,
+        )
+    if not tree_ids:
+        return failed(
+            f"{path}: the project has {len(known)} layer(s) and no layer tree entry, so QGIS lists and draws none of "
+            "them; add a <layer-tree-layer id=...> for each layer under the root <layer-tree-group>",
+            code="layer_tree_empty", **evidence,
+        )
+    outside = sorted(known - set(tree_ids))
     if outside:
         return warning(
-            f"{path}: layers {outside} are in no layer tree entry, so the layer panel does not show them",
+            f"{path}: layers {outside} are in no layer tree entry, so QGIS neither lists nor draws them",
             code="layer_not_in_tree", outside_tree=outside, **evidence,
         )
-    return passed(f"{path}: all {len(layer_ids)} layer ids are kept by QGIS and every layer tree entry names one", **evidence)
+    return passed(
+        f"{path}: QGIS keeps all {len(known)} layer ids, and every layer tree entry names one", **evidence
+    )
 
 
 def layer_tree_resolves(workspace: Path, path: str = "project.qgz", project_dir: str = ".") -> AssertionResult:
     """In QGIS itself, every layer tree entry of the opened project holds a loaded layer.
 
     The runtime twin of `qgis.layer_ids_survive_load`: QGIS opens the project
-    and each entry of the layer tree must resolve to a layer. A project whose
-    layers all load as valid can still show an empty layer panel when its ids
-    were replaced on load. A loaded layer outside the tree is a warning.
-    `not_testable`, never passed, without PyQGIS.
+    and each entry of its layer tree must hold a layer. A project whose layers
+    all load as valid can still have entries that hold none, when QGIS replaced
+    the ids on load; the map then draws without those layers. Layers and no
+    tree entry at all fail as well. A loaded layer outside a tree that has
+    entries is a warning. `not_testable`, never passed, without PyQGIS.
     """
     try:
         from qgis.core import QgsProject  # type: ignore
@@ -493,8 +632,15 @@ def layer_tree_resolves(workspace: Path, path: str = "project.qgz", project_dir:
         if unresolved:
             return failed(
                 f"{path}: after loading, layer tree entries {unresolved} hold no layer; QGIS loaded the layers as "
-                f"{loaded}. An id of 10 characters or fewer is replaced on load",
+                f"{loaded}. Either QGIS replaced the layer's id on load (it keeps an id only when it has more than "
+                "10 characters) or it could not create the layer",
                 code="layer_tree_unresolved", unresolved=unresolved, **evidence,
+            )
+        if not nodes:
+            return failed(
+                f"{path}: QGIS loaded {len(loaded)} layer(s) and the layer tree has no entry, so it lists and draws "
+                "none of them",
+                code="layer_tree_empty", **evidence,
             )
         outside = sorted(layer_id for layer_id in loaded if layer_id not in in_tree)
         if outside:
@@ -505,7 +651,6 @@ def layer_tree_resolves(workspace: Path, path: str = "project.qgz", project_dir:
         return passed(f"{path}: all {len(nodes)} layer tree entries hold a loaded layer", **evidence)
     finally:
         project.clear()
-
 
 
 def _render_extent_png(

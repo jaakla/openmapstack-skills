@@ -8,8 +8,11 @@ name: QGIS layer tree checks
 on:
   pull_request:
     paths:
-      - 'openmapstack/checks/qgis.py'
+      - 'openmapstack/checks/**'
       - 'examples/delivery-profiles/**'
+      - 'examples/tartu-development/project.qgz'
+      - 'examples/nyc-private-mobility/project.qg*'
+      - 'tests/evals/helpers.py'
       - 'tests/test_qgis_layer_ids.py'
       - '.github/workflows/qgis-layer-tree.yml'
   workflow_dispatch:

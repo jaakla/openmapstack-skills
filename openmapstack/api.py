@@ -308,11 +308,11 @@ _CHECK_GUIDANCE: dict[str, tuple[str, str]] = {
     ),
     "qgis.layer_ids_survive_load": (
         "Check from the .qgs document that QGIS keeps every layer id on load and that every layer tree entry names one.",
-        "Give every layer an id of 11 characters or more (for example `<name>_layer`) and use exactly the same text in <maplayer><id> and in <layer-tree-layer id=...>; QGIS replaces shorter ids on load.",
+        "Give every layer an id of 11 characters or more (for example `candidate_parcels_layer`), written as plain characters, and use exactly the same text in <maplayer><id> and in <layer-tree-layer id=...>; QGIS replaces shorter ids on load. Give every layer a tree entry.",
     ),
     "qgis.layer_tree_resolves": (
         "Open the project in PyQGIS and check that every layer tree entry holds a loaded layer.",
-        "Fix the ids named by qgis.layer_ids_survive_load, or write the project through the PyQGIS API, which assigns ids itself.",
+        "Fix what qgis.layer_ids_survive_load names. Ids that QGIS generates are long enough; a script that sets ids with setId() must use 11 characters or more.",
     ),
     "presentation.layers_use_semantic_roles": (
         "Check that every layer in presentation.map.layers declares a semantic_role.",

@@ -15,10 +15,10 @@ fixture:
 
 # The candidate layer's id is `parcels`, in <id> and in the layer tree alike.
 # QGIS keeps an id only when it is longer than ten characters; it replaces
-# this one on load, and the layer tree then names a layer that does not
-# exist. The layer loads as valid, its datasource, CRS and style are right,
-# and the layer panel is empty. The document is otherwise the healthy one,
-# so every other static QGIS check passes.
+# this one on load, and the layer tree entry then holds no layer. The layer
+# loads as valid, its datasource, CRS and style are right; the layer panel
+# lists its name without a symbol and the map draws without it. The document
+# is otherwise the healthy one, so every other static QGIS check passes.
 assertions:
   - assert: project.conforms_to_schema
   - assert: validation.run_record_matches

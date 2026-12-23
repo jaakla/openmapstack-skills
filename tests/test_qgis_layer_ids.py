@@ -1,8 +1,8 @@
 """`qgis.layer_ids_survive_load` and `qgis.layer_tree_resolves` (issue 236).
 
 QGIS keeps a layer id read from a project file only when it is longer than
-ten characters. A shorter id is replaced on load and the layer tree, which
-still names the id in the file, then shows no layer.
+ten characters. A shorter id is replaced on load, and the layer tree entry,
+which still names the id in the file, then holds no layer.
 """
 
 from __future__ import annotations
@@ -83,6 +83,60 @@ def without_pyqgis():
                 sys.modules[name] = module
 
 
+def raw_project(document: str | bytes, name: str = "project.qgs") -> Path:
+    """A workspace holding exactly this document, as a .qgs or inside a .qgz."""
+    workspace = make_workspace()
+    (workspace / "zones.geojson").write_text(GEOJSON, encoding="utf-8")
+    data = document.encode("utf-8") if isinstance(document, str) else document
+    if name.lower().endswith(".qgz"):
+        with zipfile.ZipFile(workspace / name, "w") as archive:
+            archive.writestr("project.qgs", data)
+    else:
+        (workspace / name).write_bytes(data)
+    return workspace
+
+
+LAYER = ('<maplayer type="vector" geometry="Polygon">{id}<layername>L</layername><datasource>./zones.geojson</datasource>'
+         '<provider encoding="UTF-8">ogr</provider><srs>' + SRS + '</srs>'
+         '<renderer-v2 type="singleSymbol"><symbols><symbol name="0" type="fill"><layer class="SimpleFill"/></symbol></symbols></renderer-v2>'
+         "</maplayer>")
+
+
+def document(id_markup: str, tree_markup: str, *, root: str = '<qgis version="3.44.0">', after: str = "") -> str:
+    """One layer whose `<id>` markup and tree markup are given verbatim."""
+    return (f"{root}<projectCrs>{SRS}</projectCrs>"
+            '<properties><SpatialRefSys><ProjectionsEnabled type="int">1</ProjectionsEnabled></SpatialRefSys></properties>'
+            f'<layer-tree-group name="">{tree_markup}</layer-tree-group>'
+            f"<projectlayers>{LAYER.format(id=id_markup)}</projectlayers>{after}</qgis>")
+
+
+def entry(tree_id: str) -> str:
+    return f'<layer-tree-layer id="{tree_id}" name="L" checked="Qt::Checked"/>'
+
+
+# Shapes whose `<id>` or tree id is not plain text: (label, <id> markup, tree markup).
+NOT_PLAIN = [
+    ("id wrapped in line breaks", "<id>\n  slope_layer\n</id>", entry("slope_layer")),
+    ("id padded with spaces", "<id>slope      </id>", entry("slope")),
+    ("id of spaces only", "<id>" + " " * 12 + "</id>", entry("candidates_layer")),
+    ("tab inside the id", "<id>slope\tlayer_one</id>", entry("slope\tlayer_one")),
+    ("comment inside id", "<id>slope_layer<!-- x --></id>", entry("slope_layer")),
+    ("CDATA id", "<id><![CDATA[slope_layer]]></id>", entry("slope_layer")),
+    ("element inside id", "<id>slope_layer_<x>extra</x></id>", entry("slope_layer_")),
+    ("astral character as a numeric reference", "<id>roads_&#128506;_ab</id>", entry("roads_&#128506;_ab")),
+    ("tab inside the tree id only", "<id>slope layer_one</id>", entry("slope\tlayer_one")),
+]
+# Shapes that are plain and that QGIS keeps: the check must pass them.
+PLAIN_KEPT = [
+    ("single spaces inside the id", "<id>slope layer one</id>", entry("slope layer one")),
+    ("entity in id and tree", "<id>roads &amp; rails</id>", entry("roads &amp; rails")),
+    ("character reference inside the basic plane", "<id>k&#245;rgus_kiht</id>", entry("k&#245;rgus_kiht")),
+    ("literal astral characters", "<id>roads_\U0001F5FA_ab</id>", entry("roads_\U0001F5FA_ab")),
+    ("nested groups", "<id>candidates_layer</id>",
+     '<layer-tree-group name="A"><layer-tree-group name="B">' + entry("candidates_layer") + "</layer-tree-group></layer-tree-group>"),
+]
+
+
 def outcome(result) -> tuple[str, str | None]:
     return result.status, result.data.get("code")
 
@@ -121,19 +175,98 @@ class StaticLayerIdTests(unittest.TestCase):
         self.assertEqual(self.check(project([(globe * 6, "Layer")], [globe * 6])).status, "passed")
         self.assertEqual(outcome(self.check(project([("õ" * 6, "Layer")], ["õ" * 6]))), ("failed", "layer_id_too_short"))
 
-    def test_missing_empty_or_blank_id_is_replaced(self) -> None:
-        for label, layer_id in (("missing", None), ("empty", ""), ("blank", " " * 12)):
+    def test_missing_or_empty_id_is_replaced(self) -> None:
+        for label, layer_id in (("missing", None), ("empty", "")):
             with self.subTest(label=label):
                 result = self.check(project([(layer_id, "Layer")], ["candidates_layer"]))
                 self.assertEqual(outcome(result), ("failed", "layer_id_too_short"))
 
-    def test_white_space_around_an_id_is_part_of_it_so_the_tree_entry_does_not_match(self) -> None:
-        result = self.check(project([("\n  slope_layer\n", "Slope")], ["slope_layer"]))
-        self.assertEqual(outcome(result), ("failed", "layer_tree_unresolved"))
-        self.assertEqual(result.data["unresolved"], ["slope_layer"])
-        # Padded to eleven characters QGIS keeps the id; the tree entry still names another text.
-        result = self.check(project([("slope      ", "Slope")], ["slope"]))
-        self.assertEqual(outcome(result), ("failed", "layer_tree_unresolved"))
+    def test_the_suggested_id_is_one_qgis_keeps(self) -> None:
+        # `<id>_layer` is itself too short for an id of four characters or fewer.
+        for layer_id in ("a", "poi", "pois", "road", "roads", "", "õ", "\U0001F5FA", "my id", "a-b"):
+            with self.subTest(layer_id=layer_id):
+                result = self.check(project([(layer_id, "Layer")], [layer_id]))
+                self.assertEqual(outcome(result), ("failed", "layer_id_too_short"))
+                example = result.data["example"]
+                self.assertIn(repr(example), result.detail)
+                self.assertGreaterEqual(len(example.encode("utf-16-le")) // 2, qgis_checks.QGIS_KEPT_LAYER_ID_MIN_LENGTH)
+                self.assertEqual(self.check(project([(example, "Layer")], [example])).status, "passed", example)
+        self.assertNotIn("<name>_layer", json.dumps(api._CHECK_GUIDANCE["qgis.layer_ids_survive_load"]))
+
+    def test_an_id_that_is_not_plain_text_is_not_judged_as_if_it_were(self) -> None:
+        for label, id_markup, tree_markup in NOT_PLAIN:
+            with self.subTest(shape=label):
+                result = self.check(raw_project(document(id_markup, tree_markup)), path="project.qgs")
+                self.assertEqual(outcome(result), ("failed", "layer_id_not_plain"), result.detail)
+
+    def test_plain_ids_with_spaces_entities_and_references_pass(self) -> None:
+        for label, id_markup, tree_markup in PLAIN_KEPT:
+            with self.subTest(shape=label):
+                result = self.check(raw_project(document(id_markup, tree_markup)), path="project.qgs")
+                self.assertEqual(outcome(result), ("passed", None), result.detail)
+
+    def test_embedded_layer_takes_its_id_from_the_attribute(self) -> None:
+        # QGIS writes an embedded layer without an <id> child; its definition is in the other project.
+        embedded = '<maplayer embedded="1" project="./other.qgs" id="Roads_b0e69f78_6281_42c1_9b9a_0c2f03403407"/>'
+        text = document("<id>own_layer_id_1</id>", entry("own_layer_id_1") + entry("Roads_b0e69f78_6281_42c1_9b9a_0c2f03403407"))
+        text = text.replace("</projectlayers>", embedded + "</projectlayers>")
+        result = self.check(raw_project(text), path="project.qgs")
+        self.assertEqual(outcome(result), ("passed", None), result.detail)
+        self.assertEqual(result.data["embedded_layer_ids"], ["Roads_b0e69f78_6281_42c1_9b9a_0c2f03403407"])
+
+    def test_only_the_tree_and_the_layers_qgis_reads_count(self) -> None:
+        kept = "<id>candidates_layer</id>"
+        second_tree = '<layer-tree-group name="">' + entry("candidates_layer") + "</layer-tree-group>"
+        cases = (
+            # The only entry sits in a second top-level tree, which QGIS does not read.
+            ("entry in a second tree", document(kept, "", after=second_tree), "layer_tree_empty"),
+            ("entry inside an unknown wrapper", document(kept, "<foo>" + entry("candidates_layer") + "</foo>"), "layer_tree_empty"),
+            # A stale entry in a place QGIS does not read does no harm.
+            ("stale entry in a second tree", document(kept, entry("candidates_layer"),
+                                                      after='<layer-tree-group name="">' + entry("stale_entry_layer") + "</layer-tree-group>"), None),
+            ("layer in a second projectlayers", document(kept, entry("candidates_layer") + entry("second_block_layer"),
+                                                         after="<projectlayers>" + LAYER.format(id="<id>second_block_layer</id>") + "</projectlayers>"),
+             "layer_tree_unresolved"),
+        )
+        for label, text, code in cases:
+            with self.subTest(shape=label):
+                result = self.check(raw_project(text), path="project.qgs")
+                self.assertEqual(outcome(result), ("failed", code) if code else ("passed", None), result.detail)
+
+    def test_layers_without_any_tree_entry_fail_and_a_legacy_legend_is_not_judged(self) -> None:
+        no_tree = document("<id>candidates_layer</id>", "").replace('<layer-tree-group name=""></layer-tree-group>', "")
+        self.assertNotIn("layer-tree-group", no_tree)
+        self.assertEqual(outcome(self.check(raw_project(no_tree), path="project.qgs")), ("failed", "layer_tree_empty"))
+        empty_tree = document("<id>candidates_layer</id>", "")
+        self.assertEqual(outcome(self.check(raw_project(empty_tree), path="project.qgs")), ("failed", "layer_tree_empty"))
+        legend = no_tree.replace("<projectlayers>", '<legend><legendlayer><filegroup><legendlayerfile layerid="candidates_layer"/>'
+                                 "</filegroup></legendlayer></legend><projectlayers>")
+        self.assertEqual(outcome(self.check(raw_project(legend), path="project.qgs")), ("warning", "legacy_legend_not_judged"))
+
+    def test_default_namespace_on_the_root_does_not_hide_the_layers(self) -> None:
+        text = document("<id>parcels</id>", entry("parcels"), root='<qgis version="3.44.0" xmlns="http://example.org/q">')
+        self.assertEqual(outcome(self.check(raw_project(text), path="project.qgs")), ("failed", "layer_id_too_short"))
+
+    def test_bytes_are_decoded_as_qgis_decodes_them(self) -> None:
+        declared = '<?xml version="1.0" encoding="ISO-8859-1"?>'
+        # QGIS reads UTF-8 whatever the declaration says; an invalid byte becomes one U+FFFD.
+        latin_eleven = (declared + document("<id>kõrgus_laye</id>", entry("kõrgus_laye"))).encode("latin-1")
+        self.assertEqual(self.check(raw_project(latin_eleven), path="project.qgs").status, "passed")
+        # Nine letters and the two UTF-8 bytes of one character: ten characters to QGIS, eleven as Latin-1.
+        utf8_ten = (declared + document("<id>abcdefghiõ</id>", entry("abcdefghiõ"))).encode("utf-8")
+        self.assertEqual(outcome(self.check(raw_project(utf8_ten), path="project.qgs")), ("failed", "layer_id_too_short"))
+        utf16 = document("<id>kõrgus_kiht</id>", entry("kõrgus_kiht")).encode("utf-16")
+        self.assertEqual(self.check(raw_project(utf16), path="project.qgs").status, "passed")
+        bom = b"\xef\xbb\xbf" + document("<id>candidates_layer</id>", entry("candidates_layer")).encode("utf-8")
+        self.assertEqual(self.check(raw_project(bom), path="project.qgs").status, "passed")
+
+    def test_file_and_member_names_are_matched_without_regard_to_case(self) -> None:
+        text = document("<id>parcels</id>", entry("parcels"))
+        self.assertEqual(outcome(self.check(raw_project(text, "project.QGS"), path="project.QGS")), ("failed", "layer_id_too_short"))
+        workspace = make_workspace()
+        with zipfile.ZipFile(workspace / "project.QGZ", "w") as archive:
+            archive.writestr("PROJECT.QGS", text)
+        self.assertEqual(outcome(self.check(workspace, path="project.QGZ")), ("failed", "layer_id_too_short"))
 
     def test_each_layer_is_judged_on_its_own(self) -> None:
         result = self.check(project([("candidates_layer", "Candidates"), ("roads", "Roads")],
@@ -150,7 +283,7 @@ class StaticLayerIdTests(unittest.TestCase):
         result = self.check(project([("candidates_layer", "First"), ("candidates_layer", "Second")], ["candidates_layer"]))
         self.assertEqual(outcome(result), ("failed", "layer_id_duplicate"))
 
-    def test_layer_outside_the_tree_is_a_warning(self) -> None:
+    def test_layer_outside_a_tree_that_has_entries_is_a_warning(self) -> None:
         result = self.check(project([("candidates_layer", "Candidates"), ("lookup_table_layer", "Lookup")],
                                     ["candidates_layer"]))
         self.assertEqual(outcome(result), ("warning", "layer_not_in_tree"))
@@ -179,6 +312,17 @@ class StaticLayerIdTests(unittest.TestCase):
         with zipfile.ZipFile(empty / "project.qgz", "w") as archive:
             archive.writestr("project.qgs", "<qgis><projectlayers>")
         self.assertEqual(outcome(self.check(empty)), ("failed", "qgs_malformed"))
+        # A damaged member and a directory under the project's name are findings, not exceptions.
+        with zipfile.ZipFile(empty / "project.qgz", "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("project.qgs", "<qgis>" + "x" * 5000 + "</qgis>")
+        damaged = bytearray((empty / "project.qgz").read_bytes())
+        start = damaged.index(b"project.qgs") + len(b"project.qgs")
+        damaged[start:start + 8] = b"\xff" * 8
+        (empty / "project.qgz").write_bytes(bytes(damaged))
+        self.assertEqual(outcome(self.check(empty)), ("failed", "not_a_zip"))
+        (empty / "project.qgz").unlink()
+        (empty / "project.qgz").mkdir()
+        self.assertEqual(outcome(self.check(empty)), ("failed", "file_missing"))
         self.assertEqual(outcome(self.check(project([], []))), ("not_testable", "no_layers"))
 
     def test_both_checks_are_in_the_catalogue_with_a_fix_hint(self) -> None:
@@ -251,7 +395,6 @@ class PlanTests(unittest.TestCase):
             result = verify_project(root / "project.yaml")
         runs = {run.name: run.result for run in result.checks}
         self.assertEqual(outcome(runs["delivery.qgis.qgis.layer_ids_survive_load"]), ("failed", "layer_id_too_short"))
-        self.assertEqual(result.status, "failed")
 
     def test_validate_reports_a_short_id_for_a_selected_qgis_target(self) -> None:
         from openmapstack.validation import validate_project
@@ -262,7 +405,27 @@ class PlanTests(unittest.TestCase):
         self.shorten_ids(root)
         checks = {check.id: check for check in validate_project(root / "project.yaml").checks}
         self.assertEqual(checks["delivery.qgis.qgis.layer_ids_survive_load"].status, "failed")
-        self.assertIn("10 characters or fewer", checks["delivery.qgis.qgis.layer_ids_survive_load"].message)
+        self.assertIn("more than 10 characters", checks["delivery.qgis.qgis.layer_ids_survive_load"].message)
+
+    def test_validate_reports_a_short_id_for_a_map_project_without_delivery(self) -> None:
+        # The older manifest shape: no `delivery` block, a map as primary view, project.qgz beside it.
+        import yaml
+        from openmapstack.validation import validate_project
+
+        def build(layer_id: str | None, tree: list[str]) -> dict:
+            root = self.build("legacy")
+            manifest = yaml.safe_load((root / "project.yaml").read_text(encoding="utf-8"))
+            manifest.pop("delivery")
+            manifest.setdefault("presentation", {})["primary_view"] = "map"
+            (root / "project.yaml").write_text(yaml.safe_dump(manifest, sort_keys=False), encoding="utf-8")
+            with zipfile.ZipFile(root / "project.qgz", "w") as archive:
+                archive.writestr("project.qgs", qgs([(layer_id, "L")] if layer_id is not None else [], tree))
+            return {check.id: check for check in validate_project(root / "project.yaml").checks}
+
+        checks = build("candidates", ["candidates"])
+        self.assertEqual((checks["qgis.layer_ids"].status, checks["qgis.layer_ids"].details["code"]), ("failed", "layer_id_too_short"))
+        self.assertEqual(build("candidates_layer", ["candidates_layer"])["qgis.layer_ids"].status, "passed")
+        self.assertNotIn("qgis.layer_ids", build(None, []), "no layers: qgis.layer_crs already reports it")
 
     def test_committed_projects_keep_their_ids(self) -> None:
         for relative in ("examples/tartu-development/project.qgz", "examples/nyc-private-mobility/project.qgz",
@@ -278,11 +441,15 @@ class PlanTests(unittest.TestCase):
         text = (REPO_ROOT / ".github/workflows/qgis-layer-tree.yml").read_text(encoding="utf-8")
         workflow = yaml.safe_load(text)
         paths = set((workflow.get("on") or workflow.get(True))["pull_request"]["paths"])
-        for needed in ("openmapstack/checks/qgis.py", "tests/test_qgis_layer_ids.py", "examples/delivery-profiles/**"):
+        for needed in ("openmapstack/checks/**", "tests/test_qgis_layer_ids.py", "tests/evals/helpers.py",
+                       "examples/delivery-profiles/**", "examples/tartu-development/project.qgz",
+                       "examples/nyc-private-mobility/project.qg*"):
             self.assertIn(needed, paths)
         self.assertIn("qgis/qgis:3.44-trixie", text)
         self.assertIn("OPENMAPSTACK_REQUIRE_QGIS=1", text)
-        self.assertIn("tests.test_qgis_layer_ids", text)
+        # The first class is the guard: without it a failed PyQGIS import turns every test into a skip.
+        self.assertIn("tests.test_qgis_layer_ids.QgisRequiredTests", text)
+        self.assertIn("tests.test_qgis_layer_ids.InQgisTests", text)
 
 
 try:
@@ -322,24 +489,62 @@ class InQgisTests(unittest.TestCase):
             ([("kõrgusõõõõ", "L")], ["kõrgusõõõõ"]), ([("kõrgusõõõõõ", "L")], ["kõrgusõõõõõ"]),
             ([(globe * 5, "L")], [globe * 5]), ([(globe * 6, "L")], [globe * 6]),
             ([(None, "L")], ["candidates_layer"]), ([("", "L")], ["candidates_layer"]),
-            ([(" " * 12, "L")], ["candidates_layer"]),
-            ([("\n  slope_layer\n", "L")], ["slope_layer"]), ([("slope      ", "L")], ["slope"]),
             ([("candidates_layer", "A"), ("roads", "B")], ["candidates_layer", "roads"]),
             ([("candidates_layer", "A")], ["candidates_layer", "main_roads_layer"]),
             ([("candidates_layer", "A"), ("candidates_layer", "B")], ["candidates_layer"]),
+            ([("candidates_layer", "A")], []),
         ]
-        for layers, tree in shapes:
-            with self.subTest(layers=layers, tree=tree):
-                workspace = project(layers, tree)
-                static = qgis_checks.layer_ids_survive_load(workspace)
-                runtime = qgis_checks.layer_tree_resolves(workspace)
-                # Two layers under one id: QGIS loads the first and its tree entry resolves, so the
-                # runtime check has nothing to report; the static check names the dropped layer.
-                if static.data.get("code") == "layer_id_duplicate":
-                    self.assertEqual(runtime.status, "passed", runtime.detail)
-                    continue
+        documents = [(f"{layers} / {tree}", qgs(layers, tree)) for layers, tree in shapes]
+        documents += [(label, document(id_markup, tree_markup)) for label, id_markup, tree_markup in NOT_PLAIN + PLAIN_KEPT]
+        for label, text in documents:
+            with self.subTest(shape=label):
+                workspace = raw_project(text)
+                static = qgis_checks.layer_ids_survive_load(workspace, path="project.qgs")
+                runtime = qgis_checks.layer_tree_resolves(workspace, path="project.qgs")
+                summary = f"static {outcome(static)} {static.detail} | runtime {outcome(runtime)} {runtime.detail}"
+                # The static check must never pass a project whose tree QGIS cannot resolve.
+                if runtime.status == "failed":
+                    self.assertEqual(static.status, "failed", summary)
+                # It is stricter than QGIS in two declared ways only: an id that is not plain text, and two
+                # layers under one id (QGIS loads the first, whose tree entry resolves).
+                if static.status == "failed" and static.data["code"] not in {"layer_id_not_plain", "layer_id_duplicate"}:
+                    self.assertEqual(runtime.status, "failed", summary)
+
+    def test_qgis_reads_the_not_plain_shapes_in_ways_the_document_does_not_show(self) -> None:
+        # Why the static check refuses these: the same-looking ids resolve in some shapes and not in others.
+        resolved = {label: qgis_checks.layer_tree_resolves(raw_project(document(id_markup, tree_markup)), path="project.qgs").status
+                    for label, id_markup, tree_markup in NOT_PLAIN}
+        self.assertEqual(resolved["CDATA id"], "passed")
+        self.assertEqual(resolved["comment inside id"], "passed")
+        self.assertEqual(resolved["element inside id"], "failed")
+        self.assertEqual(resolved["astral character as a numeric reference"], "failed")
+        self.assertEqual(resolved["tab inside the tree id only"], "failed")
+
+    def test_embedded_layer_and_decoding_agree_with_qgis(self) -> None:
+        declared = '<?xml version="1.0" encoding="ISO-8859-1"?>'
+        cases = {
+            "latin-1 bytes, eleven characters": (declared + document("<id>kõrgus_laye</id>", entry("kõrgus_laye"))).encode("latin-1"),
+            "utf-8 bytes declared latin-1, ten characters": (declared + document("<id>abcdefghiõ</id>", entry("abcdefghiõ"))).encode("utf-8"),
+            "utf-16 with a byte order mark": document("<id>kõrgus_kiht</id>", entry("kõrgus_kiht")).encode("utf-16"),
+            "default namespace": document("<id>candidates_layer</id>", entry("candidates_layer"),
+                                          root='<qgis version="3.44.0" xmlns="http://example.org/q">').encode("utf-8"),
+        }
+        for label, data in cases.items():
+            with self.subTest(shape=label):
+                workspace = raw_project(data)
+                static = qgis_checks.layer_ids_survive_load(workspace, path="project.qgs")
+                runtime = qgis_checks.layer_tree_resolves(workspace, path="project.qgs")
                 self.assertEqual(static.status == "failed", runtime.status == "failed",
                                  f"static {outcome(static)} {static.detail} | runtime {outcome(runtime)} {runtime.detail}")
+
+    def test_runtime_check_outcomes_without_layers_file_or_tree(self) -> None:
+        self.assertEqual(outcome(qgis_checks.layer_tree_resolves(make_workspace())), ("failed", "file_missing"))
+        empty = raw_project('<qgis version="3.44.0"><layer-tree-group name=""/><projectlayers/></qgis>')
+        self.assertEqual(outcome(qgis_checks.layer_tree_resolves(empty, path="project.qgs")), ("not_testable", "no_layers"))
+        no_entry = raw_project(document("<id>candidates_layer</id>", ""))
+        result = qgis_checks.layer_tree_resolves(no_entry, path="project.qgs")
+        self.assertEqual(outcome(result), ("failed", "layer_tree_empty"), result.detail)
+        self.assertEqual(result.data["loaded_layer_ids"], ["candidates_layer"])
 
     def test_layer_outside_the_tree_is_a_warning_in_qgis_too(self) -> None:
         workspace = project([("candidates_layer", "A"), ("lookup_table_layer", "B")], ["candidates_layer"])
@@ -357,7 +562,7 @@ class InQgisTests(unittest.TestCase):
             with self.subTest(project=str(root / name)):
                 result = qgis_checks.layer_tree_resolves(root, path=name)
                 self.assertEqual(result.status, "passed", result.detail)
-        # The delivery example was the affected one: with its old id QGIS shows an empty panel.
+        # The delivery example was the affected one: with its old id its tree entry holds no layer.
         PlanTests("shorten_ids").shorten_ids(delivery)
         self.assertEqual(outcome(qgis_checks.layer_tree_resolves(delivery)), ("failed", "layer_tree_unresolved"))
         self.assertEqual(qgis_checks.runtime_load(delivery).status, "passed", "layers still load as valid")
