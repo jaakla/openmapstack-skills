@@ -1,7 +1,8 @@
 /* "Build this for my area": a call to action and a prompt form for OpenMapStack demos.
  *
  * On a demo:  <script src="https://jaakla.github.io/openmapstack-skills/build/banner.js" data-demo="<id>" defer></script>
- *             Options: data-position="corner" (a small floating button), data-analytics="off".
+ *             It draws a small card at the top centre once the visitor has used the page, and nothing
+ *             on a phone. Options: data-delay and data-fallback-delay (seconds), data-analytics="off".
  * On build/:  <script src="./banner.js" data-mode="page" defer></script> turns each prompt into the same form.
  *
  * The prompts come from prompts.json next to this file. An unknown or missing id draws nothing.
@@ -11,6 +12,12 @@
   'use strict';
   const COPIED = 'Prompt copied. Paste it into your agent.';
   const NO_CLIPBOARD = 'Clipboard unavailable. The prompt is selected; copy it with Ctrl+C or ⌘C.';
+  const TITLE = 'Build this for my area';
+  const FREE = 'Free: no account, no subscription.';
+  // Names as the vendors write them; each is an agent the pinned `skills` installer supports.
+  const AGENTS = 'Works in your own agent: Claude Code, Codex, Antigravity, GitHub Copilot, Cursor.';
+  const TERMS = 'It is free: you copy the prompt and run it in an agent you already have, with open data and '
+    + 'open-source tools; there is no account, no subscription and no hosted service, and nothing you type is sent to us.';
 
   // -- pure functions: tests/site_build_page.test.mjs runs this part on its own, so the script
   // needs no test hook. Nothing here touches the page.
@@ -80,6 +87,11 @@
       demo, site: 'build-banner', $lib: 'openmapstack-build-banner',
       $process_person_profile: false, $geoip_disable: true } };
   }
+  // A delay attribute in seconds; anything but a number from 0 up gives the default.
+  function milliseconds(value, standard) {
+    const number = typeof value === 'string' && value.trim() ? Number(value) : NaN;
+    return (Number.isFinite(number) && number >= 0 ? number : standard) * 1000;
+  }
   // -- end of the pure functions
 
   const script = document.currentScript;
@@ -124,20 +136,27 @@ code { font: 0.92em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px solid #f2a900; outline-offset: 2px; }
 .dismiss { cursor: pointer; border: 0; background: transparent; color: inherit; width: 32px; height: 32px; border-radius: 6px; font-size: 20px; line-height: 1; padding: 0; flex: none; }
 .dismiss:hover { background: rgba(0, 0, 0, 0.08); }
-.bar { position: fixed; z-index: 2147483000; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 8px 12px;
-  flex-wrap: wrap; padding: 6px 8px 6px 12px; background: #f7fafa; border-bottom: 1px solid #cbd9dc; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12); }
-.bar .hint { flex: 1 1 12em; min-width: 0; color: #44576a; }
-.bar .dismiss { margin-left: auto; }
-.corner { position: fixed; z-index: 2147483000; left: 12px; bottom: 32px; display: flex; align-items: center; gap: 2px;
-  padding: 3px; background: #fff; border-radius: 9px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25); max-width: calc(100vw - 24px); }
-.corner .dismiss { width: 28px; height: 28px; font-size: 18px; }
+.card, .tab { position: fixed; z-index: 2147483000; left: 0; right: 0; margin: 0 auto; width: fit-content; background: #fff; border: 1px solid #cbd9dc; }
+.card { top: 8px; max-width: min(600px, calc(100vw - 24px)); padding: 8px 8px 8px 12px; border-radius: 10px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22); }
+.card.enter { animation: oms-in 240ms ease-out; }
+@keyframes oms-in { from { opacity: 0; transform: translateY(-16px); } }
+.row { display: flex; align-items: center; gap: 10px; }
+.row .cta { font-size: 14px; padding: 6px 12px; }
+.row .hint { flex: 1; min-width: 0; color: #44576a; font-size: 14px; }
+.agents { margin: 6px 0 0; color: #44576a; font-size: 12px; }
+.tab { top: 0; cursor: pointer; border-top: 0; border-radius: 0 0 8px 8px; color: #075c65; font-weight: 600; font-size: 13px;
+  padding: 3px 12px 4px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18); white-space: nowrap; }
+.tab:hover { background: #eef5f6; }
+@media (prefers-reduced-motion: reduce) { .card.enter { animation: none; } }
+@media (max-width: 639px) { .card, .tab { display: none; } }
 dialog { width: min(640px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); padding: 0; border: 0; border-radius: 10px;
   color: #101c2d; background: #fff; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35); overflow: auto; }
 dialog::backdrop { background: rgba(10, 20, 30, 0.55); }
 .panel { padding: 18px 20px 20px; display: grid; gap: 12px; }
 .head { display: flex; align-items: flex-start; gap: 12px; }
 .head h2 { margin: 0; font-size: 20px; line-height: 1.25; flex: 1; }
-.intro, .foot, .hint-text, .note, .status { margin: 0; }
+.intro, .terms, .foot, .hint-text, .note, .status { margin: 0; }
 .foot, .hint-text, .note { color: #44576a; font-size: 0.9em; }
 .form { display: grid; gap: 12px; }
 .field { display: grid; gap: 3px; }
@@ -147,7 +166,7 @@ textarea { min-height: 11em; resize: vertical; font: 13px/1.5 ui-monospace, SFMo
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .note button, .link-button { cursor: pointer; border: 0; background: none; padding: 0; color: #075c65; text-decoration: underline; }
 .status { font-weight: 600; color: #1d6b37; min-height: 1.45em; }
-@media (max-width: 480px) { .panel { padding: 14px; } .bar .hint { flex-basis: 100%; order: 3; font-size: 0.9em; } }
+@media (max-width: 480px) { .panel { padding: 14px; } }
 `;
 
   // The form shared by the dialog and the page: one field per parameter, the live prompt, copy.
@@ -258,14 +277,25 @@ textarea { min-height: 11em; resize: vertical; font: 13px/1.5 ui-monospace, SFMo
     return;
   }
 
-  // On a demo: nothing to do, and nothing fetched, without an id, when the visitor hid the
-  // banner, when the script already drew one, or without a <dialog>.
+  // On a demo: nothing to do, and nothing fetched, without an id, on a phone, when the script
+  // already drew a banner, or without a <dialog>. On a phone the build/ page has the prompts.
   const id = script.dataset.demo;
-  const key = `omsBuildDismissed:${id}`;
-  const dismissed = () => { try { return localStorage.getItem(key) === '1'; } catch { return false; } };
   const drawn = () => document.querySelector('openmapstack-build') !== null;
-  if (!id || dismissed() || drawn() || typeof HTMLDialogElement !== 'function') return;
-  const corner = script.dataset.position === 'corner';
+  const phone = () => { try { return matchMedia('(max-width: 639px)').matches; } catch { return false; } };
+  if (!id || phone() || drawn() || typeof HTMLDialogElement !== 'function') return;
+  const started = performance.now();
+  const delay = milliseconds(script.dataset.delay, 6);
+  const fallback = milliseconds(script.dataset.fallbackDelay, 30);
+  // The visitor minimised the card: one localStorage entry per demo. The entry of the earlier
+  // banner, which hid it for good, counts as minimised too.
+  const keys = [`omsBuildMinimised:${id}`, `omsBuildDismissed:${id}`];
+  const minimised = () => { try { return keys.some((key) => localStorage.getItem(key) === '1'); } catch { return false; } };
+  const remember = (small) => {
+    try {
+      keys.forEach((key) => localStorage.removeItem(key));
+      if (small) localStorage.setItem(keys[0], '1');
+    } catch { /* for this visit only */ }
+  };
   const env = { location, navigator, analytics: script.dataset.analytics };
   const visit = globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
   function send(event) {
@@ -276,20 +306,59 @@ textarea { min-height: 11em; resize: vertical; font: 13px/1.5 ui-monospace, SFMo
     } catch { /* Analytics never interrupts the demo. */ }
   }
 
+  // The card waits for interest: the visitor used the page and `delay` has passed since the
+  // script ran, or the page was visible for `fallback`. A minimised banner shows its tab at once.
+  // The listeners are passive, read nothing from the event, send nothing and are removed at the
+  // first use.
+  const waited = !minimised();
+  let stop = () => {};
+  const interest = !waited ? Promise.resolve() : new Promise((resolve) => {
+    const USES = ['pointerdown', 'wheel', 'scroll', 'keydown', 'touchstart'];
+    const passive = { capture: true, passive: true };
+    let timer = 0;
+    let idle = 0;
+    let visibleFor = 0;
+    let visibleSince = null;
+    const unlisten = () => USES.forEach((type) => removeEventListener(type, used, passive));
+    stop = () => {
+      clearTimeout(timer);
+      clearTimeout(idle);
+      unlisten();
+      document.removeEventListener('visibilitychange', watch);
+    };
+    const reveal = () => { stop(); resolve(); };
+    function used() {
+      unlisten();
+      timer = setTimeout(reveal, Math.max(0, delay - (performance.now() - started)));
+    }
+    function watch() {
+      clearTimeout(idle);
+      if (document.visibilityState === 'visible') {
+        visibleSince = performance.now();
+        idle = setTimeout(reveal, Math.max(0, fallback - visibleFor));
+      } else if (visibleSince !== null) {
+        visibleFor += performance.now() - visibleSince;
+        visibleSince = null;
+      }
+    }
+    USES.forEach((type) => addEventListener(type, used, passive));
+    document.addEventListener('visibilitychange', watch);
+    watch();
+  });
+
   const draw = (demos) => {
     const demo = demos.get(id);
     // A second copy of the script, loaded before this one drew, stops here.
-    if (!demo || dismissed() || drawn()) return;
+    if (!demo || drawn()) { stop(); return; }
     const host = document.createElement('openmapstack-build');
     const { root, wrapper } = shadow(host, 'banner');
 
-    const open = element('button', { type: 'button', class: 'cta', 'aria-haspopup': 'dialog' }, 'Build this for my area');
-    const hide = element('button', { type: 'button', class: 'dismiss', 'aria-label': 'Hide “Build this for my area”',
-      title: 'Hide' }, '×');
-    const cta = corner
-      ? element('div', { class: 'corner' }, open, hide)
-      : element('div', { class: 'bar', role: 'region', 'aria-label': 'Build this for my area' },
-        open, element('span', { class: 'hint' }, 'Create a prompt for your own agent'), hide);
+    const open = element('button', { type: 'button', class: 'cta', 'aria-haspopup': 'dialog' }, TITLE);
+    const hide = element('button', { type: 'button', class: 'dismiss', 'aria-label': `Minimise “${TITLE}”`, title: 'Minimise' }, '×');
+    const card = element('div', { class: 'card', role: 'region', 'aria-label': TITLE },
+      element('div', { class: 'row' }, open, element('span', { class: 'hint' }, FREE), hide),
+      element('p', { class: 'agents' }, AGENTS));
+    const tab = element('button', { type: 'button', class: 'tab', 'aria-expanded': 'false', title: 'Show' }, TITLE);
 
     const close = element('button', { type: 'button', class: 'dismiss', 'aria-label': 'Close' }, '×');
     const { node, first } = form(demo, () => send('build_prompt_copied'));
@@ -297,11 +366,13 @@ textarea { min-height: 11em; resize: vertical; font: 13px/1.5 ui-monospace, SFMo
     const all = new URL('./', here).href;
     const dialog = element('dialog', { 'aria-labelledby': 'oms-title', 'aria-describedby': 'oms-intro' },
       element('div', { class: 'panel' },
-        element('div', { class: 'head' }, element('h2', { id: 'oms-title' }, 'Build this for my area'), close),
+        element('div', { class: 'head' }, element('h2', { id: 'oms-title' }, TITLE), close),
         element('p', { id: 'oms-intro', class: 'intro' },
           `Make a prompt that asks your AI coding agent to repeat the ${demo.label} demo for a place you choose. `
           + 'Fill in the fields, check the prompt, then copy it into your agent.'),
+        element('p', { class: 'terms' }, TERMS),
         node,
+        element('p', { class: 'foot' }, AGENTS),
         element('p', { class: 'foot' }, 'Needs the ', element('code', {}, demo.skill), ' skill. ',
           element('a', { href: install, target: '_blank', rel: 'noopener noreferrer' }, 'Install it from the OpenMapStack homepage'),
           '. ', element('a', { href: all, target: '_blank', rel: 'noopener noreferrer' }, 'All prompts'), '.')));
@@ -337,16 +408,27 @@ textarea { min-height: 11em; resize: vertical; font: 13px/1.5 ui-monospace, SFMo
       const next = event.shiftKey ? (index <= 0 ? focusable.length - 1 : -1) : (index === focusable.length - 1 ? 0 : -1);
       if (next >= 0) { event.preventDefault(); focusable[next].focus(); }
     });
-    hide.addEventListener('click', () => {
-      try { localStorage.setItem(key, '1'); } catch { /* hidden for this visit only */ }
-      host.remove();
-    });
-
-    wrapper.append(cta, dialog);
-    // On <html>, not <body>: a transform or margin on the page's body would move a fixed bar.
-    document.documentElement.append(host);
-    // Styles the page blocked: draw nothing rather than an unstyled button in the page.
-    if (getComputedStyle(cta).position !== 'fixed') host.remove();
+    // The card, or the small tab at the top edge that the cross leaves in its place.
+    const show = (small, animate) => {
+      card.hidden = small;
+      tab.hidden = !small;
+      card.classList.toggle('enter', animate);
+    };
+    hide.addEventListener('click', () => { remember(true); show(true, false); tab.focus(); });
+    tab.addEventListener('click', () => { remember(false); show(false, false); open.focus(); });
+    wrapper.append(card, tab, dialog);
+    const mount = (small, animate) => {
+      if (drawn()) return;
+      show(small, animate);
+      // On <html>, not <body>: a transform or margin on the page's body would move a fixed card.
+      document.documentElement.append(host);
+      // Styles the page blocked: draw nothing rather than an unstyled button in the page.
+      if (getComputedStyle(small ? tab : card).position !== 'fixed') host.remove();
+    };
+    interest.then(() => {
+      const small = minimised();
+      mount(small, waited && !small);
+    }).catch(() => host.remove());
   };
-  load().then(draw).catch(() => {});
+  load().then(draw).catch(stop);
 })();

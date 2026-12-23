@@ -27,26 +27,61 @@ A demo is changed in its own repository, not here. It adds one line, with its id
 <script src="https://jaakla.github.io/openmapstack-skills/build/banner.js" data-demo="tallinn-transit" defer></script>
 ```
 
-By default the script draws a thin bar across the top of the page, with the button "Build this
-for my area" and the hint "Create a prompt for your own agent". The bar is about 50 px high,
-or about 76 px on a screen narrower than 480 px, where the hint takes a line of its own. It
-lies over the top of the page; it does not move the page's content, so it covers whatever is
-there, such as the zoom buttons of a map in the first screenshot below.
+The script draws a small card at the top centre of the page, over the page's content. It is at
+most 600 px wide and about 75 px high, so at a width of 1280 px it leaves at least 340 px free
+at each end of a header. It does not move the page's content; it covers what lies under it.
+
+The card says:
+
+- the button "Build this for my area", which opens the dialog;
+- "Free: no account, no subscription.";
+- "Works in your own agent: Claude Code, Codex, Antigravity, GitHub Copilot, Cursor."
+
+The dialog adds one sentence: "It is free: you copy the prompt and run it in an agent you
+already have, with open data and open-source tools; there is no account, no subscription and no
+hosted service, and nothing you type is sent to us." The agents are named in text; the script
+draws no logo, icon or image. Each name is an agent the `skills` installer pinned in the README
+installs for. Check the names against that installer's list and the vendors' pages when the pin
+changes.
+
+**When the card appears.** Nothing is drawn when the page loads. The card appears when the
+visitor has used the page (a press of the pointer, the wheel, a scroll, a key or a touch) and 6
+seconds have passed since the script ran. A visitor who only reads gets it once the page has been
+visible for 30 seconds; time in a background tab does not count. The card slides in over a
+quarter of a second, or appears without movement when the visitor's system asks for reduced
+motion. The listeners for use are passive, read nothing from the event, send nothing, and are
+removed at the first use.
+
+**Minimising.** The cross on the card collapses it to a small tab at the top edge, less than
+200 px wide and 30 px high, with the text "Build this for my area". A click on the tab brings
+the card back. The script keeps the choice for that visitor on that demo in one `localStorage`
+entry, `omsBuildMinimised:<id>`, on the demo's site, and removes it when the card is restored. A
+visitor who minimised the card gets the tab at once on the next visit, without the wait and
+without the slide. A visitor who hid the earlier banner for good (`omsBuildDismissed:<id>`) gets
+the tab too.
+
+**Phones.** On a screen narrower than 640 px the script draws nothing and does not load
+`prompts.json`. The [Build this for my area](https://jaakla.github.io/openmapstack-skills/build/)
+page is the way to the prompts there. A window made narrower than 640 px later hides the card
+and the tab.
 
 A demo with a Content-Security-Policy must allow the homepage's origin in `script-src` and
 `connect-src`. The script's styles are a constructed style sheet, which a `style-src` policy
 does not block in Chromium, the only browser tested. Where a policy blocks them, as it does in a
 browser too old for constructed style sheets, the script draws nothing rather than an unstyled
-bar.
+card.
 
 | Attribute | Value | Effect |
 |---|---|---|
 | `data-demo` | an id from the table above | Required. A missing or unknown id draws nothing. |
-| `data-position` | `corner` | A small floating button at the bottom left, instead of the bar. Use it on a full-screen map, where a bar would cover the map or its controls. |
+| `data-delay` | seconds, default `6` | The shortest time after the script ran before use of the page brings the card. |
+| `data-fallback-delay` | seconds, default `30` | The time the page must be visible before the card appears without any use. |
 | `data-analytics` | `off` | The script sends no events. |
 
-The visitor can hide the bar or the button. It then stays hidden for that visitor on that demo:
-the script keeps one `localStorage` entry, `omsBuildDismissed:<id>`, on the demo's site.
+A delay that is not a number from 0 up gives the default. `data-position` is no longer read: the
+full-width bar and the corner button are gone, and a demo that still sends
+`data-position="corner"` gets the same top-centre card. The attribute can be removed from the
+demo's script line.
 
 A demo can also link to its prompt on the homepage, for example in its credits:
 
@@ -54,31 +89,29 @@ A demo can also link to its prompt on the homepage, for example in its credits:
 <a href="https://jaakla.github.io/openmapstack-skills/build/?demo=tallinn-transit">Build this for my area</a>
 ```
 
-![The bar at the top of a full-screen map](images/build-banner-bar.png)
+![The card at the top centre of a full-screen map](images/build-banner-card.png)
 
-![The corner button on a full-screen map](images/build-banner-corner.png)
+![The tab the cross leaves at the top edge](images/build-banner-tab.png)
 
 ![The dialog on a desktop screen](images/build-banner-dialog.png)
-
-![The dialog on a 360 px wide phone screen](images/build-banner-dialog-mobile.png)
 
 ## What the script does on the demo's page
 
 - It loads [`site/build/prompts.json`](../site/build/prompts.json) from the homepage, then
-  draws. It is deferred and does not delay the page.
+  waits for the visitor's interest before it draws. It is deferred and does not delay the page.
 - Everything it draws is inside one `<openmapstack-build>` element with its own shadow root and
   styles. The page's styles do not reach it, and its styles do not reach the page. The element
   is added to `<html>`, after the page's body, so a transform or margin on the body does not
-  move the bar.
+  move the card.
 - It defines no global variables, has no test hook a page could set, sets no cookie and needs
-  no other script. Loaded twice, it draws one banner. It does not load `prompts.json` when the visitor
-  has hidden the banner, and draws nothing if that file is not one it can read.
+  no other script. Loaded twice, it draws one banner. It does not load `prompts.json` on a phone, and draws nothing if that file is not one it can read.
 - Keys pressed in the banner do not reach the page, so the page's keyboard shortcuts do not
   fire while the visitor types a place name.
 - What the visitor types is never written into the page as markup and never sent anywhere.
 - The dialog keeps the keyboard focus inside it, closes with Escape and returns the focus to
   the button. A click on the backdrop closes it, but a text selection dragged out of a field
-  and released there does not. It works at a width of 360 px.
+  and released there does not. It fits a width of 360 px, for a window made narrow while it is
+  open.
 
 ## What the visitor exposes
 
