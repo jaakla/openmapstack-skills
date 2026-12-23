@@ -171,7 +171,7 @@ outputs:
   # example_summary:
   #   path: data/derived/example-summary.csv
   #   format: CSV
-  #   kind: table                    # geodata (default) | table | document
+  #   kind: table                    # geodata (default) | table | document | raster
   #   generated_by: load_example
   #   table:
   #     key: [TODO_id]
@@ -179,6 +179,20 @@ outputs:
   #       - {name: TODO_id, type: string}
   #       - {name: TODO_value, type: number, unit: TODO}
   #   downloads: [csv, xlsx]         # the pipeline writes example-summary.xlsx too
+  # A derived raster declares what the file must be (project-spec.md s.2.5):
+  # example_surface:
+  #   path: data/derived/example-surface.tif
+  #   format: GeoTIFF (EPSG:TODO)
+  #   kind: raster
+  #   generated_by: load_example
+  #   raster:
+  #     crs: EPSG:TODO
+  #     grid: {origin: [TODO_x, TODO_y], resolution: [TODO, TODO]}  # upper-left corner; pixel size
+  #     nodata: -9999
+  #     dtype: float32
+  #     units: TODO
+  #     value_range: [TODO_min, TODO_max]   # optional
+  #     cog: true                           # optional
 
 validation:
   # Flat identifiers only (no `no_duplicate: field` mappings) — each name must
