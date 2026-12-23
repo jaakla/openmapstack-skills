@@ -1,7 +1,8 @@
 # The first two rows of zone A are nodata. Its statistics use the other 8 pixels only:
 # 120, 140, 160, 180 and 130, 150, 170, 190, mean 155.
 # Slope uses the four neighbours of a pixel (one-sided at the rim). On the plane it is
-# atan(sqrt(2^2 + 1^2)) = 65.905 degrees everywhere, the rim and the corners included.
+# atan(sqrt(2^2 + 1^2)) = 65.905 degrees everywhere it is defined, the rim and the three
+# corners outside the hole included.
 # Beside the raised pixel it is atan(sqrt(10^2 + 1^2)) = 84.32 to the west at (9, 4),
 # atan(sqrt(2^2 + 9^2)) = 83.81 to the north at (8, 5), atan(sqrt(6^2 + 1^2)) = 80.66 to
 # the east at (9, 6), where the surface falls, and atan(sqrt(2^2 + 7^2)) = 82.18 to the
