@@ -599,7 +599,7 @@
       "additionalProperties": {
         "type": "object",
         "properties": {
-          "kind": {"enum": ["geodata", "table", "document"]},
+          "kind": {"enum": ["geodata", "table", "document", "raster"]},
           "extent": {
             "enum": ["local", "global"],
             "description": "local (default) geodata must lie near project.aoi; global layers are exempt from that check."
@@ -623,6 +623,40 @@
               "min_k": {"type": "integer", "minimum": 2},
               "count_column": {"$ref": "#/$defs/fieldIdentifier"},
               "endpoints_truncated": {"type": "boolean"}
+            }
+          },
+          "raster": {
+            "type": "object",
+            "description": "Declared properties of a kind: raster output (GeoTIFF). They hold for every band.",
+            "required": ["crs", "grid", "nodata", "dtype", "units"],
+            "additionalProperties": false,
+            "properties": {
+              "crs": {"type": "string", "minLength": 1},
+              "grid": {
+                "type": "object",
+                "required": ["origin", "resolution"],
+                "additionalProperties": false,
+                "properties": {
+                  "origin": {
+                    "type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number"},
+                    "description": "x and y of the upper-left corner of the upper-left pixel, in CRS units."
+                  },
+                  "resolution": {
+                    "type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number", "exclusiveMinimum": 0},
+                    "description": "Pixel width and height, in CRS units."
+                  }
+                }
+              },
+              "nodata": {"oneOf": [{"type": "number"}, {"enum": ["nan"]}]},
+              "dtype": {
+                "enum": ["uint8", "int8", "uint16", "int16", "uint32", "int32", "uint64", "int64", "float32", "float64"]
+              },
+              "units": {"type": "string", "minLength": 1, "description": "Unit of the pixel values."},
+              "value_range": {
+                "type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number"},
+                "description": "Inclusive [min, max] of valid pixel values."
+              },
+              "cog": {"type": "boolean", "description": "The file is delivered as a cloud-optimized GeoTIFF."}
             }
           },
           "table": {

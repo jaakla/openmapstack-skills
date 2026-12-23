@@ -504,7 +504,7 @@ outputs:
   scenario_summary:
     path: data/derived/scenario-summary.csv
     format: CSV
-    kind: table                     # geodata (default) | table | document
+    kind: table                     # geodata (default) | table | document | raster
     generated_by: compare_scenarios
     table:
       key: [scenario]               # columns that identify a row
@@ -538,6 +538,67 @@ outputs:
   must be what the run produced.
 - A table may be the primary output in Parquet or JSON records (an array of
   objects) as well; `downloads` then lists the human formats beside it.
+
+#### Raster outputs
+
+A derived raster (a slope surface, a resampled land-cover grid, a density
+surface) is a first-class output too. Declare it `kind: raster` and state what
+the file must be, so a raster on the wrong grid, in the wrong CRS or without
+nodata fails instead of passing unread:
+
+```yaml
+outputs:
+  slope:
+    path: data/derived/slope.tif
+    format: GeoTIFF (EPSG:3301)
+    kind: raster
+    generated_by: compute_slope
+    raster:
+      crs: EPSG:3301              # the CRS the file carries
+      grid:
+        origin: [650000, 6480000] # x, y of the upper-left corner, in CRS units
+        resolution: [10, 10]      # pixel width and height, in CRS units
+      nodata: -9999               # a number, or nan
+      dtype: float32
+      units: degree               # unit of the pixel values
+      value_range: [0, 90]        # optional; inclusive bounds of valid pixels
+      cog: true                   # optional; delivered as a cloud-optimized GeoTIFF
+```
+
+- **The declaration holds for every band.** `crs`, `grid`, `nodata`, `dtype` and
+  `units` are required; `kind: raster` outputs are GeoTIFF (`.tif`, `.tiff`).
+  A field the contract does not know is an error, so a misspelt `value_range`
+  cannot drop its check, and a declaration that contradicts itself fails at
+  validation: a nodata value or range the `dtype` cannot store, or an EPSG code
+  in `format` that differs from `raster.crs`.
+- **The grid is north-up.** `origin` is the upper-left corner and both
+  resolutions are positive. A raster stored south-up or mirrored fails, as does
+  a rotated one. Give `origin` and `resolution` at full precision: they are
+  compared within a millionth of a pixel, which for a grid in degrees is about
+  nine decimals.
+- **Each field is read back from the file.** `raster.crs_matches_declared`,
+  `raster.grid_matches_declared`, `raster.nodata_matches_declared` and
+  `raster.dtype_matches_declared` always run; `raster.values_within_declared_range`
+  runs when `value_range` is declared, `raster.cog_valid` when `cog: true`, and
+  `raster.extent_within_aoi` when `project.aoi` is declared and the output is
+  not `extent: global`. `units` is declared for the reader; no check compares it
+  with the file.
+- **Compute on the grid you deliver.** Where the generating step declares its
+  own `crs`, the file must be in that CRS: slope, area and distance depend on the
+  cell size, so a surface measured in a projected CRS is not delivered on a
+  geographic grid under the same name. Reproject in a separate step with its own
+  output if a view needs another CRS. A geographic raster whose step declares
+  no `crs` is a warning; declare the step's `crs` when a grid in degrees is
+  what you mean.
+- **Always store nodata.** A band without a nodata value fails; cells outside
+  the data must not enter a statistic or a colour ramp as measurements.
+- **State the range you can defend.** Slope in degrees lies in 0–90, a share in
+  0–1, a class raster in its class codes. A pixel outside the range usually means
+  nodata entered the calculation or the units are wrong.
+- **Write a COG last.** Editing a cloud-optimized GeoTIFF in place, or adding
+  overviews afterwards, breaks its layout.
+- A GeoTIFF without a declared `kind` is checked as before: it is compared
+  across a clean rerun, and nothing else is read from it.
 
 ### 2.6 Validation
 
