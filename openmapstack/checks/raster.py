@@ -2,8 +2,8 @@
 
 `rerun.rasters_semantically_equal` shows that a raster is reproduced; these
 checks show that it is the raster the project describes: its CRS, grid,
-nodata value, data type, value range, extent and, where declared, its
-cloud-optimized layout.
+nodata value, data type, value range, class codes, extent and, where
+declared, its cloud-optimized layout.
 
 Every check takes the output's key and reads the declaration from
 `project.yaml`. Every check needs `rasterio` (`openmapstack[raster]`) and is
@@ -88,6 +88,14 @@ def declaration_errors(key: str, output: dict[str, Any]) -> list[str]:
                 or not all(_is_number(v) and math.isfinite(v) for v in value_range)
                 or value_range[0] > value_range[1]):
             errors.append(f"{key}.raster.value_range must be [min, max] with min <= max")
+    if "classes" in block:
+        classes = block["classes"]
+        if (not isinstance(classes, list) or not classes
+                or not all(isinstance(v, int) and not isinstance(v, bool) for v in classes)
+                or len(set(classes)) != len(classes)):
+            errors.append(f"{key}.raster.classes must list distinct integer class codes")
+        elif not str(block.get("dtype", "")).startswith(("uint", "int")):
+            errors.append(f"{key}.raster.classes needs an integer raster.dtype")
     if "cog" in block and not isinstance(block["cog"], bool):
         errors.append(f"{key}.raster.cog must be true or false")
     return errors
@@ -359,6 +367,58 @@ def values_within_declared_range(workspace: Path, output: str, project_dir: str 
             code="value_out_of_range", pixels_outside=outside, **evidence,
         )
     return passed(f"{target.spec['path']} values span {seen_min} to {seen_max}, inside [{low}, {high}]", **evidence)
+
+
+def values_are_declared_classes(workspace: Path, output: str, project_dir: str = ".") -> AssertionResult:
+    """Every valid pixel of a categorical raster holds a code from `raster.classes`.
+
+    A class raster resampled or reprojected with an averaging method holds
+    codes that are no class at all, and they stay inside the value range.
+    Pixels the file marks invalid are left out. The check does not show that
+    each class is in the right place, nor that every declared class occurs.
+    """
+    target = _target(workspace, output, project_dir)
+    if isinstance(target, AssertionResult):
+        return target
+    if "classes" not in target.block:
+        return not_testable(f"outputs.{output}.raster.classes is not declared", code="classes_undeclared")
+    declared = sorted(target.block["classes"])
+    np = target.np
+    counts: dict[int, int] = {}
+    non_integer = 0
+    try:
+        with target.rasterio.open(target.path) as src:
+            for band in range(1, src.count + 1):
+                for _, window in src.block_windows(band):
+                    mask = src.read_masks(band, window=window) != 0
+                    values = src.read(band, window=window)[mask]
+                    if values.size == 0:
+                        continue
+                    if not np.issubdtype(values.dtype, np.integer):
+                        whole = np.isfinite(values) & (values == np.floor(values))
+                        non_integer += int(values.size - np.count_nonzero(whole))
+                        values = values[whole].astype("int64")
+                    codes, code_counts = np.unique(values, return_counts=True)
+                    for code, count in zip(codes.tolist(), code_counts.tolist(), strict=True):
+                        counts[int(code)] = counts.get(int(code), 0) + int(count)
+    except Exception as exc:  # noqa: BLE001
+        return _unreadable(target, exc)
+    found = {str(code): counts[code] for code in sorted(counts)}
+    evidence = {"declared": declared, "pixel_counts": found}
+    if not counts and not non_integer:
+        return warning(f"{target.spec['path']} has no valid pixel", code="no_valid_pixels", **evidence)
+    undeclared = {str(code): counts[code] for code in sorted(counts) if code not in set(declared)}
+    if undeclared or non_integer:
+        parts = []
+        if undeclared:
+            parts.append(f"codes that are not declared classes: {sorted(int(c) for c in undeclared)}")
+        if non_integer:
+            parts.append(f"{non_integer} pixel(s) that are not whole numbers")
+        return failed(
+            f"{target.spec['path']} holds " + " and ".join(parts) + f"; declared classes are {declared}",
+            code="undeclared_class_values", undeclared=undeclared, non_integer_pixels=non_integer, **evidence,
+        )
+    return passed(f"{target.spec['path']} holds only declared classes {sorted(counts)}", **evidence)
 
 
 def extent_within_aoi(

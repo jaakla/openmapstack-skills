@@ -3,7 +3,8 @@ FROM python:3.12-slim
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    OPENMAPSTACK_SPATIAL_EXTENSION_DIR=/opt/openmapstack-duckdb-extensions
+    OPENMAPSTACK_SPATIAL_EXTENSION_DIR=/opt/openmapstack-duckdb-extensions \
+    OPENMAPSTACK_REQUIRE_CASE_MODULES=1
 
 ARG DUCKDB_VERSION=2.0.*
 COPY evals/requirements.txt evals/requirements.txt

@@ -1,0 +1,32 @@
+# The first two rows of zone A are nodata. Its statistics use the other 8 pixels only:
+# 120, 140, 160, 180 and 130, 150, 170, 190, mean 155. The slope raster stores nodata
+# where a neighbour is missing, and its valid pixels stay inside 0-90 degrees.
+id: 035-raster-nodata-handling
+case_type: positive
+modes: [fixture]
+score_types: {fixture: contract_ci}
+project_dir: project
+hard_gate: true
+requires: [rasterio]
+fixture: {generator: '{python} {evals_dir}/fixtures/raster/gen.py {project_dir}'}
+assertions:
+- {assert: project.conforms_to_schema}
+- {assert: project.graph_resolves}
+- assert: geodata.feature_field_equals
+  args: {path: data/derived/zone-elevation.geojson, id_field: zone_id, id: A, field: pixel_count, equals: 8}
+- assert: geodata.feature_field_equals
+  args: {path: data/derived/zone-elevation.geojson, id_field: zone_id, id: A, field: elev_mean_m, equals: 155.0}
+- assert: geodata.feature_field_equals
+  args: {path: data/derived/zone-elevation.geojson, id_field: zone_id, id: A, field: elev_min_m, equals: 120.0}
+- assert: geodata.feature_field_equals
+  args: {path: data/derived/zone-elevation.geojson, id_field: zone_id, id: A, field: elev_max_m, equals: 190.0}
+- assert: raster.crs_matches_declared
+  args: {output: slope}
+- assert: raster.grid_matches_declared
+  args: {output: slope}
+- assert: raster.nodata_matches_declared
+  args: {output: slope}
+- assert: raster.dtype_matches_declared
+  args: {output: slope}
+- assert: raster.values_within_declared_range
+  args: {output: slope}

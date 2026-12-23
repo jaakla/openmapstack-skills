@@ -1,0 +1,30 @@
+# The class raster is resampled with bilinear interpolation. The codes it writes lie
+# inside the declared value range, so only the class check fails.
+id: 985-classes-resampled-bilinear
+case_type: mutation
+modes: [fixture]
+score_types: {fixture: mutation_tests}
+project_dir: project
+hard_gate: true
+requires: [rasterio]
+fixture: {generator: '{python} {evals_dir}/fixtures/raster/gen.py {project_dir} --break classes-bilinear'}
+mutation: {control_generator: '{python} {evals_dir}/fixtures/raster/gen.py {project_dir}'}
+assertions:
+- {assert: project.conforms_to_schema}
+- {assert: project.graph_resolves}
+- assert: raster.crs_matches_declared
+  args: {output: landcover_30m}
+- assert: raster.grid_matches_declared
+  args: {output: landcover_30m}
+- assert: raster.nodata_matches_declared
+  args: {output: landcover_30m}
+- assert: raster.dtype_matches_declared
+  args: {output: landcover_30m}
+- assert: raster.values_within_declared_range
+  args: {output: landcover_30m}
+- assert: raster.values_are_declared_classes
+  args: {output: landcover_30m}
+  expect: failed
+  expect_code: undeclared_class_values
+- assert: raster.extent_within_aoi
+  args: {output: landcover_30m}

@@ -374,6 +374,10 @@ _CHECK_GUIDANCE: dict[str, tuple[str, str]] = {
         "Check that every valid pixel of a raster output lies in outputs.<key>.raster.value_range.",
         "Check units, the CRS used for the computation and nodata masking; pixels outside the range usually mean nodata entered the calculation or the units are wrong.",
     ),
+    "raster.values_are_declared_classes": (
+        "Check that every valid pixel of a categorical raster output holds a code listed in outputs.<key>.raster.classes.",
+        "Resample and reproject class rasters with nearest neighbour or mode, never an averaging method; or correct outputs.<key>.raster.classes.",
+    ),
     "raster.extent_within_aoi": (
         "Check that a raster output's bounds lie inside project.aoi.",
         "Clip the raster to the area of interest, check its CRS and axis order, or mark an intentionally wider raster `extent: global`.",

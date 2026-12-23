@@ -118,6 +118,21 @@ transforms and GDAL exports: an asymmetric coordinate oracle passes on its healt
 control and fails on swapped axes. Runtime coordinates provide the guarantee;
 static Python analysis cannot certify connection state.
 
+Cases `033`–`036` are the raster cases: zonal statistics per polygon,
+resampling of a class raster, nodata handling and reprojection onto a declared
+grid, on synthetic grids whose expected values are worked out in each case
+file. Mutations `983`–`989` shift the zones, let nodata into a mean, resample
+classes with an averaging method, drop the nodata value, shift the grid, leave
+the output in a geographic CRS and write slope in the wrong unit; each has the
+healthy project as its control. They show that the deterministic checks catch
+these defects, not that an agent avoids them.
+
+A case may list importable modules under `requires` (the raster cases list
+`rasterio`, which needs Python 3.12 or newer). Where one is missing the case is
+skipped with that reason and counted under skipped case definitions; it is not
+a pass. With `OPENMAPSTACK_REQUIRE_CASE_MODULES=1`, as CI sets it, the case runs
+anyway and a missing module is a setup failure.
+
 Every score type also publishes a `capability` block — assertions evaluated,
 how many were `not_testable`, and how many soft gates went unmet — and the
 runner says so on the same screen as the pass rate. A rate produced by an

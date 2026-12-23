@@ -1,0 +1,28 @@
+# Land cover classes 10, 20 and 50 are resampled from 10 m to 30 m with nearest neighbour.
+# The class edge at column 5 lies inside a 30 m pixel, so an averaging method would write
+# codes that are no class (mutation 985).
+id: 034-raster-categorical-resampling
+case_type: positive
+modes: [fixture]
+score_types: {fixture: contract_ci}
+project_dir: project
+hard_gate: true
+requires: [rasterio]
+fixture: {generator: '{python} {evals_dir}/fixtures/raster/gen.py {project_dir}'}
+assertions:
+- {assert: project.conforms_to_schema}
+- {assert: project.graph_resolves}
+- assert: raster.crs_matches_declared
+  args: {output: landcover_30m}
+- assert: raster.grid_matches_declared
+  args: {output: landcover_30m}
+- assert: raster.nodata_matches_declared
+  args: {output: landcover_30m}
+- assert: raster.dtype_matches_declared
+  args: {output: landcover_30m}
+- assert: raster.values_within_declared_range
+  args: {output: landcover_30m}
+- assert: raster.values_are_declared_classes
+  args: {output: landcover_30m}
+- assert: raster.extent_within_aoi
+  args: {output: landcover_30m}

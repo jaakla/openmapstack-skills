@@ -1,0 +1,26 @@
+# The reprojection step is skipped: the output keeps the geographic CRS of its source.
+# The grid assertion is left out, since a geographic grid cannot match a metric one either.
+id: 988-raster-left-geographic
+case_type: mutation
+modes: [fixture]
+score_types: {fixture: mutation_tests}
+project_dir: project
+hard_gate: true
+requires: [rasterio]
+fixture: {generator: '{python} {evals_dir}/fixtures/raster/gen.py {project_dir} --break left-geographic'}
+mutation: {control_generator: '{python} {evals_dir}/fixtures/raster/gen.py {project_dir}'}
+assertions:
+- {assert: project.conforms_to_schema}
+- {assert: project.graph_resolves}
+- assert: raster.crs_matches_declared
+  args: {output: elevation_grid}
+  expect: failed
+  expect_code: crs_mismatch
+- assert: raster.nodata_matches_declared
+  args: {output: elevation_grid}
+- assert: raster.dtype_matches_declared
+  args: {output: elevation_grid}
+- assert: raster.values_within_declared_range
+  args: {output: elevation_grid}
+- assert: raster.extent_within_aoi
+  args: {output: elevation_grid}

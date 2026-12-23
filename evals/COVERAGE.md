@@ -33,6 +33,25 @@ Legend: ✅ covered · ⚠️ partially covered · ❌ not covered (tracked belo
 | Reprojection before metric use | 007 | 914 |
 | Attribute override chains | 012, 013 | 920, 921 |
 
+## Raster
+
+Synthetic 12 x 12 grids whose statistics are worked out by hand in the case
+files. These cases need `rasterio` (see `requires` in [README](README.md)).
+
+| Failure mode | Positive | Mutation |
+|---|---|---|
+| Zonal statistics per polygon (count, mean, minimum, maximum) | 033 | 983 `zones-shifted` |
+| Nodata entering a statistic | 035 | 984 `nodata-in-mean` |
+| Categorical resampling (class codes survive) | 034 | 985 `classes-bilinear` |
+| Nodata value stored in the output | 035, 036 | 986 `nodata-dropped` |
+| Reprojection onto a declared grid (origin, resolution) | 036 | 987 `grid-shifted` |
+| Output left in the source's geographic CRS | 036 | 988 `left-geographic` |
+| Values in the declared unit and range | 035 | 989 `slope-percent` |
+| Extent inside the area of interest | 034, 036 | ⚠️ direct unit tests only |
+| Cloud-optimized layout | ⚠️ direct unit tests only | ⚠️ direct unit tests only |
+| A class in the wrong place after resampling | ❌ | ❌ |
+| Multi-band rasters | ⚠️ direct unit tests only | ⚠️ direct unit tests only |
+
 ## CRS
 
 | Risk | Positive | Mutation |
@@ -147,4 +166,3 @@ agent adherence, complete rendered parity, turnkey integrations or publication.
    a scheduled-container case in the visual/benchmark workflow.
 2. **True MultiPolygon inputs** and **nearest-neighbour tie-breaking**.
 3. **CRS round-trip, subset-additivity, and area-scale metamorphic relations** (the framework rejects them as undeclared rather than guessing).
-4. **Raster analysis** (the suite is vector-only so far).

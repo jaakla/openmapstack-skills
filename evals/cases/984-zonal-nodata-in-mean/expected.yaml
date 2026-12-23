@@ -1,0 +1,34 @@
+# The nodata value -9999 enters the statistic: zone A's mean becomes -4922. Zones B and C
+# hold no nodata and stay correct.
+id: 984-zonal-nodata-in-mean
+case_type: mutation
+modes: [fixture]
+score_types: {fixture: mutation_tests}
+project_dir: project
+hard_gate: true
+requires: [rasterio]
+fixture: {generator: '{python} {evals_dir}/fixtures/raster/gen.py {project_dir} --break nodata-in-mean'}
+mutation: {control_generator: '{python} {evals_dir}/fixtures/raster/gen.py {project_dir}'}
+assertions:
+- {assert: project.conforms_to_schema}
+- {assert: project.graph_resolves}
+- assert: geodata.feature_field_equals
+  args: {path: data/derived/zone-elevation.geojson, id_field: zone_id, id: A, field: elev_mean_m, equals: 155.0}
+  expect: failed
+  expect_code: field_value_mismatch
+- assert: geodata.feature_field_equals
+  args: {path: data/derived/zone-elevation.geojson, id_field: zone_id, id: B, field: pixel_count, equals: 16}
+- assert: geodata.feature_field_equals
+  args: {path: data/derived/zone-elevation.geojson, id_field: zone_id, id: B, field: elev_mean_m, equals: 265.0}
+- assert: geodata.feature_field_equals
+  args: {path: data/derived/zone-elevation.geojson, id_field: zone_id, id: B, field: elev_min_m, equals: 220.0}
+- assert: geodata.feature_field_equals
+  args: {path: data/derived/zone-elevation.geojson, id_field: zone_id, id: B, field: elev_max_m, equals: 310.0}
+- assert: geodata.feature_field_equals
+  args: {path: data/derived/zone-elevation.geojson, id_field: zone_id, id: C, field: pixel_count, equals: 16}
+- assert: geodata.feature_field_equals
+  args: {path: data/derived/zone-elevation.geojson, id_field: zone_id, id: C, field: elev_mean_m, equals: 385.0}
+- assert: geodata.feature_field_equals
+  args: {path: data/derived/zone-elevation.geojson, id_field: zone_id, id: C, field: elev_min_m, equals: 340.0}
+- assert: geodata.feature_field_equals
+  args: {path: data/derived/zone-elevation.geojson, id_field: zone_id, id: C, field: elev_max_m, equals: 430.0}

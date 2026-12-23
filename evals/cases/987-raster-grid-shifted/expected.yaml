@@ -1,0 +1,28 @@
+# The raster is reprojected onto a grid shifted by half a pixel: the pixel-centre and
+# pixel-corner conventions were confused. CRS, resolution and values still pass.
+id: 987-raster-grid-shifted
+case_type: mutation
+modes: [fixture]
+score_types: {fixture: mutation_tests}
+project_dir: project
+hard_gate: true
+requires: [rasterio]
+fixture: {generator: '{python} {evals_dir}/fixtures/raster/gen.py {project_dir} --break grid-shifted'}
+mutation: {control_generator: '{python} {evals_dir}/fixtures/raster/gen.py {project_dir}'}
+assertions:
+- {assert: project.conforms_to_schema}
+- {assert: project.graph_resolves}
+- assert: raster.crs_matches_declared
+  args: {output: elevation_grid}
+- assert: raster.grid_matches_declared
+  args: {output: elevation_grid}
+  expect: failed
+  expect_code: grid_origin_mismatch
+- assert: raster.nodata_matches_declared
+  args: {output: elevation_grid}
+- assert: raster.dtype_matches_declared
+  args: {output: elevation_grid}
+- assert: raster.values_within_declared_range
+  args: {output: elevation_grid}
+- assert: raster.extent_within_aoi
+  args: {output: elevation_grid}

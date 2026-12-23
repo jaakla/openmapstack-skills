@@ -10,3 +10,7 @@ PyYAML>=6.0
 greenlet>=3
 # Execute the same dbt SQL definitions in deterministic integration fixtures.
 Jinja2>=3.1,<4
+# Raster fixture cases (033-036, 983-989) build and grade GeoTIFFs. rasterio
+# 1.5.2 needs Python 3.12+; on an older Python those cases are skipped with a
+# stated reason unless OPENMAPSTACK_REQUIRE_CASE_MODULES=1 (set in CI).
+rasterio>=1.5.2; python_version >= "3.12"

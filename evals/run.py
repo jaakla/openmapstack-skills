@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import importlib.util
 import itertools
 import json
 import math
@@ -197,6 +198,12 @@ def _validate_case(case: Any, expected_path: Path) -> dict[str, Any]:
         if score_type == "integration_visual" and mode != "visual":
             raise ValueError(f"{expected_path}: integration_visual is only valid for visual mode")
 
+    requires = case.get("requires", [])
+    if not isinstance(requires, list) or any(
+        not isinstance(name, str) or not name.isidentifier() for name in requires
+    ):
+        raise ValueError(f"{expected_path}: requires must be a list of importable module names")
+
     if "visual" in modes and case_type != "mutation" and "fixture" not in modes:
         raise ValueError(
             f"{expected_path}: visual mode executes the fixture generator; positive cases must also declare fixture mode"
@@ -337,6 +344,22 @@ def _validate_case(case: Any, expected_path: Path) -> dict[str, Any]:
             raise ValueError(f"{expected_path}: {mode}.clean_rerun requires rerun.clean_execution_succeeded")
 
     return case
+
+
+REQUIRE_CASE_MODULES_ENV = "OPENMAPSTACK_REQUIRE_CASE_MODULES"
+
+
+def _missing_modules(names: list[str]) -> list[str]:
+    """Modules a case declares under ``requires`` that cannot be imported here."""
+    missing: list[str] = []
+    for name in names:
+        try:
+            found = importlib.util.find_spec(name) is not None
+        except (ImportError, ValueError):
+            found = False
+        if not found:
+            missing.append(name)
+    return missing
 
 
 def _load_case(case_dir: Path) -> dict[str, Any]:
@@ -1153,6 +1176,23 @@ def run_case(
 
     case_mode = mode_filter or supported_modes[0]
     score_type = case_def["score_types"][case_mode]
+    missing_modules = _missing_modules(case_def.get("requires") or [])
+    if missing_modules and os.environ.get(REQUIRE_CASE_MODULES_ENV) != "1":
+        # An optional runtime that is absent is a stated skip, not a pass and
+        # not a setup failure. CI sets the variable, so there the generator
+        # runs and fails loudly instead.
+        return {
+            "id": case_id,
+            "trial": trial,
+            "case_type": case_type,
+            "mode": case_mode,
+            "score_type": None,
+            "supported_modes": supported_modes,
+            "status": "skipped",
+            "skipped": True,
+            "skip_category": "runtime_missing",
+            "reason": f"requires {missing_modules}, which this Python cannot import",
+        }
     # Visual mode reuses the fixture execution config unless a dedicated
     # visual block exists: the same generator produces the artifacts, the
     # difference is the richer validation environment (PyQGIS + headless

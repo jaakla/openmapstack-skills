@@ -153,6 +153,10 @@ jobs:
           openmapstack inspect examples/tartu-development/project.yaml --json > /tmp/openmapstack-inspection.json
 
       - name: Run fixture evals
+        env:
+          # A case that declares `requires` must run here, not skip: a missing
+          # module then fails the generator as a setup failure.
+          OPENMAPSTACK_REQUIRE_CASE_MODULES: "1"
         run: python evals/run.py --mode fixture --json eval-results.json
 
       - name: Build prepared offline eval image

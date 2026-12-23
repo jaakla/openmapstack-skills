@@ -1,0 +1,25 @@
+# Slope is written as percent rise (224) under a declaration in degrees (0-90).
+id: 989-slope-percent-as-degrees
+case_type: mutation
+modes: [fixture]
+score_types: {fixture: mutation_tests}
+project_dir: project
+hard_gate: true
+requires: [rasterio]
+fixture: {generator: '{python} {evals_dir}/fixtures/raster/gen.py {project_dir} --break slope-percent'}
+mutation: {control_generator: '{python} {evals_dir}/fixtures/raster/gen.py {project_dir}'}
+assertions:
+- {assert: project.conforms_to_schema}
+- {assert: project.graph_resolves}
+- assert: raster.crs_matches_declared
+  args: {output: slope}
+- assert: raster.grid_matches_declared
+  args: {output: slope}
+- assert: raster.nodata_matches_declared
+  args: {output: slope}
+- assert: raster.dtype_matches_declared
+  args: {output: slope}
+- assert: raster.values_within_declared_range
+  args: {output: slope}
+  expect: failed
+  expect_code: value_out_of_range
