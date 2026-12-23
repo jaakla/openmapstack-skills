@@ -13,11 +13,19 @@
   const COPIED = 'Prompt copied. Paste it into your agent.';
   const NO_CLIPBOARD = 'Clipboard unavailable. The prompt is selected; copy it with Ctrl+C or ⌘C.';
   const TITLE = 'Build this for my area';
-  const FREE = 'Free: no account, no subscription.';
+  const PROMPT = 'Prompt for your area';
   // Names as the vendors write them; each is an agent the pinned `skills` installer supports.
+  const NAMES = 'Claude Code · Codex · Cursor · + more';
   const AGENTS = 'Works in your own agent: Claude Code, Codex, Antigravity, GitHub Copilot, Cursor.';
-  const TERMS = 'It is free: you copy the prompt and run it in an agent you already have, with open data and '
-    + 'open-source tools; there is no account, no subscription and no hosted service, and nothing you type is sent to us.';
+  const TERMS = 'Free: it runs in your own agent, with no account, and nothing you type is sent to us.';
+  // The icons: our own drawings, as path data. A path that starts with a space is a stroke.
+  const SPARK = ['0 0 24 24', 'M10 3c.5 4.3 2.2 6 6.5 6.5C12.2 10 10.5 11.7 10 16c-.5-4.3-2.2-6-6.5-6.5C7.8 9 9.5 7.3 10 3z',
+    'M18 13.5c.25 2.1 1.150 3 3.250 3.250-2.1.25-3 1.150-3.250 3.250-.25-2.1-1.150-3-3.250-3.250 2.1-.25 3-1.150 3.250-3.250z',
+    'M18.5 2.5c.15 1.3.7 1.850 2 2-1.3.15-1.850.7-2 2-.15-1.3-.7-1.850-2-2 1.3-.15 1.850-.7 2-2z'];
+  const PIN = ['0 0 20 20', ' M10 18s6-5.4 6-10A6 6 0 0 0 4 8c0 4.6 6 10 6 10z', 'M10 5.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4z'];
+  const NO_CARD = ['0 0 22 20', ' M4 4.5h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM2 8.5h18M4 18L18 2'];
+  const ARROW = ['0 0 16 16', ' M3 8h9M8.5 4.5L12 8l-3.5 3.5'];
+  const CROSS = ['0 0 16 16', ' M4 4l8 8M12 4l-8 8'];
 
   // -- pure functions: tests/site_build_page.test.mjs runs this part on its own, so the script
   // needs no test hook. Nothing here touches the page.
@@ -116,6 +124,19 @@
     node.append(...children);
     return node;
   }
+  function icon([box, ...paths]) {
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', box);
+    svg.setAttribute('aria-hidden', 'true');
+    for (const d of paths) {
+      const path = document.createElementNS(NS, 'path');
+      path.setAttribute('d', d.trim());
+      if (d.startsWith(' ')) path.setAttribute('class', 's');
+      svg.append(path);
+    }
+    return svg;
+  }
 
   // On a demo the host element resets everything it would inherit from the page; on build/ it
   // inherits the page's own type.
@@ -124,47 +145,64 @@
     page: ':host { display: block; }',
   };
   const STYLE = `
-.root { font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #101c2d; }
+.root { font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #16211f; }
 .root.page { font: inherit; color: inherit; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 button, input, textarea { font: inherit; color: inherit; margin: 0; }
-a { color: #075c65; }
+a { color: #0b5d63; }
 code { font: 0.92em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-.cta { cursor: pointer; border: 0; border-radius: 6px; background: #075c65; color: #fff; font-weight: 600; padding: 7px 14px; }
-.cta:hover { background: #054a52; }
+svg { width: 1em; height: 1em; flex: none; fill: currentColor; }
+.s { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.cta { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; cursor: pointer; border: 0; border-radius: 8px;
+  background: #0b5d63; color: #fff; font-weight: 600; font-size: 14px; line-height: 1; padding: 9px 13px; }
+.cta:hover { background: #073b40; }
+.cta svg:first-child { font-size: 17px; color: #f2b84b; }
 button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px solid #f2a900; outline-offset: 2px; }
-.dismiss { cursor: pointer; border: 0; background: transparent; color: inherit; width: 32px; height: 32px; border-radius: 6px; font-size: 20px; line-height: 1; padding: 0; flex: none; }
-.dismiss:hover { background: rgba(0, 0, 0, 0.08); }
-.card, .tab { position: fixed; z-index: 2147483000; left: 0; right: 0; margin: 0 auto; width: fit-content; background: #fff; border: 1px solid #cbd9dc; }
-.card { top: 8px; max-width: min(600px, calc(100vw - 24px)); padding: 8px 8px 8px 12px; border-radius: 10px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22); }
-.card.enter { animation: oms-in 240ms ease-out; }
-@keyframes oms-in { from { opacity: 0; transform: translateY(-16px); } }
-.row { display: flex; align-items: center; gap: 10px; }
-.row .cta { font-size: 14px; padding: 6px 12px; }
-.row .hint { flex: 1; min-width: 0; color: #44576a; font-size: 14px; }
-.agents { margin: 6px 0 0; color: #44576a; font-size: 12px; }
-.tab { top: 0; cursor: pointer; border-top: 0; border-radius: 0 0 8px 8px; color: #075c65; font-weight: 600; font-size: 13px;
-  padding: 3px 12px 4px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18); white-space: nowrap; }
-.tab:hover { background: #eef5f6; }
+.dismiss { display: inline-flex; cursor: pointer; border: 0; background: none; color: inherit; opacity: 0.6; border-radius: 50%;
+  font-size: 14px; padding: 5px; flex: none; }
+.dismiss:hover { opacity: 1; background: rgba(127, 127, 127, 0.18); }
+.card, .tab { position: fixed; z-index: 2147483000; left: 0; right: 0; margin: 0 auto; width: fit-content; }
+.card { top: 12px; display: flex; max-width: calc(100vw - 24px); background: #fff; border-radius: 12px;
+  box-shadow: 0 8px 26px rgba(22, 33, 31, 0.22), 0 0 0 1px rgba(22, 33, 31, 0.08); }
+.card.enter { animation: oms-in 420ms cubic-bezier(0.2, 0.9, 0.25, 1.15); }
+@keyframes oms-in { from { opacity: 0; transform: translateY(-28px); } }
+.pin { display: flex; align-items: center; justify-content: center; width: 54px; flex: none; color: #fff; font-size: 26px;
+  border-radius: 12px 0 0 12px; background: radial-gradient(circle at 50% 120%, rgba(242, 184, 75, 0.55), transparent 60%),
+  repeating-linear-gradient(0deg, transparent 0 9px, rgba(255, 255, 255, 0.09) 9px 10px),
+  repeating-linear-gradient(90deg, transparent 0 9px, rgba(255, 255, 255, 0.09) 9px 10px), #0b5d63; }
+.col { display: flex; flex-direction: column; gap: 9px; padding: 10px 8px 11px 12px; min-width: 0; }
+.row { display: flex; align-items: center; gap: 14px; }
+.row .dismiss { margin-left: auto; }
+.free { display: inline-flex; align-items: center; gap: 5px; color: #0b5d63; font-weight: 600; font-size: 13px; line-height: 1; }
+.free svg { font-size: 17px; }
+.agents { margin: 0; color: #5b6b67; font-weight: 500; font-size: 12.5px; line-height: 1.2; letter-spacing: 0.01em; }
+.tab { top: 0; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; border: 0; border-radius: 0 0 10px 10px;
+  background: #0b5d63; color: #fff; font-weight: 600; font-size: 12.5px; line-height: 1; padding: 5px 13px 6px 10px;
+  box-shadow: 0 3px 10px rgba(22, 33, 31, 0.25); white-space: nowrap; }
+.tab:hover { background: #073b40; }
+.tab svg { font-size: 15px; color: #f2b84b; }
 @media (prefers-reduced-motion: reduce) { .card.enter { animation: none; } }
 @media (max-width: 639px) { .card, .tab { display: none; } }
-dialog { width: min(640px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); padding: 0; border: 0; border-radius: 10px;
-  color: #101c2d; background: #fff; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35); overflow: auto; }
-dialog::backdrop { background: rgba(10, 20, 30, 0.55); }
+dialog { width: min(640px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); padding: 0; border: 0; border-radius: 12px;
+  color: #16211f; background: #fff; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35); overflow: auto; }
+dialog::backdrop { background: rgba(7, 30, 33, 0.55); }
 .panel { padding: 18px 20px 20px; display: grid; gap: 12px; }
-.head { display: flex; align-items: flex-start; gap: 12px; }
+.head { display: flex; align-items: center; gap: 12px; }
+.head .pin { width: 36px; height: 36px; font-size: 20px; border-radius: 9px; }
 .head h2 { margin: 0; font-size: 20px; line-height: 1.25; flex: 1; }
 .intro, .terms, .foot, .hint-text, .note, .status { margin: 0; }
-.foot, .hint-text, .note { color: #44576a; font-size: 0.9em; }
+.terms { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-left: 3px solid #f2b84b; border-radius: 0 6px 6px 0;
+  background: #eef5f4; color: #0b5d63; font-weight: 600; }
+.terms svg { font-size: 18px; }
+.foot, .hint-text, .note { color: #5b6b67; font-size: 0.9em; }
 .form { display: grid; gap: 12px; }
 .field { display: grid; gap: 3px; }
 .field label { font-weight: 600; }
-input, textarea { width: 100%; border: 1px solid #9db9bd; border-radius: 6px; padding: 7px 9px; background: #fff; color: #101c2d; }
+input, textarea { width: 100%; border: 1px solid #9db9bd; border-radius: 6px; padding: 7px 9px; background: #fff; color: #16211f; }
 textarea { min-height: 11em; resize: vertical; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-.note button, .link-button { cursor: pointer; border: 0; background: none; padding: 0; color: #075c65; text-decoration: underline; }
+.note button, .link-button { cursor: pointer; border: 0; background: none; padding: 0; color: #0b5d63; text-decoration: underline; }
 .status { font-weight: 600; color: #1d6b37; min-height: 1.45em; }
 @media (max-width: 480px) { .panel { padding: 14px; } }
 `;
@@ -190,7 +228,7 @@ textarea { min-height: 11em; resize: vertical; font: 13px/1.5 ui-monospace, SFMo
     const regenerate = element('button', { type: 'button' }, 'Write it again from the fields');
     const note = element('p', { class: 'note', hidden: true },
       'You edited the prompt, so the fields above no longer change it. ', regenerate);
-    const copy = element('button', { type: 'button', class: 'cta' }, 'Copy prompt');
+    const copy = element('button', { type: 'button', class: 'cta' }, icon(SPARK), 'Copy prompt');
     const status = element('p', { class: 'status', role: 'status', 'aria-live': 'polite' });
     let edited = false;
     const update = () => { if (!edited) preview.value = render(demo, values()); };
@@ -353,24 +391,27 @@ textarea { min-height: 11em; resize: vertical; font: 13px/1.5 ui-monospace, SFMo
     const host = document.createElement('openmapstack-build');
     const { root, wrapper } = shadow(host, 'banner');
 
-    const open = element('button', { type: 'button', class: 'cta', 'aria-haspopup': 'dialog' }, TITLE);
-    const hide = element('button', { type: 'button', class: 'dismiss', 'aria-label': `Minimise “${TITLE}”`, title: 'Minimise' }, '×');
+    const open = element('button', { type: 'button', class: 'cta', 'aria-haspopup': 'dialog' }, icon(SPARK), PROMPT, icon(ARROW));
+    const hide = element('button', { type: 'button', class: 'dismiss', 'aria-label': `Minimise “${TITLE}”`, title: 'Minimise' }, icon(CROSS));
     const card = element('div', { class: 'card', role: 'region', 'aria-label': TITLE },
-      element('div', { class: 'row' }, open, element('span', { class: 'hint' }, FREE), hide),
-      element('p', { class: 'agents' }, AGENTS));
-    const tab = element('button', { type: 'button', class: 'tab', 'aria-expanded': 'false', title: 'Show' }, TITLE);
+      element('span', { class: 'pin' }, icon(PIN)),
+      element('div', { class: 'col' },
+        element('div', { class: 'row' }, open, element('span', { class: 'free' }, icon(NO_CARD), 'Free'), hide),
+        element('p', { class: 'agents' }, NAMES)));
+    const tab = element('button', { type: 'button', class: 'tab', 'aria-expanded': 'false', 'aria-label': `Your area: show “${TITLE}”`,
+      title: 'Show' }, icon(SPARK), 'Your area');
 
-    const close = element('button', { type: 'button', class: 'dismiss', 'aria-label': 'Close' }, '×');
+    const close = element('button', { type: 'button', class: 'dismiss', 'aria-label': 'Close' }, icon(CROSS));
     const { node, first } = form(demo, () => send('build_prompt_copied'));
     const install = new URL('#install', home).href;
     const all = new URL('./', here).href;
     const dialog = element('dialog', { 'aria-labelledby': 'oms-title', 'aria-describedby': 'oms-intro' },
       element('div', { class: 'panel' },
-        element('div', { class: 'head' }, element('h2', { id: 'oms-title' }, TITLE), close),
+        element('div', { class: 'head' }, element('span', { class: 'pin' }, icon(PIN)), element('h2', { id: 'oms-title' }, TITLE), close),
         element('p', { id: 'oms-intro', class: 'intro' },
           `Make a prompt that asks your AI coding agent to repeat the ${demo.label} demo for a place you choose. `
           + 'Fill in the fields, check the prompt, then copy it into your agent.'),
-        element('p', { class: 'terms' }, TERMS),
+        element('p', { class: 'terms' }, icon(NO_CARD), TERMS),
         node,
         element('p', { class: 'foot' }, AGENTS),
         element('p', { class: 'foot' }, 'Needs the ', element('code', {}, demo.skill), ' skill. ',

@@ -27,33 +27,38 @@ A demo is changed in its own repository, not here. It adds one line, with its id
 <script src="https://jaakla.github.io/openmapstack-skills/build/banner.js" data-demo="tallinn-transit" defer></script>
 ```
 
-The script draws a small card at the top centre of the page, over the page's content. It is at
-most 600 px wide and about 75 px high, so at a width of 1280 px it leaves at least 340 px free
-at each end of a header. It does not move the page's content; it covers what lies under it.
+The script draws a small card at the top centre of the page, over the page's content. It is
+about 400 px wide and 80 px high, 12 px below the top edge, so at a width of 1280 px it leaves
+more than 420 px free at each end of a header. It does not move the page's content; it covers
+what lies under it.
 
-The card says:
+The card has a teal panel with a map pin at its left edge, and says only:
 
-- the button "Build this for my area", which opens the dialog;
-- "Free: no account, no subscription.";
-- "Works in your own agent: Claude Code, Codex, Antigravity, GitHub Copilot, Cursor."
+- the button "Prompt for your area", with a sparkle and an arrow, which opens the dialog;
+- "Free", beside a struck-out payment card;
+- "Claude Code · Codex · Cursor · + more".
 
-The dialog adds one sentence: "It is free: you copy the prompt and run it in an agent you
-already have, with open data and open-source tools; there is no account, no subscription and no
-hosted service, and nothing you type is sent to us." The agents are named in text; the script
-draws no logo, icon or image. Each name is an agent the `skills` installer pinned in the README
-installs for. Check the names against that installer's list and the vendors' pages when the pin
-changes.
+The dialog keeps the title "Build this for my area" and adds one sentence: "Free: it runs in
+your own agent, with no account, and nothing you type is sent to us." Under the copy button it
+names the agents in full: "Works in your own agent: Claude Code, Codex, Antigravity, GitHub
+Copilot, Cursor." Each name is an agent the `skills` installer pinned in the README installs
+for. Check the names against that installer's list and the vendors' pages when the pin changes.
+
+Every icon is an inline SVG path the script draws itself. It loads no image, no vendor logo and
+no font: the text uses the visitor's system font. The region, the cross and the tab keep
+descriptive accessible names ("Build this for my area", "Minimise …", "Your area: show …")
+although the visible text is short.
 
 **When the card appears.** Nothing is drawn when the page loads. The card appears when the
 visitor has used the page (a press of the pointer, the wheel, a scroll, a key or a touch) and 6
 seconds have passed since the script ran. A visitor who only reads gets it once the page has been
-visible for 30 seconds; time in a background tab does not count. The card slides in over a
-quarter of a second, or appears without movement when the visitor's system asks for reduced
+visible for 30 seconds; time in a background tab does not count. The card drops in over less
+than half a second, or appears without movement when the visitor's system asks for reduced
 motion. The listeners for use are passive, read nothing from the event, send nothing, and are
 removed at the first use.
 
-**Minimising.** The cross on the card collapses it to a small tab at the top edge, less than
-200 px wide and 30 px high, with the text "Build this for my area". A click on the tab brings
+**Minimising.** The cross on the card collapses it to a small teal tab at the top edge, about
+110 px wide and 26 px high, with a sparkle and the text "Your area". A click on the tab brings
 the card back. The script keeps the choice for that visitor on that demo in one `localStorage`
 entry, `omsBuildMinimised:<id>`, on the demo's site, and removes it when the card is restored. A
 visitor who minimised the card gets the tab at once on the next visit, without the wait and

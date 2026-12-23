@@ -164,10 +164,18 @@ test('a delay attribute is seconds from 0 up, and anything else is the default',
   assert.match(script, /milliseconds\(script\.dataset\.fallbackDelay, 30\)/);
 });
 
-test('the banner names agents in text and draws no logo, icon or image', () => {
+test('the banner names agents in text; its icons are its own inline paths, with no image, logo or font loaded', () => {
+  assert.match(script, /const NAMES = 'Claude Code · Codex · Cursor · \+ more';/);
   assert.match(script, /const AGENTS = 'Works in your own agent: Claude Code, Codex, Antigravity, GitHub Copilot, Cursor\.';/);
-  assert.doesNotMatch(script, /<svg|<img|url\(|\.png|\.svg|background-image|createElementNS/);
+  assert.match(script, /const TERMS = 'Free: it runs in your own agent, with no account, and nothing you type is sent to us\.';/);
+  // No markup strings, no image or font reference, no emoji: icons are path data set with setAttribute.
+  assert.doesNotMatch(script, /<svg|<img|<path|url\(|\.png|\.svg|\.woff|@font-face|@import|fonts\.|xlink|<use/);
   assert.doesNotMatch(script, /element\('(img|svg|picture|canvas|object|embed|iframe)'/);
+  assert.doesNotMatch(script, /\p{Extended_Pictographic}/u);
+  assert.equal(script.match(/createElementNS/g).length, 2, 'only icon() makes SVG nodes');
+  // The only addresses in the script: the event endpoint and the SVG namespace.
+  assert.deepEqual([...new Set(script.match(/https?:\/\/[^'"`\s)]+/g))].sort(),
+    ['http://www.w3.org/2000/svg', 'https://eu.i.posthog.com/i/v0/e/', 'https://jaakla.github.io/openmapstack-skills/build/banner.js']);
 });
 
 test('the shipped script has no test hook and reads no host global by a private name', () => {
@@ -218,7 +226,7 @@ test('an event carries the event name and the demo id, and nothing about the pag
 });
 
 test('the script stays small and defines nothing on the host page', () => {
-  assert.ok(Buffer.byteLength(script) < 25000, `banner.js is ${Buffer.byteLength(script)} bytes`);
+  assert.ok(Buffer.byteLength(script) < 28000, `banner.js is ${Buffer.byteLength(script)} bytes`);
   const context = vm.createContext({ document: { currentScript: null } });
   const before = Object.getOwnPropertyNames(context).sort();
   vm.runInContext(script, context);

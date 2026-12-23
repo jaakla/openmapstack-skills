@@ -223,13 +223,37 @@ class BannerBrowserTests(unittest.TestCase):
         """The card is a compact box at the top centre that leaves both ends of a header free."""
         box = self.shadow(page, ".card").bounding_box()
         self.assertAlmostEqual(box["x"] + box["width"] / 2, width / 2, delta=1)
-        self.assertEqual(box["y"], 8)
-        self.assertLessEqual(box["width"], 600)
-        self.assertLess(box["height"], 90, "two lines: the button with the short line, and the agents")
+        self.assertEqual(box["y"], 12)
+        self.assertLessEqual(box["width"], 440, "about 400 px wide")
+        self.assertGreaterEqual(box["width"], 340)
+        self.assertLess(box["height"], 90, "two lines: the button with Free, and the agents")
         if width >= 1280:
-            self.assertGreaterEqual(box["x"], 340, "the left end of a header stays reachable")
-            self.assertLessEqual(box["x"] + box["width"], width - 340, "and the right end")
+            self.assertGreaterEqual(box["x"], 420, "the left end of a header stays reachable")
+            self.assertLessEqual(box["x"] + box["width"], width - 420, "and the right end")
         return box
+
+    def assert_icons_are_ours(self, page) -> None:
+        """Icons are inline SVG paths drawn by the script: no image, no vendor logo, nothing loaded."""
+        found = page.evaluate("""() => { const root = document.querySelector('openmapstack-build').shadowRoot;
+          const nodes = Array.from(root.querySelectorAll('*'));
+          return { images: root.querySelectorAll('img, picture, canvas, video, object, embed, iframe, image, use, foreignObject, '
+              + '[href]:not(a), [src], [style]').length,
+            svgs: root.querySelectorAll('svg').length,
+            hidden: root.querySelectorAll('svg[aria-hidden="true"]').length,
+            inside: Array.from(new Set(Array.from(root.querySelectorAll('svg *')).map((node) => node.tagName))),
+            urls: nodes.filter((node) => /url\\(/.test(getComputedStyle(node).backgroundImage + getComputedStyle(node).content
+              + getComputedStyle(node).listStyleImage + getComputedStyle(node).maskImage)).length,
+            fonts: Array.from(new Set(nodes.map((node) => getComputedStyle(node).fontFamily))) }; }""")
+        self.assertEqual(found["images"], 0)
+        self.assertGreater(found["svgs"], 0)
+        self.assertEqual(found["hidden"], found["svgs"], "every icon is hidden from assistive technology")
+        self.assertEqual(found["inside"], ["path"])
+        self.assertEqual(found["urls"], 0)
+        for family in found["fonts"]:
+            self.assertRegex(family, r"^(system-ui|ui-monospace)", "system fonts only")
+        # A blob: address is the test map's own worker.
+        outside = [url for url in self.requests if not url.startswith((self.site, self.host, "blob:" + self.host))]
+        self.assertEqual(outside, [], "nothing loaded from elsewhere: no font, no image")
 
     def drawn_count(self, page) -> int:
         return page.locator("openmapstack-build").count()
@@ -243,9 +267,11 @@ class BannerBrowserTests(unittest.TestCase):
         page.wait_for_function("() => window.hostMap?.loaded() || window.hostMapError")
         self.assertIsNone(page.evaluate("window.hostMapError"), "the test map itself works")
         before = page.evaluate(SNAPSHOT)
-        page.evaluate("""(src) => { const s = document.createElement('script'); s.src = src;
-          s.dataset.demo = 'tallinn-transit'; s.dataset.delay = '0'; s.dataset.fallbackDelay = '60'; s.defer = true;
-          document.body.append(s); }""", self.site + "build/banner.js")
+        # The script listens for use from the moment it runs, which is when it asks for the prompts.
+        with page.expect_request("**/build/prompts.json"):
+            page.evaluate("""(src) => { const s = document.createElement('script'); s.src = src;
+              s.dataset.demo = 'tallinn-transit'; s.dataset.delay = '0'; s.dataset.fallbackDelay = '60'; s.defer = true;
+              document.body.append(s); }""", self.site + "build/banner.js")
         # Using the page is what brings the card: the page must be the same after it.
         page.mouse.click(640, 400)
         page.mouse.wheel(0, 200)
@@ -263,13 +289,23 @@ class BannerBrowserTests(unittest.TestCase):
         card = self.shadow(page, ".card")
         self.assertEqual(card.evaluate("node => getComputedStyle(node).position"), "fixed")
         self.assert_top_centre(page, 1280)
-        self.assertEqual(self.shadow(page, ".cta").inner_text(), "Build this for my area")
-        self.assertEqual(self.shadow(page, ".hint").inner_text(), "Free: no account, no subscription.")
-        self.assertEqual(self.shadow(page, ".agents").inner_text(),
-                         "Works in your own agent: Claude Code, Codex, Antigravity, GitHub Copilot, Cursor.")
-        # Names in text only: no vendor logo or icon, and no image at all.
-        self.assertEqual(page.evaluate("""() => document.querySelector('openmapstack-build').shadowRoot
-          .querySelectorAll('img, svg, picture, canvas, [style*="url("]').length"""), 0)
+        self.assertEqual(self.shadow(page, ".cta").inner_text(), "Prompt for your area")
+        self.assertEqual(self.shadow(page, ".free").inner_text(), "Free")
+        self.assertEqual(self.shadow(page, ".agents").inner_text(), "Claude Code · Codex · Cursor · + more")
+        # Those three texts are all the card says.
+        self.assertEqual(self.shadow(page, ".card").inner_text().split(),
+                         "Prompt for your area Free Claude Code · Codex · Cursor · + more".split())
+        # Its accessible names say more than the short visible text.
+        self.assertEqual(self.shadow(page, ".card").evaluate("node => [node.getAttribute('role'), node.getAttribute('aria-label')]"),
+                         ["region", "Build this for my area"])
+        self.assertEqual(self.shadow(page, ".card .dismiss").get_attribute("aria-label"), "Minimise “Build this for my area”")
+        self.assert_icons_are_ours(page)
+        pin = self.shadow(page, ".card .pin").bounding_box()
+        self.assertEqual((pin["x"], pin["y"], pin["width"]), (self.shadow(page, ".card").bounding_box()["x"], 12, 54))
+        self.assertEqual(self.shadow(page, ".card .pin").evaluate("node => getComputedStyle(node).backgroundColor"),
+                         "rgb(11, 93, 99)")
+        self.assertEqual(self.shadow(page, ".cta svg").evaluate("node => getComputedStyle(node).color"), "rgb(242, 184, 75)")
+        self.assertEqual(self.shadow(page, ".cta").evaluate("node => node.querySelectorAll('svg').length"), 2, "sparkle and arrow")
         # Host CSS does not reach inside: the button keeps its own type and colours.
         cta = self.shadow(page, ".cta").evaluate(
             "node => [getComputedStyle(node).fontStyle, getComputedStyle(node).textTransform, getComputedStyle(node).color]")
@@ -315,7 +351,7 @@ class BannerBrowserTests(unittest.TestCase):
         self.assertEqual(card.evaluate("node => getComputedStyle(node).animationName"), "oms-in")
         self.assert_top_centre(page, 1280)
         self.open_dialog(page)
-        self.assertEqual(self.shadow(page, "dialog").evaluate("node => getComputedStyle(node).borderRadius"), "10px")
+        self.assertEqual(self.shadow(page, "dialog").evaluate("node => getComputedStyle(node).borderRadius"), "12px")
         self.assertEqual(self.shadow(page, ".cta").evaluate("node => getComputedStyle(node).color"), "rgb(255, 255, 255)")
         # A browser without constructed style sheets falls back to a <style> element, which the
         # policy blocks: the banner then draws nothing at all.
@@ -391,7 +427,7 @@ class BannerBrowserTests(unittest.TestCase):
         page.wait_for_load_state("networkidle")
         page.wait_for_timeout(300)
         self.assertEqual(page.locator("openmapstack-build").count(), 1)
-        self.assertEqual(self.shadow(page, ".cta").inner_text(), "Build this for my area")
+        self.assertEqual(self.shadow(page, ".cta").inner_text(), "Prompt for your area")
         self.assertIsNotNone(self.shadow(page, ".card"))
         self.assertIsNone(page.evaluate("window.hookCalled"))
         self.assertEqual(self.errors, [])
@@ -566,7 +602,7 @@ class BannerBrowserTests(unittest.TestCase):
         animation = "node => [getComputedStyle(node).animationName, getComputedStyle(node).animationDuration]"
         page = self.open_page(self.write_host("motion.html", self.tag("tartu-school-walk")))
         self.wait_drawn(page)
-        self.assertEqual(self.shadow(page, ".card").evaluate(animation), ["oms-in", "0.24s"])
+        self.assertEqual(self.shadow(page, ".card").evaluate(animation), ["oms-in", "0.42s"])
         # Restored from the tab, the card does not slide in again.
         self.shadow(page, ".card .dismiss").click()
         self.shadow(page, ".tab").click()
@@ -594,7 +630,11 @@ class BannerBrowserTests(unittest.TestCase):
         self.assertEqual(tab["y"], 0)
         self.assertLess(tab["height"], 32)
         self.assertLess(tab["width"] * tab["height"], card["width"] * card["height"] / 5, "the tab gives the screen back")
-        self.assertEqual(self.shadow(page, ".tab").inner_text(), "Build this for my area")
+        self.assertEqual(self.shadow(page, ".tab").inner_text(), "Your area")
+        self.assertEqual(self.shadow(page, ".tab").evaluate(
+            "node => [node.getAttribute('aria-label'), node.getAttribute('aria-expanded'), getComputedStyle(node).backgroundColor]"),
+            ["Your area: show “Build this for my area”", "false", "rgb(11, 93, 99)"])
+        self.assertEqual(self.shadow(page, ".tab svg").evaluate("node => getComputedStyle(node).color"), "rgb(242, 184, 75)")
         self.assertEqual(page.evaluate("document.querySelector('openmapstack-build').shadowRoot.activeElement.className"), "tab")
         self.assertEqual(page.evaluate("Object.keys(localStorage)"), ["omsBuildMinimised:tartu-school-walk"])
         page.goto(slow)
@@ -720,7 +760,7 @@ class BannerBrowserTests(unittest.TestCase):
         page.wait_for_timeout(300)
         self.assertIsNone(page.evaluate("window.pwned"))
         self.assertEqual(page.evaluate("""() => document.querySelector('openmapstack-build').shadowRoot
-          .querySelectorAll('img, script, svg').length"""), 0)
+          .querySelectorAll('img, script, svg:not([aria-hidden]), svg[onload], [onerror]').length"""), 0)
         long_feed = "https://example.org/gtfs.zip?" + "&".join(f"key{index}=value{index}" for index in range(100))
         self.assertGreater(len(long_feed), 1000)
         self.shadow(page, "#oms-feed").fill(long_feed)
@@ -784,10 +824,10 @@ class BannerBrowserTests(unittest.TestCase):
         texts = page.evaluate("""() => { const root = document.querySelector('openmapstack-build').shadowRoot;
           return { terms: root.querySelector('dialog .terms').textContent,
                    agents: Array.from(root.querySelectorAll('dialog .foot')).map((node) => node.textContent) }; }""")
-        self.assertEqual(texts["terms"], "It is free: you copy the prompt and run it in an agent you already have, with open "
-                         "data and open-source tools; there is no account, no subscription and no hosted service, and nothing "
-                         "you type is sent to us.")
-        self.assertEqual(texts["terms"].count(". "), 0, "one sentence")
+        self.assertEqual(texts["terms"], "Free: it runs in your own agent, with no account, and nothing you type is sent to us.")
+        self.assertEqual(self.shadow(page, "#oms-title").inner_text(), "Build this for my area")
+        self.assertEqual(self.shadow(page, ".actions .cta").inner_text(), "Copy prompt")
+        self.assert_icons_are_ours(page)
         self.assertIn("Works in your own agent: Claude Code, Codex, Antigravity, GitHub Copilot, Cursor.", texts["agents"])
         self.assertTrue(self.visible(page, "dialog .terms"))
 
