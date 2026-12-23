@@ -14,8 +14,8 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 ARG DUCKDB_VERSION=2.0.*
-COPY evals/requirements.txt evals/requirements.txt
-RUN python -m pip install --no-cache-dir -r evals/requirements.txt "duckdb==${DUCKDB_VERSION}"
+COPY evals/requirements.txt evals/requirements-raster.txt evals/
+RUN python -m pip install --no-cache-dir -r evals/requirements.txt -r evals/requirements-raster.txt "duckdb==${DUCKDB_VERSION}"
 
 COPY . .
 RUN python -m pip install --no-cache-dir . \

@@ -152,6 +152,12 @@ jobs:
           openmapstack validate examples/tartu-development/project.yaml --preflight
           openmapstack inspect examples/tartu-development/project.yaml --json > /tmp/openmapstack-inspection.json
 
+      - name: Install the raster runtime for the raster fixture cases
+        # After the unit suite on purpose: rasterio brings numpy, and the unit
+        # suite above must see the install without it (see
+        # evals/requirements-raster.txt).
+        run: pip install -r evals/requirements-raster.txt
+
       - name: Run fixture evals
         env:
           # A case that declares `requires` must run here, not skip: a missing

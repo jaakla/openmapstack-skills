@@ -1,0 +1,43 @@
+# The raster is reprojected onto a grid half a pixel off and then written under the
+# declared origin. Every header check passes; each pixel holds the surface from 5 m east
+# and 5 m south of its centre, about 18 m too high at row 3, column 2.
+# Left out: 21 assertion(s) of the positive case(s) that fail, or cannot be evaluated, for the same defect:
+#   raster.value_at (elevation_grid)
+#   raster.values_within_declared_range (elevation_grid)
+# A mutation case has exactly one failing target; the rest are guards that pass.
+id: 994-raster-values-half-pixel-off
+case_type: mutation
+modes: [fixture]
+score_types: {fixture: mutation_tests}
+project_dir: project
+hard_gate: true
+requires: [rasterio]
+fixture: {generator: '{python} {evals_dir}/fixtures/raster/gen.py {project_dir} --break values-half-pixel-off'}
+mutation: {control_generator: '{python} {evals_dir}/fixtures/raster/gen.py {project_dir}'}
+assertions:
+- {assert: project.conforms_to_schema}
+- {assert: project.graph_resolves}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659025.0, y: 6474085.0, equals: 176, tolerance: 0.2}
+  expect: failed
+  expect_code: pixel_value_mismatch
+- assert: raster.crs_matches_declared
+  args: {output: elevation_grid}
+- assert: raster.grid_matches_declared
+  args: {output: elevation_grid}
+- assert: raster.nodata_matches_declared
+  args: {output: elevation_grid}
+- assert: raster.dtype_matches_declared
+  args: {output: elevation_grid}
+- assert: raster.extent_within_aoi
+  args: {output: elevation_grid}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659005.0, y: 6474115.0, equals: nodata}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659015.0, y: 6474115.0, equals: nodata}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659025.0, y: 6474115.0, equals: nodata}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659015.0, y: 6474105.0, equals: nodata}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659025.0, y: 6474105.0, equals: nodata}

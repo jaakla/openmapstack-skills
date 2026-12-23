@@ -1,5 +1,9 @@
 # The reprojection step is skipped: the output keeps the geographic CRS of its source.
-# The grid assertion is left out, since a geographic grid cannot match a metric one either.
+# Left out: 28 assertion(s) of the positive case(s) that fail, or cannot be evaluated, for the same defect:
+#   raster.grid_matches_declared (elevation_grid)
+#   raster.value_at (elevation_grid)
+#   raster.values_within_declared_range (elevation_grid)
+# A mutation case has exactly one failing target; the rest are guards that pass.
 id: 988-raster-left-geographic
 case_type: mutation
 modes: [fixture]
@@ -19,8 +23,6 @@ assertions:
 - assert: raster.nodata_matches_declared
   args: {output: elevation_grid}
 - assert: raster.dtype_matches_declared
-  args: {output: elevation_grid}
-- assert: raster.values_within_declared_range
   args: {output: elevation_grid}
 - assert: raster.extent_within_aoi
   args: {output: elevation_grid}

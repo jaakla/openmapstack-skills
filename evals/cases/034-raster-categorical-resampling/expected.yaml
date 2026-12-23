@@ -1,6 +1,13 @@
 # Land cover classes 10, 20 and 50 are resampled from 10 m to 30 m with nearest neighbour.
-# The class edge at column 5 lies inside a 30 m pixel, so an averaging method would write
-# codes that are no class (mutation 985).
+# A 30 m pixel takes the class of its centre 10 m pixel: class 10 in columns 0-4, class 50
+# in columns 5-11, class 20 in rows 9-11. Three centre pixels differ from their
+# surroundings: (4, 1) is 50, (4, 7) is 20 and (1, 10) is nodata, so mode, minimum or median
+# give another raster than nearest, and nodata must pass through the resampling. All sixteen
+# output pixels are asserted at their map positions (mutation 992), two points just east
+# and south of the 120 m extent must lie outside the raster, and the file must hold one
+# band. The class edge at
+# column 5 lies inside a 30 m pixel, so an averaging method writes codes that are no class
+# (mutation 985).
 id: 034-raster-categorical-resampling
 case_type: positive
 modes: [fixture]
@@ -26,3 +33,47 @@ assertions:
   args: {output: landcover_30m}
 - assert: raster.extent_within_aoi
   args: {output: landcover_30m}
+- assert: raster.value_at
+  args: {output: landcover_30m, x: 659015.0, y: 6474105.0, equals: 10}
+- assert: raster.value_at
+  args: {output: landcover_30m, x: 659045.0, y: 6474105.0, equals: 10}
+- assert: raster.value_at
+  args: {output: landcover_30m, x: 659075.0, y: 6474105.0, equals: 50}
+- assert: raster.value_at
+  args: {output: landcover_30m, x: 659105.0, y: 6474105.0, equals: nodata}
+- assert: raster.value_at
+  args: {output: landcover_30m, x: 659015.0, y: 6474075.0, equals: 50}
+- assert: raster.value_at
+  args: {output: landcover_30m, x: 659045.0, y: 6474075.0, equals: 10}
+- assert: raster.value_at
+  args: {output: landcover_30m, x: 659075.0, y: 6474075.0, equals: 20}
+- assert: raster.value_at
+  args: {output: landcover_30m, x: 659105.0, y: 6474075.0, equals: 50}
+- assert: raster.value_at
+  args: {output: landcover_30m, x: 659015.0, y: 6474045.0, equals: 10}
+- assert: raster.value_at
+  args: {output: landcover_30m, x: 659045.0, y: 6474045.0, equals: 10}
+- assert: raster.value_at
+  args: {output: landcover_30m, x: 659075.0, y: 6474045.0, equals: 50}
+- assert: raster.value_at
+  args: {output: landcover_30m, x: 659105.0, y: 6474045.0, equals: 50}
+- assert: raster.value_at
+  args: {output: landcover_30m, x: 659015.0, y: 6474015.0, equals: 20}
+- assert: raster.value_at
+  args: {output: landcover_30m, x: 659045.0, y: 6474015.0, equals: 20}
+- assert: raster.value_at
+  args: {output: landcover_30m, x: 659075.0, y: 6474015.0, equals: 20}
+- assert: raster.value_at
+  args: {output: landcover_30m, x: 659105.0, y: 6474015.0, equals: 20}
+- assert: raster.value_at
+  args: {output: landcover_30m, x: 659135.0, y: 6474105.0, equals: nodata}
+  expect: failed
+  expect_code: point_outside_raster
+- assert: raster.value_at
+  args: {output: landcover_30m, x: 659015.0, y: 6473985.0, equals: nodata}
+  expect: failed
+  expect_code: point_outside_raster
+- assert: raster.value_at
+  args: {output: landcover_30m, x: 659015.0, y: 6474105.0, equals: nodata, band: 2}
+  expect: failed
+  expect_code: band_missing

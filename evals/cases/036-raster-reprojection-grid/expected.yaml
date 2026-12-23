@@ -1,5 +1,14 @@
 # A geographic elevation raster is reprojected onto the declared 10 m grid in EPSG:3301:
 # the declared CRS, origin, resolution, nodata and dtype are read back from the file.
+# The source holds 100 + 20 * column + 10 * row + column * row. Eleven pixels, four of them
+# on the rim, must hold that value at their map position within 0.2 m (the round trip
+# through the geographic raster loses under 0.15 m away from the hole and the raised
+# pixel); the bent surface also shows a shift along the plane's contour lines. All eight
+# pixels of the nodata hole must be nodata, and its seven neighbours must hold a value
+# within 4 m (bilinear interpolation beside nodata is off by up to 3.7 m there). Two
+# points just east and south of the 120 m extent must lie outside the raster, and the
+# file must hold one band. A right header over values that were not reprojected, or were
+# reprojected half a pixel off, fails (mutations 993, 994).
 id: 036-raster-reprojection-grid
 case_type: positive
 modes: [fixture]
@@ -23,3 +32,67 @@ assertions:
   args: {output: elevation_grid}
 - assert: raster.extent_within_aoi
   args: {output: elevation_grid}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659025.0, y: 6474085.0, equals: 176, tolerance: 0.2}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659095.0, y: 6474065.0, equals: 375, tolerance: 0.2}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659025.0, y: 6474015.0, equals: 260, tolerance: 0.2}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659105.0, y: 6474095.0, equals: 340, tolerance: 0.2}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659065.0, y: 6474055.0, equals: 316, tolerance: 0.2}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659085.0, y: 6474075.0, equals: 332, tolerance: 0.2}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659015.0, y: 6474045.0, equals: 197, tolerance: 0.2}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659055.0, y: 6474115.0, equals: 200, tolerance: 0.2}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659115.0, y: 6474115.0, equals: 320, tolerance: 0.2}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659005.0, y: 6474005.0, equals: 210, tolerance: 0.2}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659115.0, y: 6474005.0, equals: 551, tolerance: 0.2}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659045.0, y: 6474115.0, equals: 180, tolerance: 4}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659045.0, y: 6474105.0, equals: 194, tolerance: 4}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659005.0, y: 6474095.0, equals: 120, tolerance: 4}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659015.0, y: 6474095.0, equals: 142, tolerance: 4}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659025.0, y: 6474095.0, equals: 164, tolerance: 4}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659035.0, y: 6474095.0, equals: 186, tolerance: 4}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659045.0, y: 6474095.0, equals: 208, tolerance: 4}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659005.0, y: 6474115.0, equals: nodata}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659015.0, y: 6474115.0, equals: nodata}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659025.0, y: 6474115.0, equals: nodata}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659035.0, y: 6474115.0, equals: nodata}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659005.0, y: 6474105.0, equals: nodata}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659015.0, y: 6474105.0, equals: nodata}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659025.0, y: 6474105.0, equals: nodata}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659035.0, y: 6474105.0, equals: nodata}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659125.0, y: 6474115.0, equals: nodata}
+  expect: failed
+  expect_code: point_outside_raster
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659005.0, y: 6473995.0, equals: nodata}
+  expect: failed
+  expect_code: point_outside_raster
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659015.0, y: 6474105.0, equals: nodata, band: 2}
+  expect: failed
+  expect_code: band_missing

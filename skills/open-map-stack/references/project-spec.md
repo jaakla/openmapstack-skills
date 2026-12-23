@@ -600,7 +600,9 @@ outputs:
 - **Keep class codes whole.** Declare the codes of a land-cover or other
   categorical raster in `classes` (an integer `dtype`), and resample or reproject
   it with nearest neighbour or mode. An averaging method writes codes that are no
-  class, and they stay inside the value range.
+  class, and they stay inside the value range. The codes must fit the `dtype`,
+  lie inside `value_range` where one is declared, and not include the nodata
+  value.
 - **Write a COG last.** Editing a cloud-optimized GeoTIFF in place, or adding
   overviews afterwards, breaks its layout.
 - A GeoTIFF without a declared `kind` is checked as before: it is compared

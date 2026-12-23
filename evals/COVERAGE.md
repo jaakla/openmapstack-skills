@@ -35,22 +35,39 @@ Legend: ✅ covered · ⚠️ partially covered · ❌ not covered (tracked belo
 
 ## Raster
 
-Synthetic 12 x 12 grids whose statistics are worked out by hand in the case
-files. These cases need `rasterio` (see `requires` in [README](README.md)).
+Synthetic 12 x 12 grids whose expected values are worked out by hand in the
+case files (`evals/fixtures/raster/gen.py` describes the surfaces). These cases
+need `rasterio` (see `requires` in [README](README.md)). Raster values are
+asserted at map positions with `raster.value_at`, at the pixels each row names
+and nowhere else: see the gaps at the end of the table.
 
 | Failure mode | Positive | Mutation |
 |---|---|---|
-| Zonal statistics per polygon (count, mean, minimum, maximum) | 033 | 983 `zones-shifted` |
+| Zonal statistics per polygon (count, mean, minimum, maximum); one zone whose mean, median and mid-range differ and that changes when rows and columns are swapped | 033 | 983 `zones-shifted` |
+| Zone membership by pixel centre, not by touch | 033 (zone B reaches 3 m into its neighbours) | 990 `zones-all-touched` |
+| The zone file as GDAL reads it: three rows, no repeated zone, valid polygons in the declared storage CRS, inside the area of interest, each within 0.1 m of its source polygon | 033 | 995 `zone-geometry-unprojected` (fails the area-of-interest assertion) |
 | Nodata entering a statistic | 035 | 984 `nodata-in-mean` |
-| Categorical resampling (class codes survive) | 034 | 985 `classes-bilinear` |
+| Nodata entering a derived surface | 035 (the four corners of the hole and four of its six side neighbours are nodata; the pixel diagonal to it is valid) | 991 `slope-through-nodata` |
+| A derived surface at the rim and beside a jump | 035 (slope at nine pixels of the plane, three of them corners and one the raised pixel itself, and at its four neighbours, two of which see the surface fall) | 996 `slope-edges-zero` |
+| Categorical resampling: class codes survive | 034 | 985 `classes-bilinear` |
+| Each class in its place; nearest told apart from mode, minimum and median; nodata through the resampling | 034 (all sixteen output pixels) | 992 `classes-rows-flipped` |
+| A raster that reaches beyond the project grid to the east or south; a second band | 034, 035, 036 (a point just east and one just south must lie outside the raster; band 2 must not exist) | ⚠️ direct unit test: a raster one row and column too large fails both points. The mutation format cannot hold it: its one target must pass on the healthy project |
 | Nodata value stored in the output | 035, 036 | 986 `nodata-dropped` |
-| Reprojection onto a declared grid (origin, resolution) | 036 | 987 `grid-shifted` |
-| Output left in the source's geographic CRS | 036 | 988 `left-geographic` |
-| Values in the declared unit and range | 035 | 989 `slope-percent` |
+| Reprojection onto a declared grid: origin | 036 | 987 `grid-shifted` |
+| Reprojection onto a declared grid: CRS | 036 | 988 `left-geographic` |
+| Reprojection onto a declared grid: values at their map positions | 036 (eleven pixels within 0.2 m, four of them on the rim; all eight pixels of the hole are nodata; its seven neighbours within 4 m) | 993 `stamped-not-warped`, 994 `values-half-pixel-off` |
+| Values in the declared range | 035 (and, through the known slope values, in degrees) | 989 `slope-percent` |
 | Extent inside the area of interest | 034, 036 | ⚠️ direct unit tests only |
+| A wrong resolution on a metric grid; south-up, mirrored or rotated grids | ⚠️ direct unit tests only | ⚠️ direct unit tests only |
 | Cloud-optimized layout | ⚠️ direct unit tests only | ⚠️ direct unit tests only |
-| A class in the wrong place after resampling | ❌ | ❌ |
 | Multi-band rasters | ⚠️ direct unit tests only | ⚠️ direct unit tests only |
+| Raster values at pixels that are not asserted | ❌ slope: 21 of 144 pixels; reprojected elevation: 26 of 144. Elsewhere a wrong value inside the declared range passes, and so does a measured pixel turned to nodata: no check counts valid pixels | ❌ |
+| Small errors in values | ❌ measured on this fixture. Reprojected elevation: an offset between -0.06 and +0.11 m, a scale error between -0.01 % and +0.03 %, a shift of 2 to 6 cm (up to 0.3 m in some directions), values rounded to whole metres, and bilinear interpolation applied twice all pass; beside the nodata hole the tolerance is 4 m. Slope: within 0.01 degrees, which a pixel-size error under about 0.045 % stays inside | ❌ |
+| Zones that cut pixels at an angle or have holes; overlapping zones that share a pixel centre; statistics other than count, mean, minimum, maximum | ❌ every zone is an axis-aligned rectangle; zones B and C overlap by a 3 m strip that holds no pixel centre | ❌ |
+| The type and the name of a zone field; the file as a JSON document | ❌ `geodata.feature_field_equals` compares text, so the string `"265.0"` passes for the number and the number `265` fails for `265.0`; field names are matched without regard to case; newline-delimited features, a byte order mark or a malformed extra member pass, because the file is read as GDAL opens it | ❌ |
+| A raster size or band count the project did not intend | ❌ neither is declared. The outside points catch a raster that is too large to the east or south and the band assertion a second band; a raster that is too small is caught only where an asserted pixel falls outside it; a second image appended to the file is not seen | ❌ |
+| Georeferencing, nodata or a mask supplied by a file beside the GeoTIFF (`.aux.xml`, `.msk`) | ❌ the checks read the raster as GDAL opens it, sidecar files included | ❌ |
+| The declared unit; unit, scale and offset tags; masks; overviews | ❌ `raster.units` is free text that no check reads, and no check reads the file's unit, scale or offset tags or its overviews: values are the stored numbers at full resolution. Validity follows the file's mask, and no check compares a mask with the declared nodata value, so a masked pixel that stores another number passes | ❌ |
 
 ## CRS
 

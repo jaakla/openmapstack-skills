@@ -1,6 +1,14 @@
-# Elevation is 100 + 20 * column + 10 * row metres on a 12 x 12 grid; each zone is 4 x 4
-# pixels. Zone B (columns and rows 4-7): mean 100 + 20 * 5.5 + 10 * 5.5 = 265, minimum 220,
-# maximum 310. Zone C (8-11): mean 385, minimum 340, maximum 430. Zone A: see case 035.
+# Elevation is 100 + 20 * column + 10 * row metres on a 12 x 12 grid of 10 m pixels, with
+# the pixel at row 9, column 5 raised by 160 m. Each zone is 4 x 4 pixels.
+# Zone B (rows 4-7, columns 4-7): mean 100 + 20 * 5.5 + 10 * 5.5 = 265, minimum 220, maximum 310.
+# Zone C (rows 8-11, columns 4-7): 305 on the plane, plus 160 / 16 for the raised pixel = 315;
+# minimum 260; maximum 450, the raised pixel. Its mean, median and mid-range differ, and it
+# lies off the diagonal, so a raster read with rows and columns swapped changes it.
+# Zone B's polygon reaches 3 m into the pixels east and south of it. Their centres are
+# 5 m away, so they do not belong to it: 16 pixels, not 25 (mutation 990).
+# The zone file itself is checked too: three rows, no repeated zone, valid polygons in
+# the declared storage CRS, inside the area of interest (mutation 995) and each in the
+# place of its source polygon. Zone A: see case 035.
 id: 033-raster-zonal-statistics
 case_type: positive
 modes: [fixture]
@@ -12,6 +20,18 @@ fixture: {generator: '{python} {evals_dir}/fixtures/raster/gen.py {project_dir}'
 assertions:
 - {assert: project.conforms_to_schema}
 - {assert: project.graph_resolves}
+- assert: geodata.row_count
+  args: {path: data/derived/zone-elevation.geojson, equals: 3}
+- assert: geodata.no_duplicate_ids
+  args: {path: data/derived/zone-elevation.geojson, id_field: zone_id}
+- assert: geodata.geometry_all_valid
+  args: {path: data/derived/zone-elevation.geojson}
+- assert: geodata.dataset_crs_matches_storage_crs
+  args: {path: data/derived/zone-elevation.geojson}
+- assert: geodata.layer_extent_within_aoi
+  args: {path: data/derived/zone-elevation.geojson}
+- assert: geodata.feature_geometries_match_source
+  args: {path: data/derived/zone-elevation.geojson, source_path: data/source/zones.geojson, id_field: zone_id, comparison_crs: 'EPSG:3301'}
 - assert: geodata.feature_field_equals
   args: {path: data/derived/zone-elevation.geojson, id_field: zone_id, id: B, field: pixel_count, equals: 16}
 - assert: geodata.feature_field_equals
@@ -23,8 +43,8 @@ assertions:
 - assert: geodata.feature_field_equals
   args: {path: data/derived/zone-elevation.geojson, id_field: zone_id, id: C, field: pixel_count, equals: 16}
 - assert: geodata.feature_field_equals
-  args: {path: data/derived/zone-elevation.geojson, id_field: zone_id, id: C, field: elev_mean_m, equals: 385.0}
+  args: {path: data/derived/zone-elevation.geojson, id_field: zone_id, id: C, field: elev_mean_m, equals: 315.0}
 - assert: geodata.feature_field_equals
-  args: {path: data/derived/zone-elevation.geojson, id_field: zone_id, id: C, field: elev_min_m, equals: 340.0}
+  args: {path: data/derived/zone-elevation.geojson, id_field: zone_id, id: C, field: elev_min_m, equals: 260.0}
 - assert: geodata.feature_field_equals
-  args: {path: data/derived/zone-elevation.geojson, id_field: zone_id, id: C, field: elev_max_m, equals: 430.0}
+  args: {path: data/derived/zone-elevation.geojson, id_field: zone_id, id: C, field: elev_max_m, equals: 450.0}

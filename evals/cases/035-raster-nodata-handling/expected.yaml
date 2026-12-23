@@ -1,6 +1,16 @@
 # The first two rows of zone A are nodata. Its statistics use the other 8 pixels only:
-# 120, 140, 160, 180 and 130, 150, 170, 190, mean 155. The slope raster stores nodata
-# where a neighbour is missing, and its valid pixels stay inside 0-90 degrees.
+# 120, 140, 160, 180 and 130, 150, 170, 190, mean 155.
+# Slope uses the four neighbours of a pixel (one-sided at the rim). On the plane it is
+# atan(sqrt(2^2 + 1^2)) = 65.905 degrees everywhere, the rim and the corners included.
+# Beside the raised pixel it is atan(sqrt(10^2 + 1^2)) = 84.32 to the west at (9, 4),
+# atan(sqrt(2^2 + 9^2)) = 83.81 to the north at (8, 5), atan(sqrt(6^2 + 1^2)) = 80.66 to
+# the east at (9, 6), where the surface falls, and atan(sqrt(2^2 + 7^2)) = 82.18 to the
+# south at (10, 5). The raised pixel itself, between symmetric neighbours, and the rim
+# pixel (11, 5) two rows below it hold the plane's 65.905. The slope raster is nodata in the hole and in
+# every pixel with a missing neighbour above, below, left or right; the pixel diagonal to
+# the hole, (2, 4), has all four neighbours and holds 65.905 (mutations 991, 996). Two
+# points just east and south of the 120 m extent must lie outside the raster, and the
+# file must hold one band.
 id: 035-raster-nodata-handling
 case_type: positive
 modes: [fixture]
@@ -30,3 +40,57 @@ assertions:
   args: {output: slope}
 - assert: raster.values_within_declared_range
   args: {output: slope}
+- assert: raster.value_at
+  args: {output: slope, x: 659065.0, y: 6474055.0, equals: 65.905, tolerance: 0.01}
+- assert: raster.value_at
+  args: {output: slope, x: 659055.0, y: 6474115.0, equals: 65.905, tolerance: 0.01}
+- assert: raster.value_at
+  args: {output: slope, x: 659045.0, y: 6474095.0, equals: 65.905, tolerance: 0.01}
+- assert: raster.value_at
+  args: {output: slope, x: 659005.0, y: 6474085.0, equals: 65.905, tolerance: 0.01}
+- assert: raster.value_at
+  args: {output: slope, x: 659115.0, y: 6474115.0, equals: 65.905, tolerance: 0.01}
+- assert: raster.value_at
+  args: {output: slope, x: 659005.0, y: 6474005.0, equals: 65.905, tolerance: 0.01}
+- assert: raster.value_at
+  args: {output: slope, x: 659115.0, y: 6474005.0, equals: 65.905, tolerance: 0.01}
+- assert: raster.value_at
+  args: {output: slope, x: 659055.0, y: 6474025.0, equals: 65.905, tolerance: 0.01}
+- assert: raster.value_at
+  args: {output: slope, x: 659055.0, y: 6474005.0, equals: 65.905, tolerance: 0.01}
+- assert: raster.value_at
+  args: {output: slope, x: 659045.0, y: 6474025.0, equals: 84.32, tolerance: 0.01}
+- assert: raster.value_at
+  args: {output: slope, x: 659055.0, y: 6474035.0, equals: 83.81, tolerance: 0.01}
+- assert: raster.value_at
+  args: {output: slope, x: 659065.0, y: 6474025.0, equals: 80.66, tolerance: 0.01}
+- assert: raster.value_at
+  args: {output: slope, x: 659055.0, y: 6474015.0, equals: 82.18, tolerance: 0.01}
+- assert: raster.value_at
+  args: {output: slope, x: 659005.0, y: 6474115.0, equals: nodata}
+- assert: raster.value_at
+  args: {output: slope, x: 659035.0, y: 6474115.0, equals: nodata}
+- assert: raster.value_at
+  args: {output: slope, x: 659005.0, y: 6474105.0, equals: nodata}
+- assert: raster.value_at
+  args: {output: slope, x: 659035.0, y: 6474105.0, equals: nodata}
+- assert: raster.value_at
+  args: {output: slope, x: 659005.0, y: 6474095.0, equals: nodata}
+- assert: raster.value_at
+  args: {output: slope, x: 659035.0, y: 6474095.0, equals: nodata}
+- assert: raster.value_at
+  args: {output: slope, x: 659045.0, y: 6474115.0, equals: nodata}
+- assert: raster.value_at
+  args: {output: slope, x: 659045.0, y: 6474105.0, equals: nodata}
+- assert: raster.value_at
+  args: {output: slope, x: 659125.0, y: 6474115.0, equals: nodata}
+  expect: failed
+  expect_code: point_outside_raster
+- assert: raster.value_at
+  args: {output: slope, x: 659005.0, y: 6473995.0, equals: nodata}
+  expect: failed
+  expect_code: point_outside_raster
+- assert: raster.value_at
+  args: {output: slope, x: 659015.0, y: 6474105.0, equals: nodata, band: 2}
+  expect: failed
+  expect_code: band_missing
