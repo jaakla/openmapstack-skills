@@ -13,6 +13,7 @@ from .checks import qgis as qgis_checks
 from .checks import delivery as delivery_checks
 from .checks import integration as integration_checks
 from .checks import presentation as presentation_checks
+from .checks import raster as raster_checks
 from . import delivery
 from .declarations import override_evidence_valid, present as _present
 from .integrity import (
@@ -444,6 +445,7 @@ class _Validator:
             if _present(output.get("path")) and project_path(self.root, output.get("path")) is None:
                 output_errors.append(f"{key}.path escapes the project directory")
             output_errors.extend(_table_output_errors(key, output))
+            output_errors.extend(raster_checks.declaration_errors(key, output))
         if graph_errors:
             self.add("processing.graph", "failed", "; ".join(graph_errors), path="processing.steps", errors=graph_errors)
         elif steps:
@@ -1201,7 +1203,7 @@ def _sha256(path: Path) -> str:
 
 
 TABLE_DOWNLOAD_FORMATS = ("csv", "xlsx", "json", "parquet")
-OUTPUT_KINDS = ("geodata", "table", "document")
+OUTPUT_KINDS = ("geodata", "table", "document", "raster")
 
 
 def _download_paths(output: dict) -> list[str]:
