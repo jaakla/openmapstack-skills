@@ -6,7 +6,7 @@ project:
     walking distance to city-owned kindergarten and school), and land-use criteria in Tartu, and show
     them on an interactive map with education POIs and catchment areas.
   created_at: 2026-08-25 08:15:03+03:00
-  updated_at: '2026-12-21T11:28:11.191549+00:00'
+  updated_at: '2026-12-23T22:18:35.084553+00:00'
   status: warning
   aoi:
     bbox:
@@ -54,29 +54,32 @@ sources:
     portal_page: https://geoportaal.maaruum.ee/eng/spatial-data/cadastral-data-p310.html
     access:
       method: http(s) bulk download
-      downloaded_at: '2026-12-03T06:51:04.347807+00:00'
-      retrieved_at: '2026-12-03T06:51:04.347807+00:00'
+      downloaded_at: '2026-12-23T22:16:45.607191+00:00'
+      retrieved_at: '2026-12-23T22:16:45.607191+00:00'
       file:
         archive_name: Tartu_maakond_KATASTER_GPKG.zip
         extracted_file: Tartu_maakond_KATASTER_GPKG.gpkg
         table_name: Tartu maakond
         format: GeoPackage (GPKG/SQLite)
-        size_bytes: 55894016
-        row_count: 79313
+        size_bytes: 55922688
+        row_count: 79324
         column_count: 32
       request_spec: 'Direct county GPKG zip download from Maa- ja Ruumiamet S3 storage: https://s3.pilw.io/rp-kemit-kataster/ANDMED/Tartu_maakond_KATASTER_GPKG.zip
         extracted to data/source/Tartu_maakond_KATASTER_GPKG.gpkg containing layer ''Tartu maakond'' (79,082
         parcels in EPSG:3301).'
     version:
-      published_at: '2026-12-02'
-      identifier: Tartu_maakond_KATASTER_GPKG (daily snapshot 2026-12-02)
-      etag: 0272717b03fb8b23aceee2e7b302d694-4
+      published_at: '2026-12-23'
+      identifier: Tartu_maakond_KATASTER_GPKG (daily snapshot 2026-12-23)
+      etag: e0d79c3966a438c88e52666323f98eb5-4
     selection:
       municipality: Tartu linn
       filter: pindala >= 20000 AND siht1 IN ('MAATULUNDUSMAA', 'TOOTMISMAA', 'ARIMAA')
     license:
-      name: Estonian open data (CC BY 4.0)
-      url: https://geoportaal.maaruum.ee/eng
+      name: Use with a reference to the Land and Spatial Development Board and the date (terms on the
+        dataset page)
+      url: https://geoportaal.maaruum.ee/eng/spatial-data/cadastral-data-p310.html
+      terms: 'Please refer to the Land and Spatial Development Board and date when using the data. For
+        example: "Cadastral units: Land and Spatial Development Board 01.01.2025"'
     schema:
       crs: EPSG:3301 (L-EST97)
       key: tunnus
@@ -127,13 +130,13 @@ sources:
     portal_page: https://geoportaal.maaruum.ee/est/ruumiandmed/eesti-topograafia-andmekogu/laadi-etak-andmed-alla-p609.html
     access:
       method: WFS 2.0.0 (GetFeature)
-      downloaded_at: '2026-12-03T06:51:05.892420+00:00'
-      retrieved_at: '2026-12-03T06:51:05.892420+00:00'
+      downloaded_at: '2026-12-23T22:16:47.143256+00:00'
+      retrieved_at: '2026-12-23T22:16:47.143256+00:00'
       file:
         name: etak_main_roads.geojson
         layer_name: etak:e_501_tee_j
         format: GeoJSON (FeatureCollection, EPSG:3301)
-        row_count: 1448
+        row_count: 1454
         column_count: 10
       request_spec: Paginated WFS GetFeature requests on etak:e_501_tee_j using CQL_FILTER=BBOX(shape,640000,6455000,685000,6500000,'EPSG:3301')
         AND tyyp_tekst IN ('Põhimaantee','Tugimaantee'), count=1000 and startIndex advanced until numberReturned
@@ -149,13 +152,16 @@ sources:
       - 6500000
       filter: tyyp_tekst IN ('Põhimaantee', 'Tugimaantee')
       completeness:
-        matched: 1448
-        returned: 1448
+        matched: 1454
+        returned: 1454
         page_size: 1000
         pages: 2
     license:
-      name: Estonian open data (CC BY 4.0)
-      url: https://geoportaal.maaruum.ee/eng
+      name: Republic of Estonia Land and Spatial Development Board open data licence, 01.01.2025
+      url: https://geoportaal.maaruum.ee/opendata-licence
+      terms: The licensee obliges to refer to the origin of data when publishing and redistributing data.
+        The reference must include the name of the licensor, the title of the data and the age of the
+        data (or the date of data extraction).
     schema:
       crs: EPSG:3301 (L-EST97)
       key: etak_id
@@ -182,8 +188,8 @@ sources:
     portal_page: https://geohub.tartulv.ee/
     access:
       method: ArcGIS REST FeatureServer / GeoJSON
-      downloaded_at: '2026-12-03T06:51:08.041149+00:00'
-      retrieved_at: '2026-12-03T06:51:08.041149+00:00'
+      downloaded_at: '2026-12-23T22:16:48.641785+00:00'
+      retrieved_at: '2026-12-23T22:16:48.641785+00:00'
       file:
         name: tartu_municipal_education.geojson
         table_name: education_pois
@@ -237,8 +243,8 @@ sources:
     portal_page: https://download.geofabrik.de/europe/estonia.html
     access:
       method: http(s) bulk download
-      retrieved_at: '2026-12-15T14:03:21.056046+00:00'
-      downloaded_at: '2026-12-15T14:03:21.056046+00:00'
+      retrieved_at: '2026-12-23T22:17:03.253744+00:00'
+      downloaded_at: '2026-12-23T22:17:03.253744+00:00'
     version:
       identifier: estonia-260101.osm.pbf
       published_at: '2026-01-02'
@@ -859,14 +865,14 @@ runtime:
     osmium: 4.3.1
 runs:
   latest:
-    id: run-20261221-112639
-    started_at: '2026-12-21T11:26:39.065617+00:00'
-    completed_at: '2026-12-21T11:28:11.191549+00:00'
+    id: run-20261223-221645
+    started_at: '2026-12-23T22:16:45.086667+00:00'
+    completed_at: '2026-12-23T22:18:35.084553+00:00'
     status: warning
-    inputs_hash: sha256:f12707c94da5a98dfdf03665713a57ce4fd84295a2afd4b9ad2b05849a542cf2
-    outputs_hash: sha256:04781eed47e9cd403946c2de3921efd9fdef162b2f09fdab689315047e9d62be
+    inputs_hash: sha256:ff132916a85eca14a892f34e39f0832848c39339b784871df1e76051b792b44a
+    outputs_hash: sha256:5437d03cd1beac93d43581c2134b1e720df8ad20c7cdd93b7b01cb1ef239b987
     record:
-      path: runs/run-20261221-112639.json
+      path: runs/run-20261223-221645.json
     validation_report:
       path: validation/latest-report.json
 findings:
