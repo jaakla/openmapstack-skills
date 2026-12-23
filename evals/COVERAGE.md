@@ -41,6 +41,25 @@ need `rasterio` (see `requires` in [README](README.md)). Raster values are
 asserted at map positions with `raster.value_at`, at the pixels each row names
 and nowhere else: see the gaps at the end of the table.
 
+**The expected values are those of one method, the one the fixture's step
+declares. They are not a method-neutral answer.** These cases test the checks
+against a fixture that is right or wrong in a known way. Do not reuse them to
+score a project that was free to choose its method: a sound result by another
+method fails.
+
+| Case | The values are those of | A sound alternative that fails here |
+|---|---|---|
+| 034 class resampling | nearest neighbour | majority (`mode`), which the project spec also allows for classes: two of the asserted pixels hold another class |
+| 035 slope | central differences over the four edge neighbours, one-sided at the rim and beside nodata (`numpy.gradient`), in degrees, tolerance 0.01° | Horn (the `gdaldem slope` default) and Zevenbergen-Thorne computed for interior pixels only: the rim pixels are nodata, and Horn differs beside the raised pixel. 11 and 6 of the 13 asserted slope values fail (computed from the two formulas, not by running `gdaldem`) |
+| 036 reprojection | bilinear (`rasterio.warp.reproject`), tolerance 0.2 m at eleven pixels | nearest, cubic, cubic spline and lanczos: off by 0.21 to 3.0 m at one or more of those pixels. `average` stays within 0.1 m there |
+
+The 0.2 m tolerance of case 036 was measured with GDAL 3.12.2 and PROJ 9.8.1
+(rasterio 1.5.2): the healthy fixture is already 0.136 m off at the pixel in
+row 11, column 11, because the surface goes through a geographic raster and
+back. Another GDAL or PROJ version may move that value. If the case fails after
+an upgrade, measure the healthy fixture again before touching the tolerance.
+The alternatives in the table were measured on the same versions.
+
 | Failure mode | Positive | Mutation |
 |---|---|---|
 | Zonal statistics per polygon (count, mean, minimum, maximum); one zone whose mean, median and mid-range differ and that changes when rows and columns are swapped | 033 | 983 `zones-shifted` |
