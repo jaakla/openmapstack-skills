@@ -1,0 +1,28 @@
+{
+  "run_id": "run-20261223-194759",
+  "status": "passed",
+  "checks": [
+    {
+      "id": "sources_match_pins",
+      "status": "passed"
+    },
+    {
+      "id": "grid_inside_tile",
+      "status": "passed"
+    },
+    {
+      "id": "slope_in_range",
+      "status": "passed"
+    },
+    {
+      "id": "every_zone_has_pixels",
+      "status": "passed"
+    },
+    {
+      "id": "zone_pixels_sum_to_raster",
+      "status": "passed"
+    }
+  ],
+  "inputs_hash": "sha256:09c095277f88bc78d8a6079dbcb24163c4fe2109e40671ec80cd40da878071b9",
+  "outputs_hash": "sha256:87cabbfb872bbc51c07cbda28225fa8a0d530fa4814db6c3d29d2845f5b379ba"
+}

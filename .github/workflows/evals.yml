@@ -150,6 +150,7 @@ jobs:
         run: |
           python -m unittest -v tests.test_verify.CommittedWorkedExampleContractTests
           openmapstack validate examples/tartu-development/project.yaml --preflight
+          openmapstack validate examples/terrain-slope/project.yaml --preflight
           openmapstack inspect examples/tartu-development/project.yaml --json > /tmp/openmapstack-inspection.json
 
       - name: Run fixture evals
