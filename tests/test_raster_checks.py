@@ -116,6 +116,67 @@ class RasterDeclarationTests(unittest.TestCase):
                 self.assertEqual(raster_checks.declaration_errors("slope", project["outputs"]["slope"]), [])
         self.assertEqual(schema_errors(raster_project(raster_declaration(nodata="nan"))), [])
 
+    def test_validator_and_schema_agree_on_the_spelling_of_nan(self) -> None:
+        for value in ("NaN", ".nan", "NAN", " nan"):
+            with self.subTest(value=value):
+                project = raster_project(raster_declaration(nodata=value))
+                errors = raster_checks.declaration_errors("slope", project["outputs"]["slope"])
+                self.assertEqual(len(errors), 1, errors)
+                self.assertIn("slope.raster.nodata", errors[0])
+                self.assertTrue(schema_errors(project))
+
+    def test_unknown_field_is_rejected_instead_of_dropping_its_check(self) -> None:
+        for label, change, named in (
+            ("misspelt range", {"value_rnage": [0, 90]}, "value_rnage"),
+            ("misspelt cog", {"cogg": True}, "cogg"),
+        ):
+            with self.subTest(label=label):
+                project = raster_project(raster_declaration(**change))
+                status, message = self.declaration(project)
+                self.assertEqual(status, "failed")
+                self.assertIn("unknown field(s)", message)
+                self.assertIn(named, message)
+                self.assertTrue(schema_errors(project))
+                workspace = write_raster_project(project)
+                record = api.run_check("raster.dtype_matches_declared", workspace, {"output": "slope"})
+                self.assertEqual((record["status"], record["code"]), ("failed", "raster_declaration_invalid"))
+        project = raster_project()
+        project["outputs"]["slope"]["raster"]["grid"]["orign"] = [0, 0]
+        status, message = self.declaration(project)
+        self.assertEqual(status, "failed")
+        self.assertIn("slope.raster.grid has unknown field(s) ['orign']", message)
+        self.assertTrue(schema_errors(project))
+
+    def test_declarations_that_contradict_themselves_fail_at_validation(self) -> None:
+        cases = [
+            ("negative nodata in uint8", {"dtype": "uint8", "nodata": -9999, "value_range": [0, 90]},
+             "nodata -9999 lies outside uint8"),
+            ("nan nodata in int16", {"dtype": "int16", "nodata": "nan"}, "is not a number an integer type can store"),
+            ("fractional nodata in int16", {"dtype": "int16", "nodata": 0.5}, "is not a whole number"),
+            ("range beyond uint8", {"dtype": "uint8", "nodata": 255, "value_range": [0, 300]},
+             "value_range [0, 300] reaches beyond what uint8 can store"),
+            ("nodata beyond float32", {"nodata": 1e39}, "lies outside float32"),
+        ]
+        for label, change, expected in cases:
+            with self.subTest(label=label):
+                status, message = self.declaration(raster_project(raster_declaration(**change)))
+                self.assertEqual(status, "failed")
+                self.assertIn(expected, message)
+        status, message = self.declaration(raster_project(format="GeoTIFF (EPSG:4326)"))
+        self.assertEqual(status, "failed")
+        self.assertIn("slope.format names EPSG:4326 but slope.raster.crs is EPSG:3301", message)
+
+    def test_consistent_extreme_declarations_pass(self) -> None:
+        for change in (
+            {"nodata": -3.4028235e38},  # float32 lowest, as authors write it
+            {"dtype": "uint8", "nodata": 255, "value_range": [0, 254]},
+            {"dtype": "int16", "nodata": -32768, "value_range": [-100, 9000]},
+            {"dtype": "float64", "nodata": -1.7976931348623157e308},
+        ):
+            with self.subTest(change=change):
+                status, message = self.declaration(raster_project(raster_declaration(**change)))
+                self.assertEqual(status, "passed", message)
+
     def test_each_missing_or_malformed_field_fails_for_its_own_reason(self) -> None:
         cases: list[tuple[str, dict[str, Any] | None, str]] = [
             ("no block", None, "slope.raster must declare"),
@@ -401,16 +462,44 @@ class RasterChecksTests(unittest.TestCase):
         self.assertEqual(record["data"]["actual"], "EPSG:4326")
 
     def test_file_matching_its_declaration_but_not_its_metric_step_fails(self) -> None:
-        project = raster_project(raster_declaration(crs="EPSG:4326"))
+        project = raster_project(raster_declaration(crs="EPSG:4326"), format="GeoTIFF (EPSG:4326)")
         workspace = self.write(project, crs="EPSG:4326", origin=(26.7, 58.4), resolution=0.0001)
         record = self.assert_outcome("crs_matches_declared", workspace, "failed", "crs_differs_from_step")
         self.assertEqual(record["data"]["step_crs"], "EPSG:3301")
 
-    def test_step_without_crs_leaves_the_output_declaration_in_charge(self) -> None:
-        project = raster_project(raster_declaration(crs="EPSG:4326"))
+    def geographic_project(self) -> dict[str, Any]:
+        return raster_project(raster_declaration(crs="EPSG:4326", grid={"origin": [26.7, 58.4], "resolution": [0.0001, 0.0001]}),
+                              format="GeoTIFF (EPSG:4326)")
+
+    def test_geographic_raster_whose_step_declares_no_crs_is_a_warning(self) -> None:
+        project = self.geographic_project()
         del project["processing"]["steps"][1]["crs"]
         workspace = self.write(project, crs="EPSG:4326", origin=(26.7, 58.4), resolution=0.0001)
+        record = self.assert_outcome("crs_matches_declared", workspace, "warning", "crs_geographic_step_undeclared")
+        self.assertIn("declare the step's crs", record["detail"])
+
+    def test_geographic_raster_whose_step_declares_it_passes(self) -> None:
+        project = self.geographic_project()
+        project["processing"]["steps"][1]["crs"] = "EPSG:4326"
+        workspace = self.write(project, crs="EPSG:4326", origin=(26.7, 58.4), resolution=0.0001)
         self.assert_outcome("crs_matches_declared", workspace, "passed")
+
+    def test_projected_raster_whose_step_declares_no_crs_passes(self) -> None:
+        project = raster_project()
+        del project["processing"]["steps"][1]["crs"]
+        self.assert_outcome("crs_matches_declared", self.write(project), "passed")
+
+    def test_declared_wkt_without_authority_codes_matches_the_file(self) -> None:
+        import re
+
+        from rasterio.crs import CRS
+
+        bare = re.sub(r',AUTHORITY\["[^"]*","[^"]*"\]', "", CRS.from_epsg(3301).to_wkt())
+        self.assertNotIn("AUTHORITY", bare)
+        workspace = self.write(raster_project(raster_declaration(crs=bare)))
+        self.assert_outcome("crs_matches_declared", workspace, "passed")
+        workspace = self.write(raster_project(raster_declaration(crs=bare)), crs="EPSG:3857")
+        self.assert_outcome("crs_matches_declared", workspace, "failed", "crs_mismatch")
 
     def test_equivalent_crs_spelling_passes_and_unknown_declared_crs_fails(self) -> None:
         workspace = self.write(raster_project(raster_declaration(crs="epsg:3301")))
@@ -436,6 +525,24 @@ class RasterChecksTests(unittest.TestCase):
         workspace = self.write(transform=rotated, driver="GTiff")
         self.assert_outcome("grid_matches_declared", workspace, "failed", "grid_rotated")
 
+    def test_south_up_raster_fails_even_when_its_first_corner_is_declared(self) -> None:
+        from rasterio.transform import Affine
+
+        # Row 0 is the southern edge: (c, f) is the lower-left corner, not the upper-left.
+        south_up = Affine(10, 0, ORIGIN[0], 0, 10, ORIGIN[1] - 300)
+        project = raster_project(raster_declaration(grid={"origin": [ORIGIN[0], ORIGIN[1] - 300], "resolution": [10, 10]}))
+        workspace = self.write(project, transform=south_up, driver="GTiff")
+        record = self.assert_outcome("grid_matches_declared", workspace, "failed", "grid_not_north_up")
+        self.assertEqual(record["data"]["transform"][4], 10.0)
+
+    def test_mirrored_raster_fails_even_when_its_first_corner_is_declared(self) -> None:
+        from rasterio.transform import Affine
+
+        mirrored = Affine(-10, 0, ORIGIN[0] + 400, 0, -10, ORIGIN[1])
+        project = raster_project(raster_declaration(grid={"origin": [ORIGIN[0] + 400, ORIGIN[1]], "resolution": [10, 10]}))
+        workspace = self.write(project, transform=mirrored, driver="GTiff")
+        self.assert_outcome("grid_matches_declared", workspace, "failed", "grid_not_north_up")
+
     def test_origin_within_a_millionth_of_a_pixel_passes(self) -> None:
         workspace = self.write(origin=(ORIGIN[0] + 1e-6, ORIGIN[1]))
         self.assert_outcome("grid_matches_declared", workspace, "passed")
@@ -460,6 +567,20 @@ class RasterChecksTests(unittest.TestCase):
         workspace = self.write(project)
         record = self.assert_outcome("nodata_matches_declared", workspace, "failed", "nodata_mismatch")
         self.assertEqual(record["data"]["declared"], "nan")
+
+    def test_float32_lowest_value_matches_its_usual_written_form(self) -> None:
+        lowest = float(np.finfo("float32").min)
+        self.assertNotEqual(lowest, -3.4028235e38)  # the stored float32 is not the written decimal
+        project = raster_project(raster_declaration(nodata=-3.4028235e38))
+        workspace = self.write(project, nodata=lowest)
+        self.assert_outcome("nodata_matches_declared", workspace, "passed")
+        workspace = self.write(project, nodata=-3.0e38)
+        self.assert_outcome("nodata_matches_declared", workspace, "failed", "nodata_mismatch")
+
+    def test_float64_nodata_is_compared_exactly(self) -> None:
+        project = raster_project(raster_declaration(dtype="float64", nodata=-9999))
+        workspace = self.write(project, dtype="float64", nodata=-9999.000001)
+        self.assert_outcome("nodata_matches_declared", workspace, "failed", "nodata_mismatch")
 
     # -- dtype --------------------------------------------------------------
 
@@ -627,6 +748,17 @@ class RasterChecksTests(unittest.TestCase):
 
         workspace = self.write(raster_project(raster_declaration(cog=False)))
         self.assert_outcome("cog_valid", workspace, "not_testable", "cog_undeclared")
+
+    def test_another_format_named_tif_fails_every_check(self) -> None:
+        workspace = self.write()
+        target = workspace / RASTER_PATH
+        target.unlink()
+        with rasterio.open(target, "w", driver="PNG", width=40, height=30, count=1, dtype="uint8") as dst:
+            dst.write(np.ones((30, 40), dtype="uint8"), 1)
+        for name in ALL_CHECKS:
+            with self.subTest(check=name):
+                record = self.assert_outcome(name, workspace, "failed", "not_geotiff")
+                self.assertEqual(record["data"]["driver"], "PNG")
 
     def test_truncated_or_foreign_file_is_not_testable_never_passed(self) -> None:
         workspace = write_raster_project(raster_project(), payload=b"II*\x00garbage")
