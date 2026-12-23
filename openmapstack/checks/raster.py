@@ -13,6 +13,7 @@ Every check takes the output's key and reads the declaration from
 from __future__ import annotations
 
 import math
+import re
 import struct
 from pathlib import Path
 from typing import Any
@@ -24,6 +25,10 @@ RASTER_DTYPES = (
     "uint8", "int8", "uint16", "int16", "uint32", "int32", "uint64", "int64",
     "float32", "float64",
 )
+RASTER_FIELDS = ("crs", "grid", "nodata", "dtype", "units", "value_range", "cog")
+GRID_FIELDS = ("origin", "resolution")
+FLOAT32_MAX = 3.4028234663852886e38
+_EPSG = re.compile(r"\bEPSG:\s*(\d{4,6})\b", re.IGNORECASE)
 # Default growth of the AOI on each side, as in geodata.layer_extent_within_aoi.
 AOI_MARGIN = 0.5
 # A COG larger than this on either side must be tiled and should hold overviews.
@@ -42,11 +47,38 @@ def _is_number(value: Any) -> bool:
 def parse_nodata(value: Any) -> float | None:
     """The declared nodata value as a float, or None when it is not one.
 
-    YAML reads `.nan` as a float; a quoted `nan` is accepted too."""
+    YAML reads `.nan` as a float; the word `nan` is accepted too, spelled as
+    the schema spells it."""
     if _is_number(value):
         return float(value)
-    if isinstance(value, str) and value.strip().lower() in {"nan", ".nan"}:
+    if value == "nan":
         return math.nan
+    return None
+
+
+def dtype_range(dtype: str) -> tuple[float, float] | None:
+    """The finite values a dtype can store, or None for float64 and unknown names."""
+    match = re.fullmatch(r"(u?)int(8|16|32|64)", dtype)
+    if match:
+        bits = int(match.group(2))
+        return (0.0, float(2**bits - 1)) if match.group(1) else (float(-(2 ** (bits - 1))), float(2 ** (bits - 1) - 1))
+    if dtype == "float32":
+        return (-FLOAT32_MAX, FLOAT32_MAX)
+    return None
+
+
+def _unstorable(value: float, dtype: str) -> str | None:
+    """Why a dtype cannot store a declared value, or None when it can."""
+    integer = dtype.startswith(("int", "uint"))
+    if math.isnan(value) or math.isinf(value):
+        return "is not a number an integer type can store" if integer else None
+    if integer and value != math.floor(value):
+        return "is not a whole number"
+    limits = dtype_range(dtype)
+    # A float32 limit is often written with fewer digits than the stored value.
+    slack = FLOAT32_MAX * 1e-7 if dtype == "float32" else 0.0
+    if limits is not None and not limits[0] - slack <= value <= limits[1] + slack:
+        return f"lies outside {dtype}"
     return None
 
 
@@ -64,10 +96,23 @@ def declaration_errors(key: str, output: dict[str, Any]) -> list[str]:
     if not isinstance(block, dict):
         errors.append(f"{key}.raster must declare crs, grid, nodata, dtype and units")
         return errors
+    unknown = sorted(str(name) for name in block if name not in RASTER_FIELDS)
+    if unknown:
+        # A misspelt optional field would otherwise drop its check without a word.
+        errors.append(f"{key}.raster has unknown field(s) {unknown}; known fields are {list(RASTER_FIELDS)}")
     crs = block.get("crs")
     if not isinstance(crs, str) or not crs.strip():
         errors.append(f"{key}.raster.crs must name the CRS of the file")
+    else:
+        stated, declared_code = _EPSG.search(str(output.get("format", ""))), _EPSG.fullmatch(crs.strip())
+        if stated and declared_code and stated.group(1) != declared_code.group(1):
+            errors.append(
+                f"{key}.format names EPSG:{stated.group(1)} but {key}.raster.crs is EPSG:{declared_code.group(1)}")
     grid = block.get("grid")
+    if isinstance(grid, dict):
+        unknown_grid = sorted(str(name) for name in grid if name not in GRID_FIELDS)
+        if unknown_grid:
+            errors.append(f"{key}.raster.grid has unknown field(s) {unknown_grid}; known fields are {list(GRID_FIELDS)}")
     for name in ("origin", "resolution"):
         pair = grid.get(name) if isinstance(grid, dict) else None
         if (not isinstance(pair, list) or len(pair) != 2
@@ -75,10 +120,17 @@ def declaration_errors(key: str, output: dict[str, Any]) -> list[str]:
             errors.append(f"{key}.raster.grid.{name} must be two finite numbers")
         elif name == "resolution" and not all(v > 0 for v in pair):
             errors.append(f"{key}.raster.grid.resolution must be positive")
-    if parse_nodata(block.get("nodata")) is None:
+    nodata = parse_nodata(block.get("nodata"))
+    if nodata is None:
         errors.append(f"{key}.raster.nodata must be a number or nan")
-    if block.get("dtype") not in RASTER_DTYPES:
+    dtype = block.get("dtype")
+    if dtype not in RASTER_DTYPES:
         errors.append(f"{key}.raster.dtype must be one of {list(RASTER_DTYPES)}")
+        dtype = None
+    if nodata is not None and dtype is not None:
+        reason = _unstorable(nodata, dtype)
+        if reason:
+            errors.append(f"{key}.raster.nodata {block.get('nodata')!r} {reason}, the declared dtype is {dtype}")
     units = block.get("units")
     if not isinstance(units, str) or not units.strip():
         errors.append(f"{key}.raster.units must name the unit of the pixel values")
@@ -88,6 +140,10 @@ def declaration_errors(key: str, output: dict[str, Any]) -> list[str]:
                 or not all(_is_number(v) and math.isfinite(v) for v in value_range)
                 or value_range[0] > value_range[1]):
             errors.append(f"{key}.raster.value_range must be [min, max] with min <= max")
+        elif dtype is not None:
+            limits = dtype_range(dtype)
+            if limits is not None and (value_range[0] < limits[0] or value_range[1] > limits[1]):
+                errors.append(f"{key}.raster.value_range {value_range} reaches beyond what {dtype} can store")
     if "cog" in block and not isinstance(block["cog"], bool):
         errors.append(f"{key}.raster.cog must be true or false")
     return errors
@@ -134,7 +190,16 @@ def _target(workspace: Path, output: str, project_dir: str) -> _Target | Asserti
         import numpy as np
     except ImportError:
         return not_testable(_READER_MISSING, code="raster_reader_missing")
-    return _Target(project, output, spec, path, rasterio, np)
+    target = _Target(project, output, spec, path, rasterio, np)
+    try:
+        with rasterio.open(path) as src:
+            driver = src.driver
+    except Exception as exc:  # noqa: BLE001
+        return _unreadable(target, exc)
+    if driver != "GTiff":
+        # The suffix is a name; a PNG called slope.tif is not the declared output.
+        return failed(f"{spec['path']} is a {driver} file, not a GeoTIFF", code="not_geotiff", driver=driver)
+    return target
 
 
 def _unreadable(target: _Target, exc: Exception) -> AssertionResult:
@@ -149,12 +214,25 @@ def _crs_label(crs: Any) -> str | None:
     return crs.to_string() or crs.to_wkt()
 
 
+def _same_crs(left: Any, right: Any) -> bool:
+    """Equal CRSs, also when one is WKT without authority codes."""
+    if left == right:
+        return True
+    try:
+        code = left.to_epsg()
+        return code is not None and code == right.to_epsg()
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def crs_matches_declared(workspace: Path, output: str, project_dir: str = ".") -> AssertionResult:
     """The raster file carries the CRS that `outputs.<output>.raster.crs` declares.
 
     Where the step that generates the output declares its own `crs` (the
     explicit CRS of a metric step), the file must be in that CRS as well, so a
     surface measured in one CRS cannot be delivered on the grid of another.
+    A geographic file whose step declares no `crs` is a warning: its pixels are
+    not a fixed length on the ground, and nothing says that is intended.
     """
     target = _target(workspace, output, project_dir)
     if isinstance(target, AssertionResult):
@@ -173,7 +251,7 @@ def crs_matches_declared(workspace: Path, output: str, project_dir: str = ".") -
     if actual is None:
         return failed(f"{target.spec['path']} has no CRS; {declared} is declared", code="crs_missing",
                       declared=declared)
-    if actual != declared_crs:
+    if not _same_crs(declared_crs, actual):
         return failed(
             f"{target.spec['path']} is in {_crs_label(actual)}, not the declared {declared}",
             code="crs_mismatch", declared=declared, actual=_crs_label(actual),
@@ -184,7 +262,7 @@ def crs_matches_declared(workspace: Path, output: str, project_dir: str = ".") -
     step_crs = step.get("crs") if isinstance(step, dict) else None
     if isinstance(step_crs, str) and step_crs.strip():
         try:
-            same = CRS.from_user_input(step_crs.strip()) == actual
+            same = _same_crs(CRS.from_user_input(step_crs.strip()), actual)
         except Exception as exc:  # noqa: BLE001
             return failed(f"step {step_id!r} declares crs {step_crs!r}, which is not a recognized CRS: {exc}",
                           code="raster_declaration_invalid")
@@ -194,6 +272,12 @@ def crs_matches_declared(workspace: Path, output: str, project_dir: str = ".") -
                 f"declares crs {step_crs.strip()}",
                 code="crs_differs_from_step", step=step_id, step_crs=step_crs.strip(), actual=_crs_label(actual),
             )
+    elif actual.is_geographic:
+        return warning(
+            f"{target.spec['path']} is in the declared {declared}, a geographic CRS, and its step "
+            f"{step_id!r} declares no crs; declare the step's crs if a grid in degrees is intended",
+            code="crs_geographic_step_undeclared", declared=declared, step=step_id,
+        )
     return passed(f"{target.spec['path']} is in the declared {declared}")
 
 
@@ -206,7 +290,9 @@ def grid_matches_declared(workspace: Path, output: str, project_dir: str = ".") 
 
     `origin` is the x and y of the upper-left corner of the upper-left pixel,
     and `resolution` the pixel width and height, all in CRS units. Both are
-    compared within a millionth of a pixel. A rotated or sheared grid fails.
+    compared within a millionth of a pixel. A rotated or sheared grid fails,
+    and so does one stored south-up or mirrored: its first pixel is not the
+    upper-left one, so the same numbers would describe another place.
     """
     target = _target(workspace, output, project_dir)
     if isinstance(target, AssertionResult):
@@ -226,7 +312,13 @@ def grid_matches_declared(workspace: Path, output: str, project_dir: str = ".") 
     if transform.b != 0 or transform.d != 0:
         return failed(f"{target.spec['path']} has a rotated or sheared grid", code="grid_rotated",
                       transform=values)
-    actual_resolution = [abs(transform.a), abs(transform.e)]
+    if transform.a <= 0 or transform.e >= 0:
+        return failed(
+            f"{target.spec['path']} is not stored north-up: pixel width {transform.a}, pixel height {transform.e} "
+            "(x must grow and y must fall from the first pixel)",
+            code="grid_not_north_up", transform=values,
+        )
+    actual_resolution = [transform.a, -transform.e]
     actual_origin = [transform.c, transform.f]
     evidence = {
         "declared": {"origin": origin, "resolution": resolution},
@@ -265,6 +357,7 @@ def nodata_matches_declared(workspace: Path, output: str, project_dir: str = "."
     try:
         with target.rasterio.open(target.path) as src:
             actual = list(src.nodatavals)
+            dtypes = list(src.dtypes)
     except Exception as exc:  # noqa: BLE001
         return _unreadable(target, exc)
     labels = [_nodata_label(v) for v in actual]
@@ -274,10 +367,18 @@ def nodata_matches_declared(workspace: Path, output: str, project_dir: str = "."
             f"{target.spec['path']} has no nodata value in band(s) {missing}; {_nodata_label(declared)} is declared",
             code="nodata_missing", declared=_nodata_label(declared), actual=labels, bands=missing,
         )
-    wrong = [
-        index + 1 for index, value in enumerate(actual)
-        if not (value == declared or (math.isnan(value) and math.isnan(declared)))
-    ]
+    def same(value: float, dtype: str) -> bool:
+        if math.isnan(value) or math.isnan(declared):
+            return math.isnan(value) and math.isnan(declared)
+        if value == declared:
+            return True
+        # A float32 file stores the nearest float32 to the number an author writes.
+        if dtype == "float32" and abs(declared) <= FLOAT32_MAX * (1 + 1e-7):
+            with target.np.errstate(over="ignore"):
+                return bool(target.np.float32(value) == target.np.float32(declared))
+        return False
+
+    wrong = [index + 1 for index, value in enumerate(actual) if not same(value, dtypes[index])]
     if wrong:
         return failed(
             f"{target.spec['path']} has nodata {labels}, not the declared {_nodata_label(declared)}",

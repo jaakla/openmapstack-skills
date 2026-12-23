@@ -567,6 +567,15 @@ outputs:
 
 - **The declaration holds for every band.** `crs`, `grid`, `nodata`, `dtype` and
   `units` are required; `kind: raster` outputs are GeoTIFF (`.tif`, `.tiff`).
+  A field the contract does not know is an error, so a misspelt `value_range`
+  cannot drop its check, and a declaration that contradicts itself fails at
+  validation: a nodata value or range the `dtype` cannot store, or an EPSG code
+  in `format` that differs from `raster.crs`.
+- **The grid is north-up.** `origin` is the upper-left corner and both
+  resolutions are positive. A raster stored south-up or mirrored fails, as does
+  a rotated one. Give `origin` and `resolution` at full precision: they are
+  compared within a millionth of a pixel, which for a grid in degrees is about
+  nine decimals.
 - **Each field is read back from the file.** `raster.crs_matches_declared`,
   `raster.grid_matches_declared`, `raster.nodata_matches_declared` and
   `raster.dtype_matches_declared` always run; `raster.values_within_declared_range`
@@ -578,7 +587,9 @@ outputs:
   own `crs`, the file must be in that CRS: slope, area and distance depend on the
   cell size, so a surface measured in a projected CRS is not delivered on a
   geographic grid under the same name. Reproject in a separate step with its own
-  output if a view needs another CRS.
+  output if a view needs another CRS. A geographic raster whose step declares
+  no `crs` is a warning; declare the step's `crs` when a grid in degrees is
+  what you mean.
 - **Always store nodata.** A band without a nodata value fails; cells outside
   the data must not enter a statistic or a colour ramp as measurements.
 - **State the range you can defend.** Slope in degrees lies in 0–90, a share in
