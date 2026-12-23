@@ -629,11 +629,13 @@
             "type": "object",
             "description": "Declared properties of a kind: raster output (GeoTIFF). They hold for every band.",
             "required": ["crs", "grid", "nodata", "dtype", "units"],
+            "additionalProperties": false,
             "properties": {
               "crs": {"type": "string", "minLength": 1},
               "grid": {
                 "type": "object",
                 "required": ["origin", "resolution"],
+                "additionalProperties": false,
                 "properties": {
                   "origin": {
                     "type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number"},

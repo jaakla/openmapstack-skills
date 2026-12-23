@@ -10,6 +10,7 @@ import json
 import hashlib
 from pathlib import Path
 
+from .delivery import ANALYTICAL_KINDS
 from .integrity import canonical_file_set_hash, declared_input_paths, sha256_file
 from .project import project_path
 from .schema import project_schema_errors
@@ -136,7 +137,7 @@ def evidence_payload(root: Path, project: dict) -> dict:
     declaration = project["integrations"]
     analytical = {key: sha256_file(project_path(root, output["path"]))
                   for key, output in project["outputs"].items()
-                  if output.get("kind", "geodata") in {"geodata", "table"}}
+                  if output.get("kind", "geodata") in ANALYTICAL_KINDS}
     bundles = {b["target"]: {p: sha256_file(root / p) for p in definition_files(root, b["path"])}
                for b in declaration.get("bundles", [])}
     return {"schema": EVIDENCE_SCHEMA, "bindings": declaration["bindings"],
