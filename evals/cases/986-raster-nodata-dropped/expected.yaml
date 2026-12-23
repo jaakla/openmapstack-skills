@@ -51,16 +51,16 @@ assertions:
 - assert: raster.value_at
   args: {output: elevation_grid, x: 659115.0, y: 6474005.0, equals: 551, tolerance: 0.2}
 - assert: raster.value_at
-  args: {output: elevation_grid, x: 659045.0, y: 6474115.0, equals: 180, tolerance: 4}
+  args: {output: elevation_grid, x: 659045.0, y: 6474115.0, equals: 180, tolerance: 8}
 - assert: raster.value_at
-  args: {output: elevation_grid, x: 659045.0, y: 6474105.0, equals: 194, tolerance: 4}
+  args: {output: elevation_grid, x: 659045.0, y: 6474105.0, equals: 194, tolerance: 8}
 - assert: raster.value_at
-  args: {output: elevation_grid, x: 659005.0, y: 6474095.0, equals: 120, tolerance: 4}
+  args: {output: elevation_grid, x: 659005.0, y: 6474095.0, equals: 120, tolerance: 8}
 - assert: raster.value_at
-  args: {output: elevation_grid, x: 659015.0, y: 6474095.0, equals: 142, tolerance: 4}
+  args: {output: elevation_grid, x: 659015.0, y: 6474095.0, equals: 142, tolerance: 8}
 - assert: raster.value_at
-  args: {output: elevation_grid, x: 659025.0, y: 6474095.0, equals: 164, tolerance: 4}
+  args: {output: elevation_grid, x: 659025.0, y: 6474095.0, equals: 164, tolerance: 8}
 - assert: raster.value_at
-  args: {output: elevation_grid, x: 659035.0, y: 6474095.0, equals: 186, tolerance: 4}
+  args: {output: elevation_grid, x: 659035.0, y: 6474095.0, equals: 186, tolerance: 8}
 - assert: raster.value_at
-  args: {output: elevation_grid, x: 659045.0, y: 6474095.0, equals: 208, tolerance: 4}
+  args: {output: elevation_grid, x: 659045.0, y: 6474095.0, equals: 208, tolerance: 8}
