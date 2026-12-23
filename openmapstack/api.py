@@ -306,6 +306,14 @@ _CHECK_GUIDANCE: dict[str, tuple[str, str]] = {
         "Open the delivered HTML view in headless Chromium and verify no errors plus visible provenance and warnings.",
         "Expose exactly one visible [data-openmapstack-provenance] element on initial load containing every source provider name, and render every declared warning statement in visible text.",
     ),
+    "qgis.layer_ids_survive_load": (
+        "Check from the .qgs document that QGIS keeps every layer id on load and that every layer tree entry names one.",
+        "Give every layer an id of 11 characters or more (for example `<name>_layer`) and use exactly the same text in <maplayer><id> and in <layer-tree-layer id=...>; QGIS replaces shorter ids on load.",
+    ),
+    "qgis.layer_tree_resolves": (
+        "Open the project in PyQGIS and check that every layer tree entry holds a loaded layer.",
+        "Fix the ids named by qgis.layer_ids_survive_load, or write the project through the PyQGIS API, which assigns ids itself.",
+    ),
     "presentation.layers_use_semantic_roles": (
         "Check that every layer in presentation.map.layers declares a semantic_role.",
         "Add `semantic_role` (e.g., primary_result, source, context, constraint, hypothetical) to each entry under presentation.map.layers.",

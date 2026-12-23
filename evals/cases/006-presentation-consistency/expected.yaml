@@ -46,11 +46,14 @@ assertions:
   # never reprojected — which put the Web Mercator basemap 1500 km from
   # the Estonian data while every other check passed.
   - assert: qgis.every_layer_declares_crs
+  - assert: qgis.layer_ids_survive_load
   - assert: qgis.groups_match_manifest
   - assert: qgis.runtime_load
     hard_gate: false
     args: { render_png: "../visual/qgis-render.png" }
   - assert: qgis.layers_match_manifest
+    modes: [visual]
+  - assert: qgis.layer_tree_resolves
     modes: [visual]
   - assert: visual.render_substantive
     modes: [visual]

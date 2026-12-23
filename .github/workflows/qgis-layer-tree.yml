@@ -1,0 +1,35 @@
+name: QGIS layer tree checks
+
+# The layer-id rule is QGIS behaviour: the static check predicts it and these
+# tests ask QGIS itself, in the image the visual evals use. Path-filtered, so
+# the image is pulled only when the checks, the affected example or the tests
+# change. PyQGIS is required here: a failed import fails the job.
+
+on:
+  pull_request:
+    paths:
+      - 'openmapstack/checks/qgis.py'
+      - 'examples/delivery-profiles/**'
+      - 'tests/test_qgis_layer_ids.py'
+      - '.github/workflows/qgis-layer-tree.yml'
+  workflow_dispatch:
+
+jobs:
+  qgis-layer-tree:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ask QGIS itself whether layer trees resolve
+        run: |
+          docker run --rm \
+            -e QT_QPA_PLATFORM=offscreen \
+            -e OPENMAPSTACK_REQUIRE_QGIS=1 \
+            -e PYTHONDONTWRITEBYTECODE=1 \
+            -v "${PWD}:/workspace" \
+            -w /workspace \
+            qgis/qgis:3.44-trixie \
+            python3 -m unittest -v \
+              tests.test_qgis_layer_ids.QgisRequiredTests \
+              tests.test_qgis_layer_ids.InQgisTests

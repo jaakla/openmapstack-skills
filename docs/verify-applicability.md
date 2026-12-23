@@ -117,6 +117,8 @@ checker where applicable.
 | `qgis.groups_match_manifest` | `project.qgz` exists | QGIS layer groups match manifest groups | malformed QGIS document fails | 001, 006 |
 | `qgis.every_layer_declares_crs` | `project.qgz` exists | every QGIS layer declares CRS | malformed QGIS document fails | 001, 006 |
 | `qgis.layer_crs_matches_data` | `project.qgz` exists | each local GeoJSON/GeoPackage layer declares the CRS its data is in (GeoJSON without `crs` is EPSG:4326) | no comparable layer is `not_testable`; malformed QGIS document fails | 001 |
+| `qgis.layer_ids_survive_load` | `project.qgz` exists | read from the document alone: QGIS keeps every layer id on load (an id of ten characters or fewer is replaced), no id is used twice, and every layer tree entry names a layer id exactly | none; a layer in no tree entry is a warning (`layer_not_in_tree`); a document with no layers is `not_testable`; a malformed document fails | 001, 006, 020, 022; mutation 998 `layer_id_too_short` |
+| `qgis.layer_tree_resolves` | `project.qgz` exists | in QGIS itself, every layer tree entry of the opened project holds a loaded layer | system PyQGIS; missing PyQGIS is `not_testable`; a loaded layer in no tree entry is a warning | 001, 006 (visual leg); direct tests in the QGIS container |
 | `qgis.runtime_load` | `project.qgz` exists | QGIS opens the project and reports valid layers | system PyQGIS; missing PyQGIS is `not_testable` | 001, 006 |
 | `qgis.layers_match_manifest` | `project.qgz` exists | QGIS layers correspond to declared presentation sources | malformed QGIS document fails | 001, 006 |
 | `rerun.no_chat_dependency` | always | declared implementation files do not depend on chat/transcript state | missing canonical dependencies are `not_testable` | 005 |

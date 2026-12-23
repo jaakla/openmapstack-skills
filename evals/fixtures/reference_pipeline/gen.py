@@ -24,6 +24,7 @@ Usage:
     dashboard_only             omit the declared canonical pipeline.py
     qgis_broken_datasource     project.qgz references a missing file
     qgis_incomplete_crs        QGIS layers carry authid-only invalid CRS blocks
+    qgis_short_layer_id        a QGIS layer id of ten characters or fewer, which QGIS replaces on load
     incomplete_pagination      roads source reports numberMatched > returned
     mutated_source              pipeline rewrites its own copied "immutable" source file
     expired_snapshot           pois source pinned to a backend snapshot whose retention has lapsed
@@ -991,6 +992,13 @@ def _build_qgs_xml(output_dir: Path, project: dict, break_mode: str | None) -> s
             xml,
             flags=re.DOTALL,
         )
+    if break_mode == "qgis_short_layer_id":
+        # The same id in <id> and in the layer tree, so the file is consistent
+        # with itself; it is only too short. QGIS keeps an id longer than ten
+        # characters and replaces any other on load, after which the layer
+        # tree names a layer that does not exist: valid layers, empty panel.
+        assert '<id>candidate-parcels</id>' in xml and 'id="candidate-parcels"' in xml
+        xml = xml.replace('<id>candidate-parcels</id>', '<id>parcels</id>').replace('id="candidate-parcels"', 'id="parcels"')
     return xml
 
 

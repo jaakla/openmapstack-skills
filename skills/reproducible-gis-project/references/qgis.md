@@ -478,7 +478,15 @@ project.yaml
    ```
    Both traps are specific to hand-written XML — PyQGIS serialises all of this for you. Copy the exact strings from `QgsCoordinateReferenceSystem("EPSG:…").toWkt()` / `.toProj()` rather than hand-typing them.
 
-4. **Headless Generation Pattern (Pure Python, No QGIS Desktop Required):**
+4. **Layer ids longer than ten characters:**
+   QGIS keeps a layer id from a hand-written project file only when it has more than ten characters, and replaces a shorter one on every load. The layer tree then names a layer that does not exist: the layers are valid and the layer panel is empty. Write the same long id in both places:
+   ```xml
+   <layer-tree-layer id="candidate_parcels_layer" name="Candidate parcels" checked="Qt::Checked"/>
+   <maplayer type="vector" geometry="Polygon"><id>candidate_parcels_layer</id> ... </maplayer>
+   ```
+   A project written through the PyQGIS API gets its ids from QGIS and is not affected.
+
+5. **Headless Generation Pattern (Pure Python, No QGIS Desktop Required):**
    A `.qgz` file is literally a zip archive containing the `project.qgs` XML document. In pipelines without PyQGIS/desktop dependencies, emit the well-formed XML string directly and zip it:
    ```python
    import zipfile
@@ -489,7 +497,7 @@ project.yaml
        z.write(project_dir / "project.qgs", "project.qgs")
    ```
 
-5. **PyQGIS Generation Pattern (When QGIS Runtime is Available):**
+6. **PyQGIS Generation Pattern (When QGIS Runtime is Available):**
    ```python
    p = QgsProject.instance()
    p.setCrs(QgsCoordinateReferenceSystem("EPSG:3301"))

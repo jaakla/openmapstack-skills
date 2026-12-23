@@ -520,7 +520,8 @@ def verify_project(
             path = get_in(manifest, "outputs", target.get("output"), "path")
             if isinstance(path, str):
                 qgis_targets.append((f"delivery.{target['id']}.qgis", path))
-    qgis_runtime_names = {"runtime_load", "layers_match_manifest", "every_declared_layer_renders"}
+    qgis_runtime_names = {"runtime_load", "layers_match_manifest", "every_declared_layer_renders",
+                          "layer_tree_resolves"}
     for prefix, path in qgis_targets:
         for name, fn in (
             ("static_valid", qgis_checks.static_valid),
@@ -529,7 +530,9 @@ def verify_project(
             ("groups_match_manifest", qgis_checks.groups_match_manifest),
             ("every_layer_declares_crs", qgis_checks.every_layer_declares_crs),
             ("layer_crs_matches_data", qgis_checks.layer_crs_matches_data),
+            ("layer_ids_survive_load", qgis_checks.layer_ids_survive_load),
             ("runtime_load", qgis_checks.runtime_load),
+            ("layer_tree_resolves", qgis_checks.layer_tree_resolves),
             ("layers_match_manifest", qgis_checks.layers_match_manifest),
             ("every_declared_layer_renders", qgis_checks.every_declared_layer_renders),
         ):

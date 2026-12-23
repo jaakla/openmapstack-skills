@@ -364,6 +364,150 @@ def runtime_load(
         project.clear()
 
 
+# QGIS keeps a layer id it reads from a project file only when the id is
+# longer than this many UTF-16 code units; a shorter one is replaced by a
+# generated id on every load. QgsMapLayer::readLayerXml, src/core/qgsmaplayer.cpp
+# (unchanged from QGIS 2.18 to 3.44): `mne.text().length() > 10`.
+QGIS_KEPT_LAYER_ID_MIN_LENGTH = 11
+
+
+def _utf16_length(text: str) -> int:
+    return len(text.encode("utf-16-le")) // 2
+
+
+def _layer_ids_and_tree(xml: str) -> tuple[list[str], list[str]]:
+    """Layer ids as QGIS reads them, and the ids the project's layer tree names.
+
+    An id is the whole text of the first `<id>` child of a `<maplayer>`, white
+    space included; a layer without one has the empty id. The layer tree is the
+    `<layer-tree-group>` directly under the document root: legends inside print
+    layouts carry their own copies and are not the layer panel.
+    """
+    import xml.etree.ElementTree as ET
+
+    root = ET.fromstring(xml)
+    layer_ids = []
+    for layer in root.findall("./projectlayers/maplayer"):
+        element = layer.find("id")
+        layer_ids.append((element.text or "") if element is not None else "")
+    tree_ids = [node.get("id") or "" for group in root.findall("./layer-tree-group")
+                for node in group.iter("layer-tree-layer")]
+    return layer_ids, tree_ids
+
+
+def layer_ids_survive_load(workspace: Path, path: str = "project.qgz", project_dir: str = ".") -> AssertionResult:
+    """Every layer keeps its id when QGIS opens the project, and the layer tree names only such ids.
+
+    QGIS replaces a layer id of ten characters or fewer with a generated one
+    on every load. The layer tree still names the id from the file, so the
+    layer panel shows no such layer and the map draws without it, while the
+    layer itself loads as valid. This check reads the document only: it needs
+    no QGIS. `qgis.layer_tree_resolves` asks QGIS itself.
+
+    Fails for an id that is too short, an id used by two layers (QGIS loads
+    only the first) and a tree entry that names no kept layer id, the exact
+    text of its `<id>` element. A layer that is in no tree entry is a warning.
+    """
+    qgz_path = project_root(workspace, project_dir) / path
+    if not qgz_path.exists():
+        return failed(f"{path} does not exist", code="file_missing")
+    try:
+        xml = _extract_qgs_xml(qgz_path)
+    except zipfile.BadZipFile:
+        return failed(f"{path} is not a valid zip archive", code="not_a_zip")
+    if xml is None:
+        return failed(f"{path} does not contain a .qgs document", code="no_qgs_document")
+    try:
+        layer_ids, tree_ids = _layer_ids_and_tree(xml)
+    except Exception as exc:  # noqa: BLE001 - ElementTree raises ParseError; a broken document is a finding
+        return failed(f"{path} is not well-formed XML: {exc}", code="qgs_malformed")
+    if not layer_ids and not tree_ids:
+        return not_testable(f"{path} declares no map layers and no layer tree entries", code="no_layers")
+
+    # As QGIS decides it: the length of the whole text, white space included;
+    # a text of white space only is no id at all.
+    short = sorted({layer_id for layer_id in layer_ids
+                    if _utf16_length(layer_id) < QGIS_KEPT_LAYER_ID_MIN_LENGTH or not layer_id.strip()})
+    kept = [layer_id for layer_id in layer_ids if layer_id not in short]
+    evidence = {"layer_ids": layer_ids, "tree_ids": tree_ids, "minimum_length": QGIS_KEPT_LAYER_ID_MIN_LENGTH}
+    if short:
+        return failed(
+            f"{path}: QGIS replaces layer id(s) {short} on load, because an id of 10 characters or fewer is not kept; "
+            "the layer tree then shows no such layer. Use ids of 11 characters or more, for example "
+            f"{(short[0].strip() or 'layer') + '_layer'!r}, in <id> and in <layer-tree-layer id=...>",
+            code="layer_id_too_short", replaced=short, **evidence,
+        )
+    duplicates = sorted({layer_id for layer_id in kept if kept.count(layer_id) > 1})
+    if duplicates:
+        return failed(
+            f"{path}: layer id(s) {duplicates} are used by more than one layer; QGIS loads only the first",
+            code="layer_id_duplicate", duplicates=duplicates, **evidence,
+        )
+    unresolved = sorted({tree_id for tree_id in tree_ids if tree_id not in kept})
+    if unresolved:
+        return failed(
+            f"{path}: layer tree entries {unresolved} name no layer; a tree entry's id must equal the text of a "
+            "layer's <id> element exactly, white space included",
+            code="layer_tree_unresolved", unresolved=unresolved, **evidence,
+        )
+    outside = sorted({layer_id for layer_id in kept if layer_id not in tree_ids})
+    if outside:
+        return warning(
+            f"{path}: layers {outside} are in no layer tree entry, so the layer panel does not show them",
+            code="layer_not_in_tree", outside_tree=outside, **evidence,
+        )
+    return passed(f"{path}: all {len(layer_ids)} layer ids are kept by QGIS and every layer tree entry names one", **evidence)
+
+
+def layer_tree_resolves(workspace: Path, path: str = "project.qgz", project_dir: str = ".") -> AssertionResult:
+    """In QGIS itself, every layer tree entry of the opened project holds a loaded layer.
+
+    The runtime twin of `qgis.layer_ids_survive_load`: QGIS opens the project
+    and each entry of the layer tree must resolve to a layer. A project whose
+    layers all load as valid can still show an empty layer panel when its ids
+    were replaced on load. A loaded layer outside the tree is a warning.
+    `not_testable`, never passed, without PyQGIS.
+    """
+    try:
+        from qgis.core import QgsProject  # type: ignore
+    except ImportError:
+        return not_testable(
+            "PyQGIS is not installed in this execution environment", code="pyqgis_unavailable"
+        )
+    qgz_path = project_root(workspace, project_dir) / path
+    if not qgz_path.exists():
+        return failed(f"{path} does not exist", code="file_missing")
+    _qgis_application()
+    project = QgsProject.instance()
+    project.clear()
+    try:
+        if not project.read(str(qgz_path)):
+            return failed(f"{path} failed to load in PyQGIS", code="load_failed")
+        loaded = sorted(project.mapLayers().keys())
+        nodes = project.layerTreeRoot().findLayers()
+        unresolved = sorted({node.layerId() for node in nodes if node.layer() is None})
+        in_tree = {node.layerId() for node in nodes if node.layer() is not None}
+        evidence = {"loaded_layer_ids": loaded, "tree_ids": sorted(node.layerId() for node in nodes)}
+        if not loaded and not nodes:
+            return not_testable(f"{path} holds no layers and no layer tree entries", code="no_layers")
+        if unresolved:
+            return failed(
+                f"{path}: after loading, layer tree entries {unresolved} hold no layer; QGIS loaded the layers as "
+                f"{loaded}. An id of 10 characters or fewer is replaced on load",
+                code="layer_tree_unresolved", unresolved=unresolved, **evidence,
+            )
+        outside = sorted(layer_id for layer_id in loaded if layer_id not in in_tree)
+        if outside:
+            return warning(
+                f"{path}: loaded layers {outside} are in no layer tree entry",
+                code="layer_not_in_tree", outside_tree=outside, **evidence,
+            )
+        return passed(f"{path}: all {len(nodes)} layer tree entries hold a loaded layer", **evidence)
+    finally:
+        project.clear()
+
+
+
 def _render_extent_png(
     project: Any,
     layers: dict,

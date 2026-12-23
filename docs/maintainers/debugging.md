@@ -49,10 +49,11 @@ Do not reintroduce hardcoded `geom` assumptions in new generic checks. A checker
 
 ## QGIS can be valid and still show the wrong map
 
-Two failures have already escaped simpler validity checks:
+Three failures have already escaped simpler validity checks:
 
 1. **Missing or incomplete CRS in hand-written `.qgs` XML.** A Web-Mercator basemap with no `<srs>` may be interpreted in the project CRS and render ~1500 km from the analysis. An auth-id-only `<spatialrefsys>` is just as dangerous: `authid()` looks correct while QGIS treats the CRS as invalid and silently cannot transform or paint the layer. Prefer the PyQGIS API where possible. Static checks require full WKT/PROJ definitions and `ProjectionsEnabled`; real-QGIS checks require each manifest layer to change the rendered pixels.
 2. **Layer-tree ordering.** MapLibre/web layers are conventionally declared bottom-to-top, while QGIS paints the first tree entry on top. Copying manifest order verbatim can bury point/line layers under opaque polygons. The generated QGIS tree needs the appropriate reverse paint order.
+3. **Layer ids of ten characters or fewer in hand-written `.qgs` XML.** `QgsMapLayer::readLayerXml` keeps the id in the file only when `text().length() > 10` (the same line from QGIS 2.18 to 3.44) and otherwise leaves the generated one. The layer tree resolves its entries by exact id, so the layer loads as valid under a new id while its tree entry is empty: nothing in the layer panel, nothing drawn, and every validity check green. `qgis.layer_ids_survive_load` predicts it from the document; `qgis.layer_tree_resolves` asks PyQGIS. A script that renders a chosen list of layers hides it; render from `layerTreeRoot().layerOrder()`.
 
 A nonblank render alone is insufficient. The visual suite includes layer-removal comparison and manifest reconciliation because a rendered image can be nonblank while a declared layer is absent.
 

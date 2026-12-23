@@ -1589,7 +1589,9 @@ project.yaml
      </properties>
      ```
 
-   All three traps are specific to hand-written `.qgs` XML. Building through the PyQGIS API (`QgsRasterLayer("type=xyz&url=…", name, "wms")`, `QgsProject.setCrs`, `QgsProject.write`) avoids them: the providers resolve their own CRS and QGIS serialises everything it needs on save. Nothing about a project with these faults looks broken — layers are valid, datasources resolve, the render is not blank — which makes them **confidently wrong maps**, the worst failure mode in the catalogue.
+5. **Every layer id is longer than ten characters.** QGIS keeps a layer id it reads from a project file only when the id has more than ten characters. It replaces a shorter one, such as `<id>parcels</id>`, with a generated id on every load. The layer tree still names the id in the file, so the layer panel shows no such layer and the map draws without it, although the layer loads as valid. Write ids such as `candidate_parcels_layer`, and use exactly the same text in `<maplayer><id>` and in `<layer-tree-layer id="…">`, with no white space around it. `openmapstack validate` reports a short id as `qgis.layer_ids`.
+
+   All four traps are specific to hand-written `.qgs` XML. Building through the PyQGIS API (`QgsRasterLayer("type=xyz&url=…", name, "wms")`, `QgsProject.setCrs`, `QgsProject.write`) avoids them: the providers resolve their own CRS and QGIS serialises everything it needs on save. Nothing about a project with these faults looks broken — layers are valid, datasources resolve, the render is not blank — which makes them **confidently wrong maps**, the worst failure mode in the catalogue.
 
 ### 5.3 Layer Tree Groups & Semantic Styling
 The layer tree groups in `<layer-tree-group>` and map layers in `<projectlayers>` must mirror the shared presentation hierarchy (and the web view when selected):
