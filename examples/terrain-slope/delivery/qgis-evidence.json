@@ -17,7 +17,7 @@
           {
             "id": "A2",
             "statement": "Slope is measured in EPSG:3301 (L-EST97), where one grid unit is one metre in both directions and elevation is in metres.",
-            "rationale": "The source tile is geographic. At 58° north a degree of longitude is about half as long as a degree of latitude, so a gradient taken on the geographic grid would be wrong in one direction."
+            "rationale": "The source tile is geographic, with heights in metres. A gradient taken on that grid would be wrong in both directions, and by different factors, because at 58° north a degree of longitude is about half as long as a degree of latitude."
           },
           {
             "id": "A3",
@@ -28,6 +28,11 @@
             "id": "A4",
             "statement": "\"Steep\" means steeper than 5 degrees.",
             "rationale": "A plain threshold for this lowland region; it is a declared parameter, not a standard."
+          },
+          {
+            "id": "A5",
+            "statement": "Elevation is resampled onto the 30 m grid with bilinear interpolation.",
+            "rationale": "It does not overshoot and smooths the least of the methods that do not copy pixels. The choice matters for the level of the result; the warnings give the size."
           }
         ]
       },
@@ -64,7 +69,7 @@
           "license": {
             "name": "Copernicus DEM GLO-30 Public licence (free of charge; attribution required)",
             "url": "https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM",
-            "attribution": "© DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved."
+            "attribution": "produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved"
           },
           "schema": {
             "crs": "EPSG:4326 (geographic; 1.5 arc-second by 1 arc-second pixels at this latitude)",
@@ -76,8 +81,8 @@
         "municipalities": {
           "role": "authoritative_input",
           "provider": "Maa- ja Ruumiamet (Estonian Land and Spatial Development Board)",
-          "dataset": "Administrative and settlement division, municipalities (omavalitsus), export of 1 December 2024",
-          "source_url": "https://geoportaal.maaamet.ee/docs/haldus_asustus/omavalitsus_shp.zip",
+          "dataset": "Administrative and settlement division, municipalities (omavalitsus), export of 1 November 2026",
+          "source_url": "https://s3.pilw.io/rp-kemit-kataster/EHAK/omavalitsus_shp.zip",
           "portal_page": "https://geoportaal.maaruum.ee/eng/spatial-data/administrative-and-settlement-division-p312.html",
           "access": {
             "method": "local",
@@ -87,24 +92,26 @@
               "format": "GeoJSON, EPSG:3301",
               "row_count": 3
             },
-            "request_spec": "Downloaded omavalitsus_shp.zip (sha256 5763714a6c7ead7146074f7741581bd78e2c311567ba1a172de98be30739d32f) and kept the three features with OKOOD 0283, 0528 and 0793, with all attributes and unchanged coordinates. The publisher replaces the archive when boundaries change, so the snapshot is stored in the project."
+            "request_spec": "Downloaded omavalitsus_shp.zip from the link on the dataset page on 23 December 2026 (sha256 596714ef561e4ac4d1c403dcdd2e884b5be05ba6247e0e840ddfc97353c7eee5) and kept the three features with OKOOD 0283, 0528 and 0793, with all attributes and unchanged coordinates. The publisher replaces the archive every month, so the snapshot is stored in the project."
           },
           "version": {
-            "identifier": "omavalitsus, EKSPORT 2024-12-01",
-            "published_at": "2024-12-01"
+            "identifier": "omavalitsus, EKSPORT 2026-11-01",
+            "published_at": "2026-11-01"
           },
           "pin": {
             "class": "local_snapshot",
             "path": "data/source/municipalities.geojson",
-            "sha256": "sha256:e56c01b2601fb226b5ae53806cf3d55343283ee69b96baa792ea630fcae4e059",
+            "sha256": "sha256:4891ff30cfc9addb5d4e60bf181f0786cd3765d8d1905f605d90cb9a020c8125",
             "captured_at": "2026-12-23T19:20:00Z"
           },
           "selection": {
             "filter": "OKOOD IN ('0283', '0528', '0793')"
           },
           "license": {
-            "name": "Estonian open data (CC BY 4.0)",
-            "url": "https://geoportaal.maaruum.ee/eng"
+            "name": "Use not restricted; the source and the validity date must be named (terms on the dataset page)",
+            "url": "https://geoportaal.maaruum.ee/eng/spatial-data/administrative-and-settlement-division-p312.html",
+            "terms": "The use of administrative and settlement units data is not restricted, but the reference to the data source (i.e. Estonian Land and Spatial Development Board) and validity date must be made!",
+            "attribution": "Administrative and settlement units, Estonian Land and Spatial Development Board 01.11.2026"
           },
           "schema": {
             "crs": "EPSG:3301 (L-EST97)",
@@ -137,8 +144,8 @@
             "crs": "EPSG:3301",
             "resampling": "bilinear",
             "grid_size": [
-              901,
-              1250
+              905,
+              1254
             ]
           },
           {
@@ -268,8 +275,8 @@
             "crs": "EPSG:3301",
             "grid": {
               "origin": [
-                641490,
-                6482790
+                641430,
+                6482850
               ],
               "resolution": [
                 30,
@@ -370,14 +377,30 @@
           "issue": "resolution_limit",
           "statement": "Slope is measured over 30 m pixels. Banks, ditches and other features narrower than that are smoothed out.",
           "mitigation": "Use a finer elevation model where short slopes matter."
+        },
+        {
+          "id": "resampling_sensitivity",
+          "severity": "medium",
+          "layer": "slope",
+          "issue": "method_dependent_level",
+          "statement": "The level of the result depends on how elevation is resampled onto the grid. Cubic convolution gives mean slopes 6 to 7 % higher than the bilinear method used here, and nearest neighbour 8 to 10 % higher. The order of the three municipalities is the same with all three.",
+          "mitigation": "Compare municipalities with each other, not with slope figures made by another method."
+        },
+        {
+          "id": "flattened_water",
+          "severity": "low",
+          "layer": "slope",
+          "issue": "source_editing",
+          "statement": "The elevation source flattens lakes and rivers. They count as 0° slope in the statistics; exactly flat pixels are under 0.1 % of each municipality.",
+          "mitigation": "Mask water bodies first where they would matter."
         }
       ]
     },
     "analytical_outputs": {
-      "slope": "sha256:95c2274ae70ded2c1542ce3b1e39118118a6646a07f47cdc36ea25369a4eb9d1",
-      "zone_slope": "sha256:6109bb8d2b69235f9d46b5e074d33ada54e73bfab4ac138384dc3f81d3744c8c",
-      "zones": "sha256:1993301e9f381cb703ca3bcdb4e993ca0425a6d83823caee601ceec29d944fb8"
+      "slope": "sha256:a82ec0373268d3a088982b725dae96ae588870a4dddcb56596c9ce3d3ddb3a82",
+      "zone_slope": "sha256:d9db8948b7986efbf60f64006484fc4b08d1f24b22da601a5209cf592a9f77fb",
+      "zones": "sha256:3f589f4c8bc50fa649a716af3d647426511ea4af66124593d4a55cc3c8c56cb1"
     }
   },
-  "view_sha256": "sha256:bf3009e94a95cdd7356bcc057ac9ec0d5a482917cc9ffaf936c093c9cfcdf59e"
+  "view_sha256": "sha256:2b277330a36cd4af26b30ecdf2860d2d9588d436a80f360ca9fdbcd0ffd75b86"
 }

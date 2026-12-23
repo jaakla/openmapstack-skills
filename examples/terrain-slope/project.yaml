@@ -26,7 +26,7 @@ project:
   question: How steep is the terrain surface in Kambja, Nõo and Tartu municipalities, and which of the three is
     the steepest?
   created_at: '2026-12-23T00:00:00Z'
-  updated_at: '2026-12-23T19:48:00.291453+00:00'
+  updated_at: '2026-12-23T21:15:22.855703+00:00'
   status: validated
   aoi:
     bbox:
@@ -52,8 +52,9 @@ interpretation:
   - id: A2
     statement: Slope is measured in EPSG:3301 (L-EST97), where one grid unit is one metre in both directions and
       elevation is in metres.
-    rationale: The source tile is geographic. At 58° north a degree of longitude is about half as long as a degree
-      of latitude, so a gradient taken on the geographic grid would be wrong in one direction.
+    rationale: The source tile is geographic, with heights in metres. A gradient taken on that grid would be wrong
+      in both directions, and by different factors, because at 58° north a degree of longitude is about half as
+      long as a degree of latitude.
   - id: A3
     statement: A pixel belongs to the municipality that holds its centre. Pixels outside the three municipalities
       are nodata and enter no statistic.
@@ -61,6 +62,10 @@ interpretation:
   - id: A4
     statement: '"Steep" means steeper than 5 degrees.'
     rationale: A plain threshold for this lowland region; it is a declared parameter, not a standard.
+  - id: A5
+    statement: Elevation is resampled onto the 30 m grid with bilinear interpolation.
+    rationale: It does not overshoot and smooths the least of the methods that do not copy pixels. The choice matters
+      for the level of the result; the warnings give the size.
 sources:
   elevation:
     role: authoritative_input
@@ -89,8 +94,8 @@ sources:
     license:
       name: Copernicus DEM GLO-30 Public licence (free of charge; attribution required)
       url: https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM
-      attribution: © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS
-        by the European Union and ESA; all rights reserved.
+      attribution: produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH
+        2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved
     schema:
       crs: EPSG:4326 (geographic; 1.5 arc-second by 1 arc-second pixels at this latitude)
       vertical_units: metre, heights above the EGM2008 geoid
@@ -100,8 +105,8 @@ sources:
   municipalities:
     role: authoritative_input
     provider: Maa- ja Ruumiamet (Estonian Land and Spatial Development Board)
-    dataset: Administrative and settlement division, municipalities (omavalitsus), export of 1 December 2024
-    source_url: https://geoportaal.maaamet.ee/docs/haldus_asustus/omavalitsus_shp.zip
+    dataset: Administrative and settlement division, municipalities (omavalitsus), export of 1 November 2026
+    source_url: https://s3.pilw.io/rp-kemit-kataster/EHAK/omavalitsus_shp.zip
     portal_page: https://geoportaal.maaruum.ee/eng/spatial-data/administrative-and-settlement-division-p312.html
     access:
       method: local
@@ -110,22 +115,26 @@ sources:
         name: municipalities.geojson
         format: GeoJSON, EPSG:3301
         row_count: 3
-      request_spec: Downloaded omavalitsus_shp.zip (sha256 5763714a6c7ead7146074f7741581bd78e2c311567ba1a172de98be30739d32f)
-        and kept the three features with OKOOD 0283, 0528 and 0793, with all attributes and unchanged coordinates.
-        The publisher replaces the archive when boundaries change, so the snapshot is stored in the project.
+      request_spec: Downloaded omavalitsus_shp.zip from the link on the dataset page on 23 December 2026 (sha256
+        596714ef561e4ac4d1c403dcdd2e884b5be05ba6247e0e840ddfc97353c7eee5) and kept the three features with OKOOD
+        0283, 0528 and 0793, with all attributes and unchanged coordinates. The publisher replaces the archive every
+        month, so the snapshot is stored in the project.
     version:
-      identifier: omavalitsus, EKSPORT 2024-12-01
-      published_at: '2024-12-01'
+      identifier: omavalitsus, EKSPORT 2026-11-01
+      published_at: '2026-11-01'
     pin:
       class: local_snapshot
       path: data/source/municipalities.geojson
-      sha256: sha256:e56c01b2601fb226b5ae53806cf3d55343283ee69b96baa792ea630fcae4e059
+      sha256: sha256:4891ff30cfc9addb5d4e60bf181f0786cd3765d8d1905f605d90cb9a020c8125
       captured_at: '2026-12-23T19:20:00Z'
     selection:
       filter: OKOOD IN ('0283', '0528', '0793')
     license:
-      name: Estonian open data (CC BY 4.0)
-      url: https://geoportaal.maaruum.ee/eng
+      name: Use not restricted; the source and the validity date must be named (terms on the dataset page)
+      url: https://geoportaal.maaruum.ee/eng/spatial-data/administrative-and-settlement-division-p312.html
+      terms: The use of administrative and settlement units data is not restricted, but the reference to the data
+        source (i.e. Estonian Land and Spatial Development Board) and validity date must be made!
+      attribution: Administrative and settlement units, Estonian Land and Spatial Development Board 01.11.2026
     schema:
       crs: EPSG:3301 (L-EST97)
       key: OKOOD
@@ -151,8 +160,8 @@ processing:
     crs: EPSG:3301
     resampling: bilinear
     grid_size:
-    - 901
-    - 1250
+    - 905
+    - 1254
   - id: compute_slope
     operation: slope in degrees, Horn 3 x 3
     input: elevation_grid
@@ -205,8 +214,8 @@ outputs:
       crs: EPSG:3301
       grid:
         origin:
-        - 641490
-        - 6482790
+        - 641430
+        - 6482850
         resolution:
         - 30
         - 30
@@ -301,6 +310,7 @@ validation:
   - slope_in_range
   - every_zone_has_pixels
   - zone_pixels_sum_to_raster
+  - no_zone_pixel_without_slope
   domain_checks: []
 presentation:
   design_language: openmapstack-views/0.1
@@ -364,6 +374,21 @@ warnings:
   statement: Slope is measured over 30 m pixels. Banks, ditches and other features narrower than that are smoothed
     out.
   mitigation: Use a finer elevation model where short slopes matter.
+- id: resampling_sensitivity
+  severity: medium
+  layer: slope
+  issue: method_dependent_level
+  statement: The level of the result depends on how elevation is resampled onto the grid. Cubic convolution gives
+    mean slopes 6 to 7 % higher than the bilinear method used here, and nearest neighbour 8 to 10 % higher. The
+    order of the three municipalities is the same with all three.
+  mitigation: Compare municipalities with each other, not with slope figures made by another method.
+- id: flattened_water
+  severity: low
+  layer: slope
+  issue: source_editing
+  statement: The elevation source flattens lakes and rivers. They count as 0° slope in the statistics; exactly flat
+    pixels are under 0.1 % of each municipality.
+  mitigation: Mask water bodies first where they would matter.
 runtime:
   implementation:
     preferred_engine: python
@@ -375,13 +400,13 @@ runtime:
     python: '3.12'
 runs:
   latest:
-    id: run-20261223-194759
+    id: run-20261223-211522
     status: passed
-    started_at: '2026-12-23T19:47:59.766624+00:00'
-    completed_at: '2026-12-23T19:48:00.291453+00:00'
-    inputs_hash: sha256:09c095277f88bc78d8a6079dbcb24163c4fe2109e40671ec80cd40da878071b9
-    outputs_hash: sha256:87cabbfb872bbc51c07cbda28225fa8a0d530fa4814db6c3d29d2845f5b379ba
+    started_at: '2026-12-23T21:15:22.325627+00:00'
+    completed_at: '2026-12-23T21:15:22.855703+00:00'
+    inputs_hash: sha256:5d0a5b0d2dc97304ceb25804782626107b38f9f91f385c30c026af739cafa823
+    outputs_hash: sha256:40e600dd0bb22185db35c95b279cc3634568eedf9d3e77978f9bc5b6bbcf38b5
     record:
-      path: runs/run-20261223-194759.json
+      path: runs/run-20261223-211522.json
     validation_report:
       path: validation/latest-report.json

@@ -88,9 +88,23 @@ html,body{margin:0;height:100%;font-family:var(--oms-font-body);background:var(-
 .legend-classes li{display:flex;align-items:center;gap:8px}
 .legend-classes .swatch{width:18px;height:12px;border-radius:2px;border:1px solid var(--oms-border);margin:0}
 .legend-note{margin:0 0 10px;font-size:11.5px;color:var(--oms-text-muted)}
+.data-notices p{margin:4px 0 0;font-size:10.5px;line-height:1.35;color:var(--oms-text-muted)}
+
+.map-legend{position:absolute;left:10px;bottom:28px;z-index:2;max-width:210px;padding:8px 10px;border-radius:6px;
+  background:color-mix(in srgb,var(--oms-surface) 92%,transparent);border:1px solid var(--oms-border);color:var(--oms-text);
+  box-shadow:0 1px 4px rgba(0,0,0,.18)}
+.map-legend .legend-classes{margin:4px 0 4px}
+.map-legend .legend-note{margin:0}
+/* MapLibre keeps the attribution box light in both themes; keep its text dark. */
+.maplibregl-ctrl-attrib,.maplibregl-ctrl-attrib a{color:#16202a}
 @media (max-width:760px){
   html,body{overflow:auto;height:auto}
-  .app{grid-template-columns:1fr;grid-template-rows:360px auto;height:auto;min-height:100vh}
+  /* minmax(0,1fr): a wide table must scroll inside its card, not widen the page */
+  .app{grid-template-columns:minmax(0,1fr);grid-template-rows:360px auto;height:auto;min-height:100vh}
+  .sidebar{min-width:0}
+  .map-legend{left:6px;bottom:6px;max-width:150px;padding:5px 7px}
+  .map-legend .legend-classes{font-size:10.5px;gap:1px}
+  .map-legend .legend-note{display:none}
   .map-wrap{order:1;height:360px;width:100%}
   .sidebar{order:2;border-right:0;border-top:1px solid var(--oms-border);overflow:visible}
   .panels{overflow:visible}
@@ -172,10 +186,12 @@ html,body{margin:0;height:100%;font-family:var(--oms-font-body);background:var(-
     <footer class="provenance-strip" data-openmapstack-provenance>
       __CREDITS_HTML__
       <div id="provenance-summary"></div>
+      <div class="data-notices" data-testid="data-notices">__NOTICES_HTML__</div>
     </footer>
   </aside>
   <main class="map-wrap">
     <div id="map" data-testid="map" aria-label="Interactive map"></div>
+    <div class="map-legend" id="map-legend" data-testid="map-legend" role="group" aria-label="Map legend" hidden></div>
   </main>
 </div>
 
@@ -434,6 +450,13 @@ html,body{margin:0;height:100%;font-family:var(--oms-font-body);background:var(-
           `<li><span class="swatch" style="background:${esc(item.color)}"></span>${esc(item.label)}</li>`).join("")}</ul>`
       + (layer.legend_note ? `<p class="legend-note">${esc(layer.legend_note)}</p>` : "");
     layersRoot.appendChild(block);
+    // The same classes over the map, so the raster is never shown without them.
+    const onMap = document.getElementById("map-legend");
+    const copy = block.cloneNode(true);
+    copy.dataset.omsLegend = layer.id + "-map";
+    copy.dataset.legendGroup = layer.group;
+    onMap.appendChild(copy);
+    onMap.hidden = false;
   });
 
   // Results table (a kind: table output), with the file the pipeline wrote as its download.
@@ -503,6 +526,11 @@ html,body{margin:0;height:100%;font-family:var(--oms-font-body);background:var(-
     applyLayerVisibility();
   };
   const applyLayerVisibility = () => {
+    document.querySelectorAll("#map-legend [data-legend-group]").forEach((el) => {
+      el.hidden = layerState[el.dataset.legendGroup] === false;
+    });
+    const mapLegend = document.getElementById("map-legend");
+    mapLegend.hidden = ![...mapLegend.children].some((el) => !el.hidden);
     if (!map) return;
     (DATA.layers || []).forEach((layer) => {
       if (map.getLayer(layer.id)) {
@@ -516,7 +544,9 @@ html,body{margin:0;height:100%;font-family:var(--oms-font-body);background:var(-
     map = new maplibregl.Map({
       container: "map",
       style: buildStyle(),
-      ...(DATA.bounds ? { bounds: DATA.bounds, fitBoundsOptions: { padding: 24 } }
+      // On a narrow map the legend sits bottom-left: keep the data clear of it.
+      ...(DATA.bounds ? { bounds: DATA.bounds, fitBoundsOptions: { padding: window.innerWidth <= 760
+          ? { top: 12, bottom: 12, left: 138, right: 8 } : 24 } }
         : { center: DATA.center || [26.7224, 58.3801], zoom: DATA.zoom || 12 }),
       attributionControl: false,
     });

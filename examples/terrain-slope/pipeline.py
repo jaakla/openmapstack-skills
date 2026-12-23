@@ -10,7 +10,8 @@ STEP 1  Fetch the DEM tile and check both sources against their pinned hashes.
         Rationale: open, global, one small tile covers the three zones.
 STEP 2  Reproject elevation onto the declared grid (bilinear).
         The tile is geographic: a degree of longitude is about half as long as
-        a degree of latitude here, so slope measured on it would be wrong.
+        a degree of latitude here, so slope measured on it would be wrong in
+        both directions, by different factors.
 STEP 3  Slope in degrees (Horn, 3 x 3 window) on the metric grid.
 STEP 4  Burn the municipalities onto the same grid; outside them is nodata.
 STEP 5  Zonal statistics from valid pixels only; write the table.
@@ -25,9 +26,12 @@ import csv
 import datetime
 import hashlib
 import html
+import http.client
 import json
 import os
 import platform
+import time
+import urllib.error
 import urllib.request
 import warnings
 import zipfile
@@ -71,6 +75,39 @@ def sha256(path: Path) -> str:
     return "sha256:" + digest.hexdigest()
 
 
+def download(url: str, path: Path, attempts: int = 4, wait_s: float = 5.0) -> None:
+    """Fetch one file, trying again only when the connection fails.
+
+    A connection that fails, times out or ends before the announced length is
+    tried again. An answer from the server that is an error (404, 403, 500)
+    is never retried: it says the source moved, was withdrawn or is broken,
+    and this run should say so. A partial file is never left at `path`.
+    """
+    partial = path.with_suffix(path.suffix + ".part")
+    try:
+        for attempt in range(1, attempts + 1):
+            try:
+                with urllib.request.urlopen(url, timeout=300) as response, partial.open("wb") as out:
+                    expected = response.headers.get("Content-Length") if response.headers else None
+                    received = 0
+                    while chunk := response.read(1024 * 1024):
+                        out.write(chunk)
+                        received += len(chunk)
+                if expected is not None and received != int(expected):
+                    # A connection closed early reads as a clean, short body.
+                    raise ConnectionError(f"received {received} of {expected} bytes")
+                partial.replace(path)
+                return
+            except urllib.error.HTTPError:
+                raise
+            except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException) as error:
+                if attempt == attempts:
+                    raise SystemExit(f"could not download {url} after {attempts} attempts: {error}") from error
+                time.sleep(wait_s * attempt)
+    finally:
+        partial.unlink(missing_ok=True)
+
+
 def pinned_source(project: dict, key: str) -> Path:
     """STEP 1 -- return a source file whose bytes match its pin, or stop.
 
@@ -85,11 +122,7 @@ def pinned_source(project: dict, key: str) -> Path:
         if source["access"]["method"] != "https":
             raise SystemExit(f"{pin['path']} is missing and is not downloadable; restore it from the repository")
         path.parent.mkdir(parents=True, exist_ok=True)
-        partial = path.with_suffix(path.suffix + ".part")
-        with urllib.request.urlopen(source["source_url"], timeout=300) as response, partial.open("wb") as out:
-            while chunk := response.read(1024 * 1024):
-                out.write(chunk)
-        partial.replace(path)
+        download(source["source_url"], path)
     actual = sha256(path)
     if actual != pin["sha256"]:
         raise SystemExit(
@@ -112,6 +145,34 @@ def horn_slope_degrees(elevation: np.ndarray, pixel: float) -> np.ndarray:
     return slope
 
 
+def require_zones_inside_grid(zones: list[dict], bounds: tuple[float, float, float, float], pixel: float) -> None:
+    """Stop when a zone reaches the outer ring of the grid or beyond it.
+
+    Horn has no slope in the outer ring, and a zone part outside the grid is
+    not burned at all, so either would drop zone area from the statistics
+    without a trace. `bounds` is left, bottom, right, top of the grid.
+    """
+    left, bottom, right, top = bounds
+    for feature in zones:
+        rings = feature["geometry"]["coordinates"]
+        if feature["geometry"]["type"] == "MultiPolygon":
+            rings = [ring for polygon in rings for ring in polygon]
+        xs = [x for ring in rings for x, _ in ring]
+        ys = [y for ring in rings for _, y in ring]
+        if min(xs) < left + pixel or max(xs) > right - pixel or min(ys) < bottom + pixel or max(ys) > top - pixel:
+            name = feature["properties"].get("ONIMI", "?")
+            raise SystemExit(
+                f"zone {name!r} is not at least one pixel inside the declared grid: "
+                "enlarge the grid in project.yaml (origin and grid_size)")
+
+
+def require_slope_for_zone_pixels(burned: np.ndarray, slope: np.ndarray) -> None:
+    """Stop when a pixel that belongs to a zone has no slope."""
+    lost = int(np.count_nonzero((burned > 0) & np.isnan(slope)))
+    if lost:
+        raise SystemExit(f"{lost} zone pixel(s) have no slope: the declared grid needs a margin around the zones")
+
+
 def hex_rgb(colour: str) -> tuple[int, int, int]:
     return int(colour[1:3], 16), int(colour[3:5], 16), int(colour[5:7], 16)
 
@@ -119,6 +180,13 @@ def hex_rgb(colour: str) -> tuple[int, int, int]:
 def class_labels(breaks: list[float]) -> list[str]:
     labels = [f"{low:g}–{high:g}°" for low, high in zip(breaks, breaks[1:])]
     return [*labels, f"over {breaks[-1]:g}°"]
+
+
+def slope_classes(slope: np.ndarray, breaks: list[float]) -> np.ndarray:
+    """Class 1..n per pixel, 0 for nodata. A value on a break belongs to the
+    class below it, as in a QGIS discrete colour ramp, so both views agree."""
+    missing = (slope == NODATA) | np.isnan(slope)
+    return np.where(missing, 0, np.digitize(slope, breaks[1:], right=True) + 1).astype("uint8")
 
 
 def write_preview(path: Path, slope: np.ndarray, transform, crs: str, breaks: list[float]) -> list[list[float]]:
@@ -129,7 +197,7 @@ def write_preview(path: Path, slope: np.ndarray, transform, crs: str, breaks: li
     width = slope.shape[1] // 2
     height = max(1, round(width * (north - south) / (east - west)))
     mercator = from_origin(west, north, (east - west) / width, (north - south) / height)
-    classes = np.where(slope == NODATA, 0, np.digitize(slope, breaks[1:]) + 1).astype("uint8")
+    classes = slope_classes(slope, breaks)
     warped = np.zeros((height, width), dtype="uint8")
     reproject(classes, warped, src_transform=transform, src_crs=crs, src_nodata=0,
               dst_transform=mercator, dst_crs="EPSG:3857", dst_nodata=0, resampling=Resampling.nearest)
@@ -149,7 +217,18 @@ def write_preview(path: Path, slope: np.ndarray, transform, crs: str, breaks: li
     return [[w, n], [e, n], [e, s], [w, s]]
 
 
-def qgis_project(project: dict, target: dict, credits: dict, breaks: list[float], qgz: Path) -> None:
+def data_notices(project: dict) -> list[str]:
+    """The notice each source's terms require wherever its data is shown."""
+    return [" ".join(source["license"]["attribution"].split()) for source in project["sources"].values()]
+
+
+def quoted_notices(project: dict) -> str:
+    """The notices as separate quoted sentences: one of them holds a semicolon."""
+    return " ".join(f"“{notice}.”" for notice in data_notices(project))
+
+
+def qgis_project(project: dict, target: dict, credits: dict, breaks: list[float], qgz: Path,
+                 extent: tuple[float, float, float, float]) -> None:
     """The QGIS view reads the COG itself, with the same classes and colours.
 
     Layer ids end in `_layer`: QGIS 3.44 replaces a bare one-word id such as
@@ -173,27 +252,37 @@ def qgis_project(project: dict, target: dict, credits: dict, breaks: list[float]
     providers = "; ".join(f"{s['provider']} ({s['license']['name']})" for s in project["sources"].values())
     limits = " ".join(w["statement"] for w in project.get("warnings") or [])
     assumptions = " ".join(f"{a['statement']} {a['rationale']}" for a in project["interpretation"]["assumptions"])
-    abstract = (f"Sources: {providers}. Assumptions: {assumptions} Limits: {limits} "
-                f"Findings: {findings_relative} (relative to this QGIS project).")
+    notices = data_notices(project)
+    abstract = (f"Sources: {providers}. Data notices: {quoted_notices(project)} Assumptions: {assumptions} "
+                f"Limits: {limits} Findings: {findings_relative} (relative to this QGIS project).")
+    # QGIS keeps rights per layer (Layer Properties, Metadata); the project's
+    # own metadata has no such field, so the abstract carries the notices too.
+    rights = ("<resourceMetadata>" + "".join(f"<rights>{html.escape(notice)}</rights>" for notice in notices)
+              + "</resourceMetadata>")
+    opacity = next(l for l in project["presentation"]["map"]["layers"] if l["source"] == "slope")["style"]["opacity"]
+    xmin, ymin, xmax, ymax = extent
     groups = {g["id"]: g["title"] for g in project["presentation"]["map"]["layer_groups"]}
     tree = "".join(
         f'<layer-tree-group name="{html.escape(groups[layer["group"]])}" expanded="1" checked="Qt::Checked">'
         f'<layer-tree-layer id="{layer["source"]}_layer" name="{html.escape(layer["title"])}" checked="Qt::Checked" expanded="1"/>'
         '</layer-tree-group>'
-        for layer in project["presentation"]["map"]["layers"]
+        # QGIS paints the first tree entry on top; the manifest lists the
+        # result first, so the tree is written in reverse: boundaries over slope.
+        for layer in reversed(project["presentation"]["map"]["layers"])
     )
     metadata = metadata_json(ROOT, project, target)
     xml = f'''<!DOCTYPE qgis PUBLIC 'http://mrcc.com/qgis.dtd' 'SYSTEM'>
 <qgis version="3.44.0" projectname="{html.escape(project["project"]["title"])}">
 <title>{html.escape(project["project"]["title"])}</title>
 <projectCrs>{crs}</projectCrs>
-<properties><SpatialRefSys><ProjectionsEnabled type="int">1</ProjectionsEnabled></SpatialRefSys></properties>
+<properties><SpatialRefSys><ProjectionsEnabled type="int">1</ProjectionsEnabled></SpatialRefSys>
+<CopyrightLabel><Enabled type="bool">true</Enabled><Label type="QString">{html.escape(" · ".join(notices))}</Label><Placement type="int">2</Placement><MarginH type="int">1</MarginH><MarginV type="int">1</MarginV></CopyrightLabel></properties>
 <customproperties><property key="openmapstack.delivery" value="{html.escape(metadata, quote=True)}"/></customproperties>
 <projectMetadata><title>{html.escape(project["project"]["title"])}</title><abstract>{html.escape(abstract)}</abstract>
 <author>{html.escape(project["project"]["author"]["name"])}</author>
 <links><link name="Findings" type="WWW:LINK" url="{html.escape(quote(findings_relative, safe="/.-_"), quote=True)}" description="Pipeline-generated findings, relative to this QGIS project" format="Markdown" mimeType="text/markdown"/></links></projectMetadata>
 <layer-tree-group name="">{tree}</layer-tree-group>
-<mapcanvas name="theMapCanvas"><units>meters</units><extent><xmin>641490</xmin><ymin>6445290</ymin><xmax>668520</xmax><ymax>6482790</ymax></extent><destinationsrs>{crs}</destinationsrs></mapcanvas>
+<mapcanvas name="theMapCanvas"><units>meters</units><extent><xmin>{xmin:.3f}</xmin><ymin>{ymin:.3f}</ymin><xmax>{xmax:.3f}</xmax><ymax>{ymax:.3f}</ymax></extent><destinationsrs>{crs}</destinationsrs></mapcanvas>
 <projectlayers>
 <maplayer type="vector" geometry="Polygon"><id>zones_layer</id><layername>{html.escape(next(l["title"] for l in project["presentation"]["map"]["layers"] if l["source"] == "zones"))}</layername>
 <datasource>./{outputs["zones"]["path"]}</datasource><provider encoding="UTF-8">ogr</provider><srs>{wgs84}</srs>
@@ -201,17 +290,16 @@ def qgis_project(project: dict, target: dict, credits: dict, breaks: list[float]
 <Option name="style" value="no" type="QString"/><Option name="outline_color" value="22,32,42,255" type="QString"/><Option name="outline_width" value="0.6" type="QString"/><Option name="outline_style" value="solid" type="QString"/>
 </Option></layer></symbol></symbols></renderer-v2>
 <labeling type="simple"><settings><text-style fieldName="zone_name" fontSize="9" textColor="22,32,42,255"><text-buffer bufferDraw="1" bufferSize="1" bufferColor="255,255,255,255"/></text-style><placement placement="1"/></settings></labeling>
-</maplayer>
+{rights}</maplayer>
 <maplayer type="raster"><id>slope_layer</id><layername>{html.escape(next(l["title"] for l in project["presentation"]["map"]["layers"] if l["source"] == "slope"))}</layername>
 <datasource>./{outputs["slope"]["path"]}</datasource><provider>gdal</provider><srs>{crs}</srs>
 <noData><noDataList bandNo="1" useSrcNoData="1"/></noData>
 <pipe><provider><resampling enabled="false" zoomedInResamplingMethod="nearestNeighbour" zoomedOutResamplingMethod="nearestNeighbour" maxOversampling="2"/></provider>
-<rasterrenderer type="singlebandpseudocolor" band="1" opacity="1" alphaBand="-1" classificationMin="0" classificationMax="90" nodataColor="">
+<rasterrenderer type="singlebandpseudocolor" band="1" opacity="{opacity:g}" alphaBand="-1" classificationMin="0" classificationMax="90" nodataColor="">
 <rasterTransparency/><rastershader><colorrampshader colorRampType="DISCRETE" classificationMode="1" clip="0" minimumValue="0" maximumValue="90" labelPrecision="0">{items}</colorrampshader></rastershader>
 </rasterrenderer><brightnesscontrast brightness="0" contrast="0" gamma="1"/><huesaturation/><rasterresampler maxOversampling="2"/></pipe>
-<blendMode>0</blendMode></maplayer>
+<blendMode>0</blendMode>{rights}</maplayer>
 </projectlayers>
-<layerorder><layer id="zones_layer"/><layer id="slope_layer"/></layerorder>
 </qgis>'''
     xml = qgis_credits(xml, credits)
     with zipfile.ZipFile(qgz, "w", zipfile.ZIP_DEFLATED) as archive:
@@ -224,6 +312,7 @@ def dashboard(project: dict, target: dict, credits: dict, app_data: dict, path: 
     for marker, value in (
         ("__TITLE__", html.escape(project["project"]["title"])),
         ("__CREDITS_HTML__", html_credits(credits)),
+        ("__NOTICES_HTML__", "".join(f"<p>{html.escape(notice)}</p>" for notice in data_notices(project))),
         ("__VIEW_METADATA__", metadata_json(ROOT, project, target)),
         ("__TABLE_DOWNLOAD__", html.escape(quote(app_data["table"]["download"], safe="/.-_"), quote=True)),
         ("__APP_DATA_JSON__", payload),
@@ -264,8 +353,10 @@ def main() -> None:
     # STEP 4 -- one integer per zone; a pixel belongs to the zone holding its centre.
     zones = json.loads(zones_path.read_text(encoding="utf-8"))["features"]
     zones.sort(key=lambda feature: feature["properties"]["OKOOD"])
+    require_zones_inside_grid(zones, (left, top - height * pixel, left + width * pixel, top), pixel)
     burned = rasterize([(feature["geometry"], index) for index, feature in enumerate(zones, start=1)],
                        out_shape=slope.shape, transform=grid, fill=0, dtype="uint8")
+    require_slope_for_zone_pixels(burned, slope)
     slope[burned == 0] = np.nan
 
     # STEP 5 -- statistics from valid pixels only.
@@ -304,6 +395,8 @@ def main() -> None:
         dst.write(stored, 1)
         dst.set_band_unit(1, declared["units"])
         dst.set_band_description(1, "slope")
+        # The raster is the adapted data itself; it keeps its notices when it leaves the project.
+        dst.update_tags(TIFFTAG_COPYRIGHT=" | ".join(data_notices(project)))
 
     # STEP 7 -- views, findings, evidence, run record.
     corners = write_preview(ROOT / outputs["slope_preview"]["path"], stored, grid, crs, breaks)
@@ -320,14 +413,18 @@ def main() -> None:
         {"id": "every_zone_has_pixels", "status": "passed" if all(r["valid_pixels"] for r in rows) else "failed"},
         {"id": "zone_pixels_sum_to_raster",
          "status": "passed" if sum(r["valid_pixels"] for r in rows) == int(valid.size) else "failed"},
+        {"id": "no_zone_pixel_without_slope",
+         "status": "passed" if int(valid.size) == int(np.count_nonzero(burned)) else "failed"},
     ]
     run_id = started.strftime("run-%Y%m%d-%H%M%S")
     status = "failed" if any(check["status"] == "failed" for check in checks) else "passed"
     report = {"run_id": run_id, "status": status, "checks": checks}
     limitations = [warning["statement"] for warning in project.get("warnings") or []] + NOT_SHOWN
     write_findings(ROOT, project, report=report,
-                   scope="the three municipalities Kambja, Nõo and Tartu, as bounded on 1 December 2024",
-                   findings=[{"id": "steepest_zone", "statement": answer,
+                   scope="the three municipalities Kambja, Nõo and Tartu, as bounded on "
+                         + project["sources"]["municipalities"]["version"]["published_at"],
+                   findings=[{"id": "steepest_zone",
+                              "statement": answer + " Data notices: " + quoted_notices(project),
                               "evidence": ["zone_slope", "slope"], "limitations": limitations}])
     completed = datetime.datetime.now(datetime.timezone.utc).isoformat()
     credits = credit_payload(project, completed_at=completed)
@@ -366,7 +463,8 @@ def main() -> None:
     for target in targets(project):
         path = ROOT / outputs[target["output"]]["path"]
         if target["kind"] == "qgis":
-            qgis_project(project, target, credits, breaks, path)
+            qgis_project(project, target, credits, breaks, path,
+                         (left, top - height * pixel, left + width * pixel, top))
         else:
             dashboard(project, target, credits, app_data, path)
     write_evidence(ROOT, project)

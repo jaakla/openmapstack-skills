@@ -5,10 +5,14 @@ name: Terrain example (raster project)
 # only preflight this example: its elevation tile and derived raster are not
 # committed.
 #
-# It fetches one 31 MB elevation tile from a public bucket, so it is not on
-# every pull request: an outage upstream must not redden unrelated work. A
-# tile whose bytes changed fails the run by design; review the new data and
-# update the pin in project.yaml.
+# It needs one 31 MB elevation tile from a public bucket, so it is not on
+# every pull request: an outage upstream must not redden unrelated work.
+# Pull requests reuse a tile cached under its pinned hash and fetch only when
+# the cache is empty, so they do not notice a change upstream. The weekly run
+# never uses the cache: it fetches the tile, and a tile whose bytes changed or
+# that was withdrawn fails that run by design; review the new data and update
+# the pin in project.yaml. The pipeline retries a dropped or cut connection,
+# not an error answer.
 
 on:
   schedule:
@@ -41,7 +45,30 @@ jobs:
       - name: Test the pipeline's functions and the committed project
         env:
           OPENMAPSTACK_RASTER_TESTS: "1"
+          # Chromium is installed above, so the dashboard's browser tests must run.
+          OPENMAPSTACK_REQUIRE_BROWSER: "1"
         run: python -m unittest -v tests.test_terrain_slope_example
+
+      - name: Read the elevation tile's pinned hash
+        id: pin
+        run: |
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import yaml
+          pin = yaml.safe_load(open("examples/terrain-slope/project.yaml"))["sources"]["elevation"]["pin"]
+          print("sha256=" + pin["sha256"].removeprefix("sha256:"))
+          print("path=examples/terrain-slope/" + pin["path"])
+          PY
+
+      - name: Reuse the elevation tile that matches the pin
+        # Keyed on the pinned hash: a new pin never reuses an old tile, and the
+        # pipeline still checks the bytes against the pin on every run. Not on
+        # the schedule: that run exists to fetch the tile and notice a source
+        # that changed or was withdrawn.
+        if: github.event_name != 'schedule'
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.pin.outputs.path }}
+          key: terrain-elevation-${{ steps.pin.outputs.sha256 }}
 
       - name: Regenerate the example from its pinned sources
         working-directory: examples/terrain-slope
@@ -80,10 +107,13 @@ jobs:
         run: |
           docker run --rm \
             -e QT_QPA_PLATFORM=offscreen \
+            -e OPENMAPSTACK_REQUIRE_QGIS=1 \
             -v "${PWD}:/workspace" \
             -w /workspace \
             qgis/qgis:3.44-trixie \
-            python3 -m unittest -v tests.test_terrain_slope_example.QgisRuntimeTests
+            python3 -m unittest -v \
+              tests.test_terrain_slope_example.QgisRequiredTests \
+              tests.test_terrain_slope_example.QgisRuntimeTests
 
       - name: Upload the views
         if: always()
