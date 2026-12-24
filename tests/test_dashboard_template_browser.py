@@ -1,13 +1,20 @@
 """The shipped dashboard template in a real browser: phone width and the dark theme (issue 237).
 
 Needs Playwright with Chromium. Set OPENMAPSTACK_REQUIRE_BROWSER=1 to turn a skip into a failure.
-The map library is served from the copy vendored for the evals, so the tests need no network.
+
+The tests need no network, and prove it: the browser context is offline, every http(s) request goes
+through `MapLibraryRoute`, which serves the map library from the copy vendored for the evals and
+refuses everything else, and each page load asserts that the vendored library is the one that ran
+and that nothing but the test basemap's tiles was refused.
+
+The library under test is therefore the vendored version, whatever version the template names.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import unittest
 from pathlib import Path
 
@@ -37,12 +44,14 @@ ADD_WIDE_TABLE = """(selector) => {
 }"""
 
 # Colours of the basemap credit as the browser computed them, and their WCAG contrast ratios.
-# A translucent box is judged against the backdrop that suits it worst, black or white.
+# A translucent box is judged against the worse of a black and a white backdrop. Only the colour
+# syntaxes Chromium reports for sRGB colours are read; any other is an error, not a number.
 CREDIT_CONTRAST = """() => {
   const channel = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
   const luminance = (c) => 0.2126 * channel(c[0]) + 0.7152 * channel(c[1]) + 0.0722 * channel(c[2]);
   const parse = (text) => {
-    const n = text.match(/-?[\\d.]+(e-?\\d+)?/g).map(Number);
+    if (!/^(rgba?\\(|color\\(srgb )/.test(text)) throw new Error("unsupported colour syntax: " + text);
+    const n = text.replace(/^color\\(srgb /, "").match(/-?[\\d.]+(e-?\\d+)?/g).map(Number);
     const scale = text.startsWith("color(") ? 255 : 1;
     return [n[0] * scale, n[1] * scale, n[2] * scale, n.length > 3 ? n[3] : 1];
   };
@@ -75,22 +84,40 @@ VECTOR_BASEMAP = json.dumps({
     "url": "https://tiles.goplex.ee/styles/5.7.2/white.json",
     "attribution": "© OpenStreetMap contributors, Protomaps tiles by goplex.ee",
 })
+TEST_TILES = "https://tiles.invalid/"
 RASTER_BASEMAP = json.dumps({
     "id": "test-raster",
     "kind": "raster-xyz",
-    "tiles": ["https://tiles.invalid/{z}/{x}/{y}.png"],
+    "tiles": [TEST_TILES + "{z}/{x}/{y}.png"],
     "attribution": '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
 }).replace("<", "\\u003c")
 
 
-def serve_map_library(route) -> None:
-    """Answer the template's two map-library requests from the vendored copy; refuse everything else."""
-    url = route.request.url
-    if "/maplibre-gl@" in url and url.endswith("maplibre-gl.css"):
-        route.fulfill(path=str(MAPLIBRE / "maplibre-gl.css"))
-    elif "/maplibre-gl@" in url and url.endswith("maplibre-gl.js"):
-        route.fulfill(path=str(MAPLIBRE / "maplibre-gl.js"))
-    else:
+# Every http(s) request. A regular expression, not a glob: Playwright reads the glob "http*://**" as
+# "http*://**/", which matches only a URL that ends in "/". The library and tile requests then never
+# reach the handler, and the page quietly uses the network.
+EVERY_REMOTE_REQUEST = re.compile(r"^https?://")
+VENDORED_VERSION = MAPLIBRE.name.rsplit("-", 1)[1]
+
+
+class MapLibraryRoute:
+    """Answers the template's two map-library requests from the vendored copy and refuses the rest."""
+
+    def __init__(self) -> None:
+        self.served: list[str] = []
+        self.refused: list[str] = []
+
+    def __call__(self, route) -> None:
+        url = route.request.url
+        for name in ("maplibre-gl.css", "maplibre-gl.js"):
+            if "/maplibre-gl@" in url and url.endswith("/" + name):
+                try:
+                    route.fulfill(path=str(MAPLIBRE / name))
+                except OSError:
+                    break  # A request left unanswered hangs the page load; refuse it and let the assertion speak.
+                self.served.append(name)
+                return
+        self.refused.append(url)
         route.abort()
 
 
@@ -99,6 +126,11 @@ class BrowserRequiredTests(unittest.TestCase):
         if REQUIRED:
             self.assertIsNotNone(sync_playwright, "OPENMAPSTACK_REQUIRE_BROWSER=1 but Playwright cannot be imported")
 
+    def test_the_vendored_map_library_is_there(self) -> None:
+        self.assertRegex(VENDORED_VERSION, r"^\d+\.\d+\.\d+$")
+        for name in ("maplibre-gl.css", "maplibre-gl.js"):
+            self.assertTrue((MAPLIBRE / name).is_file(), name)
+
 
 @unittest.skipUnless(sync_playwright is not None, "Playwright is not installed")
 class DashboardTemplateBrowserTests(unittest.TestCase):
@@ -106,6 +138,9 @@ class DashboardTemplateBrowserTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
+        for name in ("maplibre-gl.css", "maplibre-gl.js"):
+            if not (MAPLIBRE / name).is_file():
+                raise AssertionError(f"the vendored map library is missing: {MAPLIBRE / name}")
         cls.playwright = sync_playwright().start()
         try:
             cls.browser = cls.playwright.chromium.launch(headless=True)
@@ -133,14 +168,24 @@ class DashboardTemplateBrowserTests(unittest.TestCase):
         self.assertEqual(html.count(VECTOR_BASEMAP), 1, "the test project's basemap changed; update VECTOR_BASEMAP")
         path.write_text(html.replace(VECTOR_BASEMAP, RASTER_BASEMAP), encoding="utf-8")
 
-        context = self.browser.new_context(viewport=viewport, color_scheme=color_scheme)
+        # Offline: a request that slips past the route fails instead of reaching the network.
+        context = self.browser.new_context(viewport=viewport, color_scheme=color_scheme, offline=True)
         self.addCleanup(context.close)
         page = context.new_page()
         self.page_errors: list[str] = []
         page.on("pageerror", lambda error: self.page_errors.append(str(error)))
-        page.route("http*://**", serve_map_library)
+        self.remote = MapLibraryRoute()
+        page.route(EVERY_REMOTE_REQUEST, self.remote)
         page.goto(path.as_uri(), wait_until="load")
+        # The interception must have worked: the vendored library was served and is the one that ran.
+        # Asserted before anything waits for the map, so a route that matches nothing fails at once.
+        self.assertEqual(sorted(set(self.remote.served)), ["maplibre-gl.css", "maplibre-gl.js"],
+                         "the route did not serve the vendored map library")
+        self.assertEqual(page.evaluate("() => maplibregl.version || maplibregl.getVersion()"), VENDORED_VERSION)
         page.wait_for_selector(".maplibregl-ctrl-attrib-inner")
+        # Everything else the page asked for was refused. It may ask for the test basemap's tiles only:
+        # a new remote dependency in the template shows up here.
+        self.assertEqual([url for url in self.remote.refused if not url.startswith(TEST_TILES)], [])
         if toggle_theme:
             # The page opens in the system's theme; its Theme button switches to the other one.
             page.click("#theme-toggle")
@@ -204,7 +249,8 @@ class DashboardTemplateBrowserTests(unittest.TestCase):
                                  "the page must really be in the dark theme")
                 measured = self.assert_credit_readable(page, label)
                 # Measured with the fix: text and link #9fb0c3 on the opaque dark surface #161d26.
-                self.assertAlmostEqual(measured["text_ratio"], 7.64, delta=0.05)
+                self.assertAlmostEqual(measured["text_ratio"], 7.65, delta=0.01)
+                self.assertAlmostEqual(measured["link_ratio"], 7.65, delta=0.01)
 
     def test_light_theme_credit_is_readable(self) -> None:
         for label, kwargs in (
@@ -215,7 +261,9 @@ class DashboardTemplateBrowserTests(unittest.TestCase):
                 page = self.open_dashboard(viewport={"width": 1200, "height": 800}, **kwargs)
                 self.assertEqual(page.evaluate("() => getComputedStyle(document.body).backgroundColor"), "rgb(247, 248, 250)")
                 measured = self.assert_credit_readable(page, label)
-                self.assertAlmostEqual(measured["text_ratio"], 6.75, delta=0.05)
+                # Text and link #4e5d6c on the opaque light surface #ffffff.
+                self.assertAlmostEqual(measured["text_ratio"], 6.76, delta=0.01)
+                self.assertAlmostEqual(measured["link_ratio"], 6.76, delta=0.01)
 
     def test_phone_dark_theme_credit_is_readable(self) -> None:
         page = self.open_dashboard(viewport=PHONE, color_scheme="dark")
