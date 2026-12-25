@@ -1,0 +1,74 @@
+{
+  "run_id": "run-20261223-211522",
+  "status": "passed",
+  "started_at": "2026-12-23T21:15:22.325627+00:00",
+  "completed_at": "2026-12-23T21:15:22.855703+00:00",
+  "inputs_hash": "sha256:5d0a5b0d2dc97304ceb25804782626107b38f9f91f385c30c026af739cafa823",
+  "outputs_hash": "sha256:40e600dd0bb22185db35c95b279cc3634568eedf9d3e77978f9bc5b6bbcf38b5",
+  "inputs": [
+    {
+      "path": "dashboard-template.html",
+      "sha256": "sha256:d83b23d1de3f65b12d91177b0fa99271eab2b8f0b3311dfe8f90ef0ce266c017"
+    },
+    {
+      "path": "data/source/Copernicus_DSM_COG_10_N58_00_E026_00_DEM.tif",
+      "sha256": "sha256:41b05cdd7031e1955682f15ce1409ba9ce769c13441091671316be19bcbd3a7d"
+    },
+    {
+      "path": "data/source/municipalities.geojson",
+      "sha256": "sha256:4891ff30cfc9addb5d4e60bf181f0786cd3765d8d1905f605d90cb9a020c8125"
+    },
+    {
+      "path": "pipeline.py",
+      "sha256": "sha256:0bb7aed025e74772ab7f66380a97242ea7fc15ff6d68924232d2f5d14e784ccd"
+    },
+    {
+      "path": "requirements.txt",
+      "sha256": "sha256:8fb571f21015757269f2990474be5198dcfea26cbcf426c15d168e4debd2dea9"
+    }
+  ],
+  "outputs": [
+    {
+      "path": "dashboard.html",
+      "sha256": "sha256:b9691aaae4486a1a983492432c63ad976080656721e0c66a8bce2ec5ab97434a"
+    },
+    {
+      "path": "data/derived/slope-preview.png",
+      "sha256": "sha256:046bd05270cc18eabef7fab620d43696a2f475193b7caf46924e57448306b7cc"
+    },
+    {
+      "path": "data/derived/slope.tif",
+      "sha256": "sha256:a82ec0373268d3a088982b725dae96ae588870a4dddcb56596c9ce3d3ddb3a82"
+    },
+    {
+      "path": "data/derived/zone-slope.csv",
+      "sha256": "sha256:d9db8948b7986efbf60f64006484fc4b08d1f24b22da601a5209cf592a9f77fb"
+    },
+    {
+      "path": "data/derived/zones.geojson",
+      "sha256": "sha256:3f589f4c8bc50fa649a716af3d647426511ea4af66124593d4a55cc3c8c56cb1"
+    },
+    {
+      "path": "delivery/dashboard-evidence.json",
+      "sha256": "sha256:59566d9b79ea072b0fbb7ccd1791188a0419769015acbd9da659243ce81f905c"
+    },
+    {
+      "path": "delivery/qgis-evidence.json",
+      "sha256": "sha256:d502092ad4068d7ceaec3b6cf82e48e40e38a1d1ab1c3addfdb298ea16789e8d"
+    },
+    {
+      "path": "findings.md",
+      "sha256": "sha256:786e1363a53d0554c8f2151c048a00e40f5c0b553ff298fdc1591085a80b543c"
+    },
+    {
+      "path": "project.qgz",
+      "sha256": "sha256:2b277330a36cd4af26b30ecdf2860d2d9588d436a80f360ca9fdbcd0ffd75b86"
+    }
+  ],
+  "environment": {
+    "python": "3.12.14",
+    "rasterio": "1.5.2",
+    "gdal": "3.12.2",
+    "numpy": "2.5.5"
+  }
+}
