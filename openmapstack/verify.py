@@ -389,6 +389,8 @@ def verify_project(
         ]
         if "value_range" in block:
             plan.append(("values_within_declared_range", raster_checks.values_within_declared_range))
+        if "classes" in block:
+            plan.append(("values_are_declared_classes", raster_checks.values_are_declared_classes))
         if has_aoi and spec.get("extent") != "global":
             plan.append(("extent_within_aoi", raster_checks.extent_within_aoi))
         if block.get("cog") is True:
