@@ -467,14 +467,68 @@ class DashboardInBrowserTests(unittest.TestCase):
 
     def test_phone_width_does_not_scroll_sideways_and_keeps_legend_and_notices(self) -> None:
         page = self.open(390, 844)
-        widths = page.evaluate("() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]")
-        self.assertEqual(widths[0], widths[1])
+        # Either element can be the scroller at this width, so both are measured.
+        sideways = "() => Math.max(...[document.documentElement, document.body].map((e) => e.scrollWidth - e.clientWidth))"
+        self.assertEqual(page.evaluate(sideways), 0)
         sidebar = page.locator(".sidebar").bounding_box()
         self.assertLessEqual(sidebar["x"] + sidebar["width"], 391)
         self.assertTrue(page.locator("#map-legend").is_visible())
         notices = page.locator('[data-testid="data-notices"]')
         notices.scroll_into_view_if_needed()
         self.assertTrue(notices.is_visible())
+
+    def test_phone_width_table_scrolls_in_its_own_wrapper_and_the_card_stays_put(self) -> None:
+        page = self.open(390, 844)
+        measured = page.evaluate("""() => {
+            const card = document.querySelector("#table-card");
+            const wrapper = card.querySelector(".table-scroll");
+            const left = () => ["h2", "#table-download"].map((s) => Math.round(card.querySelector(s).getBoundingClientRect().left));
+            const before = left();
+            wrapper.scrollLeft = wrapper.scrollWidth;
+            return {
+                table: card.querySelector("table").getBoundingClientRect().width,
+                card: card.getBoundingClientRect().width,
+                reach: wrapper.scrollWidth - wrapper.clientWidth,
+                scrolled: wrapper.scrollLeft,
+                cardScroll: card.scrollWidth - card.clientWidth,
+                before, after: left(),
+                page: Math.max(...[document.documentElement, document.body].map((e) => e.scrollWidth - e.clientWidth)),
+            };
+        }""")
+        self.assertGreater(measured["table"], measured["card"], "the table must really be wider than its card")
+        self.assertLessEqual(measured["card"], 390)
+        # The whole table can be reached, by scrolling the wrapper and nothing else.
+        self.assertGreater(measured["reach"], 0)
+        self.assertEqual(measured["scrolled"], measured["reach"])
+        self.assertEqual(measured["cardScroll"], 0)
+        self.assertEqual(measured["page"], 0)
+        self.assertEqual(measured["after"], measured["before"], "the heading and the download link must not move")
+
+    def test_basemap_credit_is_readable_in_both_themes(self) -> None:
+        # The rules are the shipped template's (issue 237); this measures them on this example's page, by
+        # the measure of the template's own tests. The credit box needs the map library, which is served
+        # from the vendored copy; the page opens offline and every other remote request is refused.
+        from tests.test_dashboard_template_browser import (
+            CREDIT_CONTRAST, EVERY_REMOTE_REQUEST, MINIMUM_CONTRAST, MapLibraryRoute)
+
+        for scheme in ("light", "dark"):
+            with self.subTest(theme=scheme):
+                page = self.browser.new_page(viewport={"width": 1280, "height": 800}, color_scheme=scheme, offline=True)
+                self.addCleanup(page.close)
+                remote = MapLibraryRoute()
+                page.route(EVERY_REMOTE_REQUEST, remote)
+                page.goto((EXAMPLE / "dashboard.html").resolve().as_uri(), wait_until="domcontentloaded")
+                self.assertEqual(sorted(set(remote.served)), ["maplibre-gl.css", "maplibre-gl.js"],
+                                 "the route did not serve the vendored map library")
+                page.wait_for_selector(".maplibregl-ctrl-attrib-inner")
+                dark = page.evaluate("() => getComputedStyle(document.body).backgroundColor") == "rgb(15, 20, 26)"
+                self.assertEqual(dark, scheme == "dark", "the page must really be in the theme under test")
+                measured = page.evaluate(CREDIT_CONTRAST)
+                self.assertIn("OpenStreetMap", measured["credit"])
+                self.assertGreaterEqual(
+                    measured["text_ratio"], MINIMUM_CONTRAST,
+                    f"{scheme}: credit text {measured['text']} on {measured['background']} has contrast "
+                    f"{measured['text_ratio']:.2f}:1, below {MINIMUM_CONTRAST}:1")
 
 
 try:
