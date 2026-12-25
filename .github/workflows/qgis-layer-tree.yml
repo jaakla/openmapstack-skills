@@ -15,6 +15,7 @@ on:
       - 'examples/terrain-slope/project.qgz'
       - 'tests/evals/helpers.py'
       - 'tests/test_qgis_layer_ids.py'
+      - 'tests/test_qgis_layers_created.py'
       - '.github/workflows/qgis-layer-tree.yml'
   workflow_dispatch:
 
@@ -36,4 +37,5 @@ jobs:
             qgis/qgis:3.44-trixie \
             python3 -m unittest -v \
               tests.test_qgis_layer_ids.QgisRequiredTests \
-              tests.test_qgis_layer_ids.InQgisTests
+              tests.test_qgis_layer_ids.InQgisTests \
+              tests.test_qgis_layers_created.InQgisTests
