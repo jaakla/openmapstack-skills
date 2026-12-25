@@ -114,6 +114,39 @@ def entry(tree_id: str) -> str:
     return f'<layer-tree-layer id="{tree_id}" name="L" checked="Qt::Checked"/>'
 
 
+# How a layer tree node says that it is embedded from another project: QGIS 3 writes the first form, QGIS 2 the second.
+EMBEDDED_PROPERTIES = {
+    "options": ('<customproperties><Option type="Map"><Option name="embedded" type="QString" value="1"/>'
+                '<Option name="embedded_project" type="QString" value="./other.qgs"/></Option></customproperties>'),
+    "properties": ('<customproperties><property key="embedded" value="1"/>'
+                   '<property key="embedded_project" value="./other.qgs"/></customproperties>'),
+}
+
+
+def embedding_project(embedded_id: str, *, shape: str = "maplayer", attribute_id: str | None = None,
+                      properties: str = "options") -> Path:
+    """A project with one layer of its own and something embedded from `other.qgs`, whose one layer has this id.
+
+    `shape` is how the project embeds it: "maplayer" (an embedded `<maplayer>` and a plain tree entry),
+    "tree entry" (a tree entry marked as embedded, no `<maplayer>`) or "group" (an embedded group).
+    `attribute_id` is the id as written in the embedded `<maplayer>`, when it differs.
+    """
+    marked = EMBEDDED_PROPERTIES[properties]
+    tree = entry("own_layer_id_1") + {
+        "maplayer": entry(embedded_id),
+        "tree entry": f'<layer-tree-layer id="{embedded_id}" name="L" checked="Qt::Checked">{marked}</layer-tree-layer>',
+        # QGIS finds an embedded group in the other project by its name: `qgs()` names its group "Analysis".
+        "group": f'<layer-tree-group name="Analysis">{marked}</layer-tree-group>',
+    }[shape]
+    text = document("<id>own_layer_id_1</id>", tree)
+    if shape == "maplayer":
+        text = text.replace("</projectlayers>",
+                            f'<maplayer embedded="1" project="./other.qgs" id="{attribute_id or embedded_id}"/></projectlayers>')
+    workspace = raw_project(text)
+    (workspace / "other.qgs").write_text(qgs([(embedded_id, "Roads")], [embedded_id]), encoding="utf-8")
+    return workspace
+
+
 # Shapes whose `<id>` or tree id is not plain text: (label, <id> markup, tree markup).
 NOT_PLAIN = [
     ("id wrapped in line breaks", "<id>\n  slope_layer\n</id>", entry("slope_layer")),
@@ -213,6 +246,75 @@ class StaticLayerIdTests(unittest.TestCase):
         result = self.check(raw_project(text), path="project.qgs")
         self.assertEqual(outcome(result), ("passed", None), result.detail)
         self.assertEqual(result.data["embedded_layer_ids"], ["Roads_b0e69f78_6281_42c1_9b9a_0c2f03403407"])
+
+    def test_embedded_layer_with_a_short_id_fails_like_any_other(self) -> None:
+        # QGIS reads an embedded layer from the other project by the same rule, so its short id is replaced too.
+        for embedded_id, kept in (("roads", False), ("roads_laye", False), ("roads_layer", True)):
+            with self.subTest(embedded_id=embedded_id):
+                result = self.check(embedding_project(embedded_id), path="project.qgs")
+                if kept:
+                    self.assertEqual(outcome(result), ("passed", None), result.detail)
+                    continue
+                self.assertEqual(outcome(result), ("failed", "layer_id_too_short"), result.detail)
+                self.assertEqual(result.data["replaced"], [embedded_id])
+                self.assertEqual(result.data["replaced_embedded"], [embedded_id])
+                self.assertIn("embedded", result.detail)
+                self.assertIn("change the id there as well as here", result.detail)
+        own = self.check(project([("slope", "Slope")], ["slope"]))
+        self.assertEqual(own.data["replaced_embedded"], [])
+        self.assertNotIn("embedded", own.detail)
+
+    def test_tree_entry_marked_as_embedded_is_an_embedded_layer_without_a_maplayer(self) -> None:
+        # QGIS loads such a layer from the tree entry alone, so the entry is not unresolved and the rule applies to it.
+        for properties in EMBEDDED_PROPERTIES:
+            with self.subTest(properties=properties):
+                kept = self.check(embedding_project("roads_layer_long_id", shape="tree entry", properties=properties),
+                                  path="project.qgs")
+                self.assertEqual(outcome(kept), ("passed", None), kept.detail)
+                self.assertEqual(kept.data["embedded_layer_ids"], ["roads_layer_long_id"])
+                short = self.check(embedding_project("roads", shape="tree entry", properties=properties), path="project.qgs")
+                self.assertEqual(outcome(short), ("failed", "layer_id_too_short"), short.detail)
+                self.assertEqual(short.data["replaced_embedded"], ["roads"])
+
+    def test_embedded_id_with_a_tab_is_not_plain(self) -> None:
+        # The XML parser turns the tab into a space; QGIS keeps it and then finds no such layer.
+        tabbed = self.check(embedding_project("roads layer_one", attribute_id="roads\tlayer_one"), path="project.qgs")
+        self.assertEqual(outcome(tabbed), ("failed", "layer_id_not_plain"), tabbed.detail)
+        padded = self.check(embedding_project("roads_layer", attribute_id="roads_layer "), path="project.qgs")
+        self.assertEqual(outcome(padded), ("failed", "layer_id_not_plain"), padded.detail)
+        self.assertEqual(padded.data["not_plain"], ["roads_layer "])
+        spaced = self.check(embedding_project("roads layer_one"), path="project.qgs")
+        self.assertEqual(outcome(spaced), ("passed", None), spaced.detail)
+
+    def test_embedded_group_is_a_warning_never_a_pass_or_a_failure(self) -> None:
+        # Its layers are in the other project only, so this document says nothing about their ids.
+        for properties in EMBEDDED_PROPERTIES:
+            for other_id in ("roads", "roads_layer_long_id"):
+                with self.subTest(properties=properties, other_id=other_id):
+                    result = self.check(embedding_project(other_id, shape="group", properties=properties), path="project.qgs")
+                    self.assertEqual(outcome(result), ("warning", "embedded_group_not_judged"), result.detail)
+                    self.assertEqual(result.data["embedded_groups"], ["Analysis"])
+                    self.assertIn("run qgis.layer_ids_survive_load on that project", result.detail)
+        # With nothing else in the tree, the tree is not empty and the document is not without layers.
+        only_group = embedding_project("roads_layer_long_id", shape="group")
+        text = (only_group / "project.qgs").read_text(encoding="utf-8")
+        self.assertEqual(text.count(entry("own_layer_id_1")), 1)
+        (only_group / "project.qgs").write_text(text.replace(entry("own_layer_id_1"), ""), encoding="utf-8")
+        outside = self.check(only_group, path="project.qgs")
+        self.assertEqual(outcome(outside), ("warning", "layer_not_in_tree"), outside.detail)
+        self.assertEqual(outside.data["outside_tree"], ["own_layer_id_1"])
+        no_own_layer = raw_project('<qgis version="3.44.0"><layer-tree-group name=""><layer-tree-group name="Analysis">'
+                                   + EMBEDDED_PROPERTIES["options"] + "</layer-tree-group></layer-tree-group><projectlayers/></qgis>")
+        self.assertEqual(outcome(self.check(no_own_layer, path="project.qgs")), ("warning", "embedded_group_not_judged"))
+        # The other project, checked on its own, is where the short id is found.
+        workspace = embedding_project("roads", shape="group")
+        self.assertEqual(outcome(self.check(workspace, path="other.qgs")), ("failed", "layer_id_too_short"))
+        # A group that is not embedded changes nothing, and a certain finding still comes first.
+        self.assertEqual(outcome(self.check(project([("candidates_layer", "A")], ["candidates_layer"]))), ("passed", None))
+        broken = embedding_project("roads", shape="group")
+        text = (broken / "project.qgs").read_text(encoding="utf-8").replace("<id>own_layer_id_1</id>", "<id>own</id>")
+        (broken / "project.qgs").write_text(text, encoding="utf-8")
+        self.assertEqual(outcome(self.check(broken, path="project.qgs")), ("failed", "layer_id_too_short"))
 
     def test_only_the_tree_and_the_layers_qgis_reads_count(self) -> None:
         kept = "<id>candidates_layer</id>"
@@ -335,6 +437,12 @@ class StaticLayerIdTests(unittest.TestCase):
                 self.assertEqual(entries[name]["dimension"], "presentation_contract")
                 self.assertTrue(entries[name]["oracle_free"])
                 self.assertTrue(entries[name]["summary"] and entries[name]["fix_hint"])
+        # The runtime check also fails for a layer QGIS never created, which the other runtime check does not report.
+        hint = entries["qgis.layer_tree_resolves"]["fix_hint"]
+        self.assertIn("qgis.layer_ids_survive_load", hint)
+        self.assertIn("QGIS did not create a layer the tree names", hint)
+        self.assertIn("a group embedded from another project", hint)
+        self.assertIn("qgis.runtime_load does not report such a layer", hint)
         record = api.run_check("qgis.layer_ids_survive_load", project([("slope", "Slope")], ["slope"]), {})
         self.assertEqual((record["status"], record["code"]), ("failed", "layer_id_too_short"))
 
@@ -429,7 +537,7 @@ class PlanTests(unittest.TestCase):
 
     def test_committed_projects_keep_their_ids(self) -> None:
         for relative in ("examples/tartu-development/project.qgz", "examples/nyc-private-mobility/project.qgz",
-                         "examples/nyc-private-mobility/project.qgs"):
+                         "examples/nyc-private-mobility/project.qgs", "examples/terrain-slope/project.qgz"):
             with self.subTest(project=relative):
                 path = REPO_ROOT / relative
                 result = qgis_checks.layer_ids_survive_load(path.parent, path=path.name)
@@ -443,7 +551,7 @@ class PlanTests(unittest.TestCase):
         paths = set((workflow.get("on") or workflow.get(True))["pull_request"]["paths"])
         for needed in ("openmapstack/checks/**", "tests/test_qgis_layer_ids.py", "tests/evals/helpers.py",
                        "examples/delivery-profiles/**", "examples/tartu-development/project.qgz",
-                       "examples/nyc-private-mobility/project.qg*"):
+                       "examples/nyc-private-mobility/project.qg*", "examples/terrain-slope/project.qgz"):
             self.assertIn(needed, paths)
         self.assertIn("qgis/qgis:3.44-trixie", text)
         self.assertIn("OPENMAPSTACK_REQUIRE_QGIS=1", text)
@@ -520,7 +628,73 @@ class InQgisTests(unittest.TestCase):
         self.assertEqual(resolved["astral character as a numeric reference"], "failed")
         self.assertEqual(resolved["tab inside the tree id only"], "failed")
 
-    def test_embedded_layer_and_decoding_agree_with_qgis(self) -> None:
+    def test_embedded_layer_ids_follow_the_same_rule_in_qgis(self) -> None:
+        for embedded_id, kept in (("roads", False), ("roads_laye", False), ("roads_layer", True),
+                                  ("Roads_b0e69f78_6281_42c1_9b9a_0c2f03403407", True)):
+            with self.subTest(embedded_id=embedded_id):
+                workspace = embedding_project(embedded_id)
+                static = qgis_checks.layer_ids_survive_load(workspace, path="project.qgs")
+                runtime = qgis_checks.layer_tree_resolves(workspace, path="project.qgs")
+                summary = f"static {outcome(static)} {static.detail} | runtime {outcome(runtime)} {runtime.detail}"
+                if kept:
+                    self.assertEqual((static.status, runtime.status), ("passed", "passed"), summary)
+                    self.assertIn(embedded_id, runtime.data["loaded_layer_ids"])
+                else:
+                    self.assertEqual((outcome(static), outcome(runtime)),
+                                     (("failed", "layer_id_too_short"), ("failed", "layer_tree_unresolved")), summary)
+                    self.assertEqual(runtime.data["unresolved"], [embedded_id])
+                    self.assertNotIn(embedded_id, runtime.data["loaded_layer_ids"])
+                    self.assertEqual(len(runtime.data["loaded_layer_ids"]), 2, "QGIS loaded the layer, under a generated id")
+
+    def test_other_embedded_shapes_agree_with_qgis(self) -> None:
+        cases = [(f"tree entry only, {properties}, {embedded_id}",
+                  embedding_project(embedded_id, shape="tree entry", properties=properties), resolves)
+                 for properties in EMBEDDED_PROPERTIES
+                 for embedded_id, resolves in (("roads", False), ("roads_layer_long_id", True))]
+        cases += [("embedded id with a tab", embedding_project("roads layer_one", attribute_id="roads\tlayer_one"), False),
+                  ("embedded id with a space", embedding_project("roads layer_one"), True)]
+        for label, workspace, resolves in cases:
+            with self.subTest(shape=label):
+                static = qgis_checks.layer_ids_survive_load(workspace, path="project.qgs")
+                runtime = qgis_checks.layer_tree_resolves(workspace, path="project.qgs")
+                summary = f"static {outcome(static)} {static.detail} | runtime {outcome(runtime)} {runtime.detail}"
+                self.assertEqual(runtime.status, "passed" if resolves else "failed", summary)
+                self.assertEqual(static.status, "passed" if resolves else "failed", summary)
+
+    def test_embedded_group_resolves_or_not_by_the_other_projects_ids(self) -> None:
+        # Why the static check only warns: the same document resolves or does not, by what the other project holds.
+        for properties in EMBEDDED_PROPERTIES:
+            for other_id, resolves in (("roads", False), ("roads_layer_long_id", True)):
+                with self.subTest(properties=properties, other_id=other_id):
+                    workspace = embedding_project(other_id, shape="group", properties=properties)
+                    static = qgis_checks.layer_ids_survive_load(workspace, path="project.qgs")
+                    runtime = qgis_checks.layer_tree_resolves(workspace, path="project.qgs")
+                    self.assertEqual(outcome(static), ("warning", "embedded_group_not_judged"), static.detail)
+                    self.assertEqual(runtime.status, "passed" if resolves else "failed", runtime.detail)
+                    self.assertEqual(len(runtime.data["loaded_layer_ids"]), 2, "the group's layer was loaded")
+        # A layer of the project's own that is in no tree entry, beside an embedded group: a warning on both sides.
+        workspace = embedding_project("roads_layer_long_id", shape="group")
+        text = (workspace / "project.qgs").read_text(encoding="utf-8")
+        (workspace / "project.qgs").write_text(text.replace(entry("own_layer_id_1"), ""), encoding="utf-8")
+        static = qgis_checks.layer_ids_survive_load(workspace, path="project.qgs")
+        runtime = qgis_checks.layer_tree_resolves(workspace, path="project.qgs")
+        self.assertEqual((outcome(static), outcome(runtime)),
+                         (("warning", "layer_not_in_tree"), ("warning", "layer_not_in_tree")), f"{static.detail} | {runtime.detail}")
+
+    def test_a_layer_qgis_cannot_create_fails_here_and_nowhere_else(self) -> None:
+        # The fix hint says so: the document's ids are fine, and `qgis.runtime_load` judges only the layers QGIS created.
+        text = qgs([("candidates_layer", "A"), ("second_layer_id", "B")], ["candidates_layer", "second_layer_id"])
+        marker = '<maplayer type="vector" geometry="Polygon"><id>second_layer_id'
+        self.assertEqual(text.count(marker), 1)
+        workspace = raw_project(text.replace(marker, '<maplayer type="no_such_type" geometry="Polygon"><id>second_layer_id'))
+        self.assertEqual(qgis_checks.layer_ids_survive_load(workspace, path="project.qgs").status, "passed")
+        result = qgis_checks.layer_tree_resolves(workspace, path="project.qgs")
+        self.assertEqual(outcome(result), ("failed", "layer_tree_unresolved"), result.detail)
+        self.assertEqual(result.data["unresolved"], ["second_layer_id"])
+        self.assertEqual(result.data["loaded_layer_ids"], ["candidates_layer"])
+        self.assertEqual(qgis_checks.runtime_load(workspace, path="project.qgs").status, "passed")
+
+    def test_decoding_and_a_default_namespace_agree_with_qgis(self) -> None:
         declared = '<?xml version="1.0" encoding="ISO-8859-1"?>'
         cases = {
             "latin-1 bytes, eleven characters": (declared + document("<id>kõrgus_laye</id>", entry("kõrgus_laye"))).encode("latin-1"),
@@ -553,9 +727,13 @@ class InQgisTests(unittest.TestCase):
         self.assertEqual(result.data["outside_tree"], ["lookup_table_layer"])
 
     def test_every_example_project_resolves_in_qgis(self) -> None:
+        # This proves ids, not drawable projects. The Tartu and terrain examples do not commit their derived
+        # data, so on a fresh checkout their layers load as invalid; an invalid layer keeps its id and its
+        # tree entry still holds it. Whether a project draws is `qgis.runtime_load`'s question.
         projects = [(REPO_ROOT / "examples/nyc-private-mobility", "project.qgz"),
                     (REPO_ROOT / "examples/nyc-private-mobility", "project.qgs"),
-                    (REPO_ROOT / "examples/tartu-development", "project.qgz")]
+                    (REPO_ROOT / "examples/tartu-development", "project.qgz"),
+                    (REPO_ROOT / "examples/terrain-slope", "project.qgz")]
         delivery = PlanTests("build").build("in-qgis")
         projects.append((delivery, "project.qgz"))
         for root, name in projects:

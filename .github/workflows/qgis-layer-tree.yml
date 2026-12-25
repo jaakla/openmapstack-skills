@@ -12,6 +12,7 @@ on:
       - 'examples/delivery-profiles/**'
       - 'examples/tartu-development/project.qgz'
       - 'examples/nyc-private-mobility/project.qg*'
+      - 'examples/terrain-slope/project.qgz'
       - 'tests/evals/helpers.py'
       - 'tests/test_qgis_layer_ids.py'
       - '.github/workflows/qgis-layer-tree.yml'
