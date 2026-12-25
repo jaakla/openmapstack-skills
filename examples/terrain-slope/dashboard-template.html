@@ -38,7 +38,8 @@ html,body{margin:0;height:100%;font-family:var(--oms-font-body);background:var(-
 .tabs button[aria-selected="true"]{color:var(--oms-text);border-bottom-color:var(--oms-accent);background:var(--oms-surface)}
 .panels{flex:1;min-height:0;overflow-y:auto;padding:var(--oms-space-3) var(--oms-space-4)}
 .tabpanel[hidden]{display:none}
-.card{background:var(--oms-surface-2);border:1px solid var(--oms-border);border-radius:var(--oms-radius);padding:var(--oms-space-3);margin-bottom:var(--oms-space-3)}
+/* overflow-x:auto: content wider than the card, such as a table, scrolls inside the card */
+.card{background:var(--oms-surface-2);border:1px solid var(--oms-border);border-radius:var(--oms-radius);padding:var(--oms-space-3);margin-bottom:var(--oms-space-3);overflow-x:auto}
 .card h2{margin:0 0 var(--oms-space-2);font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--oms-text-muted)}
 .metric-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:var(--oms-space-2)}
 .metric{background:var(--oms-surface);border:1px solid var(--oms-border);border-radius:6px;padding:var(--oms-space-2)}
@@ -79,6 +80,7 @@ html,body{margin:0;height:100%;font-family:var(--oms-font-body);background:var(-
 .ev-chip{font-family:var(--oms-font-data);font-size:10px;padding:2px 6px;border-radius:4px;background:color-mix(in srgb,var(--oms-accent) 12%,transparent);color:var(--oms-accent)}
 .yaml-details summary{cursor:pointer;font-size:12px;font-weight:600;color:var(--oms-text-muted)}
 .yaml-pre{margin:8px 0 0;padding:8px 10px;background:var(--oms-surface);border:1px solid var(--oms-border);border-radius:6px;font-family:var(--oms-font-data);font-size:10.5px;line-height:1.45;overflow-x:auto;max-height:240px;white-space:pre;color:var(--oms-text-muted)}
+/* The table scrolls in a wrapper of its own, so the card's heading and download link stay in place. */
 .table-scroll{overflow-x:auto}
 .data-table{border-collapse:collapse;width:100%;font-size:11.5px}
 .data-table th,.data-table td{padding:4px 6px;border-bottom:1px solid var(--oms-border);text-align:right;white-space:nowrap}
@@ -95,18 +97,19 @@ html,body{margin:0;height:100%;font-family:var(--oms-font-body);background:var(-
   box-shadow:0 1px 4px rgba(0,0,0,.18)}
 .map-legend .legend-classes{margin:4px 0 4px}
 .map-legend .legend-note{margin:0}
-/* MapLibre keeps the attribution box light in both themes; keep its text dark. */
-.maplibregl-ctrl-attrib,.maplibregl-ctrl-attrib a{color:#16202a}
+/* The map library draws its credit box light in both themes, and the box inherits the page's text colour:
+   light on light in the dark theme. Give the box the theme's own surface and text colours. */
+.maplibregl-ctrl.maplibregl-ctrl-attrib{background:var(--oms-surface);color:var(--oms-text-muted)}
+.maplibregl-ctrl-attrib a{color:var(--oms-text-muted)}
 @media (max-width:760px){
   html,body{overflow:auto;height:auto}
-  /* minmax(0,1fr): a wide table must scroll inside its card, not widen the page */
+  /* minmax(0,1fr), not 1fr: a 1fr track is at least as wide as its widest content, so one wide table widened the page */
   .app{grid-template-columns:minmax(0,1fr);grid-template-rows:360px auto;height:auto;min-height:100vh}
-  .sidebar{min-width:0}
   .map-legend{left:6px;bottom:6px;max-width:150px;padding:5px 7px}
   .map-legend .legend-classes{font-size:10.5px;gap:1px}
   .map-legend .legend-note{display:none}
   .map-wrap{order:1;height:360px;width:100%}
-  .sidebar{order:2;border-right:0;border-top:1px solid var(--oms-border);overflow:visible}
+  .sidebar{order:2;border-right:0;border-top:1px solid var(--oms-border);overflow:visible;min-width:0}
   .panels{overflow:visible}
 }
 </style>
