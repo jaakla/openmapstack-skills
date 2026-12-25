@@ -109,6 +109,49 @@ class TartuDashboardSourceTests(unittest.TestCase):
                 self.assertIn("styles/5.7.2/dark.json", page.locator("#basemapLineage").inner_text())
                 self.assertEqual(page.locator("#basemapLineage .lineage-stage").count(), 1)
 
+    def test_basemap_credit_and_links_are_readable_in_both_themes(self):
+        # Issue 247. The credit box was translucent: 4.45:1 in the light theme, in the worst case.
+        try:
+            from playwright.sync_api import Error, sync_playwright
+        except ImportError:
+            self.skipTest("Playwright unavailable")
+        from tests.test_dashboard_template_browser import CREDIT_CONTRAST, MINIMUM_CONTRAST, unreadable_links
+
+        with sync_playwright() as runtime:
+            try:
+                browser = runtime.chromium.launch(headless=True)
+            except Error as error:
+                self.skipTest(f"Chromium unavailable: {error}")
+            with browser:
+                # The four ways a reader gets a theme: the system's, and the page's own switch from either one.
+                for label, scheme, toggle in (("system light", "light", False), ("system dark", "dark", False),
+                                              ("switched to dark", "light", True), ("switched to light", "dark", True)):
+                    with self.subTest(theme=label):
+                        context = browser.new_context(viewport={"width": 1440, "height": 960}, color_scheme=scheme,
+                                                      offline=True)
+                        page = context.new_page()
+                        route_basemap(page)
+                        page.goto(DASHBOARD.as_uri(), wait_until="domcontentloaded")
+                        page.wait_for_function("window.testMap && testMap.isStyleLoaded()")
+                        page.wait_for_selector(".maplibregl-ctrl-attrib-inner")
+                        if toggle:
+                            page.click("#themeToggle")
+                        channels = page.evaluate(
+                            "() => getComputedStyle(document.body).backgroundColor.match(/[\\d.]+/g).slice(0, 3).map(Number)")
+                        self.assertEqual(sum(channels) < 384, (scheme == "dark") != toggle,
+                                         f"the page must really be in the theme under test; its background is {channels}")
+                        credit = page.evaluate(CREDIT_CONTRAST)
+                        self.assertIn("Protomaps tiles by goplex.ee", credit["credit"])
+                        self.assertGreaterEqual(
+                            credit["text_ratio"], MINIMUM_CONTRAST,
+                            f"{label}: credit text {credit['text']} on {credit['background']} has contrast "
+                            f"{credit['text_ratio']:.2f}:1, below {MINIMUM_CONTRAST}:1")
+                        seen, failures = unreadable_links(page, ("#tab-analysis", "#tab-map", "#tab-edit", "#tab-provenance"))
+                        for text in ("OpenMapStack", "Licence terms ↗", "Read pipeline findings ↗"):
+                            self.assertIn(text, seen, f"not measured; the page showed {sorted(seen)}")
+                        self.assertEqual(failures, [], f"{label}: links below {MINIMUM_CONTRAST}:1")
+                        context.close()
+
     def test_themes_preserve_overlays_and_credit_and_honor_manifest_choice(self):
         try:
             from playwright.sync_api import Error, sync_playwright

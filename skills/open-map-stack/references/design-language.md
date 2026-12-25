@@ -100,8 +100,11 @@ against its background, and every token defined for light and dark.
 
 Set light values on `:root` and dark values under
 `@media (prefers-color-scheme: dark)`. A page with a theme switch also honours
-`<html data-theme="light|dark">`. Add project-specific tokens freely, but use these
-names for these roles.
+`<html data-theme="light|dark">`: it repeats every dark value under
+`html[data-theme="dark"]`, and keeps the system's dark values from a reader who
+chose light (`:root:not([data-theme="light"])`). A token left out of either place
+keeps the other theme's value there. Add project-specific tokens freely, but use
+these names for these roles.
 
 ## 5. State protocol
 

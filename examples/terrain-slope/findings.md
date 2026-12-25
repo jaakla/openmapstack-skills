@@ -3,7 +3,7 @@ schema: openmapstack-findings/v1
 project_id: terrain-slope-tartu-south
 question: How steep is the terrain surface in Kambja, Nõo and Tartu municipalities,
   and which of the three is the steepest?
-run_id: run-20261225-184200
+run_id: run-20261225-202649
 scope: the three municipalities Kambja, Nõo and Tartu, as bounded on 2026-11-01
 validation:
   status: passed
@@ -185,7 +185,7 @@ evidence:
 
 How steep is the terrain surface in Kambja, Nõo and Tartu municipalities, and which of the three is the steepest?
 
-Scope: the three municipalities Kambja, Nõo and Tartu, as bounded on 2026-11-01. Run: `run-20261225-184200`. Validation: **passed**.
+Scope: the three municipalities Kambja, Nõo and Tartu, as bounded on 2026-11-01. Run: `run-20261225-202649`. Validation: **passed**.
 
 ## steepest_zone
 
