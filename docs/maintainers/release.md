@@ -34,7 +34,9 @@ correction. A release with only version updates still goes out.
 
 ## Homepage changes
 
-The homepage and the "Build this for my area" files under `site/` do not depend
+The homepage and the "Build this for my area" banner under `site/build/`
+(`banner.js` and `prompts.json`; there is no prompt page, and `site/build/index.html`
+only redirects old links to the homepage) do not depend
 on a skill release, so they ship continuously. A merge to `main` that touches
 them deploys them through `pages.yml`; they do not wait for the next scheduled
 release. Every demo loads `site/build/banner.js` from the homepage, so a merge

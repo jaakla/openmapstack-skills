@@ -22,6 +22,7 @@ import yaml
 
 from openmapstack.checks.spatial import connect_spatial
 from openmapstack.cli import _shown, main
+from tests.browser_routes import EVERY_REMOTE_REQUEST, MapLibraryRoute
 from tests.evals.helpers import make_workspace, minimal_project, write_project
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -183,9 +184,12 @@ class DashboardTests(unittest.TestCase):
             except Error as error:
                 self.skipTest(f"Chromium unavailable: {error}")
             with browser:
-                page = browser.new_page()
-                page.route("http*://**", lambda route: route.abort())
+                # No network: the vendored map library is served and every other remote request refused.
+                page = browser.new_page(offline=True)
+                remote = MapLibraryRoute()
+                page.route(EVERY_REMOTE_REQUEST, remote)
                 page.goto(page_file.as_uri(), wait_until="load")
+                remote.assert_library_ran(self, page)
                 page.wait_for_function("document.getElementById('sources-detail').textContent.length > 0")
                 shown = {selector: page.locator(selector).inner_text()
                          for selector in ("#summary-text", "#sources-detail", "#provenance-summary", "#warnings-root")}

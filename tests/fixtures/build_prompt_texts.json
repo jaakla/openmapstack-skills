@@ -1,0 +1,252 @@
+{
+ "note": "The prompt text for given values, as render() of site/build/banner.js gave it at c76708d, before the compact dialog. The dialog must copy exactly these texts. Regenerate only when a prompt is reworded on purpose: OPENMAPSTACK_UPDATE_PROMPT_TEXTS=1 node --test tests/site_build_banner.test.mjs",
+ "cases": [
+  {
+   "demo": "tallinn-transit",
+   "values": {
+    "place": "",
+    "feed": ""
+   },
+   "text": "Use the open-map-stack skill to build a public transport map and door-to-door journey planner for <your city or area>, like the Tallinn transit demo at https://jaakla.github.io/tallinn-transit/.\nReplace the demo's sample data: its Tallinn and Elron GTFS feeds with the official GTFS feeds for my area, and its dated OSM extract of Tallinn with a dated OSM extract of my area.\nIf no official GTFS feed covers my area, tell me before you use any other timetable source, and say what it leaves out.\nBefore building anything, list each source with its publisher, licence and date, and pin the exact files. Then build it as a reproducible project, run it, validate it, and tell me what could not be checked."
+  },
+  {
+   "demo": "tallinn-transit",
+   "values": {
+    "place": "Gent, Belgium",
+    "feed": ""
+   },
+   "text": "Use the open-map-stack skill to build a public transport map and door-to-door journey planner for Gent, Belgium, like the Tallinn transit demo at https://jaakla.github.io/tallinn-transit/.\nReplace the demo's sample data: its Tallinn and Elron GTFS feeds with the official GTFS feeds for my area, and its dated OSM extract of Tallinn with a dated OSM extract of my area.\nIf no official GTFS feed covers my area, tell me before you use any other timetable source, and say what it leaves out.\nBefore building anything, list each source with its publisher, licence and date, and pin the exact files. Then build it as a reproducible project, run it, validate it, and tell me what could not be checked."
+  },
+  {
+   "demo": "tallinn-transit",
+   "values": {
+    "place": "Gent, Belgium",
+    "feed": "https://example.org/gtfs.zip?a=1&b=2"
+   },
+   "text": "Use the open-map-stack skill to build a public transport map and door-to-door journey planner for Gent, Belgium, like the Tallinn transit demo at https://jaakla.github.io/tallinn-transit/.\nReplace the demo's sample data: its Tallinn and Elron GTFS feeds with the official GTFS feeds for my area (start from this feed: https://example.org/gtfs.zip?a=1&b=2), and its dated OSM extract of Tallinn with a dated OSM extract of my area.\nIf no official GTFS feed covers my area, tell me before you use any other timetable source, and say what it leaves out.\nBefore building anything, list each source with its publisher, licence and date, and pin the exact files. Then build it as a reproducible project, run it, validate it, and tell me what could not be checked."
+  },
+  {
+   "demo": "tallinn-transit",
+   "values": {
+    "place": "<img src=x onerror=alert(1)> $& {place}",
+    "feed": "\"><svg onload=x>"
+   },
+   "text": "Use the open-map-stack skill to build a public transport map and door-to-door journey planner for <img src=x onerror=alert(1)> $& {place}, like the Tallinn transit demo at https://jaakla.github.io/tallinn-transit/.\nReplace the demo's sample data: its Tallinn and Elron GTFS feeds with the official GTFS feeds for my area (start from this feed: \"><svg onload=x>), and its dated OSM extract of Tallinn with a dated OSM extract of my area.\nIf no official GTFS feed covers my area, tell me before you use any other timetable source, and say what it leaves out.\nBefore building anything, list each source with its publisher, licence and date, and pin the exact files. Then build it as a reproducible project, run it, validate it, and tell me what could not be checked."
+  },
+  {
+   "demo": "tallinn-transit",
+   "values": {
+    "place": "  Gent, Belgium  ",
+    "feed": "  https://example.org/gtfs.zip?a=1&b=2  "
+   },
+   "text": "Use the open-map-stack skill to build a public transport map and door-to-door journey planner for Gent, Belgium, like the Tallinn transit demo at https://jaakla.github.io/tallinn-transit/.\nReplace the demo's sample data: its Tallinn and Elron GTFS feeds with the official GTFS feeds for my area (start from this feed: https://example.org/gtfs.zip?a=1&b=2), and its dated OSM extract of Tallinn with a dated OSM extract of my area.\nIf no official GTFS feed covers my area, tell me before you use any other timetable source, and say what it leaves out.\nBefore building anything, list each source with its publisher, licence and date, and pin the exact files. Then build it as a reproducible project, run it, validate it, and tell me what could not be checked."
+  },
+  {
+   "demo": "tartu-school-walk",
+   "values": {
+    "place": "",
+    "minutes": "15",
+    "schools": ""
+   },
+   "text": "Use the open-map-stack skill to find which parts of <your city or area>, and what share of its residents, are more than a 15-minute walk from a school, like the Tartu school walk demo at https://jaakla.github.io/openmapstack-samples/tartu-school-walk/.\nReplace the demo's sample data: Tartu's official school layer with the official list of schools for my area; Statistics Estonia's population grid with an official population grid for my area, or a global grid such as GHSL if there is none; and the Overture Maps paths and buildings of Tartu with those of my area.\nIf there is no official school list, tell me before you use OpenStreetMap or Overture places instead, and say which kinds of school you count. Measure the walk along the path network at 4.8 km/h, and estimate the residents of each building.\nBefore building anything, list each source with its publisher, licence and date, and pin the exact files. Then build it as a reproducible project, run it, validate it, and tell me what could not be checked."
+  },
+  {
+   "demo": "tartu-school-walk",
+   "values": {
+    "place": "Gent, Belgium",
+    "minutes": "15",
+    "schools": ""
+   },
+   "text": "Use the open-map-stack skill to find which parts of Gent, Belgium, and what share of its residents, are more than a 15-minute walk from a school, like the Tartu school walk demo at https://jaakla.github.io/openmapstack-samples/tartu-school-walk/.\nReplace the demo's sample data: Tartu's official school layer with the official list of schools for my area; Statistics Estonia's population grid with an official population grid for my area, or a global grid such as GHSL if there is none; and the Overture Maps paths and buildings of Tartu with those of my area.\nIf there is no official school list, tell me before you use OpenStreetMap or Overture places instead, and say which kinds of school you count. Measure the walk along the path network at 4.8 km/h, and estimate the residents of each building.\nBefore building anything, list each source with its publisher, licence and date, and pin the exact files. Then build it as a reproducible project, run it, validate it, and tell me what could not be checked."
+  },
+  {
+   "demo": "tartu-school-walk",
+   "values": {
+    "place": "Gent, Belgium",
+    "minutes": "12",
+    "schools": ""
+   },
+   "text": "Use the open-map-stack skill to find which parts of Gent, Belgium, and what share of its residents, are more than a 12-minute walk from a school, like the Tartu school walk demo at https://jaakla.github.io/openmapstack-samples/tartu-school-walk/.\nReplace the demo's sample data: Tartu's official school layer with the official list of schools for my area; Statistics Estonia's population grid with an official population grid for my area, or a global grid such as GHSL if there is none; and the Overture Maps paths and buildings of Tartu with those of my area.\nIf there is no official school list, tell me before you use OpenStreetMap or Overture places instead, and say which kinds of school you count. Measure the walk along the path network at 4.8 km/h, and estimate the residents of each building.\nBefore building anything, list each source with its publisher, licence and date, and pin the exact files. Then build it as a reproducible project, run it, validate it, and tell me what could not be checked."
+  },
+  {
+   "demo": "tartu-school-walk",
+   "values": {
+    "place": "Gent, Belgium",
+    "minutes": "12",
+    "schools": "https://example.org/schools.csv"
+   },
+   "text": "Use the open-map-stack skill to find which parts of Gent, Belgium, and what share of its residents, are more than a 12-minute walk from a school, like the Tartu school walk demo at https://jaakla.github.io/openmapstack-samples/tartu-school-walk/.\nReplace the demo's sample data: Tartu's official school layer with the official list of schools for my area (start from: https://example.org/schools.csv); Statistics Estonia's population grid with an official population grid for my area, or a global grid such as GHSL if there is none; and the Overture Maps paths and buildings of Tartu with those of my area.\nIf there is no official school list, tell me before you use OpenStreetMap or Overture places instead, and say which kinds of school you count. Measure the walk along the path network at 4.8 km/h, and estimate the residents of each building.\nBefore building anything, list each source with its publisher, licence and date, and pin the exact files. Then build it as a reproducible project, run it, validate it, and tell me what could not be checked."
+  },
+  {
+   "demo": "tartu-school-walk",
+   "values": {
+    "place": "",
+    "minutes": "",
+    "schools": ""
+   },
+   "text": "Use the open-map-stack skill to find which parts of <your city or area>, and what share of its residents, are more than a <minutes>-minute walk from a school, like the Tartu school walk demo at https://jaakla.github.io/openmapstack-samples/tartu-school-walk/.\nReplace the demo's sample data: Tartu's official school layer with the official list of schools for my area; Statistics Estonia's population grid with an official population grid for my area, or a global grid such as GHSL if there is none; and the Overture Maps paths and buildings of Tartu with those of my area.\nIf there is no official school list, tell me before you use OpenStreetMap or Overture places instead, and say which kinds of school you count. Measure the walk along the path network at 4.8 km/h, and estimate the residents of each building.\nBefore building anything, list each source with its publisher, licence and date, and pin the exact files. Then build it as a reproducible project, run it, validate it, and tell me what could not be checked."
+  },
+  {
+   "demo": "tartu-school-walk",
+   "values": {
+    "place": "<img src=x onerror=alert(1)> $& {place}",
+    "minutes": "12 min",
+    "schools": "$' $1"
+   },
+   "text": "Use the open-map-stack skill to find which parts of <img src=x onerror=alert(1)> $& {place}, and what share of its residents, are more than a 12-minute walk from a school, like the Tartu school walk demo at https://jaakla.github.io/openmapstack-samples/tartu-school-walk/.\nReplace the demo's sample data: Tartu's official school layer with the official list of schools for my area (start from: $' $1); Statistics Estonia's population grid with an official population grid for my area, or a global grid such as GHSL if there is none; and the Overture Maps paths and buildings of Tartu with those of my area.\nIf there is no official school list, tell me before you use OpenStreetMap or Overture places instead, and say which kinds of school you count. Measure the walk along the path network at 4.8 km/h, and estimate the residents of each building.\nBefore building anything, list each source with its publisher, licence and date, and pin the exact files. Then build it as a reproducible project, run it, validate it, and tell me what could not be checked."
+  },
+  {
+   "demo": "tartu-school-walk",
+   "values": {
+    "place": "  Gent, Belgium  ",
+    "minutes": "  12  ",
+    "schools": "  https://example.org/schools.csv  "
+   },
+   "text": "Use the open-map-stack skill to find which parts of Gent, Belgium, and what share of its residents, are more than a 12-minute walk from a school, like the Tartu school walk demo at https://jaakla.github.io/openmapstack-samples/tartu-school-walk/.\nReplace the demo's sample data: Tartu's official school layer with the official list of schools for my area (start from: https://example.org/schools.csv); Statistics Estonia's population grid with an official population grid for my area, or a global grid such as GHSL if there is none; and the Overture Maps paths and buildings of Tartu with those of my area.\nIf there is no official school list, tell me before you use OpenStreetMap or Overture places instead, and say which kinds of school you count. Measure the walk along the path network at 4.8 km/h, and estimate the residents of each building.\nBefore building anything, list each source with its publisher, licence and date, and pin the exact files. Then build it as a reproducible project, run it, validate it, and tell me what could not be checked."
+  },
+  {
+   "demo": "pv-location",
+   "values": {
+    "place": "",
+    "capacity": "20",
+    "surface": "",
+    "prices": ""
+   },
+   "text": "Use the open-map-stack skill to build a solar panel planning tool for a 2 × 2 km area of <your town or district>, like the PV location demo at https://jaakla.github.io/openmapstack-samples/pv-location/: draw a panel area, set its orientation, tilt and capacity, starting at 20 kWp, and compare clear-sky, weather-adjusted and locally shaded production.\nReplace the demo's sample data: the Estonian Land and Spatial Development Board's surface and terrain models with models of 1 m or finer for my area, and its aerial image and buildings with those of my area. Keep the ERA5 weather, which covers the world. Leave out the value of the energy.\nIf no surface model of 1 m or finer covers my area, tell me, and report production without local shading rather than shading from a coarse global elevation model.\nBefore building anything, list each source with its publisher, licence and date, and pin the exact files. Then build it as a reproducible project, run it, validate it, and tell me what could not be checked."
+  },
+  {
+   "demo": "pv-location",
+   "values": {
+    "place": "Gent, Belgium",
+    "capacity": "20",
+    "surface": "",
+    "prices": ""
+   },
+   "text": "Use the open-map-stack skill to build a solar panel planning tool for a 2 × 2 km area of Gent, Belgium, like the PV location demo at https://jaakla.github.io/openmapstack-samples/pv-location/: draw a panel area, set its orientation, tilt and capacity, starting at 20 kWp, and compare clear-sky, weather-adjusted and locally shaded production.\nReplace the demo's sample data: the Estonian Land and Spatial Development Board's surface and terrain models with models of 1 m or finer for my area, and its aerial image and buildings with those of my area. Keep the ERA5 weather, which covers the world. Leave out the value of the energy.\nIf no surface model of 1 m or finer covers my area, tell me, and report production without local shading rather than shading from a coarse global elevation model.\nBefore building anything, list each source with its publisher, licence and date, and pin the exact files. Then build it as a reproducible project, run it, validate it, and tell me what could not be checked."
+  },
+  {
+   "demo": "pv-location",
+   "values": {
+    "place": "Gent, Belgium",
+    "capacity": "35.5",
+    "surface": "",
+    "prices": ""
+   },
+   "text": "Use the open-map-stack skill to build a solar panel planning tool for a 2 × 2 km area of Gent, Belgium, like the PV location demo at https://jaakla.github.io/openmapstack-samples/pv-location/: draw a panel area, set its orientation, tilt and capacity, starting at 35.5 kWp, and compare clear-sky, weather-adjusted and locally shaded production.\nReplace the demo's sample data: the Estonian Land and Spatial Development Board's surface and terrain models with models of 1 m or finer for my area, and its aerial image and buildings with those of my area. Keep the ERA5 weather, which covers the world. Leave out the value of the energy.\nIf no surface model of 1 m or finer covers my area, tell me, and report production without local shading rather than shading from a coarse global elevation model.\nBefore building anything, list each source with its publisher, licence and date, and pin the exact files. Then build it as a reproducible project, run it, validate it, and tell me what could not be checked."
+  },
+  {
+   "demo": "pv-location",
+   "values": {
+    "place": "Gent, Belgium",
+    "capacity": "35.5",
+    "surface": "https://example.org/dsm.tif",
+    "prices": "DE-LU"
+   },
+   "text": "Use the open-map-stack skill to build a solar panel planning tool for a 2 × 2 km area of Gent, Belgium, like the PV location demo at https://jaakla.github.io/openmapstack-samples/pv-location/: draw a panel area, set its orientation, tilt and capacity, starting at 35.5 kWp, and compare clear-sky, weather-adjusted and locally shaded production.\nReplace the demo's sample data: the Estonian Land and Spatial Development Board's surface and terrain models with models of 1 m or finer for my area (start from: https://example.org/dsm.tif), and its aerial image and buildings with those of my area. Keep the ERA5 weather, which covers the world. Value the energy with the day-ahead spot prices of the DE-LU price area.\nIf no surface model of 1 m or finer covers my area, tell me, and report production without local shading rather than shading from a coarse global elevation model.\nBefore building anything, list each source with its publisher, licence and date, and pin the exact files. Then build it as a reproducible project, run it, validate it, and tell me what could not be checked."
+  },
+  {
+   "demo": "pv-location",
+   "values": {
+    "place": "Gent, Belgium",
+    "capacity": "35.5",
+    "surface": "https://example.org/dsm.tif",
+    "prices": ""
+   },
+   "text": "Use the open-map-stack skill to build a solar panel planning tool for a 2 × 2 km area of Gent, Belgium, like the PV location demo at https://jaakla.github.io/openmapstack-samples/pv-location/: draw a panel area, set its orientation, tilt and capacity, starting at 35.5 kWp, and compare clear-sky, weather-adjusted and locally shaded production.\nReplace the demo's sample data: the Estonian Land and Spatial Development Board's surface and terrain models with models of 1 m or finer for my area (start from: https://example.org/dsm.tif), and its aerial image and buildings with those of my area. Keep the ERA5 weather, which covers the world. Leave out the value of the energy.\nIf no surface model of 1 m or finer covers my area, tell me, and report production without local shading rather than shading from a coarse global elevation model.\nBefore building anything, list each source with its publisher, licence and date, and pin the exact files. Then build it as a reproducible project, run it, validate it, and tell me what could not be checked."
+  },
+  {
+   "demo": "pv-location",
+   "values": {
+    "place": "Gent, Belgium",
+    "capacity": "35.5",
+    "surface": "",
+    "prices": "DE-LU"
+   },
+   "text": "Use the open-map-stack skill to build a solar panel planning tool for a 2 × 2 km area of Gent, Belgium, like the PV location demo at https://jaakla.github.io/openmapstack-samples/pv-location/: draw a panel area, set its orientation, tilt and capacity, starting at 35.5 kWp, and compare clear-sky, weather-adjusted and locally shaded production.\nReplace the demo's sample data: the Estonian Land and Spatial Development Board's surface and terrain models with models of 1 m or finer for my area, and its aerial image and buildings with those of my area. Keep the ERA5 weather, which covers the world. Value the energy with the day-ahead spot prices of the DE-LU price area.\nIf no surface model of 1 m or finer covers my area, tell me, and report production without local shading rather than shading from a coarse global elevation model.\nBefore building anything, list each source with its publisher, licence and date, and pin the exact files. Then build it as a reproducible project, run it, validate it, and tell me what could not be checked."
+  },
+  {
+   "demo": "pv-location",
+   "values": {
+    "place": "",
+    "capacity": "",
+    "surface": "",
+    "prices": ""
+   },
+   "text": "Use the open-map-stack skill to build a solar panel planning tool for a 2 × 2 km area of <your town or district>, like the PV location demo at https://jaakla.github.io/openmapstack-samples/pv-location/: draw a panel area, set its orientation, tilt and capacity, starting at <capacity in kWp> kWp, and compare clear-sky, weather-adjusted and locally shaded production.\nReplace the demo's sample data: the Estonian Land and Spatial Development Board's surface and terrain models with models of 1 m or finer for my area, and its aerial image and buildings with those of my area. Keep the ERA5 weather, which covers the world. Leave out the value of the energy.\nIf no surface model of 1 m or finer covers my area, tell me, and report production without local shading rather than shading from a coarse global elevation model.\nBefore building anything, list each source with its publisher, licence and date, and pin the exact files. Then build it as a reproducible project, run it, validate it, and tell me what could not be checked."
+  },
+  {
+   "demo": "pv-location",
+   "values": {
+    "place": "<img src=x onerror=alert(1)> $& {place}",
+    "capacity": "20 kWp",
+    "surface": "</textarea>",
+    "prices": "EE & FI"
+   },
+   "text": "Use the open-map-stack skill to build a solar panel planning tool for a 2 × 2 km area of <img src=x onerror=alert(1)> $& {place}, like the PV location demo at https://jaakla.github.io/openmapstack-samples/pv-location/: draw a panel area, set its orientation, tilt and capacity, starting at 20 kWp, and compare clear-sky, weather-adjusted and locally shaded production.\nReplace the demo's sample data: the Estonian Land and Spatial Development Board's surface and terrain models with models of 1 m or finer for my area (start from: </textarea>), and its aerial image and buildings with those of my area. Keep the ERA5 weather, which covers the world. Value the energy with the day-ahead spot prices of the EE & FI price area.\nIf no surface model of 1 m or finer covers my area, tell me, and report production without local shading rather than shading from a coarse global elevation model.\nBefore building anything, list each source with its publisher, licence and date, and pin the exact files. Then build it as a reproducible project, run it, validate it, and tell me what could not be checked."
+  },
+  {
+   "demo": "pv-location",
+   "values": {
+    "place": "  Gent, Belgium  ",
+    "capacity": "  35.5  ",
+    "surface": "  https://example.org/dsm.tif  ",
+    "prices": "  DE-LU  "
+   },
+   "text": "Use the open-map-stack skill to build a solar panel planning tool for a 2 × 2 km area of Gent, Belgium, like the PV location demo at https://jaakla.github.io/openmapstack-samples/pv-location/: draw a panel area, set its orientation, tilt and capacity, starting at 35.5 kWp, and compare clear-sky, weather-adjusted and locally shaded production.\nReplace the demo's sample data: the Estonian Land and Spatial Development Board's surface and terrain models with models of 1 m or finer for my area (start from: https://example.org/dsm.tif), and its aerial image and buildings with those of my area. Keep the ERA5 weather, which covers the world. Value the energy with the day-ahead spot prices of the DE-LU price area.\nIf no surface model of 1 m or finer covers my area, tell me, and report production without local shading rather than shading from a coarse global elevation model.\nBefore building anything, list each source with its publisher, licence and date, and pin the exact files. Then build it as a reproducible project, run it, validate it, and tell me what could not be checked."
+  },
+  {
+   "demo": "tallinn-tram-options",
+   "values": {
+    "place": "",
+    "options": "",
+    "distance": "500"
+   },
+   "text": "Use the open-map-stack skill to compare the new tram line options discussed for <your city>, like the Tallinn tram options demo at https://jaakla.github.io/openmapstack-samples/tallinn-tram-options/: for each option, count the residents, workplace floor area and services within 500 m of its stops, and how many of those residents have no tram stop within that distance today.\nReplace the demo's sample data: Tallinn's line options, plans and strategies with those for my area (<the line options, or the plan that draws them>), Statistics Estonia's population grid with an official population grid for my area, or a global grid such as GHSL if there is none, Tallinn's buildings and services with those of my area, and Tallinn's tram network with the current network of my area.\nIf no register for my area records the floor area of workplaces, tell me, and count jobs from an official employment grid instead or leave workplaces out; do not estimate it from building outlines.\nTake each option from a plan, study or public decision, with its source. Do not invent routes; if you cannot find the options, ask me. Rank the options under more than one weighting and say which results change.\nBefore building anything, list each source with its publisher, licence and date, and pin the exact files. Then build it as a reproducible project, run it, validate it, and tell me what could not be checked."
+  },
+  {
+   "demo": "tallinn-tram-options",
+   "values": {
+    "place": "Gent, Belgium",
+    "options": "",
+    "distance": "500"
+   },
+   "text": "Use the open-map-stack skill to compare the new tram line options discussed for Gent, Belgium, like the Tallinn tram options demo at https://jaakla.github.io/openmapstack-samples/tallinn-tram-options/: for each option, count the residents, workplace floor area and services within 500 m of its stops, and how many of those residents have no tram stop within that distance today.\nReplace the demo's sample data: Tallinn's line options, plans and strategies with those for my area (<the line options, or the plan that draws them>), Statistics Estonia's population grid with an official population grid for my area, or a global grid such as GHSL if there is none, Tallinn's buildings and services with those of my area, and Tallinn's tram network with the current network of my area.\nIf no register for my area records the floor area of workplaces, tell me, and count jobs from an official employment grid instead or leave workplaces out; do not estimate it from building outlines.\nTake each option from a plan, study or public decision, with its source. Do not invent routes; if you cannot find the options, ask me. Rank the options under more than one weighting and say which results change.\nBefore building anything, list each source with its publisher, licence and date, and pin the exact files. Then build it as a reproducible project, run it, validate it, and tell me what could not be checked."
+  },
+  {
+   "demo": "tallinn-tram-options",
+   "values": {
+    "place": "Gent, Belgium",
+    "options": "the three lines of the 2035 mobility plan",
+    "distance": "400"
+   },
+   "text": "Use the open-map-stack skill to compare the new tram line options discussed for Gent, Belgium, like the Tallinn tram options demo at https://jaakla.github.io/openmapstack-samples/tallinn-tram-options/: for each option, count the residents, workplace floor area and services within 400 m of its stops, and how many of those residents have no tram stop within that distance today.\nReplace the demo's sample data: Tallinn's line options, plans and strategies with those for my area (the three lines of the 2035 mobility plan), Statistics Estonia's population grid with an official population grid for my area, or a global grid such as GHSL if there is none, Tallinn's buildings and services with those of my area, and Tallinn's tram network with the current network of my area.\nIf no register for my area records the floor area of workplaces, tell me, and count jobs from an official employment grid instead or leave workplaces out; do not estimate it from building outlines.\nTake each option from a plan, study or public decision, with its source. Do not invent routes; if you cannot find the options, ask me. Rank the options under more than one weighting and say which results change.\nBefore building anything, list each source with its publisher, licence and date, and pin the exact files. Then build it as a reproducible project, run it, validate it, and tell me what could not be checked."
+  },
+  {
+   "demo": "tallinn-tram-options",
+   "values": {
+    "place": "",
+    "options": "",
+    "distance": ""
+   },
+   "text": "Use the open-map-stack skill to compare the new tram line options discussed for <your city>, like the Tallinn tram options demo at https://jaakla.github.io/openmapstack-samples/tallinn-tram-options/: for each option, count the residents, workplace floor area and services within <metres> m of its stops, and how many of those residents have no tram stop within that distance today.\nReplace the demo's sample data: Tallinn's line options, plans and strategies with those for my area (<the line options, or the plan that draws them>), Statistics Estonia's population grid with an official population grid for my area, or a global grid such as GHSL if there is none, Tallinn's buildings and services with those of my area, and Tallinn's tram network with the current network of my area.\nIf no register for my area records the floor area of workplaces, tell me, and count jobs from an official employment grid instead or leave workplaces out; do not estimate it from building outlines.\nTake each option from a plan, study or public decision, with its source. Do not invent routes; if you cannot find the options, ask me. Rank the options under more than one weighting and say which results change.\nBefore building anything, list each source with its publisher, licence and date, and pin the exact files. Then build it as a reproducible project, run it, validate it, and tell me what could not be checked."
+  },
+  {
+   "demo": "tallinn-tram-options",
+   "values": {
+    "place": "<img src=x onerror=alert(1)> $& {place}",
+    "options": "{distance} \"quoted\" – ünïcode",
+    "distance": "400 metres"
+   },
+   "text": "Use the open-map-stack skill to compare the new tram line options discussed for <img src=x onerror=alert(1)> $& {place}, like the Tallinn tram options demo at https://jaakla.github.io/openmapstack-samples/tallinn-tram-options/: for each option, count the residents, workplace floor area and services within 400 m of its stops, and how many of those residents have no tram stop within that distance today.\nReplace the demo's sample data: Tallinn's line options, plans and strategies with those for my area ({distance} \"quoted\" – ünïcode), Statistics Estonia's population grid with an official population grid for my area, or a global grid such as GHSL if there is none, Tallinn's buildings and services with those of my area, and Tallinn's tram network with the current network of my area.\nIf no register for my area records the floor area of workplaces, tell me, and count jobs from an official employment grid instead or leave workplaces out; do not estimate it from building outlines.\nTake each option from a plan, study or public decision, with its source. Do not invent routes; if you cannot find the options, ask me. Rank the options under more than one weighting and say which results change.\nBefore building anything, list each source with its publisher, licence and date, and pin the exact files. Then build it as a reproducible project, run it, validate it, and tell me what could not be checked."
+  },
+  {
+   "demo": "tallinn-tram-options",
+   "values": {
+    "place": "  Gent, Belgium  ",
+    "options": "  the three lines of the 2035 mobility plan  ",
+    "distance": "  400  "
+   },
+   "text": "Use the open-map-stack skill to compare the new tram line options discussed for Gent, Belgium, like the Tallinn tram options demo at https://jaakla.github.io/openmapstack-samples/tallinn-tram-options/: for each option, count the residents, workplace floor area and services within 400 m of its stops, and how many of those residents have no tram stop within that distance today.\nReplace the demo's sample data: Tallinn's line options, plans and strategies with those for my area (the three lines of the 2035 mobility plan), Statistics Estonia's population grid with an official population grid for my area, or a global grid such as GHSL if there is none, Tallinn's buildings and services with those of my area, and Tallinn's tram network with the current network of my area.\nIf no register for my area records the floor area of workplaces, tell me, and count jobs from an official employment grid instead or leave workplaces out; do not estimate it from building outlines.\nTake each option from a plan, study or public decision, with its source. Do not invent routes; if you cannot find the options, ask me. Rank the options under more than one weighting and say which results change.\nBefore building anything, list each source with its publisher, licence and date, and pin the exact files. Then build it as a reproducible project, run it, validate it, and tell me what could not be checked."
+  }
+ ]
+}
