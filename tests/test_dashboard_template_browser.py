@@ -3,9 +3,9 @@
 Needs Playwright with Chromium. Set OPENMAPSTACK_REQUIRE_BROWSER=1 to turn a skip into a failure.
 
 The tests need no network, and prove it: the browser context is offline, every http(s) request goes
-through `MapLibraryRoute`, which serves the map library from the copy vendored for the evals and
-refuses everything else, and each page load asserts that the vendored library is the one that ran
-and that nothing but the test basemap's tiles was refused.
+through `MapLibraryRoute` (see `tests/browser_routes.py`), which serves the map library from the
+copy vendored for the evals and refuses everything else, and each page load asserts that the
+vendored library is the one that ran and that nothing but the test basemap's tiles was refused.
 
 The library under test is therefore the vendored version, whatever version the template names.
 """
@@ -14,14 +14,13 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import unittest
 from pathlib import Path
 
 import tests.test_p0_fast_checks_and_template as template_tests
+from tests.browser_routes import EVERY_REMOTE_REQUEST, MAPLIBRE, VENDORED_VERSION, MapLibraryRoute
 
 ROOT = Path(__file__).resolve().parents[1]
-MAPLIBRE = ROOT / "evals/fixtures/vendor/maplibre-gl-3.6.2"
 REQUIRED = os.environ.get("OPENMAPSTACK_REQUIRE_BROWSER") == "1"
 PHONE = {"width": 390, "height": 844}
 MINIMUM_CONTRAST = 4.5  # WCAG 2 level AA for text of this size
@@ -93,34 +92,6 @@ RASTER_BASEMAP = json.dumps({
 }).replace("<", "\\u003c")
 
 
-# Every http(s) request. A regular expression, not a glob: Playwright reads the glob "http*://**" as
-# "http*://**/", which matches only a URL that ends in "/". The library and tile requests then never
-# reach the handler, and the page quietly uses the network.
-EVERY_REMOTE_REQUEST = re.compile(r"^https?://")
-VENDORED_VERSION = MAPLIBRE.name.rsplit("-", 1)[1]
-
-
-class MapLibraryRoute:
-    """Answers the template's two map-library requests from the vendored copy and refuses the rest."""
-
-    def __init__(self) -> None:
-        self.served: list[str] = []
-        self.refused: list[str] = []
-
-    def __call__(self, route) -> None:
-        url = route.request.url
-        for name in ("maplibre-gl.css", "maplibre-gl.js"):
-            if "/maplibre-gl@" in url and url.endswith("/" + name):
-                try:
-                    route.fulfill(path=str(MAPLIBRE / name))
-                except OSError:
-                    break  # A request left unanswered hangs the page load; refuse it and let the assertion speak.
-                self.served.append(name)
-                return
-        self.refused.append(url)
-        route.abort()
-
-
 class BrowserRequiredTests(unittest.TestCase):
     def test_browser_is_available_where_ci_requires_it(self) -> None:
         if REQUIRED:
@@ -179,9 +150,7 @@ class DashboardTemplateBrowserTests(unittest.TestCase):
         page.goto(path.as_uri(), wait_until="load")
         # The interception must have worked: the vendored library was served and is the one that ran.
         # Asserted before anything waits for the map, so a route that matches nothing fails at once.
-        self.assertEqual(sorted(set(self.remote.served)), ["maplibre-gl.css", "maplibre-gl.js"],
-                         "the route did not serve the vendored map library")
-        self.assertEqual(page.evaluate("() => maplibregl.version || maplibregl.getVersion()"), VENDORED_VERSION)
+        self.remote.assert_library_ran(self, page)
         page.wait_for_selector(".maplibregl-ctrl-attrib-inner")
         # Everything else the page asked for was refused. It may ask for the test basemap's tiles only:
         # a new remote dependency in the template shows up here.

@@ -13,6 +13,7 @@ import yaml
 
 from openmapstack.checks.spatial import connect_spatial
 from openmapstack.integrity import declared_input_paths
+from tests.browser_routes import EVERY_REMOTE_REQUEST, MapLibraryRoute
 from tests.test_tartu_dashboard_sources import route_basemap
 
 
@@ -99,13 +100,20 @@ class DashboardBrowserTests(unittest.TestCase):
                             rendered = rendered[:match.start(2)] + json.dumps(payload) + rendered[match.end(2):]
                         target = Path(directory) / "dashboard.html"
                         target.write_text(rendered)
-                        context = browser.new_context(viewport={"width": 1440, "height": 960})
+                        context = browser.new_context(viewport={"width": 1440, "height": 960}, offline=True)
                         page = context.new_page()
                         seen = route_basemap(page, source_id="zones", layer_id="hubs")
                         errors = []
                         page.on("pageerror", lambda error: errors.append(str(error)))
                         page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
                         page.goto(target.as_uri(), wait_until="domcontentloaded")
+                        # The page adds its library script itself. Wait for the library alone, briefly, so that
+                        # a route that serves nothing fails here and not as a timeout of the wait for the map.
+                        try:
+                            page.wait_for_function("typeof maplibregl !== 'undefined'", timeout=10000)
+                        except Error:  # a timeout; the assertion below says why
+                            pass
+                        seen.library.assert_library_ran(self, page)
                         page.wait_for_function("window.testMap && testMap.isStyleLoaded() && !!testMap.getLayer('basemap-land') && !!testMap.getLayer('zone-fill')")
                         credit = "Regional provider" if custom else "Protomaps tiles by goplex.ee"
                         self.assertIn(credit, page.locator(".maplibregl-ctrl-attrib").inner_text())
@@ -148,11 +156,20 @@ class DashboardBrowserTests(unittest.TestCase):
         except Error as error:
             self.skipTest(f"Chromium unavailable: {error}")
         self.addCleanup(browser.close)
-        page = browser.new_page(viewport={"width": 1440, "height": 960})
+        # Offline: every remote request is refused, the map library too, so this is the page as it
+        # is when the CDN cannot be reached. It must say so and keep working without the map.
+        page = browser.new_page(viewport={"width": 1440, "height": 960}, offline=True)
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
-        page.route("https://**", lambda route: route.abort())
+        remote = MapLibraryRoute(available=False)
+        page.route(EVERY_REMOTE_REQUEST, remote)
         page.goto((EXAMPLE / "dashboard.html").as_uri(), wait_until="domcontentloaded")
+        # The disabled Fit button stays; the page replaces the message's first wording after ten seconds.
+        page.wait_for_function("document.getElementById('fit').disabled")
+        remote.assert_library_refused(self, page)
+        self.assertTrue(page.locator("#map-message").is_visible())
+        self.assertRegex(page.locator("#map-message").inner_text(),
+                         r"^Map (library unavailable|is unavailable or still loading)\. ")
         page.wait_for_selector(".zone-row")
         page.locator("#tab-map").click()
         self.assertFalse(page.locator("#lineage-context").evaluate("node => node.open"))
