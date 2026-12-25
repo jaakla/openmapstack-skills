@@ -125,9 +125,11 @@ texts the earlier renderer gave for sets of values on every entry; a node test c
 what it copies.
 
 A value is one line of at most 300 characters. In a marked part, a run of white space (spaces,
-a tab, a no-break space, a line end) becomes one space, and what is typed or pasted past 300
-characters is dropped. The earlier form kept inner double spaces and cut only typed text, so
-for such values the copied text differs from what it gave; for all others it is the same.
+a tab, a no-break space, a line end) becomes one space. At 300 characters a typed character is
+refused: the text and the caret stay as they were. A longer paste goes in as far as it fits. A
+word that an input method is still composing is never cut part-way; the text is cut when the
+composition ends. The earlier form kept inner double spaces, so for such values the copied text
+differs from what it gave; for all others it is the same.
 
 A marked part is a `contenteditable="plaintext-only"` element with the role `textbox`, the
 parameter's label as its name, the hint line as its description and its placeholder as
@@ -140,12 +142,15 @@ hand. Under `prefers-reduced-motion` nothing in the dialog fades or moves. With 
 part on, the dialog fits a 1280 × 800 window without scrolling for all four demos; the tallest,
 `tallinn-tram-options`, is about 675 px high.
 
-The dialog is in an element of its own, `<openmapstack-build-dialog>`, added to `<body>`; the
-card's `<openmapstack-build>` stays on `<html>`. Firefox cannot delete or replace text in an
-editable part whose shadow host lies outside `<body>`. An open modal dialog is in the browser's
-top layer, so a transform, margin or scroll position of the body does not move it.
+The dialog is in an element of its own, `<openmapstack-build-dialog>`, which goes into `<body>`
+when the dialog first opens; the card's `<openmapstack-build>` stays on `<html>`. Firefox cannot
+delete or replace text in an editable part whose shadow host lies outside `<body>`. An open
+modal dialog is in the browser's top layer, so a transform, margin or scroll position of the
+body does not move it. A page that replaces its body, or its body's content, drops that element;
+the next click on the card puts it back, with what the visitor had typed.
 `OPENMAPSTACK_BANNER_BROWSER=firefox python -m unittest tests.test_build_banner_browser` runs
-the dialog's tests in Firefox; `pages.yml` runs them in both browsers.
+the tests in Firefox, and `pages.yml` runs them in both browsers. Every test runs in both unless
+`CHROMIUM_ONLY` in the test file names it with a reason; two do, because they need the test map.
 
 ## What the script does on the demo's page
 

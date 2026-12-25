@@ -1,10 +1,7 @@
 /* "Build this for my area": a call to action and a prompt dialog for OpenMapStack demos.
  *
  * On a demo:  <script src="https://jaakla.github.io/openmapstack-skills/build/banner.js" data-demo="<id>" defer></script>
- *             It draws a small card at the top centre once the visitor has used the page, and nothing
- *             on a phone. Options: data-delay and data-fallback-delay (seconds), data-analytics="off".
- *             The card opens a dialog: the prompt as text, with the parts to fill in marked and
- *             edited in place, and a copy button.
+ *             Options: data-delay and data-fallback-delay (seconds), data-analytics="off".
  *
  * The prompts come from prompts.json next to this file. An unknown or missing id draws nothing.
  * Everything drawn lives in a shadow root. The script defines no globals, sets no cookies and
@@ -222,9 +219,8 @@ summary { cursor: pointer; padding: 7px 11px; color: #5b6b67; font-size: 13.5px;
 @media (prefers-reduced-motion: no-preference) { .chip, .pill { transition: background 0.15s, color 0.15s; } }
 `;
 
-  // The dialog's content: the prompt as text. Its first paragraphs are shown large, with each
-  // required parameter as a marked part that is edited in place. Optional parameters are
-  // switches below, each with one input. The other paragraphs are folded, and copied too.
+  // The dialog's content: the prompt as text. Its first paragraphs are large, with each required
+  // parameter as a part edited in place; optional ones are switches; the rest is folded.
   // Nothing typed becomes markup: a part holds text only, and a paste arrives as plain text.
   function builder(demo, onCopy) {
     const values = Object.fromEntries(demo.parameters.map((parameter) => [parameter.name, parameter.default ?? '']));
@@ -247,7 +243,7 @@ summary { cursor: pointer; padding: 7px 11px; color: #5b6b67; font-size: 13.5px;
     };
     // Enter in a part or an input goes to the next one, and from the last to the copy button.
     const onward = (node) => (event) => {
-      if (event.key !== 'Enter' || event.isComposing) return;
+      if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return;
       event.preventDefault();
       const open = fields.filter((field) => field.getClientRects().length);
       (open[open.indexOf(node) + 1] ?? copy).focus();
@@ -259,21 +255,23 @@ summary { cursor: pointer; padding: 7px 11px; color: #5b6b67; font-size: 13.5px;
         'aria-describedby': 'oms-hint', 'aria-required': 'true', 'data-ph': parameter.default ?? parameter.placeholder,
         'aria-placeholder': parameter.default ?? parameter.placeholder, spellcheck: 'false',
         enterkeyhint: 'next', inputmode: parameter.type === 'number' ? 'decimal' : null });
-      // Plain text only where the browser has it; elsewhere the handlers below keep the part plain.
+      // Where the browser has no plaintext-only, the handlers below keep the part plain.
       try { node.contentEditable = 'plaintext-only'; } catch { /* an older browser */ }
       if (node.contentEditable !== 'plaintext-only') node.contentEditable = 'true';
       // An emptied part with a default takes the default at once: it shows as the placeholder
       // while the part has the focus, and as its text afterwards. Nothing moves when focus leaves.
       // A value is one line of at most LIMIT characters: white space runs become one space.
-      const read = () => {
+      // Text that would not fit is refused before it is inserted (beforeinput, below). What gets
+      // past that is cut here, but never during a composition: its text is cut when it ends.
+      const selection = () => node.getRootNode().getSelection?.() ?? getSelection();
+      const read = (event) => {
         const typed = node.textContent.replace(/\s+/g, ' ');
         const value = typed.slice(0, LIMIT);
-        if (node.firstElementChild || !value.trim() || value !== typed) {
+        if (!event?.isComposing && (node.firstElementChild || !value.trim() || value !== typed)) {
           node.textContent = value.trim() ? value : '';
           if (value !== typed) {
-            const selection = node.getRootNode().getSelection?.() ?? getSelection();
-            selection.selectAllChildren(node);
-            selection.collapseToEnd();
+            selection().selectAllChildren(node);
+            selection().collapseToEnd();
           }
         }
         values[name] = value.trim() ? value : parameter.default ?? '';
@@ -282,18 +280,27 @@ summary { cursor: pointer; padding: 7px 11px; color: #5b6b67; font-size: 13.5px;
       };
       node.textContent = values[name];
       node.addEventListener('input', read);
+      node.addEventListener('compositionend', () => read());
       node.addEventListener('focus', () => { hint.textContent = `${parameter.label}: ${parameter.hint}`; });
       node.addEventListener('blur', () => { node.textContent = values[name].trim(); hint.textContent = HINT; });
       node.addEventListener('keydown', onward(node));
       node.addEventListener('paste', (event) => {
         event.preventDefault();
-        const pasted = (event.clipboardData?.getData('text/plain') ?? '').replace(/\s+/g, ' ').slice(0, LIMIT);
+        const pasted = (event.clipboardData?.getData('text/plain') ?? '').replace(/\s+/g, ' ');
         if (!document.execCommand('insertText', false, pasted)) node.textContent += pasted;
         read();
       });
       node.addEventListener('drop', (event) => event.preventDefault());
       node.addEventListener('beforeinput', (event) => {
+        const { data } = event;
         if (/^format|^insert(Paragraph|LineBreak)/.test(event.inputType)) event.preventDefault();
+        if (event.isComposing || !data) return;
+        // At the limit the text and the caret stay as they were; a longer text is inserted as
+        // far as it fits. The selected text is replaced, so it leaves room.
+        const room = LIMIT - node.textContent.length + selection().toString().length;
+        if (data.length <= room) return;
+        event.preventDefault();
+        if (room > 0) document.execCommand('insertText', false, data.slice(0, room));
       });
       node.classList.toggle('need', !values[name]);
       fields.push(node);
@@ -488,7 +495,13 @@ summary { cursor: pointer; padding: 7px 11px; color: #5b6b67; font-size: 13.5px;
       ...nodes);
 
     open.addEventListener('click', () => {
-      dialog.showModal();
+      // The dialog's host goes into <body> when the dialog opens, and again if the page has
+      // replaced its body since. A dialog the page removed while open is closed first.
+      try {
+        if (!frame.isConnected) (document.body ?? document.documentElement).append(frame);
+        if (dialog.open) dialog.close();
+        dialog.showModal();
+      } catch { return; }
       first?.focus();
       send('build_dialog_opened');
     });
@@ -538,7 +551,6 @@ summary { cursor: pointer; padding: 7px 11px; color: #5b6b67; font-size: 13.5px;
       show(small, animate);
       // On <html>, not <body>: a transform or margin on the page's body would move a fixed card.
       document.documentElement.append(host);
-      (document.body ?? document.documentElement).append(frame);
       // Styles the page blocked: draw nothing rather than an unstyled button in the page.
       if (getComputedStyle(small ? tab : card).position !== 'fixed') unmount();
     };

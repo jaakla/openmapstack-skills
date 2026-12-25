@@ -46,25 +46,14 @@ def expected_text(demo: str, values: dict) -> str:
         raise AssertionError(f"no recorded text for {demo} {effective}")
     return found[0]
 REQUIRED = os.environ.get("OPENMAPSTACK_REQUIRE_BROWSER") == "1"
-# OPENMAPSTACK_BANNER_BROWSER=firefox runs the tests of the dialog in Firefox. The others need
-# Chromium: they use the test map, which needs WebGL, or Chromium's strict-CSP and clipboard rules.
+# OPENMAPSTACK_BANNER_BROWSER=firefox runs the tests in Firefox. Every test runs in both browsers
+# unless it is named here with its reason, so a new test is never left out of Firefox by default.
 ENGINE = os.environ.get("OPENMAPSTACK_BANNER_BROWSER", "chromium")
-IN_FIREFOX = {
-    "test_copy_gives_the_text_of_the_earlier_renderer_for_every_entry",
-    "test_required_parts_are_edited_in_place_and_a_default_comes_back",
-    "test_text_in_a_part_can_be_deleted_replaced_and_is_cut_at_300_characters",
-    "test_every_required_part_shows_without_unfolding",
-    "test_an_optional_part_is_a_switch_with_one_input",
-    "test_the_dialog_works_with_the_keyboard_only",
-    "test_pasted_rich_text_arrives_as_plain_text_with_or_without_plaintext_only",
-    "test_without_a_clipboard_the_whole_prompt_is_shown_selected",
-    "test_the_dialog_fits_1280_by_800_with_every_optional_part_on",
-    "test_nothing_in_the_dialog_moves_under_reduced_motion",
-    "test_the_dialog_keeps_focus_closes_with_escape_and_names_every_part",
-    "test_the_dialog_names_the_agents_in_text_and_does_not_say_free",
-    "test_the_dialog_is_not_moved_by_a_transform_on_the_body",
-    "test_keys_pressed_in_the_banner_do_not_reach_the_page",
-    "test_a_selection_dragged_onto_the_backdrop_keeps_the_dialog_open",
+CHROMIUM_ONLY: dict[str, str] = {
+    "test_the_card_draws_and_the_host_page_stays_as_it_was":
+        "it compares the test map before and after, and the map needs WebGL, which headless Firefox lacks",
+    "test_screenshots_of_the_card_the_tab_and_the_dialog_on_a_map":
+        "the documentation's screenshots show the test map, which needs WebGL",
 }
 FIREFOX_PREFS = {"dom.events.asyncClipboard.readText": True, "dom.events.testing.asyncClipboard": True,
                  "dom.events.asyncClipboard.clipboardItem": True}
@@ -207,8 +196,8 @@ class BannerBrowserTests(unittest.TestCase):
         cls.tearDownServers()
 
     def setUp(self) -> None:
-        if ENGINE != "chromium" and self._testMethodName not in IN_FIREFOX:
-            self.skipTest("runs in Chromium only")
+        if ENGINE != "chromium" and self._testMethodName in CHROMIUM_ONLY:
+            self.skipTest("Chromium only: " + CHROMIUM_ONLY[self._testMethodName])
         self.requests: list[str] = []
         self.errors: list[str] = []
 
@@ -259,11 +248,15 @@ class BannerBrowserTests(unittest.TestCase):
         overflow = page.evaluate("""(width) => {
           const roots = %s;
           const nodes = roots.flatMap((root) => Array.from(root.querySelectorAll('*')));
-          const visible = nodes.filter((node) => node.getClientRects().length && getComputedStyle(node).visibility !== 'hidden');
+          // Firefox keeps boxes for the folded paragraphs of a closed <details>; they are not shown.
+          const visible = nodes.filter((node) => node.getClientRects().length && getComputedStyle(node).visibility !== 'hidden'
+            && node.checkVisibility());
           const dialog = roots.map((root) => root.querySelector('dialog[open]')).find(Boolean);
           return { page: document.documentElement.scrollWidth,
                    widest: Math.max(0, ...visible.filter((node) => !dialog || dialog.contains(node) || !node.closest('dialog'))
                      .map((node) => node.getBoundingClientRect().right)),
+                   beyond: visible.filter((node) => node.getBoundingClientRect().right > width)
+                     .map((node) => node.tagName.toLowerCase() + '.' + node.className).slice(0, 5),
                    dialog: dialog ? dialog.scrollWidth - dialog.clientWidth : 0 };
         }""" % ROOTS, width)
         self.assertLessEqual(overflow["page"], width, overflow)
@@ -978,10 +971,13 @@ class BannerBrowserTests(unittest.TestCase):
     def test_text_in_a_part_can_be_deleted_replaced_and_is_cut_at_300_characters(self) -> None:
         page = self.open_page(self.write_host("edit.html", self.tag("tartu-school-walk")), permissions=CLIPBOARD)
         self.wait_drawn(page)
-        # The card stays under <html>; the dialog's host is in <body>, where Firefox can edit its parts.
-        self.assertEqual(page.evaluate("""['openmapstack-build', 'openmapstack-build-dialog']
-          .map((name) => document.querySelector(name).parentNode.tagName)"""), ["HTML", "BODY"])
+        # The card stays under <html>. The dialog's host goes into <body>, where Firefox can edit
+        # its parts, when the dialog first opens.
+        where = """['openmapstack-build', 'openmapstack-build-dialog']
+          .map((name) => document.querySelector(name)?.parentNode.tagName ?? null)"""
+        self.assertEqual(page.evaluate(where), ["HTML", None])
         self.open_dialog(page)
+        self.assertEqual(page.evaluate(where), ["HTML", "BODY"])
         text = lambda name: self.shadow(page, f"#oms-{name}").evaluate("node => node.textContent")
         minutes = self.shadow(page, "#oms-minutes")
         minutes.click()
@@ -1010,22 +1006,97 @@ class BannerBrowserTests(unittest.TestCase):
         copied = self.copy_prompt(page)
         self.assertIn("which parts of Tartu, and", copied)
         self.assertIn("more than a 20-minute walk", copied)
-        # A part holds at most 300 characters, pasted or typed, as the place field did before.
+        # A part holds at most 300 characters, as the place field did before. A longer paste goes
+        # in as far as it fits, also over a selection.
         page.evaluate("navigator.clipboard.writeText('p'.repeat(5000))")
         self.shadow(page, "#oms-place").click()
         page.keyboard.press("Control+A")
         page.keyboard.press("Control+V")
         page.wait_for_function("() => document.querySelector('openmapstack-build-dialog').shadowRoot.getElementById('oms-place').textContent.startsWith('ppp')")
         self.assertEqual(text("place"), "p" * 300)
+        # At the limit a typed character is refused: the text and the caret stay as they were.
         page.keyboard.press("End")
         page.keyboard.type("QRS")
-        self.assertEqual(text("place"), "p" * 300, "nothing is added past the limit")
-        page.keyboard.press("Backspace")
-        page.keyboard.type("Z")
-        self.assertEqual(text("place"), "p" * 299 + "Z", "the caret stays at the end after a cut")
+        self.assertEqual(text("place"), "p" * 300)
+        page.keyboard.press("Control+Home")
+        page.keyboard.type("Q")
+        self.assertEqual(text("place"), "p" * 300, "a character typed in the middle does not push the last one out")
+        page.keyboard.press("Delete")
+        self.assertEqual(text("place"), "p" * 299, "the caret did not move: Delete took the first character")
+        page.keyboard.type("QR")
+        self.assertEqual(text("place"), "Q" + "p" * 299, "one fits, the next is refused")
+        page.keyboard.type("S")
+        self.assertEqual(text("place"), "Q" + "p" * 299)
+        # Typing over a selection at the limit works: the selected text makes room.
+        page.keyboard.press("Shift+ArrowRight")
+        page.keyboard.type("z")
+        self.assertEqual(text("place"), "Qz" + "p" * 298)
         self.shadow(page, "#oms-place").fill("t" * 400)
         self.assertEqual(text("place"), "t" * 300)
         self.assertIn("which parts of " + "t" * 300 + ", and", self.copy_prompt(page))
+        # A composition (an input method building a word) is never cut part-way: the text is
+        # cut when the composition ends.
+        composed = self.shadow(page, "#oms-place").evaluate("""node => {
+          node.focus();
+          node.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+          node.textContent = 'k'.repeat(299) + 'かんじ';
+          node.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true, inputType: 'insertCompositionText' }));
+          const during = node.textContent.length;
+          node.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: 'かんじ' }));
+          return [during, node.textContent.length, node.textContent.slice(-2)]; }""")
+        self.assertEqual(composed, [302, 300, "kか"])
+        page.keyboard.press("Backspace")
+        self.assertEqual(text("place"), "k" * 299, "the caret is at the end after that cut")
+        self.assertEqual(self.errors, [])
+
+    def test_the_dialog_opens_after_the_page_replaced_its_body(self) -> None:
+        # A page that redraws itself can drop the dialog's host, which is in <body>. The card,
+        # under <html>, stays; a click on it puts the host back and opens the dialog.
+        changes = {
+            "children replaced": "document.body.replaceChildren(document.createElement('main'))",
+            "innerHTML rewritten": "document.body.innerHTML = '<main><h1>Redrawn</h1></main>'",
+            "body element replaced": "document.documentElement.replaceChild(document.createElement('body'), document.body)",
+        }
+        present = """['openmapstack-build', 'openmapstack-build-dialog'].map((name) => document.querySelector(name)?.parentNode.tagName ?? null)"""
+        for index, (name, change) in enumerate(changes.items()):
+            for opened_before in (False, True):
+                with self.subTest(change=name, opened_before=opened_before):
+                    page = self.open_page(self.write_host(f"body-{index}-{opened_before}.html", self.tag("pv-location"), css=CLEAN_CSS),
+                                          permissions=CLIPBOARD)
+                    self.wait_drawn(page)
+                    if opened_before:
+                        self.open_dialog(page)
+                        self.shadow(page, "#oms-place").fill("Gent, Belgium")
+                        page.keyboard.press("Escape")
+                        page.wait_for_function("() => !document.querySelector('openmapstack-build-dialog').shadowRoot.querySelector('dialog').open")
+                    page.evaluate(change)
+                    self.assertEqual(page.evaluate(present), ["HTML", None])
+                    self.open_dialog(page)
+                    self.assertEqual(page.evaluate(present), ["HTML", "BODY"])
+                    self.assertTrue(page.evaluate("document.querySelector('openmapstack-build-dialog').shadowRoot.querySelector('dialog').matches(':modal')"))
+                    box = self.shadow(page, "dialog").bounding_box()
+                    self.assertAlmostEqual(box["x"] + box["width"] / 2, 640, delta=1)
+                    # What was typed before is still there, and the dialog works.
+                    self.assertEqual(self.shadow(page, "#oms-place").evaluate("node => node.textContent"),
+                                     "Gent, Belgium" if opened_before else "")
+                    self.shadow(page, "#oms-place").fill("Lyon")
+                    self.assertIn("2 × 2 km area of Lyon, like", self.copy_prompt(page))
+                    self.assertEqual(self.errors, [])
+        # The body is cleared while the dialog is open: the dialog is gone with it, nothing is
+        # thrown, and the next click on the card opens it again as a modal dialog.
+        page = self.open_page(self.write_host("body-open.html", self.tag("pv-location"), css=CLEAN_CSS), permissions=CLIPBOARD)
+        self.wait_drawn(page)
+        self.open_dialog(page)
+        self.shadow(page, "#oms-place").fill("Gent, Belgium")
+        page.evaluate("document.body.replaceChildren()")
+        self.assertEqual(page.evaluate(present), ["HTML", None])
+        self.shadow(page, ".cta").evaluate("node => node.click()")
+        page.wait_for_function("() => document.querySelector('openmapstack-build-dialog').shadowRoot.querySelector('dialog').matches(':modal')")
+        self.assertEqual(page.evaluate(present), ["HTML", "BODY"])
+        self.assertEqual(self.shadow(page, "#oms-place").evaluate("node => node.textContent"), "Gent, Belgium")
+        self.assertIn("2 × 2 km area of Gent, Belgium, like", self.copy_prompt(page))
+        page.keyboard.press("Escape")
+        page.wait_for_function("() => !document.querySelector('openmapstack-build-dialog').shadowRoot.querySelector('dialog').open")
         self.assertEqual(self.errors, [])
 
     def test_the_dialog_is_not_moved_by_a_transform_on_the_body(self) -> None:
@@ -1131,6 +1202,11 @@ class BannerBrowserTests(unittest.TestCase):
         # An Enter that ends a composition (an input method choosing a word) does not move on.
         self.shadow(page, "#oms-place").evaluate("""node => node.dispatchEvent(
           new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true }))""")
+        self.assertEqual(page.evaluate(active), "oms-place")
+        # Safari reports the same Enter with keyCode 229 and without isComposing.
+        self.shadow(page, "#oms-place").evaluate("""node => { const event = new KeyboardEvent('keydown',
+          { key: 'Enter', bubbles: true, cancelable: true });
+          Object.defineProperty(event, 'keyCode', { get: () => 229 }); node.dispatchEvent(event); }""")
         self.assertEqual(page.evaluate(active), "oms-place")
         page.keyboard.press("Enter")
         self.assertEqual(page.evaluate(active), "oms-distance")
@@ -1311,6 +1387,9 @@ class BannerBrowserTests(unittest.TestCase):
         self.assert_no_horizontal_scroll(page, 640)
         # A window made narrower afterwards: the open dialog still fits 360 px, and the card goes.
         page.set_viewport_size({"width": 360, "height": 740})
+        # Firefox lays the page out again a moment after the window changes.
+        page.wait_for_function("""() => innerWidth === 360 && document.querySelector('openmapstack-build-dialog').shadowRoot
+          .querySelector('dialog').getBoundingClientRect().right <= 360""")
         self.assert_no_horizontal_scroll(page, 360)
         box = self.shadow(page, "dialog").bounding_box()
         self.assertGreaterEqual(box["x"], 0)
@@ -1408,6 +1487,12 @@ class BannerBrowserTests(unittest.TestCase):
         page.wait_for_timeout(300)
         self.assertEqual([event["event"] for event in sent], ["build_dialog_opened", "build_prompt_copied", "build_prompt_copied"])
         self.assertEqual(self.errors, [])
+
+    def test_every_chromium_only_test_exists(self) -> None:
+        # A name left in the list after its test was renamed would hide nothing, but would mislead.
+        for name, reason in CHROMIUM_ONLY.items():
+            self.assertTrue(callable(getattr(self, name, None)), name)
+            self.assertGreater(len(reason), 10, name)
 
     def test_the_old_prompt_page_address_leads_to_the_homepage(self) -> None:
         # Published links to the old page, with or without a demo in the query, must not end in a 404.
