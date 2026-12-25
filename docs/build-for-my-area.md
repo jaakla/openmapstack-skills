@@ -102,10 +102,11 @@ The dialog is titled "Prompt for your area" and is at most 600 px wide. It holds
 - **Optional parameters** as switches. Switching one on shows one input with its hint; switching
   it off clears it. An optional part that is on but empty leaves the prompt as it is without it.
 - **The rest of the prompt**, folded under "The rest of the prompt, N more paragraphs". It is
-  always part of what is copied, and it changes as the values change. The fold also holds the
-  line that names the skill and links its installation.
+  always part of what is copied, and it changes as the values change.
 - **The footer:** the copy button, the state ("1 to fill", "Ready", or "Copied" after a copy)
-  and "Paste it into Claude Code, Codex, Cursor or another agent."
+  and "Paste it into Claude Code, Codex, Cursor or another agent." Under them, in small type and
+  in view without unfolding: "Needs the open-map-stack skill. Install it from the OpenMapStack
+  homepage."
 
 Only the marked parts and the optional inputs can be edited; there is no free text box. The
 dialog does not say "Free": copying a prompt costs nothing, and the agent it is pasted into may
@@ -123,23 +124,38 @@ texts the earlier renderer gave for sets of values on every entry; a node test c
 `render()` with them, and a browser test types the same values into the dialog and compares
 what it copies.
 
+A value is one line of at most 300 characters. In a marked part, a run of white space (spaces,
+a tab, a no-break space, a line end) becomes one space, and what is typed or pasted past 300
+characters is dropped. The earlier form kept inner double spaces and cut only typed text, so
+for such values the copied text differs from what it gave; for all others it is the same.
+
 A marked part is a `contenteditable="plaintext-only"` element with the role `textbox`, the
-parameter's label as its name and the hint line as its description. A browser without
+parameter's label as its name, the hint line as its description and its placeholder as
+`aria-placeholder`. A switch is named by its label; the "+" or "✓" before it is hidden from that
+name, and `aria-pressed` carries the state. A browser without
 `plaintext-only` gets an ordinary editable element; in both, a paste is inserted as plain text
 on one line, formatting commands and line breaks are refused, and a drop is ignored. Where the
 clipboard cannot be written, the whole prompt appears in a read-only box, selected, to copy by
 hand. Under `prefers-reduced-motion` nothing in the dialog fades or moves. With every optional
 part on, the dialog fits a 1280 × 800 window without scrolling for all four demos; the tallest,
-`tallinn-tram-options`, is about 670 px high.
+`tallinn-tram-options`, is about 675 px high.
+
+The dialog is in an element of its own, `<openmapstack-build-dialog>`, added to `<body>`; the
+card's `<openmapstack-build>` stays on `<html>`. Firefox cannot delete or replace text in an
+editable part whose shadow host lies outside `<body>`. An open modal dialog is in the browser's
+top layer, so a transform, margin or scroll position of the body does not move it.
+`OPENMAPSTACK_BANNER_BROWSER=firefox python -m unittest tests.test_build_banner_browser` runs
+the dialog's tests in Firefox; `pages.yml` runs them in both browsers.
 
 ## What the script does on the demo's page
 
 - It loads [`site/build/prompts.json`](../site/build/prompts.json) from the homepage, then
   waits for the visitor's interest before it draws. It is deferred and does not delay the page.
-- Everything it draws is inside one `<openmapstack-build>` element with its own shadow root and
-  styles. The page's styles do not reach it, and its styles do not reach the page. The element
-  is added to `<html>`, after the page's body, so a transform or margin on the body does not
-  move the card.
+- Everything it draws is inside two elements, `<openmapstack-build>` for the card and
+  `<openmapstack-build-dialog>` for the dialog, each with its own shadow root and
+  styles. The page's styles do not reach them, and their styles do not reach the page. The
+  card's element is added to `<html>`, after the page's body, so a transform or margin on the
+  body does not move the card.
 - It defines no global variables, has no test hook a page could set, sets no cookie and needs
   no other script. Loaded twice, it draws one banner. It does not load `prompts.json` on a phone, and draws nothing if that file is not one it can read.
 - Keys pressed in the banner do not reach the page, so the page's keyboard shortcuts do not

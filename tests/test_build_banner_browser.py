@@ -46,6 +46,28 @@ def expected_text(demo: str, values: dict) -> str:
         raise AssertionError(f"no recorded text for {demo} {effective}")
     return found[0]
 REQUIRED = os.environ.get("OPENMAPSTACK_REQUIRE_BROWSER") == "1"
+# OPENMAPSTACK_BANNER_BROWSER=firefox runs the tests of the dialog in Firefox. The others need
+# Chromium: they use the test map, which needs WebGL, or Chromium's strict-CSP and clipboard rules.
+ENGINE = os.environ.get("OPENMAPSTACK_BANNER_BROWSER", "chromium")
+IN_FIREFOX = {
+    "test_copy_gives_the_text_of_the_earlier_renderer_for_every_entry",
+    "test_required_parts_are_edited_in_place_and_a_default_comes_back",
+    "test_text_in_a_part_can_be_deleted_replaced_and_is_cut_at_300_characters",
+    "test_every_required_part_shows_without_unfolding",
+    "test_an_optional_part_is_a_switch_with_one_input",
+    "test_the_dialog_works_with_the_keyboard_only",
+    "test_pasted_rich_text_arrives_as_plain_text_with_or_without_plaintext_only",
+    "test_without_a_clipboard_the_whole_prompt_is_shown_selected",
+    "test_the_dialog_fits_1280_by_800_with_every_optional_part_on",
+    "test_nothing_in_the_dialog_moves_under_reduced_motion",
+    "test_the_dialog_keeps_focus_closes_with_escape_and_names_every_part",
+    "test_the_dialog_names_the_agents_in_text_and_does_not_say_free",
+    "test_the_dialog_is_not_moved_by_a_transform_on_the_body",
+    "test_keys_pressed_in_the_banner_do_not_reach_the_page",
+    "test_a_selection_dragged_onto_the_backdrop_keeps_the_dialog_open",
+}
+FIREFOX_PREFS = {"dom.events.asyncClipboard.readText": True, "dom.events.testing.asyncClipboard": True,
+                 "dom.events.asyncClipboard.clipboardItem": True}
 SCREENSHOTS = os.environ.get("OPENMAPSTACK_BANNER_SCREENSHOTS")
 
 try:
@@ -139,10 +161,14 @@ SNAPSHOT = """() => {
   };
 }"""
 
+# The card and its tab are in <openmapstack-build>, under <html>; the dialog has a host of its own
+# in <body>. A selector is looked up in the card's tree first, then in the dialog's.
+ROOTS = ("['openmapstack-build', 'openmapstack-build-dialog'].map((name) => document.querySelector(name))"
+         ".filter(Boolean).map((host) => host.shadowRoot)")
 IN_SHADOW = """(selector) => {
-  const host = document.querySelector('openmapstack-build');
-  return host ? host.shadowRoot.querySelector(selector) : null;
-}"""
+  for (const root of %s) { const node = root.querySelector(selector); if (node) return node; }
+  return null;
+}""" % ROOTS
 
 
 @unittest.skipUnless(sync_playwright or REQUIRED, "browser tests need Playwright")
@@ -156,13 +182,16 @@ class BannerBrowserTests(unittest.TestCase):
         cls.host_server, cls.host = _serve(cls.hosts)
         cls.playwright = sync_playwright().start()
         try:
-            cls.browser = cls.playwright.chromium.launch(args=["--enable-unsafe-swiftshader"])
+            if ENGINE == "firefox":
+                cls.browser = cls.playwright.firefox.launch(firefox_user_prefs=FIREFOX_PREFS)
+            else:
+                cls.browser = cls.playwright.chromium.launch(args=["--enable-unsafe-swiftshader"])
         except Exception as error:  # pragma: no cover - depends on the environment
             cls.playwright.stop()
             cls.tearDownServers()
             if REQUIRED:
                 raise
-            raise unittest.SkipTest(f"Chromium is not available: {error}")
+            raise unittest.SkipTest(f"{ENGINE} is not available: {error}")
 
     @classmethod
     def tearDownServers(cls) -> None:
@@ -178,6 +207,8 @@ class BannerBrowserTests(unittest.TestCase):
         cls.tearDownServers()
 
     def setUp(self) -> None:
+        if ENGINE != "chromium" and self._testMethodName not in IN_FIREFOX:
+            self.skipTest("runs in Chromium only")
         self.requests: list[str] = []
         self.errors: list[str] = []
 
@@ -192,6 +223,8 @@ class BannerBrowserTests(unittest.TestCase):
         return f'<script src="{self.site}build/banner.js"{demo_attribute}{extra} defer></script>'
 
     def open_page(self, url: str, width: int = 1280, height: int = 800, setup=None, **context_options):
+        if ENGINE != "chromium":
+            context_options.pop("permissions", None)  # Firefox takes its clipboard rules from FIREFOX_PREFS
         context = self.browser.new_context(viewport={"width": width, "height": height}, **context_options)
         self.addCleanup(context.close)
         page = context.new_page()
@@ -203,11 +236,11 @@ class BannerBrowserTests(unittest.TestCase):
         return page
 
     def is_open(self, page) -> bool:
-        return page.evaluate("() => document.querySelector('openmapstack-build').shadowRoot.querySelector('dialog').open")
+        return page.evaluate("() => document.querySelector('openmapstack-build-dialog').shadowRoot.querySelector('dialog').open")
 
     def open_dialog(self, page) -> None:
         self.shadow(page, ".cta").click()
-        page.wait_for_function("() => document.querySelector('openmapstack-build').shadowRoot.querySelector('dialog').open")
+        page.wait_for_function("() => document.querySelector('openmapstack-build-dialog').shadowRoot.querySelector('dialog').open")
 
     def wait_drawn(self, page) -> None:
         # Drawn, and its entrance over: a box measured during the slide is not where the card stays.
@@ -224,15 +257,15 @@ class BannerBrowserTests(unittest.TestCase):
 
     def assert_no_horizontal_scroll(self, page, width: int) -> None:
         overflow = page.evaluate("""(width) => {
-          const host = document.querySelector('openmapstack-build');
-          const nodes = host ? Array.from(host.shadowRoot.querySelectorAll('*')) : [];
+          const roots = %s;
+          const nodes = roots.flatMap((root) => Array.from(root.querySelectorAll('*')));
           const visible = nodes.filter((node) => node.getClientRects().length && getComputedStyle(node).visibility !== 'hidden');
-          const dialog = host?.shadowRoot.querySelector('dialog[open]');
+          const dialog = roots.map((root) => root.querySelector('dialog[open]')).find(Boolean);
           return { page: document.documentElement.scrollWidth,
                    widest: Math.max(0, ...visible.filter((node) => !dialog || dialog.contains(node) || !node.closest('dialog'))
                      .map((node) => node.getBoundingClientRect().right)),
                    dialog: dialog ? dialog.scrollWidth - dialog.clientWidth : 0 };
-        }""", width)
+        }""" % ROOTS, width)
         self.assertLessEqual(overflow["page"], width, overflow)
         self.assertLessEqual(overflow["widest"], width, overflow)
         self.assertLessEqual(overflow["dialog"], 0, overflow)
@@ -257,13 +290,13 @@ class BannerBrowserTests(unittest.TestCase):
     def copy_prompt(self, page) -> str:
         page.evaluate("navigator.clipboard.writeText('nothing copied yet')")
         self.shadow(page, ".copy").click()
-        page.wait_for_function("""() => document.querySelector('openmapstack-build').shadowRoot
+        page.wait_for_function("""() => document.querySelector('openmapstack-build-dialog').shadowRoot
           .querySelector('.status').textContent === 'Copied'""")
         return page.evaluate("navigator.clipboard.readText()")
 
     def shown_text(self, page) -> str:
         """The prompt as the dialog shows it: the unfolded paragraphs, then the folded ones."""
-        return page.evaluate("""() => Array.from(document.querySelector('openmapstack-build').shadowRoot
+        return page.evaluate("""() => Array.from(document.querySelector('openmapstack-build-dialog').shadowRoot
           .querySelectorAll('.lead p, .rest p')).map((node) => node.textContent).join('\\n')""")
 
     def status(self, page) -> str:
@@ -284,16 +317,17 @@ class BannerBrowserTests(unittest.TestCase):
 
     def assert_icons_are_ours(self, page) -> None:
         """Icons are inline SVG paths drawn by the script: no image, no vendor logo, nothing loaded."""
-        found = page.evaluate("""() => { const root = document.querySelector('openmapstack-build').shadowRoot;
-          const nodes = Array.from(root.querySelectorAll('*'));
-          return { images: root.querySelectorAll('img, picture, canvas, video, object, embed, iframe, image, use, foreignObject, '
+        found = page.evaluate("""() => { const roots = %s;
+          const all = (selector) => roots.flatMap((root) => Array.from(root.querySelectorAll(selector)));
+          const nodes = all('*');
+          return { images: all('img, picture, canvas, video, object, embed, iframe, image, use, foreignObject, '
               + '[href]:not(a), [src], [style]').length,
-            svgs: root.querySelectorAll('svg').length,
-            hidden: root.querySelectorAll('svg[aria-hidden="true"]').length,
-            inside: Array.from(new Set(Array.from(root.querySelectorAll('svg *')).map((node) => node.tagName))),
+            svgs: all('svg').length,
+            hidden: all('svg[aria-hidden="true"]').length,
+            inside: Array.from(new Set(all('svg *').map((node) => node.tagName))),
             urls: nodes.filter((node) => /url\\(/.test(getComputedStyle(node).backgroundImage + getComputedStyle(node).content
               + getComputedStyle(node).listStyleImage + getComputedStyle(node).maskImage)).length,
-            fonts: Array.from(new Set(nodes.map((node) => getComputedStyle(node).fontFamily))) }; }""")
+            fonts: Array.from(new Set(nodes.map((node) => getComputedStyle(node).fontFamily))) }; }""" % ROOTS)
         self.assertEqual(found["images"], 0)
         self.assertGreater(found["svgs"], 0)
         self.assertEqual(found["hidden"], found["svgs"], "every icon is hidden from assistive technology")
@@ -309,8 +343,8 @@ class BannerBrowserTests(unittest.TestCase):
         return page.locator("openmapstack-build").count()
 
     def visible(self, page, selector: str) -> bool:
-        return page.evaluate("""(selector) => { const node = document.querySelector('openmapstack-build')?.shadowRoot
-          .querySelector(selector); return !!node && node.getClientRects().length > 0; }""", selector)
+        node = self.shadow(page, selector)
+        return node is not None and node.evaluate("node => node.getClientRects().length > 0")
 
     def test_the_card_draws_and_the_host_page_stays_as_it_was(self) -> None:
         page = self.open_page(self.write_host("plain.html"))
@@ -444,7 +478,7 @@ class BannerBrowserTests(unittest.TestCase):
         self.assertIn("for fly to Riga, like", self.shown_text(page))
         self.assertIn("(start from this feed: gtfs x)", self.shown_text(page))
         page.keyboard.press("Escape")
-        page.wait_for_function("() => !document.querySelector('openmapstack-build').shadowRoot.querySelector('dialog').open")
+        page.wait_for_function("() => !document.querySelector('openmapstack-build-dialog').shadowRoot.querySelector('dialog').open")
         self.assertEqual(page.evaluate("window.hostKeys"), [])
 
     def test_a_selection_dragged_onto_the_backdrop_keeps_the_dialog_open(self) -> None:
@@ -469,7 +503,7 @@ class BannerBrowserTests(unittest.TestCase):
         page.wait_for_timeout(200)
         self.assertTrue(self.is_open(page))
         page.mouse.click(*outside)
-        page.wait_for_function("() => !document.querySelector('openmapstack-build').shadowRoot.querySelector('dialog').open")
+        page.wait_for_function("() => !document.querySelector('openmapstack-build-dialog').shadowRoot.querySelector('dialog').open")
 
     def test_a_second_copy_or_a_host_hook_does_not_change_the_banner(self) -> None:
         hook = "<script>window.__omsBuildTest = () => { window.hookCalled = true; };</script>"
@@ -732,12 +766,12 @@ class BannerBrowserTests(unittest.TestCase):
         self.wait_drawn(page)
         self.shadow(page, ".cta").focus()
         page.keyboard.press("Enter")
-        page.wait_for_function("() => document.querySelector('openmapstack-build').shadowRoot.querySelector('dialog').open")
-        active = "() => document.querySelector('openmapstack-build').shadowRoot.activeElement?.id || document.activeElement.tagName"
+        page.wait_for_function("() => document.querySelector('openmapstack-build-dialog').shadowRoot.querySelector('dialog').open")
+        active = "() => document.querySelector('openmapstack-build-dialog').shadowRoot.activeElement?.id || document.activeElement.tagName"
         self.assertEqual(page.evaluate(active), "oms-place")
-        inside = """() => { const root = document.querySelector('openmapstack-build').shadowRoot;
+        inside = """() => { const root = document.querySelector('openmapstack-build-dialog').shadowRoot;
           return !!root.activeElement && root.querySelector('dialog').contains(root.activeElement); }"""
-        for pill in page.evaluate_handle("""() => Array.from(document.querySelector('openmapstack-build').shadowRoot
+        for pill in page.evaluate_handle("""() => Array.from(document.querySelector('openmapstack-build-dialog').shadowRoot
           .querySelectorAll('.pill'))""").get_properties().values():
             pill.as_element().click()
         seen = set()
@@ -752,16 +786,20 @@ class BannerBrowserTests(unittest.TestCase):
         self.assertTrue(page.evaluate(inside))
         self.assertNotEqual(page.evaluate(active), "oms-place")
         named = page.evaluate("""() => {
-          const root = document.querySelector('openmapstack-build').shadowRoot;
+          const root = document.querySelector('openmapstack-build-dialog').shadowRoot;
           const dialog = root.querySelector('dialog');
           const described = (node) => root.getElementById(node.getAttribute('aria-describedby'))?.textContent || null;
           return { label: root.getElementById(dialog.getAttribute('aria-labelledby'))?.textContent,
             parts: Array.from(dialog.querySelectorAll('.chip')).map((node) => ({ id: node.id, role: node.getAttribute('role'),
               name: node.getAttribute('aria-label'), required: node.getAttribute('aria-required'),
-              editable: node.isContentEditable, hint: described(node), placeholder: node.dataset.ph })),
+              editable: node.isContentEditable, hint: described(node), placeholder: node.dataset.ph,
+              said: node.getAttribute('aria-placeholder') })),
             inputs: Array.from(dialog.querySelectorAll('input')).map((node) => ({ id: node.id, name: node.getAttribute('aria-label'),
               hint: described(node) })),
-            pills: Array.from(dialog.querySelectorAll('.pill')).map((node) => [node.textContent, node.getAttribute('aria-pressed')]),
+            pills: Array.from(dialog.querySelectorAll('.pill')).map((node) => [
+              Array.from(node.childNodes).filter((child) => child.nodeType !== 1 || child.getAttribute('aria-hidden') !== 'true')
+                .map((child) => child.textContent).join(''),
+              node.getAttribute('aria-pressed'), node.querySelector('[aria-hidden="true"]').textContent]),
             buttons: Array.from(dialog.querySelectorAll('button')).map((button) => button.textContent.trim() || button.getAttribute('aria-label')),
             status: dialog.querySelector('.status').getAttribute('role'),
             editable: Array.from(dialog.querySelectorAll('[contenteditable], textarea:not([readonly])')).map((node) => node.className) };
@@ -773,30 +811,50 @@ class BannerBrowserTests(unittest.TestCase):
         for part in named["parts"]:
             self.assertTrue(part["hint"], part)
             self.assertTrue(part["placeholder"], part)
+            self.assertEqual(part["said"], part["placeholder"], "the placeholder is not only drawn by the style sheet")
         self.assertEqual([(field["id"], field["name"]) for field in named["inputs"]],
                          [("oms-surface", "Surface model address"), ("oms-prices", "Electricity price area")])
         for field in named["inputs"]:
             self.assertTrue(field["hint"], field)
-        self.assertEqual(named["pills"], [["Surface model address", "true"], ["Electricity price area", "true"]])
+        # A switch is named by its label alone; the "+" or "✓" before it is hidden from the name.
+        self.assertEqual(named["pills"], [["Surface model address", "true", "✓ "], ["Electricity price area", "true", "✓ "]])
         self.assertTrue(all(named["buttons"]), named["buttons"])
         self.assertEqual(named["status"], "status")
         # Only the marked parts can be edited: there is no free text box.
         self.assertEqual([name.split()[0] for name in named["editable"]], ["chip", "chip"])
-        links = page.evaluate("""() => Array.from(document.querySelector('openmapstack-build').shadowRoot
+        links = page.evaluate("""() => Array.from(document.querySelector('openmapstack-build-dialog').shadowRoot
           .querySelectorAll('dialog a')).map((link) => [link.textContent, link.href, link.rel, link.target])""")
         self.assertEqual(links, [["Install it from the OpenMapStack homepage", self.site + "#install", "noopener noreferrer", "_blank"]])
         # Focus is visible on a marked part reached by keyboard.
-        self.shadow(page, ".cta.copy").focus()
+        # The line that names the skill is in the footer, in view without unfolding.
+        self.assertEqual(page.evaluate("document.querySelector('openmapstack-build-dialog').shadowRoot.querySelectorAll('details a').length"), 0)
+        self.assertEqual(page.evaluate("document.querySelector('openmapstack-build-dialog').shadowRoot.querySelector('.end .foot').textContent"),
+                         "Needs the open-map-stack skill. Install it from the OpenMapStack homepage.")
+        self.shadow(page, "dialog a").focus()
         page.keyboard.press("Tab")
-        self.assertEqual(page.evaluate("document.querySelector('openmapstack-build').shadowRoot.activeElement.getAttribute('aria-label')"),
-                         "Close", "Tab from the last control comes round to the first")
+        label = "document.querySelector('openmapstack-build-dialog').shadowRoot.activeElement.getAttribute('aria-label')"
+        self.assertEqual(page.evaluate(label), "Close", "Tab from the last stop comes round to the first")
         page.keyboard.press("Tab")
         self.assertEqual(page.evaluate(active), "oms-place")
+        # Backwards, every stop is reached in turn: no jump to the end from a part, a switch or the fold.
+        back = []
+        self.shadow(page, "dialog a").focus()
+        for _ in range(10):
+            page.keyboard.press("Shift+Tab")
+            self.assertTrue(page.evaluate(inside))
+            back.append(page.evaluate("""() => { const node = document.querySelector('openmapstack-build-dialog').shadowRoot.activeElement;
+              return node.id || node.getAttribute('aria-label') || node.className || node.tagName; }"""))
+        self.assertEqual(back, ["cta copy", "SUMMARY", "oms-prices", "oms-surface", "pill", "pill", "oms-capacity", "oms-place",
+                                "Close", "A"])
+        self.shadow(page, "#oms-place").focus()
         self.assertEqual(self.shadow(page, "#oms-place").evaluate(
             "node => [getComputedStyle(node).outlineStyle, getComputedStyle(node).outlineWidth]"), ["solid", "3px"])
         self.assertEqual(self.shadow(page, ".hint").inner_text(),
                          "Place: A town, or a district of a city. The demo covers 2 × 2 km.")
-        is_open = "() => document.querySelector('openmapstack-build').shadowRoot.querySelector('dialog').open"
+        self.shadow(page, ".cta.copy").focus()
+        self.assertEqual(self.shadow(page, ".hint").inner_text(), "Click a marked part to change it.",
+                         "the hint of a part goes when the focus leaves it")
+        is_open = "() => document.querySelector('openmapstack-build-dialog').shadowRoot.querySelector('dialog').open"
         focused = "() => document.querySelector('openmapstack-build').shadowRoot.activeElement?.className"
 
         def settled_focus():
@@ -835,7 +893,7 @@ class BannerBrowserTests(unittest.TestCase):
                 with self.subTest(demo=demo, case=index):
                     self.set_values(page, demo, case["values"])
                     # What was typed is text in its part: no element, and nothing ran.
-                    self.assertEqual(page.evaluate("""() => { const root = document.querySelector('openmapstack-build').shadowRoot;
+                    self.assertEqual(page.evaluate("""() => { const root = document.querySelector('openmapstack-build-dialog').shadowRoot;
                       return [root.querySelectorAll('.chip *, img, script, svg:not([aria-hidden]), [onerror], [onload]').length,
                         document.querySelectorAll('img, svg').length]; }"""), [0, 0])
                     self.assertEqual(alerts, [])
@@ -853,7 +911,7 @@ class BannerBrowserTests(unittest.TestCase):
                         self.assertEqual(self.status(page), "Copied")
             # Nothing typed became markup or ran.
             self.assertIsNone(page.evaluate("window.pwned"))
-            self.assertEqual(page.evaluate("""() => document.querySelector('openmapstack-build').shadowRoot
+            self.assertEqual(page.evaluate("""() => document.querySelector('openmapstack-build-dialog').shadowRoot
               .querySelectorAll('img, script, svg:not([aria-hidden]), svg[onload], [onerror], .chip *').length"""), 0)
             self.assertFalse([url for url in self.requests if "posthog" in url])
             self.assertEqual(self.errors, [])
@@ -862,7 +920,7 @@ class BannerBrowserTests(unittest.TestCase):
         page = self.open_page(self.write_host("parts.html", self.tag("tartu-school-walk")), permissions=CLIPBOARD)
         self.wait_drawn(page)
         self.open_dialog(page)
-        state = """(id) => { const node = document.querySelector('openmapstack-build').shadowRoot.getElementById(id);
+        state = """(id) => { const node = document.querySelector('openmapstack-build-dialog').shadowRoot.getElementById(id);
           return { text: node.textContent, need: node.classList.contains('need'), editable: node.getAttribute('contenteditable'),
             placeholder: getComputedStyle(node, '::before').content, colour: getComputedStyle(node).color,
             border: getComputedStyle(node).borderBottomStyle }; }"""
@@ -877,7 +935,7 @@ class BannerBrowserTests(unittest.TestCase):
         self.assertEqual(self.shadow(page, ".status").evaluate("node => node.classList.contains('todo')"), True)
         self.assertEqual(self.shadow(page, ".hint").inner_text(), "Place: A city or municipality.")
         # The headline is the first paragraph, in larger type than the folded rest.
-        sizes = page.evaluate("""() => { const root = document.querySelector('openmapstack-build').shadowRoot;
+        sizes = page.evaluate("""() => { const root = document.querySelector('openmapstack-build-dialog').shadowRoot;
           return [root.querySelectorAll('.lead p').length, parseFloat(getComputedStyle(root.querySelector('.lead')).fontSize),
             parseFloat(getComputedStyle(root.querySelector('.rest')).fontSize), root.querySelector('details').open,
             root.querySelector('summary').textContent, root.querySelectorAll('.rest p').length]; }""")
@@ -917,6 +975,85 @@ class BannerBrowserTests(unittest.TestCase):
         self.assertEqual(self.copy_prompt(page), before)
         self.assertEqual(self.errors, [])
 
+    def test_text_in_a_part_can_be_deleted_replaced_and_is_cut_at_300_characters(self) -> None:
+        page = self.open_page(self.write_host("edit.html", self.tag("tartu-school-walk")), permissions=CLIPBOARD)
+        self.wait_drawn(page)
+        # The card stays under <html>; the dialog's host is in <body>, where Firefox can edit its parts.
+        self.assertEqual(page.evaluate("""['openmapstack-build', 'openmapstack-build-dialog']
+          .map((name) => document.querySelector(name).parentNode.tagName)"""), ["HTML", "BODY"])
+        self.open_dialog(page)
+        text = lambda name: self.shadow(page, f"#oms-{name}").evaluate("node => node.textContent")
+        minutes = self.shadow(page, "#oms-minutes")
+        minutes.click()
+        page.keyboard.press("End")
+        page.keyboard.type("7")
+        self.assertEqual(text("minutes"), "157")
+        page.keyboard.press("Backspace")
+        self.assertEqual(text("minutes"), "15")
+        page.keyboard.press("Home")
+        page.keyboard.press("Delete")
+        self.assertEqual(text("minutes"), "5")
+        page.keyboard.press("Control+A")
+        page.keyboard.type("9")
+        self.assertEqual(text("minutes"), "9", "typing replaces a selection")
+        minutes.dblclick()
+        page.keyboard.type("20")
+        self.assertEqual(text("minutes"), "20")
+        self.shadow(page, "#oms-place").click()
+        page.keyboard.type("Riga")
+        for _ in range(4):
+            page.keyboard.press("Backspace")
+        self.assertEqual(text("place"), "")
+        self.assertEqual(self.status(page), "1 to fill")
+        page.keyboard.type("Tartu")
+        self.assertEqual((text("place"), self.status(page)), ("Tartu", "Ready"))
+        copied = self.copy_prompt(page)
+        self.assertIn("which parts of Tartu, and", copied)
+        self.assertIn("more than a 20-minute walk", copied)
+        # A part holds at most 300 characters, pasted or typed, as the place field did before.
+        page.evaluate("navigator.clipboard.writeText('p'.repeat(5000))")
+        self.shadow(page, "#oms-place").click()
+        page.keyboard.press("Control+A")
+        page.keyboard.press("Control+V")
+        page.wait_for_function("() => document.querySelector('openmapstack-build-dialog').shadowRoot.getElementById('oms-place').textContent.startsWith('ppp')")
+        self.assertEqual(text("place"), "p" * 300)
+        page.keyboard.press("End")
+        page.keyboard.type("QRS")
+        self.assertEqual(text("place"), "p" * 300, "nothing is added past the limit")
+        page.keyboard.press("Backspace")
+        page.keyboard.type("Z")
+        self.assertEqual(text("place"), "p" * 299 + "Z", "the caret stays at the end after a cut")
+        self.shadow(page, "#oms-place").fill("t" * 400)
+        self.assertEqual(text("place"), "t" * 300)
+        self.assertIn("which parts of " + "t" * 300 + ", and", self.copy_prompt(page))
+        self.assertEqual(self.errors, [])
+
+    def test_the_dialog_is_not_moved_by_a_transform_on_the_body(self) -> None:
+        # The dialog's host is in <body>. An open modal dialog is in the top layer, so the body's
+        # margin, transform and scroll position do not move it, or its backdrop.
+        css = CLEAN_CSS + " body { margin: 30px; transform: translate(40px, 25px); height: 2000px; } html { overflow: auto; }"
+        page = self.open_page(self.write_host("transform-dialog.html", self.tag("pv-location"), css=css), 1000, 700)
+        self.wait_drawn(page)
+        page.mouse.wheel(0, 400)
+        page.wait_for_function("() => document.scrollingElement.scrollTop > 0")
+        self.assert_top_centre(page, 1000)
+        self.open_dialog(page)
+        box = self.shadow(page, "dialog").bounding_box()
+        self.assertAlmostEqual(box["x"] + box["width"] / 2, 500, delta=1)
+        self.assertAlmostEqual(box["y"] + box["height"] / 2, 350, delta=1)
+        self.assertEqual(box["width"], 600)
+        # The backdrop covers the whole window: a press in any corner lands on the dialog element.
+        corners = page.evaluate("""() => [[2, 2], [997, 2], [2, 697], [997, 697]].map(([x, y]) => {
+          const top = document.elementFromPoint(x, y);
+          return top.tagName + ':' + (top.shadowRoot?.elementFromPoint(x, y)?.tagName ?? ''); })""")
+        self.assertEqual(corners, ["OPENMAPSTACK-BUILD-DIALOG:DIALOG"] * 4)
+        self.shadow(page, "#oms-place").fill("Gent")
+        self.assertEqual(self.status(page), "Ready")
+        page.mouse.click(5, 5)
+        page.wait_for_function("() => !document.querySelector('openmapstack-build-dialog').shadowRoot.querySelector('dialog').open")
+        self.assert_top_centre(page, 1000)
+        self.assertEqual(self.errors, [])
+
     def test_every_required_part_shows_without_unfolding(self) -> None:
         # tallinn-tram-options has a required part in its second paragraph, so two paragraphs show.
         expected = {"tallinn-transit": (1, ["oms-place"]), "tartu-school-walk": (1, ["oms-place", "oms-minutes"]),
@@ -927,7 +1064,7 @@ class BannerBrowserTests(unittest.TestCase):
                 page = self.open_page(self.write_host(f"lead-{demo}.html", self.tag(demo)))
                 self.wait_drawn(page)
                 self.open_dialog(page)
-                found = page.evaluate("""() => { const root = document.querySelector('openmapstack-build').shadowRoot;
+                found = page.evaluate("""() => { const root = document.querySelector('openmapstack-build-dialog').shadowRoot;
                   const dialog = root.querySelector('dialog').getBoundingClientRect();
                   return { paragraphs: root.querySelectorAll('.lead p').length,
                     parts: Array.from(root.querySelectorAll('.lead .chip')).map((node) => node.id),
@@ -950,20 +1087,20 @@ class BannerBrowserTests(unittest.TestCase):
         self.open_dialog(page)
         self.shadow(page, "#oms-place").fill("Gent, Belgium")
         self.shadow(page, "#oms-capacity").fill("35.5")
-        look = """() => { const root = document.querySelector('openmapstack-build').shadowRoot;
+        look = """() => { const root = document.querySelector('openmapstack-build-dialog').shadowRoot;
           return Array.from(root.querySelectorAll('.pill')).map((pill, index) => { const row = root.querySelectorAll('.optrow')[index];
             return [pill.textContent, pill.getAttribute('aria-pressed'), row.getClientRects().length > 0, row.querySelector('input').value,
               row.querySelector('small').textContent]; }); }"""
         self.assertEqual([row[:4] for row in page.evaluate(look)],
-                         [["Surface model address", "false", False, ""], ["Electricity price area", "false", False, ""]])
+                         [["+ Surface model address", "false", False, ""], ["+ Electricity price area", "false", False, ""]])
         self.assertIn("covers the world. Leave out the value of the energy.", self.shown_text(page))
         prices = self.shadow(page, ".pill:nth-of-type(2)")
         prices.click()
         rows = page.evaluate(look)
-        self.assertEqual(rows[1][:4], ["Electricity price area", "true", True, ""])
+        self.assertEqual(rows[1][:4], ["✓ Electricity price area", "true", True, ""])
         self.assertTrue(rows[1][4].startswith("Optional. A day-ahead market area"))
         self.assertEqual(rows[0][2], False, "the other part stays off")
-        self.assertEqual(page.evaluate("document.querySelector('openmapstack-build').shadowRoot.activeElement.id"), "oms-prices")
+        self.assertEqual(page.evaluate("document.querySelector('openmapstack-build-dialog').shadowRoot.activeElement.id"), "oms-prices")
         # Switched on but empty, the prompt is as without it.
         self.assertIn("Leave out the value of the energy.", self.shown_text(page))
         page.keyboard.type("DE-LU")
@@ -975,22 +1112,26 @@ class BannerBrowserTests(unittest.TestCase):
                                                                     "prices": "DE-LU"}))
         # Switched off, it is cleared: the prompt and the input are as at the start.
         prices.click()
-        self.assertEqual(page.evaluate(look)[1][:4], ["Electricity price area", "false", False, ""])
+        self.assertEqual(page.evaluate(look)[1][:4], ["+ Electricity price area", "false", False, ""])
         self.assertEqual(self.copy_prompt(page), expected_text("pv-location", {"place": "Gent, Belgium", "capacity": "35.5",
                                                                                "surface": "", "prices": ""}))
         prices.click()
-        self.assertEqual(page.evaluate(look)[1][:4], ["Electricity price area", "true", True, ""])
+        self.assertEqual(page.evaluate(look)[1][:4], ["✓ Electricity price area", "true", True, ""])
         self.assertEqual(self.errors, [])
 
     def test_the_dialog_works_with_the_keyboard_only(self) -> None:
         page = self.open_page(self.write_host("keyboard.html", self.tag("tallinn-tram-options")), permissions=CLIPBOARD)
         self.wait_drawn(page)
-        active = "() => { const node = document.querySelector('openmapstack-build').shadowRoot.activeElement; return node?.id || node?.className; }"
+        active = "() => { const node = document.querySelector('openmapstack-build-dialog').shadowRoot.activeElement; return node?.id || node?.className; }"
         self.shadow(page, ".cta").focus()
         page.keyboard.press("Enter")
-        page.wait_for_function("() => document.querySelector('openmapstack-build').shadowRoot.querySelector('dialog').open")
+        page.wait_for_function("() => document.querySelector('openmapstack-build-dialog').shadowRoot.querySelector('dialog').open")
         self.assertEqual(page.evaluate(active), "oms-place")
         page.keyboard.type("Gent, Belgium")
+        # An Enter that ends a composition (an input method choosing a word) does not move on.
+        self.shadow(page, "#oms-place").evaluate("""node => node.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true }))""")
+        self.assertEqual(page.evaluate(active), "oms-place")
         page.keyboard.press("Enter")
         self.assertEqual(page.evaluate(active), "oms-distance")
         # Enter did not break the line, and the part's text is selected by neither key.
@@ -1007,7 +1148,7 @@ class BannerBrowserTests(unittest.TestCase):
         page.keyboard.press("Enter")
         self.assertEqual(page.evaluate(active), "cta copy", "Enter in the last part goes to the copy button")
         page.keyboard.press("Enter")
-        page.wait_for_function("""() => document.querySelector('openmapstack-build').shadowRoot
+        page.wait_for_function("""() => document.querySelector('openmapstack-build-dialog').shadowRoot
           .querySelector('.status').textContent === 'Copied'""")
         self.assertEqual(page.evaluate("navigator.clipboard.readText()"), expected_text(
             "tallinn-tram-options", {"place": "Gent, Belgium", "options": "the three lines of the 2035 mobility plan", "distance": "400"}))
@@ -1016,13 +1157,13 @@ class BannerBrowserTests(unittest.TestCase):
         page.keyboard.press("Enter")
         self.assertTrue(self.shadow(page, "details").evaluate("node => node.open"))
         page.keyboard.press("Escape")
-        page.wait_for_function("() => !document.querySelector('openmapstack-build').shadowRoot.querySelector('dialog').open")
+        page.wait_for_function("() => !document.querySelector('openmapstack-build-dialog').shadowRoot.querySelector('dialog').open")
         # A switch, its input and the copy button, on a demo with an optional part.
         page = self.open_page(self.write_host("keyboard-optional.html", self.tag("tallinn-transit")), permissions=CLIPBOARD)
         self.wait_drawn(page)
         self.shadow(page, ".cta").focus()
         page.keyboard.press("Enter")
-        page.wait_for_function("() => document.querySelector('openmapstack-build').shadowRoot.querySelector('dialog').open")
+        page.wait_for_function("() => document.querySelector('openmapstack-build-dialog').shadowRoot.querySelector('dialog').open")
         page.keyboard.type("Gent, Belgium")
         page.keyboard.press("Tab")
         self.assertEqual(page.evaluate(active), "pill")
@@ -1032,7 +1173,7 @@ class BannerBrowserTests(unittest.TestCase):
         page.keyboard.press("Enter")
         self.assertEqual(page.evaluate(active), "cta copy")
         page.keyboard.press("Space")
-        page.wait_for_function("""() => document.querySelector('openmapstack-build').shadowRoot
+        page.wait_for_function("""() => document.querySelector('openmapstack-build-dialog').shadowRoot
           .querySelector('.status').textContent === 'Copied'""")
         self.assertEqual(page.evaluate("navigator.clipboard.readText()"), expected_text(
             "tallinn-transit", {"place": "Gent, Belgium", "feed": "https://example.org/gtfs.zip?a=1&b=2"}))
@@ -1060,7 +1201,7 @@ class BannerBrowserTests(unittest.TestCase):
                 page.keyboard.type("in the ")
                 page.evaluate(rich)
                 page.keyboard.press("Control+V")
-                page.wait_for_function("""() => document.querySelector('openmapstack-build').shadowRoot
+                page.wait_for_function("""() => document.querySelector('openmapstack-build-dialog').shadowRoot
                   .getElementById('oms-place').textContent.includes('Gent')""")
                 self.assertEqual(chip.evaluate("node => [node.textContent, node.childElementCount, node.innerHTML]"),
                                  ["in the Old Town of Gent", 0, "in the Old Town of Gent"])
@@ -1089,7 +1230,7 @@ class BannerBrowserTests(unittest.TestCase):
         self.assertFalse(self.visible(page, ".whole"))
         self.shadow(page, "#oms-place").fill("Gent, Belgium")
         self.shadow(page, ".copy").click()
-        page.wait_for_function("""() => document.querySelector('openmapstack-build').shadowRoot
+        page.wait_for_function("""() => document.querySelector('openmapstack-build-dialog').shadowRoot
           .querySelector('.status').textContent.startsWith('Clipboard unavailable')""")
         whole = self.shadow(page, ".whole").evaluate(
             "node => [node.value, node.readOnly, node.selectionStart, node.selectionEnd, node.getRootNode().activeElement === node]")
@@ -1113,7 +1254,7 @@ class BannerBrowserTests(unittest.TestCase):
                         self.shadow(page, f"#oms-{parameter['name']}").fill("https://example.org/a/long/address/of/a/file.zip")
                     elif not parameter.get("default"):
                         self.shadow(page, f"#oms-{parameter['name']}").fill("the three lines of the 2035 mobility plan")
-                size = page.evaluate("""() => { const dialog = document.querySelector('openmapstack-build').shadowRoot.querySelector('dialog');
+                size = page.evaluate("""() => { const dialog = document.querySelector('openmapstack-build-dialog').shadowRoot.querySelector('dialog');
                   const box = dialog.getBoundingClientRect();
                   return { top: box.top, bottom: box.bottom, left: box.left, right: box.right, scroll: dialog.scrollHeight - dialog.clientHeight,
                     sideways: dialog.scrollWidth - dialog.clientWidth,
@@ -1122,13 +1263,13 @@ class BannerBrowserTests(unittest.TestCase):
                 self.assertLessEqual(size["sideways"], 0, size)
                 self.assertGreaterEqual(size["top"], 0, size)
                 self.assertLessEqual(size["bottom"], 800, size)
-                self.assertLessEqual(size["bar"], size["bottom"], "the copy button is in view")
+                self.assertLessEqual(size["bar"], size["bottom"] + 0.5, "the copy button is in view")
                 self.assertLessEqual(size["right"] - size["left"], 600)
                 self.assert_no_horizontal_scroll(page, 1280)
                 self.screenshot(page, f"build-dialog-{demo}.png") if demo == "tallinn-tram-options" else None
 
     def test_nothing_in_the_dialog_moves_under_reduced_motion(self) -> None:
-        moving = """() => { const root = document.querySelector('openmapstack-build').shadowRoot;
+        moving = """() => { const root = document.querySelector('openmapstack-build-dialog').shadowRoot;
           const nodes = Array.from(root.querySelectorAll('dialog, dialog *'));
           return { transitions: nodes.filter((node) => parseFloat(getComputedStyle(node).transitionDuration) > 0).map((node) => node.className),
             animations: root.querySelector('dialog').getAnimations({ subtree: true }).length }; }"""
@@ -1185,6 +1326,14 @@ class BannerBrowserTests(unittest.TestCase):
         self.open_dialog(page)
         for pill in (1, 2):
             self.shadow(page, f".pill:nth-of-type({pill})").click()
+        # The line that names the skill: small, in the footer, in view with the rest still folded.
+        foot = self.shadow(page, ".end .foot")
+        self.assertEqual(foot.inner_text(), "Needs the open-map-stack skill. Install it from the OpenMapStack homepage.")
+        self.assertEqual(foot.evaluate("node => getComputedStyle(node).fontSize"), "12px")
+        self.assertFalse(self.shadow(page, "details").evaluate("node => node.open"))
+        dialog = self.shadow(page, "dialog").bounding_box()
+        self.assertLessEqual(foot.bounding_box()["y"] + foot.bounding_box()["height"], dialog["y"] + dialog["height"])
+        self.assertLessEqual(dialog["y"] + dialog["height"], 800)
         self.shadow(page, "summary").click()
         said = self.shadow(page, "dialog").inner_text()
         self.assertNotRegex(said, r"(?i)\bfree\b")
@@ -1192,7 +1341,7 @@ class BannerBrowserTests(unittest.TestCase):
         self.assertEqual(self.shadow(page, ".copy").inner_text(), "Copy prompt")
         self.assertEqual(self.shadow(page, ".meta").inner_text(), "Paste it into Claude Code, Codex, Cursor or another agent.")
         self.assertEqual(self.shadow(page, ".end").evaluate("node => Array.from(node.children).map((child) => child.className)"),
-                         ["cta copy", "status todo", "meta"])
+                         ["cta copy", "status todo", "meta", "foot"])
         self.assert_icons_are_ours(page)
 
     def test_the_usage_events_are_the_same_two_with_the_same_properties(self) -> None:

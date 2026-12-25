@@ -13,6 +13,7 @@
   'use strict';
   const NO_CLIPBOARD = 'Clipboard unavailable. The prompt is selected; copy it with Ctrl+C or ⌘C.';
   const HINT = 'Click a marked part to change it.';
+  const LIMIT = 300;
   const PASTE = 'Paste it into Claude Code, Codex, Cursor or another agent.';
   const TITLE = 'Build this for my area';
   const PROMPT = 'Prompt for your area';
@@ -195,7 +196,7 @@ dialog::backdrop { background: rgba(7, 30, 33, 0.55); }
 .top .pin { width: 30px; height: 30px; font-size: 17px; border-radius: 8px; }
 .top h2 { margin: 0; font-size: 16px; line-height: 1.2; flex: 1; }
 .lead { padding: 14px 16px 0; font-size: 19px; font-weight: 500; line-height: 1.5; overflow-wrap: anywhere; }
-.lead p, .rest p, .foot { margin: 0 0 9px; }
+.lead p, .rest p { margin: 0 0 9px; }
 .chip { border-radius: 6px; padding: 1px 6px; background: #e7f3f1; color: #073b40; font-weight: 600; border-bottom: 2px solid #0b5d63;
   cursor: text; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .chip:empty::before { content: attr(data-ph); }
@@ -205,16 +206,14 @@ dialog::backdrop { background: rgba(7, 30, 33, 0.55); }
 .pills { display: flex; flex-wrap: wrap; gap: 8px; padding: 2px 16px 6px; }
 .pill { cursor: pointer; border: 1px solid #8fb9b5; border-radius: 999px; background: #fff; color: #073b40; font-size: 13px;
   font-weight: 500; padding: 4px 11px; }
-.pill::before { content: "+ "; }
 .pill[aria-pressed="true"] { background: #0b5d63; border-color: #0b5d63; color: #fff; }
-.pill[aria-pressed="true"]::before { content: "✓ "; }
 .optrow { display: flex; flex-direction: column; gap: 3px; padding: 0 16px 6px; }
 .optrow small, .foot, .meta { color: #5b6b67; font-size: 13px; }
 input, textarea { width: 100%; border: 1px solid #9db9bd; border-radius: 8px; padding: 7px 9px; background: #fff; color: #16211f; }
 details { margin: 2px 16px 10px; border: 1px solid #d5dedb; border-radius: 10px; }
 summary { cursor: pointer; padding: 7px 11px; color: #5b6b67; font-size: 13.5px; font-weight: 600; }
-.rest, .foot { padding: 0 11px; }
-.rest { color: #2c3a45; font-size: 14px; }
+.rest { padding: 0 11px; color: #2c3a45; font-size: 14px; }
+.foot { flex-basis: 100%; margin: -4px 0 0; font-size: 12px; }
 .whole { display: block; width: calc(100% - 32px); margin: 0 16px 10px; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .end { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 16px 14px; border-top: 1px solid #d5dedb; }
 .status { color: #0b5d63; font-size: 13px; font-weight: 600; }
@@ -248,7 +247,7 @@ summary { cursor: pointer; padding: 7px 11px; color: #5b6b67; font-size: 13.5px;
     };
     // Enter in a part or an input goes to the next one, and from the last to the copy button.
     const onward = (node) => (event) => {
-      if (event.key !== 'Enter') return;
+      if (event.key !== 'Enter' || event.isComposing) return;
       event.preventDefault();
       const open = fields.filter((field) => field.getClientRects().length);
       (open[open.indexOf(node) + 1] ?? copy).focus();
@@ -257,16 +256,26 @@ summary { cursor: pointer; padding: 7px 11px; color: #5b6b67; font-size: 13.5px;
     const part = (parameter) => {
       const { name } = parameter;
       const node = element('span', { id: `oms-${name}`, class: 'chip', role: 'textbox', 'aria-label': parameter.label,
-        'aria-describedby': 'oms-hint', 'aria-required': 'true', 'data-ph': parameter.default ?? parameter.placeholder, spellcheck: 'false',
+        'aria-describedby': 'oms-hint', 'aria-required': 'true', 'data-ph': parameter.default ?? parameter.placeholder,
+        'aria-placeholder': parameter.default ?? parameter.placeholder, spellcheck: 'false',
         enterkeyhint: 'next', inputmode: parameter.type === 'number' ? 'decimal' : null });
       // Plain text only where the browser has it; elsewhere the handlers below keep the part plain.
       try { node.contentEditable = 'plaintext-only'; } catch { /* an older browser */ }
       if (node.contentEditable !== 'plaintext-only') node.contentEditable = 'true';
       // An emptied part with a default takes the default at once: it shows as the placeholder
       // while the part has the focus, and as its text afterwards. Nothing moves when focus leaves.
+      // A value is one line of at most LIMIT characters: white space runs become one space.
       const read = () => {
-        const value = node.textContent.replace(/\s+/g, ' ');
-        if (node.firstElementChild || !value.trim()) node.textContent = value.trim() ? value : '';
+        const typed = node.textContent.replace(/\s+/g, ' ');
+        const value = typed.slice(0, LIMIT);
+        if (node.firstElementChild || !value.trim() || value !== typed) {
+          node.textContent = value.trim() ? value : '';
+          if (value !== typed) {
+            const selection = node.getRootNode().getSelection?.() ?? getSelection();
+            selection.selectAllChildren(node);
+            selection.collapseToEnd();
+          }
+        }
         values[name] = value.trim() ? value : parameter.default ?? '';
         node.classList.toggle('need', !values[name]);
         update();
@@ -274,11 +283,11 @@ summary { cursor: pointer; padding: 7px 11px; color: #5b6b67; font-size: 13.5px;
       node.textContent = values[name];
       node.addEventListener('input', read);
       node.addEventListener('focus', () => { hint.textContent = `${parameter.label}: ${parameter.hint}`; });
-      node.addEventListener('blur', () => { node.textContent = values[name].trim(); });
+      node.addEventListener('blur', () => { node.textContent = values[name].trim(); hint.textContent = HINT; });
       node.addEventListener('keydown', onward(node));
       node.addEventListener('paste', (event) => {
         event.preventDefault();
-        const pasted = (event.clipboardData?.getData('text/plain') ?? '').replace(/\s+/g, ' ');
+        const pasted = (event.clipboardData?.getData('text/plain') ?? '').replace(/\s+/g, ' ').slice(0, LIMIT);
         if (!document.execCommand('insertText', false, pasted)) node.textContent += pasted;
         read();
       });
@@ -312,13 +321,16 @@ summary { cursor: pointer; padding: 7px 11px; color: #5b6b67; font-size: 13.5px;
       const id = `oms-${name}`;
       const url = parameter.type === 'url';
       const input = element('input', { id, type: url ? 'url' : 'text', 'aria-label': parameter.label, 'aria-describedby': `${id}-hint`,
-        placeholder: parameter.placeholder, spellcheck: 'false', autocomplete: 'off', maxlength: url ? 2048 : 300 });
+        placeholder: parameter.placeholder, spellcheck: 'false', autocomplete: 'off', maxlength: url ? 2048 : LIMIT });
       const row = element('div', { class: 'optrow', hidden: true }, input, element('small', { id: `${id}-hint` }, parameter.hint));
-      const pill = element('button', { type: 'button', class: 'pill', 'aria-pressed': 'false' }, parameter.label);
+      // The mark is decoration: the switch's name is the label, and its state is aria-pressed.
+      const mark = element('span', { 'aria-hidden': 'true' }, '+ ');
+      const pill = element('button', { type: 'button', class: 'pill', 'aria-pressed': 'false' }, mark, parameter.label);
       pill.addEventListener('click', () => {
         const on = row.hidden;
         row.hidden = !on;
         pill.setAttribute('aria-pressed', String(on));
+        mark.textContent = on ? '✓ ' : '+ ';
         input.value = '';
         values[name] = '';
         update();
@@ -348,13 +360,13 @@ summary { cursor: pointer; padding: 7px 11px; color: #5b6b67; font-size: 13.5px;
     });
     const more = demo.prompt.length - count;
     const folded = element('details', {},
-      element('summary', {}, `The rest of the prompt, ${more} more paragraph${more === 1 ? '' : 's'}`), rest,
-      element('p', { class: 'foot' }, 'Needs the ', element('code', {}, demo.skill), ' skill. ',
-        element('a', { href: new URL('#install', home).href, target: '_blank', rel: 'noopener noreferrer' },
-          'Install it from the OpenMapStack homepage'), '.'));
+      element('summary', {}, `The rest of the prompt, ${more} more paragraph${more === 1 ? '' : 's'}`), rest);
+    const needs = element('p', { class: 'foot' }, 'Needs the ', element('code', {}, demo.skill), ' skill. ',
+      element('a', { href: new URL('#install', home).href, target: '_blank', rel: 'noopener noreferrer' },
+        'Install it from the OpenMapStack homepage'), '.');
     update();
-    return { nodes: [lead, hint, pills, rows, folded, whole, element('div', { class: 'end' }, copy, status, element('span', { class: 'meta' }, PASTE))],
-      first: fields[0] };
+    return { nodes: [lead, hint, pills, rows, folded, whole,
+      element('div', { class: 'end' }, copy, status, element('span', { class: 'meta' }, PASTE), needs)], first: fields[0] };
   }
 
   // A constructed style sheet applies on a page whose Content-Security-Policy blocks inline
@@ -379,7 +391,7 @@ summary { cursor: pointer; padding: 7px 11px; color: #5b6b67; font-size: 13.5px;
   }
 
   // On a demo: nothing to do, and nothing fetched, without an id, on a phone, when the script
-  // already drew a banner, or without a <dialog>. On a phone the build/ page has the prompts.
+  // already drew a banner, or without a <dialog>. A phone gets no banner.
   const id = script.dataset.demo;
   const drawn = () => document.querySelector('openmapstack-build') !== null;
   const phone = () => { try { return matchMedia('(max-width: 639px)').matches; } catch { return false; } };
@@ -452,7 +464,12 @@ summary { cursor: pointer; padding: 7px 11px; color: #5b6b67; font-size: 13.5px;
     // A second copy of the script, loaded before this one drew, stops here.
     if (!demo || drawn()) { stop(); return; }
     const host = document.createElement('openmapstack-build');
-    const { root, wrapper } = shadow(host);
+    const { wrapper } = shadow(host);
+    // The dialog has a host of its own, in <body>: Firefox cannot delete or replace text in an
+    // editable part whose shadow host lies outside <body>. An open modal dialog is in the top
+    // layer, so a transform or margin on the body does not move it.
+    const frame = document.createElement('openmapstack-build-dialog');
+    const { root, wrapper: inner } = shadow(frame);
 
     const open = element('button', { type: 'button', class: 'cta', 'aria-haspopup': 'dialog' }, icon(SPARK), PROMPT, icon(ARROW));
     const hide = element('button', { type: 'button', class: 'dismiss', 'aria-label': `Minimise “${TITLE}”`, title: 'Minimise' }, icon(CROSS));
@@ -492,13 +509,17 @@ summary { cursor: pointer; padding: 7px 11px; color: #5b6b67; font-size: 13.5px;
     });
     // Keys pressed in the banner do not reach the page: its shortcuts would see the banner, not an
     // input, as the target. This includes the keyup of the Escape that closed the dialog.
-    for (const type of ['keydown', 'keyup', 'keypress']) wrapper.addEventListener(type, (event) => event.stopPropagation());
+    for (const type of ['keydown', 'keyup', 'keypress']) {
+      for (const node of [wrapper, inner]) node.addEventListener(type, (event) => event.stopPropagation());
+    }
     dialog.addEventListener('keydown', (event) => {
       if (event.key !== 'Tab') return;
-      const focusable = Array.from(dialog.querySelectorAll('button, input, textarea, a[href]'))
+      // Every stop in the dialog, in order: Tab from the last comes round to the first, and
+      // Shift+Tab from the first to the last. Between them the browser moves the focus itself.
+      const focusable = Array.from(dialog.querySelectorAll('button, input, textarea, a[href], summary, .chip'))
         .filter((item) => item.getClientRects().length);
       const index = focusable.indexOf(root.activeElement);
-      const next = event.shiftKey ? (index <= 0 ? focusable.length - 1 : -1) : (index === focusable.length - 1 ? 0 : -1);
+      const next = event.shiftKey ? (index === 0 ? focusable.length - 1 : -1) : (index === focusable.length - 1 ? 0 : -1);
       if (next >= 0) { event.preventDefault(); focusable[next].focus(); }
     });
     // The card, or the small tab at the top edge that the cross leaves in its place.
@@ -509,19 +530,22 @@ summary { cursor: pointer; padding: 7px 11px; color: #5b6b67; font-size: 13.5px;
     };
     hide.addEventListener('click', () => { remember(true); show(true, false); tab.focus(); });
     tab.addEventListener('click', () => { remember(false); show(false, false); open.focus(); });
-    wrapper.append(card, tab, dialog);
+    wrapper.append(card, tab);
+    inner.append(dialog);
+    const unmount = () => { host.remove(); frame.remove(); };
     const mount = (small, animate) => {
       if (drawn()) return;
       show(small, animate);
       // On <html>, not <body>: a transform or margin on the page's body would move a fixed card.
       document.documentElement.append(host);
+      (document.body ?? document.documentElement).append(frame);
       // Styles the page blocked: draw nothing rather than an unstyled button in the page.
-      if (getComputedStyle(small ? tab : card).position !== 'fixed') host.remove();
+      if (getComputedStyle(small ? tab : card).position !== 'fixed') unmount();
     };
     interest.then(() => {
       const small = minimised();
       mount(small, waited && !small);
-    }).catch(() => host.remove());
+    }).catch(unmount);
   };
   load().then(draw).catch(stop);
 })();

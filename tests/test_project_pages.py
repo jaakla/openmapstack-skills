@@ -320,7 +320,8 @@ class BuildBannerFilesTests(unittest.TestCase):
                 self.assertIn(f'id="{fragment}"', homepage, f"#{fragment}")
 
     def test_nothing_refers_to_the_removed_prompt_page_or_its_generator(self) -> None:
-        gone = re.compile(r"build_prompt_page|site_build_page|build/\?demo=|data-mode=\"page\"|buildDemos|build_prompt_opened")
+        gone = re.compile(r"build_prompt_page|site_build_page|build/\?demo=|data-mode=\"page\"|dataset\.mode|buildDemos|build_prompt_opened"
+                          r"|(?i:build/ page|build page|prompt page has|page has the prompts|page mode|all prompts)")
         checked = 0
         for folder, patterns in ((".github", ("**/*.yml",)), ("scripts", ("*.py", "*.sh")), ("tests", ("*.py", "*.mjs")),
                                  ("site", ("*.html", "*.js", "*.css", "build/*")), ("docs", ("build-for-my-area.md", "maintainers/*.md")),

@@ -73,6 +73,15 @@ jobs:
         env:
           OPENMAPSTACK_REQUIRE_BROWSER: "1"
         run: python3 -m unittest -v tests.test_build_banner_browser
+      # Firefox edits text inside a shadow tree by other rules than Chromium:
+      # the dialog's tests run in it as well. The other tests need Chromium.
+      - name: Install headless Firefox for the dialog tests
+        run: python3 -m playwright install --with-deps firefox
+      - name: Test the prompt dialog in Firefox
+        env:
+          OPENMAPSTACK_REQUIRE_BROWSER: "1"
+          OPENMAPSTACK_BANNER_BROWSER: firefox
+        run: python3 -m unittest -v tests.test_build_banner_browser
       - name: Test and assemble static site
         run: |
           python3 -m unittest -v tests.test_project_pages tests.test_observable_cities

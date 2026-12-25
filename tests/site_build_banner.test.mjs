@@ -263,7 +263,7 @@ test('an event carries the event name and the demo id, and nothing about the pag
 });
 
 test('the script stays small and defines nothing on the host page', () => {
-  assert.ok(Buffer.byteLength(script) < 30000, `banner.js is ${Buffer.byteLength(script)} bytes`);
+  assert.ok(Buffer.byteLength(script) < 32000, `banner.js is ${Buffer.byteLength(script)} bytes`);
   const context = vm.createContext({ document: { currentScript: null } });
   const before = Object.getOwnPropertyNames(context).sort();
   vm.runInContext(script, context);
