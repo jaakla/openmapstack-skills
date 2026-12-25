@@ -195,6 +195,8 @@ class DashboardTests(unittest.TestCase):
                          for selector in ("#summary-text", "#sources-detail", "#provenance-summary", "#warnings-root")}
                 images = page.locator("#sources-detail img, #provenance-summary img, #warnings-root img").count()
                 ran = page.evaluate("window.__ran === undefined ? null : window.__ran")
+                # The page has no basemap, so it asks for nothing remote and nothing is refused.
+                remote.assert_refused_only(self)
         for selector, text in shown.items():
             self.assertIn(fixture.PLANTED, text, selector)
         self.assertIn(payload, shown["#sources-detail"])

@@ -88,6 +88,7 @@ class LandBoardLicenceTests(unittest.TestCase):
                     with self.subTest(source=key):
                         self.assertEqual(links.get(key), self.sources[key]["license"]["url"])
                         self.assertTrue(page.locator(f'#panel-provenance a[href="{links[key]}"][data-license-url]').first.is_visible())
+                provider.library.assert_refused_only(self)
 
     def test_source_text_carries_no_parcel_count_that_can_disagree_with_row_count(self) -> None:
         # The text said "79,082 parcels" beside row_count 79313.
