@@ -9,9 +9,9 @@ uses `MapLibraryRoute(available=False)` and `assert_library_refused`.
 
 The pattern is a regular expression on purpose. Playwright reads a glob without a path, such as
 "http*://**" or "https://**", as "http*://**/" and "https://**/", which match only a URL that ends
-in "/". Such a route is never called for a library, style or tile request. The two assertions of
-`MapLibraryRoute` fail when that happens; `tests/test_browser_routes.py` also refuses the usual
-spelling of such a pattern in the repository's Python files.
+in "/". Such a route is never called for a library, style or tile request. `assert_library_ran` and
+`assert_library_refused` of `MapLibraryRoute` fail when that happens; `tests/test_browser_routes.py`
+also refuses the usual spelling of such a pattern in the repository's Python files.
 
 The library that runs is the vendored version, whatever version the page names.
 """
@@ -84,6 +84,8 @@ class MapLibraryRoute:
         A new remote dependency of the page shows up here; the offline page keeps it off the network
         either way. With `available=False` the library's own files are expected among the refused.
         Call it after the page has done what the test makes it do: only requests made so far count.
+        It passes when the route was never called, so it stands beside `assert_library_ran` or
+        `assert_library_refused`, never alone.
         """
         unexpected = [url for url in self.refused
                       if not url.startswith(allowed) and (self.available or self.library_file(url) is None)]

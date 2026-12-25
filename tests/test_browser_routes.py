@@ -1,8 +1,8 @@
 """The route that keeps browser tests off the network (`tests/browser_routes.py`).
 
 Two parts. Browser tests show that `MapLibraryRoute` serves the vendored map library, refuses the
-rest, and that its two assertions fail when the route was not called: those assertions are what
-catches a route that matches nothing, however its pattern is written. A lexical guard also refuses
+rest, and that `assert_library_ran` and `assert_library_refused` fail when the route was not called:
+those two are what catches a route that matches nothing, however its pattern is written. A lexical guard also refuses
 the usual spelling of such a pattern, a string literal passed to `.route(`, so that the mistake is
 named where it is made. It does not see a pattern held in a variable.
 
@@ -155,7 +155,8 @@ class MapLibraryRouteTests(unittest.TestCase):
         unavailable.assert_refused_only(self, "http://plain.invalid/", "https://cdn.invalid/")
         with self.assertRaisesRegex(AssertionError, "http://plain.invalid/picture.png"):
             unavailable.assert_refused_only(self, "https://cdn.invalid/")
-        # A route that was never called has refused nothing: this assertion alone proves no interception.
+        # A route that was never called has refused nothing, so this assertion passes: alone it proves no
+        # interception. Every caller pairs it with `assert_library_ran` or `assert_library_refused`.
         never = MapLibraryRoute()
         self.load(never, pattern=re.compile(r"^matches-nothing://"))
         never.assert_refused_only(self)

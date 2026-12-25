@@ -141,8 +141,9 @@ class DashboardBrowserTests(unittest.TestCase):
                             self.assertIn("https://tiles.goplex.ee/styles/5.7.2/white.json", seen)
                             self.assertIn("https://tiles.goplex.ee/planet-20261006.json", seen)
                         self.assertTrue(any(url.endswith(".mvt") for url in seen))
-                        self.assertEqual(errors, [])
+                        # Before the console errors: a refused request is one of them, without its address.
                         seen.library.assert_refused_only(self)
+                        self.assertEqual(errors, [])
                         context.close()
 
     def test_offline_controls_selection_and_responsive_layout(self):
