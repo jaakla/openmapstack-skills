@@ -192,6 +192,7 @@ outputs:
   #     dtype: float32
   #     units: TODO
   #     value_range: [TODO_min, TODO_max]   # optional
+  #     classes: [TODO]                     # optional; codes of a categorical raster
   #     cog: true                           # optional
 
 validation:

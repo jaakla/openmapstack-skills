@@ -2,8 +2,8 @@
 
 `rerun.rasters_semantically_equal` shows that a raster is reproduced; these
 checks show that it is the raster the project describes: its CRS, grid,
-nodata value, data type, value range, extent and, where declared, its
-cloud-optimized layout.
+nodata value, data type, value range, class codes, extent and, where
+declared, its cloud-optimized layout.
 
 Every check takes the output's key and reads the declaration from
 `project.yaml`. Every check needs `rasterio` (`openmapstack[raster]`) and is
@@ -25,7 +25,7 @@ RASTER_DTYPES = (
     "uint8", "int8", "uint16", "int16", "uint32", "int32", "uint64", "int64",
     "float32", "float64",
 )
-RASTER_FIELDS = ("crs", "grid", "nodata", "dtype", "units", "value_range", "cog")
+RASTER_FIELDS = ("crs", "grid", "nodata", "dtype", "units", "value_range", "classes", "cog")
 GRID_FIELDS = ("origin", "resolution")
 FLOAT32_MAX = 3.4028234663852886e38
 _EPSG = re.compile(r"\bEPSG:\s*(\d{4,6})\b", re.IGNORECASE)
@@ -35,7 +35,7 @@ AOI_MARGIN = 0.5
 COG_UNTILED_LIMIT = 512
 
 _READER_MISSING = (
-    "rasterio is not installed; install openmapstack[raster] (needs Python 3.12 or newer) "
+    "rasterio could not be imported; install openmapstack[raster] (needs Python 3.12 or newer) "
     "to check raster outputs"
 )
 
@@ -144,6 +144,28 @@ def declaration_errors(key: str, output: dict[str, Any]) -> list[str]:
             limits = dtype_range(dtype)
             if limits is not None and (value_range[0] < limits[0] or value_range[1] > limits[1]):
                 errors.append(f"{key}.raster.value_range {value_range} reaches beyond what {dtype} can store")
+    if "classes" in block:
+        classes = block["classes"]
+        if (not isinstance(classes, list) or not classes
+                or not all(isinstance(v, int) and not isinstance(v, bool) for v in classes)
+                or len(set(classes)) != len(classes)):
+            errors.append(f"{key}.raster.classes must list distinct integer class codes")
+        elif not str(block.get("dtype", "")).startswith(("uint", "int")):
+            errors.append(f"{key}.raster.classes needs an integer raster.dtype")
+        else:
+            limits = dtype_range(dtype) if dtype is not None else None
+            if limits is not None:
+                beyond = [v for v in classes if not limits[0] <= v <= limits[1]]
+                if beyond:
+                    errors.append(f"{key}.raster.classes {beyond} cannot be stored as {dtype}")
+            value_range = block.get("value_range")
+            if (isinstance(value_range, list) and len(value_range) == 2
+                    and all(_is_number(v) and math.isfinite(v) for v in value_range)):
+                outside = [v for v in classes if not value_range[0] <= v <= value_range[1]]
+                if outside:
+                    errors.append(f"{key}.raster.classes {outside} lie outside raster.value_range {value_range}")
+            if nodata is not None and any(v == nodata for v in classes):
+                errors.append(f"{key}.raster.classes must not list the nodata value {block.get('nodata')!r}")
     if "cog" in block and not isinstance(block["cog"], bool):
         errors.append(f"{key}.raster.cog must be true or false")
     return errors
@@ -188,8 +210,9 @@ def _target(workspace: Path, output: str, project_dir: str) -> _Target | Asserti
         # for a caller that swaps sys.modules (numpy loads once per process).
         import rasterio
         import numpy as np
-    except ImportError:
-        return not_testable(_READER_MISSING, code="raster_reader_missing")
+    except ImportError as exc:
+        # A broken install (a missing shared library) is not "not installed": keep its message.
+        return not_testable(f"{_READER_MISSING} ({exc})", code="raster_reader_missing")
     target = _Target(project, output, spec, path, rasterio, np)
     try:
         with rasterio.open(path) as src:
@@ -462,6 +485,58 @@ def values_within_declared_range(workspace: Path, output: str, project_dir: str 
     return passed(f"{target.spec['path']} values span {seen_min} to {seen_max}, inside [{low}, {high}]", **evidence)
 
 
+def values_are_declared_classes(workspace: Path, output: str, project_dir: str = ".") -> AssertionResult:
+    """Every valid pixel of a categorical raster holds a code from `raster.classes`.
+
+    A class raster resampled or reprojected with an averaging method holds
+    codes that are no class at all, and they stay inside the value range.
+    Pixels the file marks invalid are left out. The check does not show that
+    each class is in the right place, nor that every declared class occurs.
+    """
+    target = _target(workspace, output, project_dir)
+    if isinstance(target, AssertionResult):
+        return target
+    if "classes" not in target.block:
+        return not_testable(f"outputs.{output}.raster.classes is not declared", code="classes_undeclared")
+    declared = sorted(target.block["classes"])
+    np = target.np
+    counts: dict[int, int] = {}
+    non_integer = 0
+    try:
+        with target.rasterio.open(target.path) as src:
+            for band in range(1, src.count + 1):
+                for _, window in src.block_windows(band):
+                    mask = src.read_masks(band, window=window) != 0
+                    values = src.read(band, window=window)[mask]
+                    if values.size == 0:
+                        continue
+                    if not np.issubdtype(values.dtype, np.integer):
+                        whole = np.isfinite(values) & (values == np.floor(values))
+                        non_integer += int(values.size - np.count_nonzero(whole))
+                        values = values[whole].astype("int64")
+                    codes, code_counts = np.unique(values, return_counts=True)
+                    for code, count in zip(codes.tolist(), code_counts.tolist(), strict=True):
+                        counts[int(code)] = counts.get(int(code), 0) + int(count)
+    except Exception as exc:  # noqa: BLE001
+        return _unreadable(target, exc)
+    found = {str(code): counts[code] for code in sorted(counts)}
+    evidence = {"declared": declared, "pixel_counts": found}
+    if not counts and not non_integer:
+        return warning(f"{target.spec['path']} has no valid pixel", code="no_valid_pixels", **evidence)
+    undeclared = {str(code): counts[code] for code in sorted(counts) if code not in set(declared)}
+    if undeclared or non_integer:
+        parts = []
+        if undeclared:
+            parts.append(f"codes that are not declared classes: {sorted(int(c) for c in undeclared)}")
+        if non_integer:
+            parts.append(f"{non_integer} pixel(s) that are not whole numbers")
+        return failed(
+            f"{target.spec['path']} holds " + " and ".join(parts) + f"; declared classes are {declared}",
+            code="undeclared_class_values", undeclared=undeclared, non_integer_pixels=non_integer, **evidence,
+        )
+    return passed(f"{target.spec['path']} holds only declared classes {sorted(counts)}", **evidence)
+
+
 def extent_within_aoi(
     workspace: Path,
     output: str,
@@ -530,6 +605,79 @@ def extent_within_aoi(
         return failed(f"{target.spec['path']} extends beyond the area of interest",
                       code="extent_exceeds_aoi", **evidence)
     return passed(f"{target.spec['path']} lies inside the area of interest", **evidence)
+
+
+def value_at(
+    workspace: Path,
+    output: str,
+    x: float,
+    y: float,
+    equals: Any,
+    tolerance: float = 0.0,
+    band: int = 1,
+    project_dir: str = ".",
+) -> AssertionResult:
+    """The pixel that holds a map position stores a known value, or is nodata.
+
+    `x` and `y` are in the raster's own CRS, so a raster whose values sit in
+    the wrong place (not reprojected, shifted, flipped) fails although its
+    header is right. `equals` is a number, compared within `tolerance`, or the
+    word `nodata` for a pixel the file marks invalid. A known-answer check: it
+    needs an independent source for the value.
+    """
+    def number(value: Any) -> bool:
+        return _is_number(value) and math.isfinite(value)
+
+    if not number(x) or not number(y):
+        raise ValueError("x and y must be finite numbers")
+    if not (equals == "nodata" or number(equals)):
+        raise ValueError("equals must be a finite number or the word 'nodata'")
+    if not number(tolerance) or tolerance < 0:
+        raise ValueError("tolerance must be a finite non-negative number")
+    if isinstance(band, bool) or not isinstance(band, int) or band < 1:
+        raise ValueError("band must be a positive integer")
+    target = _target(workspace, output, project_dir)
+    if isinstance(target, AssertionResult):
+        return target
+    try:
+        with target.rasterio.open(target.path) as src:
+            if band > src.count:
+                return failed(f"{target.spec['path']} has {src.count} band(s), not band {band}",
+                              code="band_missing", bands=src.count)
+            # Pixel position in floating point first: a point far outside (metres
+            # asked of a grid in degrees) overflows an integer index and could
+            # wrap back into the raster.
+            position_x, position_y = ~src.transform * (float(x), float(y))
+            if not (math.isfinite(position_x) and math.isfinite(position_y)
+                    and 0 <= position_x < src.width and 0 <= position_y < src.height):
+                return failed(
+                    f"({x}, {y}) lies outside {target.spec['path']}",
+                    code="point_outside_raster", bounds=list(src.bounds),
+                )
+            row, column = int(math.floor(position_y)), int(math.floor(position_x))
+            window = ((row, row + 1), (column, column + 1))
+            valid = bool(src.read_masks(band, window=window)[0, 0])
+            stored = src.read(band, window=window)[0, 0].item()
+    except Exception as exc:  # noqa: BLE001
+        return _unreadable(target, exc)
+    actual: Any = stored if valid else "nodata"
+    if isinstance(actual, float) and not math.isfinite(actual):
+        actual = str(actual)
+    evidence = {"x": x, "y": y, "row": int(row), "column": int(column), "band": band,
+                "expected": equals, "actual": actual, "tolerance": tolerance}
+    if equals == "nodata" or actual == "nodata" or isinstance(actual, str):
+        matches = equals == actual
+    elif isinstance(actual, int) and isinstance(equals, int) and tolerance == 0:
+        matches = actual == equals  # exact: 64-bit integers do not survive a float
+    else:
+        matches = abs(float(actual) - float(equals)) <= tolerance
+    if not matches:
+        margin = f" within {tolerance}" if tolerance and equals != "nodata" else ""
+        return failed(
+            f"{target.spec['path']} holds {actual} at ({x}, {y}), row {row} column {column}; expected {equals}{margin}",
+            code="pixel_value_mismatch", **evidence,
+        )
+    return passed(f"{target.spec['path']} holds {actual} at ({x}, {y})", **evidence)
 
 
 # -- cloud-optimized GeoTIFF layout -------------------------------------------

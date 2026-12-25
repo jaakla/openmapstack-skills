@@ -1,5 +1,5 @@
 {
-  "run_id": "run-20261221-112639",
+  "run_id": "run-20261223-230232",
   "schema": "openmapstack-project/v1",
   "status": "warning",
   "checks": [
@@ -208,6 +208,6 @@
       "detail": "1 scenario road geometry loaded from data/overrides/planned-road.geojson"
     }
   ],
-  "inputs_hash": "sha256:f12707c94da5a98dfdf03665713a57ce4fd84295a2afd4b9ad2b05849a542cf2",
-  "outputs_hash": "sha256:04781eed47e9cd403946c2de3921efd9fdef162b2f09fdab689315047e9d62be"
+  "inputs_hash": "sha256:bddcba263bcbf8d031b99b2034bd329da08f57ead19c96ee3eb8faaaf5bd6ef8",
+  "outputs_hash": "sha256:dd73da3f36d559744c0f38570c25f6a70bea4e33855f7c4dab5a530c3ce72093"
 }

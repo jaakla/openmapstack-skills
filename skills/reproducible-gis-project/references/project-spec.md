@@ -562,6 +562,7 @@ outputs:
       dtype: float32
       units: degree               # unit of the pixel values
       value_range: [0, 90]        # optional; inclusive bounds of valid pixels
+      classes: [10, 20, 50]       # optional; the class codes of a categorical raster
       cog: true                   # optional; delivered as a cloud-optimized GeoTIFF
 ```
 
@@ -579,7 +580,8 @@ outputs:
 - **Each field is read back from the file.** `raster.crs_matches_declared`,
   `raster.grid_matches_declared`, `raster.nodata_matches_declared` and
   `raster.dtype_matches_declared` always run; `raster.values_within_declared_range`
-  runs when `value_range` is declared, `raster.cog_valid` when `cog: true`, and
+  runs when `value_range` is declared, `raster.values_are_declared_classes` when
+  `classes` is, `raster.cog_valid` when `cog: true`, and
   `raster.extent_within_aoi` when `project.aoi` is declared and the output is
   not `extent: global`. `units` is declared for the reader; no check compares it
   with the file.
@@ -595,6 +597,12 @@ outputs:
 - **State the range you can defend.** Slope in degrees lies in 0–90, a share in
   0–1, a class raster in its class codes. A pixel outside the range usually means
   nodata entered the calculation or the units are wrong.
+- **Keep class codes whole.** Declare the codes of a land-cover or other
+  categorical raster in `classes` (an integer `dtype`), and resample or reproject
+  it with nearest neighbour or mode. An averaging method writes codes that are no
+  class, and they stay inside the value range. The codes must fit the `dtype`,
+  lie inside `value_range` where one is declared, and not include the nodata
+  value.
 - **Write a COG last.** Editing a cloud-optimized GeoTIFF in place, or adding
   overviews afterwards, breaks its layout.
 - A GeoTIFF without a declared `kind` is checked as before: it is compared

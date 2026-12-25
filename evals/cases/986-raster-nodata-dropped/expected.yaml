@@ -1,0 +1,66 @@
+# The reprojected raster is written without a nodata value, so its -9999 cells count as
+# measurements.
+# Left out: 9 assertion(s) of the positive case(s) that fail, or cannot be evaluated, for the same defect:
+#   raster.value_at (elevation_grid)
+#   raster.values_within_declared_range (elevation_grid)
+# A mutation case has exactly one failing target; the rest are guards that pass.
+id: 986-raster-nodata-dropped
+case_type: mutation
+modes: [fixture]
+score_types: {fixture: mutation_tests}
+project_dir: project
+hard_gate: true
+requires: [rasterio]
+fixture: {generator: '{python} {evals_dir}/fixtures/raster/gen.py {project_dir} --break nodata-dropped'}
+mutation: {control_generator: '{python} {evals_dir}/fixtures/raster/gen.py {project_dir}'}
+assertions:
+- {assert: project.conforms_to_schema}
+- {assert: project.graph_resolves}
+- assert: raster.nodata_matches_declared
+  args: {output: elevation_grid}
+  expect: failed
+  expect_code: nodata_missing
+- assert: raster.crs_matches_declared
+  args: {output: elevation_grid}
+- assert: raster.grid_matches_declared
+  args: {output: elevation_grid}
+- assert: raster.dtype_matches_declared
+  args: {output: elevation_grid}
+- assert: raster.extent_within_aoi
+  args: {output: elevation_grid}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659025.0, y: 6474085.0, equals: 176, tolerance: 0.2}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659095.0, y: 6474065.0, equals: 375, tolerance: 0.2}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659025.0, y: 6474015.0, equals: 260, tolerance: 0.2}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659105.0, y: 6474095.0, equals: 340, tolerance: 0.2}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659065.0, y: 6474055.0, equals: 316, tolerance: 0.2}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659085.0, y: 6474075.0, equals: 332, tolerance: 0.2}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659015.0, y: 6474045.0, equals: 197, tolerance: 0.2}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659055.0, y: 6474115.0, equals: 200, tolerance: 0.2}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659115.0, y: 6474115.0, equals: 320, tolerance: 0.2}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659005.0, y: 6474005.0, equals: 210, tolerance: 0.2}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659115.0, y: 6474005.0, equals: 551, tolerance: 0.2}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659045.0, y: 6474115.0, equals: 180, tolerance: 8}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659045.0, y: 6474105.0, equals: 194, tolerance: 8}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659005.0, y: 6474095.0, equals: 120, tolerance: 8}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659015.0, y: 6474095.0, equals: 142, tolerance: 8}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659025.0, y: 6474095.0, equals: 164, tolerance: 8}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659035.0, y: 6474095.0, equals: 186, tolerance: 8}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659045.0, y: 6474095.0, equals: 208, tolerance: 8}

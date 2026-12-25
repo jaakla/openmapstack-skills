@@ -6,7 +6,7 @@ project:
     walking distance to city-owned kindergarten and school), and land-use criteria in Tartu, and show
     them on an interactive map with education POIs and catchment areas.
   created_at: 2026-08-25 08:15:03+03:00
-  updated_at: '2026-12-21T11:28:11.191549+00:00'
+  updated_at: '2026-12-23T23:02:42.181312+00:00'
   status: warning
   aoi:
     bbox:
@@ -65,8 +65,8 @@ sources:
         row_count: 79313
         column_count: 32
       request_spec: 'Direct county GPKG zip download from Maa- ja Ruumiamet S3 storage: https://s3.pilw.io/rp-kemit-kataster/ANDMED/Tartu_maakond_KATASTER_GPKG.zip
-        extracted to data/source/Tartu_maakond_KATASTER_GPKG.gpkg containing layer ''Tartu maakond'' (79,082
-        parcels in EPSG:3301).'
+        extracted to data/source/Tartu_maakond_KATASTER_GPKG.gpkg containing layer ''Tartu maakond'' (EPSG:3301;
+        the parcel count of this snapshot is row_count above).'
     version:
       published_at: '2026-12-02'
       identifier: Tartu_maakond_KATASTER_GPKG (daily snapshot 2026-12-02)
@@ -75,8 +75,11 @@ sources:
       municipality: Tartu linn
       filter: pindala >= 20000 AND siht1 IN ('MAATULUNDUSMAA', 'TOOTMISMAA', 'ARIMAA')
     license:
-      name: Estonian open data (CC BY 4.0)
-      url: https://geoportaal.maaruum.ee/eng
+      name: Use with a reference to the Land and Spatial Development Board and the date (terms on the
+        dataset page)
+      url: https://geoportaal.maaruum.ee/eng/spatial-data/cadastral-data-p310.html
+      terms: 'Please refer to the Land and Spatial Development Board and date when using the data. For
+        example: "Cadastral units: Land and Spatial Development Board 01.01.2025"'
     schema:
       crs: EPSG:3301 (L-EST97)
       key: tunnus
@@ -117,8 +120,8 @@ sources:
       - oiguslik_alus
       - eksport
     rationale: Authoritative cadastral geometry and land-use attributes from Maa- ja Ruumiamet. Downloaded
-      as the official Tartu county GeoPackage snapshot containing all 79,082 parcels with legal land-use
-      designations (siht1) and official area measurements (pindala in m²).
+      as the official Tartu county GeoPackage snapshot containing all parcels of the county with legal
+      land-use designations (siht1) and official area measurements (pindala in m²).
   roads:
     role: authoritative_input
     provider: Maa- ja Ruumiamet (ETAK)
@@ -154,8 +157,11 @@ sources:
         page_size: 1000
         pages: 2
     license:
-      name: Estonian open data (CC BY 4.0)
-      url: https://geoportaal.maaruum.ee/eng
+      name: Republic of Estonia Land and Spatial Development Board open data licence, 01.01.2025
+      url: https://geoportaal.maaruum.ee/opendata-licence
+      terms: The licensee obliges to refer to the origin of data when publishing and redistributing data.
+        The reference must include the name of the licensor, the title of the data and the age of the
+        data (or the date of data extraction).
     schema:
       crs: EPSG:3301 (L-EST97)
       key: etak_id
@@ -859,14 +865,14 @@ runtime:
     osmium: 4.3.1
 runs:
   latest:
-    id: run-20261221-112639
-    started_at: '2026-12-21T11:26:39.065617+00:00'
-    completed_at: '2026-12-21T11:28:11.191549+00:00'
+    id: run-20261223-230232
+    started_at: '2026-12-23T23:02:32.373091+00:00'
+    completed_at: '2026-12-23T23:02:42.181312+00:00'
     status: warning
-    inputs_hash: sha256:f12707c94da5a98dfdf03665713a57ce4fd84295a2afd4b9ad2b05849a542cf2
-    outputs_hash: sha256:04781eed47e9cd403946c2de3921efd9fdef162b2f09fdab689315047e9d62be
+    inputs_hash: sha256:bddcba263bcbf8d031b99b2034bd329da08f57ead19c96ee3eb8faaaf5bd6ef8
+    outputs_hash: sha256:dd73da3f36d559744c0f38570c25f6a70bea4e33855f7c4dab5a530c3ce72093
     record:
-      path: runs/run-20261221-112639.json
+      path: runs/run-20261223-230232.json
     validation_report:
       path: validation/latest-report.json
 findings:

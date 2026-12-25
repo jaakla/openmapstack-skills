@@ -4,6 +4,9 @@ The site is served from one origin with the open CORS header GitHub Pages sends;
 ("host") pages come from another origin. A host page has hostile global CSS and a full-screen
 MapLibre map. tests/site_build_page.test.mjs covers the prompt text and the analytics rules.
 
+A banner tag written by ``tag()`` asks for no wait, so that a test of the dialog does not wait
+for the card; the tests of the wait set the delays themselves.
+
 Needs Playwright with Chromium. Set OPENMAPSTACK_REQUIRE_BROWSER=1 to turn a skip into a failure.
 Set OPENMAPSTACK_BANNER_SCREENSHOTS=<dir> to save the screenshots the documentation uses.
 """
@@ -61,6 +64,12 @@ def host_page(script: str, css: str = HOSTILE_CSS, head: str = "") -> str:
 <script src="maplibre/maplibre-gl.js"></script>
 </head><body>
 <header id="head"><h1>Host demo</h1></header>
+<script>
+  // When the banner appeared, for the tests of its wait.
+  new MutationObserver(() => {{
+    if (window.drawnAt === undefined && document.querySelector('openmapstack-build')) window.drawnAt = performance.now();
+  }}).observe(document.documentElement, {{ childList: true }});
+</script>
 <div id="map"></div>
 <script>
   window.hostGlobal = 1;
@@ -159,7 +168,8 @@ class BannerBrowserTests(unittest.TestCase):
         return self.host + name
 
     def tag(self, demo: str | None, **attributes: str) -> str:
-        extra = "".join(f' data-{key}="{value}"' for key, value in attributes.items())
+        attributes = {"delay": "0", "fallback_delay": "0", **attributes}
+        extra = "".join(f' data-{key.replace("_", "-")}="{value}"' for key, value in attributes.items())
         demo_attribute = "" if demo is None else f' data-demo="{demo}"'
         return f'<script src="{self.site}build/banner.js"{demo_attribute}{extra} defer></script>'
 
@@ -182,7 +192,9 @@ class BannerBrowserTests(unittest.TestCase):
         page.wait_for_function("() => document.querySelector('openmapstack-build').shadowRoot.querySelector('dialog').open")
 
     def wait_drawn(self, page) -> None:
-        page.wait_for_function("() => document.querySelector('openmapstack-build')?.shadowRoot?.querySelector('.cta')")
+        # Drawn, and its entrance over: a box measured during the slide is not where the card stays.
+        page.wait_for_function("""() => { const root = document.querySelector('openmapstack-build')?.shadowRoot;
+          return !!root?.querySelector('.cta') && root.querySelector('.card').getAnimations().length === 0; }""")
 
     def shadow(self, page, selector: str):
         return page.evaluate_handle(IN_SHADOW, selector).as_element()
@@ -207,27 +219,93 @@ class BannerBrowserTests(unittest.TestCase):
         self.assertLessEqual(overflow["widest"], width, overflow)
         self.assertLessEqual(overflow["dialog"], 0, overflow)
 
-    def test_the_bar_draws_and_the_host_page_stays_as_it_was(self) -> None:
+    def assert_top_centre(self, page, width: int) -> dict:
+        """The card is a compact box at the top centre that leaves both ends of a header free."""
+        box = self.shadow(page, ".card").bounding_box()
+        self.assertAlmostEqual(box["x"] + box["width"] / 2, width / 2, delta=1)
+        self.assertEqual(box["y"], 12)
+        self.assertLessEqual(box["width"], 440, "about 400 px wide")
+        self.assertGreaterEqual(box["width"], 340)
+        self.assertLess(box["height"], 90, "two lines: the button with Free, and the agents")
+        if width >= 1280:
+            self.assertGreaterEqual(box["x"], 420, "the left end of a header stays reachable")
+            self.assertLessEqual(box["x"] + box["width"], width - 420, "and the right end")
+        return box
+
+    def assert_icons_are_ours(self, page) -> None:
+        """Icons are inline SVG paths drawn by the script: no image, no vendor logo, nothing loaded."""
+        found = page.evaluate("""() => { const root = document.querySelector('openmapstack-build').shadowRoot;
+          const nodes = Array.from(root.querySelectorAll('*'));
+          return { images: root.querySelectorAll('img, picture, canvas, video, object, embed, iframe, image, use, foreignObject, '
+              + '[href]:not(a), [src], [style]').length,
+            svgs: root.querySelectorAll('svg').length,
+            hidden: root.querySelectorAll('svg[aria-hidden="true"]').length,
+            inside: Array.from(new Set(Array.from(root.querySelectorAll('svg *')).map((node) => node.tagName))),
+            urls: nodes.filter((node) => /url\\(/.test(getComputedStyle(node).backgroundImage + getComputedStyle(node).content
+              + getComputedStyle(node).listStyleImage + getComputedStyle(node).maskImage)).length,
+            fonts: Array.from(new Set(nodes.map((node) => getComputedStyle(node).fontFamily))) }; }""")
+        self.assertEqual(found["images"], 0)
+        self.assertGreater(found["svgs"], 0)
+        self.assertEqual(found["hidden"], found["svgs"], "every icon is hidden from assistive technology")
+        self.assertEqual(found["inside"], ["path"])
+        self.assertEqual(found["urls"], 0)
+        for family in found["fonts"]:
+            self.assertRegex(family, r"^(system-ui|ui-monospace)", "system fonts only")
+        # A blob: address is the test map's own worker.
+        outside = [url for url in self.requests if not url.startswith((self.site, self.host, "blob:" + self.host))]
+        self.assertEqual(outside, [], "nothing loaded from elsewhere: no font, no image")
+
+    def drawn_count(self, page) -> int:
+        return page.locator("openmapstack-build").count()
+
+    def visible(self, page, selector: str) -> bool:
+        return page.evaluate("""(selector) => { const node = document.querySelector('openmapstack-build')?.shadowRoot
+          .querySelector(selector); return !!node && node.getClientRects().length > 0; }""", selector)
+
+    def test_the_card_draws_and_the_host_page_stays_as_it_was(self) -> None:
         page = self.open_page(self.write_host("plain.html"))
         page.wait_for_function("() => window.hostMap?.loaded() || window.hostMapError")
         self.assertIsNone(page.evaluate("window.hostMapError"), "the test map itself works")
         before = page.evaluate(SNAPSHOT)
-        page.evaluate("""(src) => { const s = document.createElement('script'); s.src = src;
-          s.dataset.demo = 'tallinn-transit'; s.defer = true; document.body.append(s); }""",
-                      self.site + "build/banner.js")
+        # The script listens for use from the moment it runs, which is when it asks for the prompts.
+        with page.expect_request("**/build/prompts.json"):
+            page.evaluate("""(src) => { const s = document.createElement('script'); s.src = src;
+              s.dataset.demo = 'tallinn-transit'; s.dataset.delay = '0'; s.dataset.fallbackDelay = '60'; s.defer = true;
+              document.body.append(s); }""", self.site + "build/banner.js")
+        # Using the page is what brings the card: the page must be the same after it.
+        page.mouse.click(640, 400)
+        page.mouse.wheel(0, 200)
+        page.keyboard.press("ArrowLeft")
         self.wait_drawn(page)
+        page.wait_for_function("() => !window.hostMap.isMoving()")
+        before = page.evaluate(SNAPSHOT)
+        page.mouse.click(640, 400)
+        page.wait_for_timeout(300)
         after = page.evaluate(SNAPSHOT)
         self.assertEqual(after, before)
         self.assertEqual(self.errors, [])
         # The banner sits on <html>, outside the page's body.
         self.assertEqual(page.evaluate("document.querySelector('openmapstack-build').parentNode.tagName"), "HTML")
-        bar = self.shadow(page, ".bar")
-        self.assertEqual(bar.evaluate("node => getComputedStyle(node).position"), "fixed")
-        box = bar.bounding_box()
-        self.assertEqual((box["x"], box["y"], box["width"]), (0, 0, 1280))
-        self.assertLess(box["height"], 60, "a thin bar")
-        self.assertEqual(self.shadow(page, ".cta").inner_text(), "Build this for my area")
-        self.assertEqual(self.shadow(page, ".hint").inner_text(), "Create a prompt for your own agent")
+        card = self.shadow(page, ".card")
+        self.assertEqual(card.evaluate("node => getComputedStyle(node).position"), "fixed")
+        self.assert_top_centre(page, 1280)
+        self.assertEqual(self.shadow(page, ".cta").inner_text(), "Prompt for your area")
+        self.assertEqual(self.shadow(page, ".free").inner_text(), "Free")
+        self.assertEqual(self.shadow(page, ".agents").inner_text(), "Claude Code · Codex · Cursor · + more")
+        # Those three texts are all the card says.
+        self.assertEqual(self.shadow(page, ".card").inner_text().split(),
+                         "Prompt for your area Free Claude Code · Codex · Cursor · + more".split())
+        # Its accessible names say more than the short visible text.
+        self.assertEqual(self.shadow(page, ".card").evaluate("node => [node.getAttribute('role'), node.getAttribute('aria-label')]"),
+                         ["region", "Build this for my area"])
+        self.assertEqual(self.shadow(page, ".card .dismiss").get_attribute("aria-label"), "Minimise “Build this for my area”")
+        self.assert_icons_are_ours(page)
+        pin = self.shadow(page, ".card .pin").bounding_box()
+        self.assertEqual((pin["x"], pin["y"], pin["width"]), (self.shadow(page, ".card").bounding_box()["x"], 12, 54))
+        self.assertEqual(self.shadow(page, ".card .pin").evaluate("node => getComputedStyle(node).backgroundColor"),
+                         "rgb(11, 93, 99)")
+        self.assertEqual(self.shadow(page, ".cta svg").evaluate("node => getComputedStyle(node).color"), "rgb(242, 184, 75)")
+        self.assertEqual(self.shadow(page, ".cta").evaluate("node => node.querySelectorAll('svg').length"), 2, "sparkle and arrow")
         # Host CSS does not reach inside: the button keeps its own type and colours.
         cta = self.shadow(page, ".cta").evaluate(
             "node => [getComputedStyle(node).fontStyle, getComputedStyle(node).textTransform, getComputedStyle(node).color]")
@@ -250,9 +328,10 @@ class BannerBrowserTests(unittest.TestCase):
         # cross-origin request does.
         self.assertEqual(prompts.get("origin"), self.host.rstrip("/"))
 
-    def test_the_bar_stays_at_the_top_when_the_page_moves_its_body(self) -> None:
+    def test_the_card_stays_at_the_top_centre_when_the_page_moves_its_body(self) -> None:
+        # data-position is no longer read: the demos that still send "corner" get the same card.
         css = CLEAN_CSS + " body { margin: 30px; transform: translateX(0); height: 2000px; } html { overflow: auto; }"
-        for position, selector in ((None, ".bar"), ("corner", ".corner")):
+        for position in (None, "corner"):
             with self.subTest(position=position):
                 attributes = {"position": position} if position else {}
                 page = self.open_page(self.write_host(f"transform-{position}.html", self.tag("pv-location", **attributes),
@@ -260,22 +339,19 @@ class BannerBrowserTests(unittest.TestCase):
                 self.wait_drawn(page)
                 page.mouse.wheel(0, 400)
                 page.wait_for_function("() => document.scrollingElement.scrollTop > 0")
-                box = self.shadow(page, selector).bounding_box()
-                if position is None:
-                    self.assertEqual((box["x"], box["y"], box["width"]), (0, 0, 1000))
-                else:
-                    self.assertEqual((box["x"], box["y"] + box["height"]), (12, 700 - 32))
+                self.assertIsNone(self.shadow(page, ".corner, .bar"))
+                self.assert_top_centre(page, 1000)
 
     def test_a_strict_content_security_policy_gets_a_styled_banner_or_none(self) -> None:
         policy = """<meta http-equiv="Content-Security-Policy" content="style-src 'self'">"""
         page = self.open_page(self.write_host("csp.html", self.tag("tallinn-transit"), head=policy))
         self.wait_drawn(page)
-        bar = self.shadow(page, ".bar")
-        self.assertEqual(bar.evaluate("node => getComputedStyle(node).position"), "fixed")
-        box = bar.bounding_box()
-        self.assertEqual((box["x"], box["y"], box["width"]), (0, 0, 1280))
+        card = self.shadow(page, ".card")
+        self.assertEqual(card.evaluate("node => getComputedStyle(node).position"), "fixed")
+        self.assertEqual(card.evaluate("node => getComputedStyle(node).animationName"), "oms-in")
+        self.assert_top_centre(page, 1280)
         self.open_dialog(page)
-        self.assertEqual(self.shadow(page, "dialog").evaluate("node => getComputedStyle(node).borderRadius"), "10px")
+        self.assertEqual(self.shadow(page, "dialog").evaluate("node => getComputedStyle(node).borderRadius"), "12px")
         self.assertEqual(self.shadow(page, ".cta").evaluate("node => getComputedStyle(node).color"), "rgb(255, 255, 255)")
         # A browser without constructed style sheets falls back to a <style> element, which the
         # policy blocks: the banner then draws nothing at all.
@@ -291,7 +367,7 @@ class BannerBrowserTests(unittest.TestCase):
         page = self.open_page(self.write_host("old.html", self.tag("tallinn-transit")),
                               setup=lambda page: page.add_init_script("delete ShadowRoot.prototype.adoptedStyleSheets;"))
         self.wait_drawn(page)
-        self.assertEqual(self.shadow(page, ".bar").evaluate("node => getComputedStyle(node).position"), "fixed")
+        self.assertEqual(self.shadow(page, ".card").evaluate("node => getComputedStyle(node).position"), "fixed")
 
     def test_keys_pressed_in_the_banner_do_not_reach_the_page(self) -> None:
         listen = """<script>
@@ -351,14 +427,15 @@ class BannerBrowserTests(unittest.TestCase):
         page.wait_for_load_state("networkidle")
         page.wait_for_timeout(300)
         self.assertEqual(page.locator("openmapstack-build").count(), 1)
-        self.assertEqual(self.shadow(page, ".cta").inner_text(), "Build this for my area")
-        self.assertIsNotNone(self.shadow(page, ".bar"))
+        self.assertEqual(self.shadow(page, ".cta").inner_text(), "Prompt for your area")
+        self.assertIsNotNone(self.shadow(page, ".card"))
         self.assertIsNone(page.evaluate("window.hookCalled"))
         self.assertEqual(self.errors, [])
         # Loaded again after the banner drew: no second banner and no second request.
         before = len([url for url in self.requests if url.endswith("/prompts.json")])
         page.evaluate("""(src) => { const s = document.createElement('script'); s.src = src;
-          s.dataset.demo = 'tallinn-transit'; document.body.append(s); }""", self.site + "build/banner.js")
+          s.dataset.demo = 'tallinn-transit'; s.dataset.delay = '0'; s.dataset.fallbackDelay = '0';
+          document.body.append(s); }""", self.site + "build/banner.js")
         page.wait_for_load_state("networkidle")
         page.wait_for_timeout(300)
         self.assertEqual(page.locator("openmapstack-build").count(), 1)
@@ -394,50 +471,205 @@ class BannerBrowserTests(unittest.TestCase):
         self.assertTrue(page.locator("#prompt-tallinn-transit").is_visible())
         self.assertEqual(self.errors, [])
 
-    def test_screenshots_of_both_variants_on_a_map(self) -> None:
-        for position, name in ((None, "bar"), ("corner", "corner")):
-            with self.subTest(position=position):
-                attributes = {"position": position} if position else {}
-                page = self.open_page(self.write_host(f"shot-{name}.html", self.tag("tallinn-transit", **attributes),
-                                                      css=CLEAN_CSS), 1100, 620)
-                self.wait_drawn(page)
-                page.wait_for_function("() => window.hostMap?.loaded() || window.hostMapError")
-                self.assertIsNone(page.evaluate("window.hostMapError"))
-                self.screenshot(page, f"build-banner-{name}.png")
-                if position == "corner":
-                    box = self.shadow(page, ".corner").bounding_box()
-                    self.assertLess(box["width"], 260)
-                    self.assertLess(box["x"], 40)
-                    self.assertGreater(box["y"], 620 - 120)
-        for (width, height), name in (((1100, 760), "dialog"), ((360, 740), "dialog-mobile")):
-            with self.subTest(dialog=name):
-                page = self.open_page(self.write_host(f"shot-{name}.html", self.tag("tallinn-transit"), css=CLEAN_CSS),
-                                      width, height)
-                self.wait_drawn(page)
-                page.wait_for_function("() => window.hostMap?.loaded() || window.hostMapError")
-                self.shadow(page, ".cta").click()
-                self.shadow(page, "#oms-place").fill("Tampere")
-                self.assertIn("for Tampere, like", self.shadow(page, "#oms-prompt").input_value())
-                self.screenshot(page, f"build-banner-{name}.png")
+    def test_screenshots_of_the_card_the_tab_and_the_dialog_on_a_map(self) -> None:
+        page = self.open_page(self.write_host("shot-card.html", self.tag("tallinn-transit"), css=CLEAN_CSS), 1100, 620,
+                              reduced_motion="reduce")
+        self.wait_drawn(page)
+        page.wait_for_function("() => window.hostMap?.loaded() || window.hostMapError")
+        self.assertIsNone(page.evaluate("window.hostMapError"))
+        self.assert_top_centre(page, 1100)
+        self.screenshot(page, "build-banner-card.png")
+        self.shadow(page, ".card .dismiss").click()
+        box = self.shadow(page, ".tab").bounding_box()
+        self.assertEqual(box["y"], 0)
+        self.assertLess(box["width"], 220)
+        self.assertLess(box["height"], 32)
+        self.assertAlmostEqual(box["x"] + box["width"] / 2, 550, delta=1)
+        self.screenshot(page, "build-banner-tab.png")
+        page = self.open_page(self.write_host("shot-dialog.html", self.tag("tallinn-transit"), css=CLEAN_CSS), 1100, 800)
+        self.wait_drawn(page)
+        page.wait_for_function("() => window.hostMap?.loaded() || window.hostMapError")
+        self.shadow(page, ".cta").click()
+        self.shadow(page, "#oms-place").fill("Tampere")
+        self.assertIn("for Tampere, like", self.shadow(page, "#oms-prompt").input_value())
+        self.screenshot(page, "build-banner-dialog.png")
 
-    def test_hiding_lasts_for_that_demo_only(self) -> None:
-        url = self.write_host("dismiss.html", self.tag("tartu-school-walk"))
+    def test_nothing_is_drawn_until_the_visitor_uses_the_page_and_the_delay_has_passed(self) -> None:
+        css = CLEAN_CSS + " body { height: 3000px; } html { overflow: auto; } #map { height: 600px; }"
+        uses = {
+            "click": lambda page: page.mouse.click(640, 700),
+            "wheel on the map": lambda page: page.mouse.wheel(0, -300),
+            "scroll": lambda page: page.evaluate("document.scrollingElement.scrollTo(0, 500)"),
+            "key": lambda page: page.keyboard.press("ArrowDown"),
+            "map drag": lambda page: (page.mouse.move(600, 300), page.mouse.down(), page.mouse.move(700, 350, steps=4),
+                                      page.mouse.up()),
+        }
+        for index, (name, use) in enumerate(uses.items()):
+            with self.subTest(use=name):
+                page = self.open_page(self.write_host(f"interest-{index}.html",
+                                                      self.tag("tallinn-transit", delay="0.4", fallback_delay="60"), css=css))
+                page.wait_for_function("() => window.hostMap?.loaded() || window.hostMapError")
+                page.wait_for_function("() => performance.now() > 1200")
+                self.assertTrue(any(url.endswith("/build/prompts.json") for url in self.requests), "the script ran")
+                # Time alone, well past the delay, draws nothing.
+                self.assertEqual(self.drawn_count(page), 0)
+                page.mouse.move(640, 300)
+                page.wait_for_timeout(200)
+                self.assertEqual(self.drawn_count(page), 0, "moving the pointer is not use")
+                use(page)
+                self.wait_drawn(page)
+                self.assertTrue(self.visible(page, ".card"))
+                self.assertFalse(self.visible(page, ".tab"))
+                self.assertEqual(self.errors, [])
+        # Use alone, before the delay, draws nothing either: the card comes when the delay ends.
+        page = self.open_page(self.write_host("interest-early.html",
+                                              self.tag("tallinn-transit", delay="1.5", fallback_delay="60"), css=css))
+        page.mouse.click(640, 700)
+        used_at = page.evaluate("performance.now()")
+        self.assertEqual(self.drawn_count(page), 0)
+        self.assertLess(used_at, 1400, "the click came before the delay")
+        self.wait_drawn(page)
+        self.assertGreaterEqual(page.evaluate("window.drawnAt"), 1500)
+        self.assertLess(page.evaluate("window.drawnAt"), 3000)
+
+    def test_a_visitor_who_only_reads_gets_the_card_after_the_fallback_delay(self) -> None:
+        page = self.open_page(self.write_host("fallback.html", self.tag("pv-location", delay="60", fallback_delay="1.2")))
+        self.assertEqual(self.drawn_count(page), 0)
+        self.wait_drawn(page)
+        self.assertGreaterEqual(page.evaluate("window.drawnAt"), 1200)
+        self.assertLess(page.evaluate("window.drawnAt"), 3000)
+        self.assertTrue(self.visible(page, ".card"))
+        # The fallback counts only the time the tab is visible.
+        hidden = """<script>
+  window.hostVisibility = 'hidden';
+  Object.defineProperty(document, 'visibilityState', { get: () => window.hostVisibility });
+</script>"""
+        page = self.open_page(self.write_host("fallback-hidden.html",
+                                              hidden + self.tag("pv-location", delay="60", fallback_delay="0.6")))
+        page.wait_for_function("() => performance.now() > 1500")
+        self.assertEqual(self.drawn_count(page), 0, "a tab in the background does not count")
+        shown_at = page.evaluate("""() => { window.hostVisibility = 'visible';
+          document.dispatchEvent(new Event('visibilitychange')); return performance.now(); }""")
+        self.assertEqual(self.drawn_count(page), 0)
+        self.wait_drawn(page)
+        self.assertGreaterEqual(page.evaluate("window.drawnAt"), shown_at + 600)
+        # Without the attributes the defaults apply: 6 s with use, 30 s without. Nothing after 2 s.
+        page = self.open_page(self.write_host("defaults.html",
+                                              '<script src="%sbuild/banner.js" data-demo="pv-location" defer></script>' % self.site))
+        page.mouse.click(640, 400)
+        page.wait_for_function("() => performance.now() > 2000")
+        self.assertEqual(self.drawn_count(page), 0)
+        # A delay that is not a number from 0 up is the default, not zero.
+        page = self.open_page(self.write_host("bad-delay.html", self.tag("pv-location", delay="-1", fallback_delay="soon")))
+        page.mouse.click(640, 400)
+        page.wait_for_function("() => performance.now() > 1500")
+        self.assertEqual(self.drawn_count(page), 0)
+
+    def test_the_listeners_for_use_are_passive_and_removed_once_the_card_is_there(self) -> None:
+        spy = """<script>
+  window.hostListeners = { added: [], removed: [], active: 0 };
+  for (const [method, list] of [['addEventListener', 'added'], ['removeEventListener', 'removed']]) {
+    const original = window[method];
+    window[method] = function (type, listener, options) {
+      if (this === window && options && options.capture === true && options.passive === true) {
+        window.hostListeners[list].push(type);
+      }
+      return original.apply(this, arguments);
+    };
+  }
+  window.hostDefaults = [];
+  for (const type of ['pointerdown', 'wheel', 'keydown']) {
+    document.addEventListener(type, (event) => window.hostDefaults.push(type + ':' + event.defaultPrevented));
+  }
+</script>"""
+        page = self.open_page(self.write_host("listeners.html",
+                                              spy + self.tag("tallinn-transit", delay="0.3", fallback_delay="60")))
+        page.wait_for_function("() => window.hostListeners.added.length >= 5")
+        self.assertEqual(sorted(page.evaluate("window.hostListeners.added")),
+                         ["keydown", "pointerdown", "scroll", "touchstart", "wheel"])
+        self.assertEqual(page.evaluate("window.hostListeners.removed"), [])
+        page.mouse.click(640, 400)
+        page.keyboard.press("f")
+        # The page still gets its own events, and the banner prevented none of them.
+        self.assertEqual(page.evaluate("window.hostDefaults"), ["pointerdown:false", "keydown:false"])
+        self.wait_drawn(page)
+        self.assertEqual(sorted(set(page.evaluate("window.hostListeners.removed"))),
+                         ["keydown", "pointerdown", "scroll", "touchstart", "wheel"])
+        self.assertFalse([url for url in self.requests if "posthog" in url])
+        self.assertEqual(page.evaluate("Object.keys(localStorage)"), [])
+
+    def test_the_card_slides_in_once_and_not_under_reduced_motion(self) -> None:
+        animation = "node => [getComputedStyle(node).animationName, getComputedStyle(node).animationDuration]"
+        page = self.open_page(self.write_host("motion.html", self.tag("tartu-school-walk")))
+        self.wait_drawn(page)
+        self.assertEqual(self.shadow(page, ".card").evaluate(animation), ["oms-in", "0.42s"])
+        # Restored from the tab, the card does not slide in again.
+        self.shadow(page, ".card .dismiss").click()
+        self.shadow(page, ".tab").click()
+        self.assertTrue(self.visible(page, ".card"))
+        self.assertEqual(self.shadow(page, ".card").evaluate(animation)[0], "none")
+        page = self.open_page(self.write_host("motion-reduced.html", self.tag("tartu-school-walk")), reduced_motion="reduce")
+        self.wait_drawn(page)
+        self.assertTrue(self.visible(page, ".card"))
+        self.assertEqual(self.shadow(page, ".card").evaluate(animation)[0], "none")
+        self.assertEqual(page.evaluate("""() => document.querySelector('openmapstack-build').shadowRoot
+          .querySelector('.card').getAnimations().length"""), 0)
+
+    def test_the_cross_minimises_to_a_tab_that_is_remembered_for_that_demo_only(self) -> None:
+        # Long delays: a minimised banner shows its tab at once, without waiting for use.
+        url = self.write_host("minimise.html", self.tag("tartu-school-walk", delay="0", fallback_delay="0"))
+        slow = self.write_host("minimise-slow.html", self.tag("tartu-school-walk", delay="60", fallback_delay="60"))
         page = self.open_page(url)
         self.wait_drawn(page)
         self.assertEqual(page.evaluate("Object.keys(localStorage)"), [])
-        self.shadow(page, ".bar .dismiss").click()
-        self.assertEqual(page.locator("openmapstack-build").count(), 0)
-        self.assertEqual(page.evaluate("Object.keys(localStorage)"), ["omsBuildDismissed:tartu-school-walk"])
-        self.requests.clear()
-        page.reload()
-        page.wait_for_load_state("networkidle")
-        page.wait_for_timeout(300)
-        self.assertEqual(page.locator("openmapstack-build").count(), 0)
-        self.assertTrue(any(url.endswith("/build/banner.js") for url in self.requests), "the script ran")
-        self.assertFalse([url for url in self.requests if url.endswith("/prompts.json")], "hidden: nothing fetched")
+        card = self.shadow(page, ".card").bounding_box()
+        self.shadow(page, ".card .dismiss").click()
+        self.assertFalse(self.visible(page, ".card"))
+        self.assertTrue(self.visible(page, ".tab"))
+        tab = self.shadow(page, ".tab").bounding_box()
+        self.assertEqual(tab["y"], 0)
+        self.assertLess(tab["height"], 32)
+        self.assertLess(tab["width"] * tab["height"], card["width"] * card["height"] / 5, "the tab gives the screen back")
+        self.assertEqual(self.shadow(page, ".tab").inner_text(), "Your area")
+        self.assertEqual(self.shadow(page, ".tab").evaluate(
+            "node => [node.getAttribute('aria-label'), node.getAttribute('aria-expanded'), getComputedStyle(node).backgroundColor]"),
+            ["Your area: show “Build this for my area”", "false", "rgb(11, 93, 99)"])
+        self.assertEqual(self.shadow(page, ".tab svg").evaluate("node => getComputedStyle(node).color"), "rgb(242, 184, 75)")
+        self.assertEqual(page.evaluate("document.querySelector('openmapstack-build').shadowRoot.activeElement.className"), "tab")
+        self.assertEqual(page.evaluate("Object.keys(localStorage)"), ["omsBuildMinimised:tartu-school-walk"])
+        page.goto(slow)
+        self.wait_drawn(page)
+        self.assertLess(page.evaluate("window.drawnAt"), 5000, "the tab does not wait for the delays")
+        self.assertTrue(self.visible(page, ".tab"))
+        self.assertFalse(self.visible(page, ".card"))
+        self.assertNotIn("enter", self.shadow(page, ".card").evaluate("node => node.className"))
+        self.assertEqual(page.evaluate("""() => document.querySelector('openmapstack-build').shadowRoot
+          .querySelector('.tab').getAnimations().length"""), 0)
+        # A click on the tab brings the card back, and that is remembered too.
+        self.shadow(page, ".tab").click()
+        self.assertTrue(self.visible(page, ".card"))
+        self.assertFalse(self.visible(page, ".tab"))
+        self.assertEqual(page.evaluate("document.querySelector('openmapstack-build').shadowRoot.activeElement.className"), "cta")
+        self.assertEqual(page.evaluate("Object.keys(localStorage)"), [])
+        self.open_dialog(page)
+        page.goto(url)
+        self.wait_drawn(page)
+        self.assertTrue(self.visible(page, ".card"))
+        # Another demo on the same site keeps its own state.
+        self.shadow(page, ".card .dismiss").click()
         page.goto(self.write_host("other.html", self.tag("pv-location", position="corner")))
         self.wait_drawn(page)
+        self.assertTrue(self.visible(page, ".card"))
         self.assertEqual(page.evaluate("document.cookie"), "")
+        # A visitor who hid the earlier banner for good gets the tab, and can restore the card.
+        page.evaluate("() => { localStorage.clear(); localStorage.setItem('omsBuildDismissed:tartu-school-walk', '1'); }")
+        page.goto(slow)
+        self.wait_drawn(page)
+        self.assertTrue(self.visible(page, ".tab"))
+        self.assertFalse(self.visible(page, ".card"))
+        self.shadow(page, ".tab").click()
+        self.assertTrue(self.visible(page, ".card"))
+        self.assertEqual(page.evaluate("Object.keys(localStorage)"), [])
 
     def test_an_unknown_or_missing_id_draws_nothing_and_echoes_nothing(self) -> None:
         for index, demo in enumerate(['<img src=x onerror=alert(1)>', '__proto__', 'constructor',
@@ -528,7 +760,7 @@ class BannerBrowserTests(unittest.TestCase):
         page.wait_for_timeout(300)
         self.assertIsNone(page.evaluate("window.pwned"))
         self.assertEqual(page.evaluate("""() => document.querySelector('openmapstack-build').shadowRoot
-          .querySelectorAll('img, script, svg').length"""), 0)
+          .querySelectorAll('img, script, svg:not([aria-hidden]), svg[onload], [onerror]').length"""), 0)
         long_feed = "https://example.org/gtfs.zip?" + "&".join(f"key{index}=value{index}" for index in range(100))
         self.assertGreater(len(long_feed), 1000)
         self.shadow(page, "#oms-feed").fill(long_feed)
@@ -552,20 +784,52 @@ class BannerBrowserTests(unittest.TestCase):
         self.assertNotIn("Also add a legend.", regenerated)
         self.assertFalse([url for url in self.requests if "posthog" in url])
 
-    def test_bar_corner_and_dialog_fit_a_360_px_screen(self) -> None:
-        for position in (None, "corner"):
-            with self.subTest(position=position):
-                attributes = {"position": position} if position else {}
-                page = self.open_page(self.write_host(f"mobile-{position}.html",
-                                                      self.tag("tallinn-tram-options", **attributes)), 360, 740)
-                self.wait_drawn(page)
-                self.assert_no_horizontal_scroll(page, 360)
-                self.shadow(page, ".cta").click()
-                page.wait_for_function("() => document.querySelector('openmapstack-build').shadowRoot.querySelector('dialog').open")
-                self.assert_no_horizontal_scroll(page, 360)
-                box = self.shadow(page, "dialog").bounding_box()
-                self.assertGreaterEqual(box["x"], 0)
-                self.assertLessEqual(box["x"] + box["width"], 360)
+    def test_a_phone_gets_no_banner_and_no_request_for_the_prompts(self) -> None:
+        stored = "<script>localStorage.setItem('omsBuildMinimised:tallinn-tram-options', '1');</script>"
+        cases = ((360, 740, ""), (639, 800, ""), (390, 844, stored))
+        for index, (width, height, before) in enumerate(cases):
+            with self.subTest(width=width, stored=bool(before)):
+                self.requests.clear()
+                page = self.open_page(self.write_host(f"phone-{index}.html", before + self.tag("tallinn-tram-options")),
+                                      width, height)
+                page.mouse.click(width / 2, 300)
+                page.wait_for_load_state("networkidle")
+                page.wait_for_timeout(400)
+                self.assertTrue(any(url.endswith("/build/banner.js") for url in self.requests), "the script ran")
+                self.assertFalse([url for url in self.requests if url.endswith("/prompts.json")], "nothing fetched")
+                self.assertEqual(self.drawn_count(page), 0)
+                self.assertEqual(self.errors, [])
+        # 640 px is the narrowest screen with a banner: the card and the dialog fit it.
+        page = self.open_page(self.write_host("narrow.html", self.tag("tallinn-tram-options")), 640, 800)
+        self.wait_drawn(page)
+        self.assertTrue(self.visible(page, ".card"))
+        self.assert_top_centre(page, 640)
+        self.assert_no_horizontal_scroll(page, 640)
+        self.open_dialog(page)
+        self.assert_no_horizontal_scroll(page, 640)
+        # A window made narrower afterwards: the open dialog still fits 360 px, and the card goes.
+        page.set_viewport_size({"width": 360, "height": 740})
+        self.assert_no_horizontal_scroll(page, 360)
+        box = self.shadow(page, "dialog").bounding_box()
+        self.assertGreaterEqual(box["x"], 0)
+        self.assertLessEqual(box["x"] + box["width"], 360)
+        page.keyboard.press("Escape")
+        self.assertFalse(self.visible(page, ".card"))
+        self.assertFalse(self.visible(page, ".tab"))
+
+    def test_the_card_and_the_dialog_say_it_is_free_and_name_the_agents_in_text(self) -> None:
+        page = self.open_page(self.write_host("copytext.html", self.tag("pv-location")))
+        self.wait_drawn(page)
+        self.open_dialog(page)
+        texts = page.evaluate("""() => { const root = document.querySelector('openmapstack-build').shadowRoot;
+          return { terms: root.querySelector('dialog .terms').textContent,
+                   agents: Array.from(root.querySelectorAll('dialog .foot')).map((node) => node.textContent) }; }""")
+        self.assertEqual(texts["terms"], "Free: it runs in your own agent, with no account, and nothing you type is sent to us.")
+        self.assertEqual(self.shadow(page, "#oms-title").inner_text(), "Build this for my area")
+        self.assertEqual(self.shadow(page, ".actions .cta").inner_text(), "Copy prompt")
+        self.assert_icons_are_ours(page)
+        self.assertIn("Works in your own agent: Claude Code, Codex, Antigravity, GitHub Copilot, Cursor.", texts["agents"])
+        self.assertTrue(self.visible(page, "dialog .terms"))
 
     def test_the_page_and_the_dialog_give_the_same_prompt(self) -> None:
         values = {"place": "Lyon", "minutes": "12", "schools": "https://example.org/schools.csv"}

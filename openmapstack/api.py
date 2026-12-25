@@ -116,6 +116,7 @@ KNOWN_ANSWER_CHECKS = frozenset(
         "geodata.coordinate_pair_equals",
         "tiling.command_matches",
         "delivery.selection_is",
+        "raster.value_at",
     }
 )
 
@@ -381,6 +382,14 @@ _CHECK_GUIDANCE: dict[str, tuple[str, str]] = {
     "raster.values_within_declared_range": (
         "Check that every valid pixel of a raster output lies in outputs.<key>.raster.value_range.",
         "Check units, the CRS used for the computation and nodata masking; pixels outside the range usually mean nodata entered the calculation or the units are wrong.",
+    ),
+    "raster.values_are_declared_classes": (
+        "Check that every valid pixel of a categorical raster output holds a code listed in outputs.<key>.raster.classes.",
+        "Resample and reproject class rasters with nearest neighbour or mode, never an averaging method; or correct outputs.<key>.raster.classes.",
+    ),
+    "raster.value_at": (
+        "Check that the pixel holding a map position stores a known value, or is nodata.",
+        "Check that the raster was reprojected or resampled onto the declared grid, not relabelled, shifted or flipped; x and y are in the raster's own CRS.",
     ),
     "raster.extent_within_aoi": (
         "Check that a raster output's bounds lie inside project.aoi.",

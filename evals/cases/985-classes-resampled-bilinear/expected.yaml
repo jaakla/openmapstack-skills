@@ -1,0 +1,43 @@
+# The class raster is resampled with bilinear interpolation. The codes it writes lie
+# inside the declared value range, so the range check passes and the class check fails.
+# Left out: 11 assertion(s) of the positive case(s) that fail, or cannot be evaluated, for the same defect:
+#   raster.value_at (landcover_30m)
+# A mutation case has exactly one failing target; the rest are guards that pass.
+id: 985-classes-resampled-bilinear
+case_type: mutation
+modes: [fixture]
+score_types: {fixture: mutation_tests}
+project_dir: project
+hard_gate: true
+requires: [rasterio]
+fixture: {generator: '{python} {evals_dir}/fixtures/raster/gen.py {project_dir} --break classes-bilinear'}
+mutation: {control_generator: '{python} {evals_dir}/fixtures/raster/gen.py {project_dir}'}
+assertions:
+- {assert: project.conforms_to_schema}
+- {assert: project.graph_resolves}
+- assert: raster.values_are_declared_classes
+  args: {output: landcover_30m}
+  expect: failed
+  expect_code: undeclared_class_values
+- assert: raster.crs_matches_declared
+  args: {output: landcover_30m}
+- assert: raster.grid_matches_declared
+  args: {output: landcover_30m}
+- assert: raster.nodata_matches_declared
+  args: {output: landcover_30m}
+- assert: raster.dtype_matches_declared
+  args: {output: landcover_30m}
+- assert: raster.values_within_declared_range
+  args: {output: landcover_30m}
+- assert: raster.extent_within_aoi
+  args: {output: landcover_30m}
+- assert: raster.value_at
+  args: {output: landcover_30m, x: 659015.0, y: 6474105.0, equals: 10}
+- assert: raster.value_at
+  args: {output: landcover_30m, x: 659075.0, y: 6474105.0, equals: 50}
+- assert: raster.value_at
+  args: {output: landcover_30m, x: 659105.0, y: 6474105.0, equals: nodata}
+- assert: raster.value_at
+  args: {output: landcover_30m, x: 659105.0, y: 6474075.0, equals: 50}
+- assert: raster.value_at
+  args: {output: landcover_30m, x: 659045.0, y: 6474015.0, equals: 20}
