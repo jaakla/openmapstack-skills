@@ -23,7 +23,7 @@
   --border-strong: #c5cddb;
   --oms-text: #101720;
   --oms-text-muted: #5a6675;
-  --text-faint: #8c96a4;
+  --text-faint: #5f6a78;
   --oms-accent: #0f766e;
   --accent-text: #0b5c56;
   --accent-soft: rgba(15, 118, 110, 0.10);
@@ -51,7 +51,7 @@
   --border-strong: #33445a;
   --oms-text: #e6ecf3;
   --oms-text-muted: #93a2b4;
-  --text-faint: #6d7d90;
+  --text-faint: #8594a8;
   --oms-accent: #2dd4bf;
   --accent-text: #5eead4;
   --accent-soft: rgba(45, 212, 191, 0.12);
@@ -76,7 +76,7 @@
     --border-strong: #c5cddb;
     --oms-text: #101720;
     --oms-text-muted: #5a6675;
-    --text-faint: #8c96a4;
+    --text-faint: #5f6a78;
     --oms-accent: #0f766e;
     --accent-text: #0b5c56;
     --accent-soft: rgba(15, 118, 110, 0.10);
@@ -154,9 +154,11 @@ code, .mono { font-family: var(--oms-font-data); font-size: 11px; }
   white-space: nowrap;
 }
 .pill .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.pill.ok { color: var(--oms-ok); background: var(--ok-soft); border-color: transparent; }
-.pill.warn { color: var(--oms-warn); background: var(--warn-soft); border-color: transparent; }
-.pill.err { color: var(--oms-error); background: var(--err-soft); border-color: transparent; }
+/* A status colour on its own tint is too faint to read on the greyer surfaces. The text is the status
+   colour mixed a quarter towards the page's text colour: darker in the light theme, lighter in the dark. */
+.pill.ok { color: color-mix(in srgb, var(--oms-ok) 75%, var(--oms-text)); background: var(--ok-soft); border-color: transparent; }
+.pill.warn { color: color-mix(in srgb, var(--oms-warn) 75%, var(--oms-text)); background: var(--warn-soft); border-color: transparent; }
+.pill.err { color: color-mix(in srgb, var(--oms-error) 75%, var(--oms-text)); background: var(--err-soft); border-color: transparent; }
 .pill.info { color: var(--accent-text); background: var(--accent-soft); border-color: transparent; }
 
 .icon-btn {
@@ -394,8 +396,9 @@ input[type="range"]::-moz-range-thumb {
   color: var(--oms-text); transition: all 0.15s; white-space: nowrap;
 }
 .btn:hover { border-color: var(--oms-accent); color: var(--accent-text); }
-.btn.primary { background: var(--oms-accent); border-color: var(--oms-accent); color: #05201d; }
-.btn.primary:hover { filter: brightness(1.08); color: #05201d; }
+/* Text on the accent takes the surface colour: white on the light theme's dark teal, near-black on the dark theme's light one. */
+.btn.primary { background: var(--oms-accent); border-color: var(--oms-accent); color: var(--oms-surface); }
+.btn.primary:hover { filter: brightness(1.08); color: var(--oms-surface); }
 .btn.danger { color: var(--oms-error); border-color: color-mix(in srgb, var(--oms-error) 38%, var(--oms-border)); }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; pointer-events: none; }
 .btn-row { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
@@ -451,9 +454,9 @@ input[type="range"]::-moz-range-thumb {
   margin-left: auto; font-size: 10px; font-weight: 700;
   text-transform: uppercase; letter-spacing: 0.05em; padding: 2px 7px; border-radius: 999px;
 }
-.check-row .st.passed { color: var(--oms-ok); background: var(--ok-soft); }
-.check-row .st.warning { color: var(--oms-warn); background: var(--warn-soft); }
-.check-row .st.failed { color: var(--oms-error); background: var(--err-soft); }
+.check-row .st.passed { color: color-mix(in srgb, var(--oms-ok) 75%, var(--oms-text)); background: var(--ok-soft); }
+.check-row .st.warning { color: color-mix(in srgb, var(--oms-warn) 75%, var(--oms-text)); background: var(--warn-soft); }
+.check-row .st.failed { color: color-mix(in srgb, var(--oms-error) 75%, var(--oms-text)); background: var(--err-soft); }
 .check-row .st.not_testable { color: var(--text-faint); background: var(--surface-3); }
 .check-reason { font-size: 10.5px; color: var(--text-faint); padding: 0 0 6px 2px; }
 

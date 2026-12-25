@@ -77,7 +77,8 @@ CREDIT_CONTRAST = """() => {
 }"""
 
 # Every element the selector finds that is laid out on the page (every link, by default), with its text
-# colour, the background it sits on and their WCAG contrast ratio. The background is what the element
+# colour, the background it sits on and their WCAG contrast ratio. The selector ":text" stands for
+# every element that holds text of its own, except inside a disabled control. The background is what the element
 # and its ancestors paint, composited from the nearest opaque one; a page that paints none is white.
 # Inside the map, where no ancestor is opaque, the map is behind the text: the ratio is then the worse
 # of a black and a white map, as in CREDIT_CONTRAST. What is not read is an error, not a number: a
@@ -107,7 +108,12 @@ LINK_CONTRAST = """(selector) => {
     }
     return bases.map((base) => layers.slice().reverse().reduce((under, layer) => over(layer, under), base));
   };
-  return [...document.querySelectorAll(selector || "a")]
+  const ownText = (e) => [...e.childNodes].some((node) => node.nodeType === 3 && node.textContent.trim().length);
+  const found = selector === ":text"
+    ? [...document.querySelectorAll("body *")].filter((e) => !/^(script|style|noscript|option)$/i.test(e.tagName)
+        && ownText(e) && !e.closest("[disabled]"))
+    : [...document.querySelectorAll(selector || "a")];
+  return found
     .filter((a) => a.getClientRects().length && getComputedStyle(a).visibility !== "hidden")
     .map((a) => {
       const colour = getComputedStyle(a).color;
@@ -115,6 +121,7 @@ LINK_CONTRAST = """(selector) => {
       const worst = measured.reduce((x, y) => (y[0] < x[0] ? y : x));
       return {
         text: a.textContent.trim().slice(0, 60),
+        element: a.tagName.toLowerCase() + (typeof a.className === "string" && a.className ? "." + a.className.trim().split(/\\s+/).join(".") : ""),
         in_credit: !!a.closest(".maplibregl-ctrl-attrib"),
         colour,
         on: "rgb(" + worst[1].map(Math.round).join(", ") + ")",
@@ -136,6 +143,25 @@ def unreadable_links(page, tabs: tuple[str, ...]) -> tuple[dict[str, dict], list
     failures = [f"{link['text']!r}: {link['colour']} on {link['on']} is {link['ratio']:.2f}:1"
                 for link in seen.values() if link["ratio"] < MINIMUM_CONTRAST]
     return seen, failures
+
+
+def unreadable_text(page, tabs: tuple[str, ...]) -> tuple[int, list[str]]:
+    """How many kinds of text the page shows on these tabs, and a line for each kind below the minimum contrast.
+
+    A kind is an element name with its classes, a text colour and a background. Every element that
+    holds text of its own is measured, links and the basemap credit included; text in a disabled
+    control is not, as WCAG exempts it.
+    """
+    worst: dict[tuple[str, str, str], dict] = {}
+    for tab in tabs:
+        page.click(tab)
+        for item in page.evaluate(LINK_CONTRAST, ":text"):
+            key = (item["element"], item["colour"], item["on"])
+            if key not in worst or item["ratio"] < worst[key]["ratio"]:
+                worst[key] = item
+    failures = sorted(f"{item['ratio']:.2f}:1 <{item['element']}> {item['colour']} on {item['on']}: {item['text'][:40]!r}"
+                      for item in worst.values() if item["ratio"] < MINIMUM_CONTRAST)
+    return len(worst), failures
 
 
 # The basemap of the test project as the page embeds it, and the one these tests put in its place.
@@ -348,6 +374,39 @@ class DashboardTemplateBrowserTests(unittest.TestCase):
                 texts = {item["text"] for item in measured}
                 for text in ("pressed option", "exploratory view", "popup text popup link", "popup link"):
                     self.assertIn(text, texts, f"not measured; found {sorted(texts)}")
+                for item in measured:
+                    self.assertGreaterEqual(
+                        item["ratio"], MINIMUM_CONTRAST,
+                        f"{label}: {item['text']!r} is {item['colour']} on {item['on']}, {item['ratio']:.2f}:1")
+
+    def test_every_text_element_is_readable_in_both_themes(self) -> None:
+        # Issue 252: no kind of text on the page is below the minimum, in any theme state or tab.
+        tabs = ("#tab-analysis", "#tab-findings", "#tab-map", "#tab-provenance")
+        for label, kwargs in self.THEMES:
+            with self.subTest(theme=label):
+                page = self.open_dashboard(viewport={"width": 1200, "height": 800}, **kwargs)
+                kinds, failures = unreadable_text(page, tabs)
+                self.assertGreaterEqual(kinds, 10, "the measure found too little text to mean anything")
+                self.assertEqual(failures, [], f"{label}: text below {MINIMUM_CONTRAST}:1")
+
+    def test_status_pills_are_readable_in_both_themes(self) -> None:
+        # The test project shows one status only. All three are put on the page, in a card and on the
+        # sidebar's own surface, as the template's script writes them.
+        add = """() => {
+          for (const host of [document.querySelector("#warnings-card"), document.querySelector(".sidebar")]) {
+            for (const kind of ["ok", "warn", "err"]) {
+              const pill = host.appendChild(document.createElement("span"));
+              pill.className = "pill " + kind;
+              pill.textContent = "status " + kind;
+            }
+          }
+        }"""
+        for label, kwargs in self.THEMES:
+            with self.subTest(theme=label):
+                page = self.open_dashboard(viewport={"width": 1200, "height": 800}, **kwargs)
+                page.evaluate(add)
+                measured = [item for item in page.evaluate(LINK_CONTRAST, ".pill") if item["text"].startswith("status ")]
+                self.assertEqual(len(measured), 6, measured)
                 for item in measured:
                     self.assertGreaterEqual(
                         item["ratio"], MINIMUM_CONTRAST,

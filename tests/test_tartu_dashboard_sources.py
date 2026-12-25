@@ -131,7 +131,8 @@ class TartuDashboardSourceTests(unittest.TestCase):
             from playwright.sync_api import Error, sync_playwright
         except ImportError:
             self.skipTest("Playwright unavailable")
-        from tests.test_dashboard_template_browser import CREDIT_CONTRAST, MINIMUM_CONTRAST, unreadable_links
+        from tests.test_dashboard_template_browser import (
+            CREDIT_CONTRAST, MINIMUM_CONTRAST, unreadable_links, unreadable_text)
 
         with sync_playwright() as runtime:
             try:
@@ -166,6 +167,11 @@ class TartuDashboardSourceTests(unittest.TestCase):
                         for text in ("OpenMapStack", "Licence terms ↗", "Read pipeline findings ↗"):
                             self.assertIn(text, seen, f"not measured; the page showed {sorted(seen)}")
                         self.assertEqual(failures, [], f"{label}: links below {MINIMUM_CONTRAST}:1")
+                        # Issue 252: every kind of text, not only links. The faint text was 2.55:1 to 2.99:1 in
+                        # the light theme and the primary button 3.12:1.
+                        kinds, low = unreadable_text(page, ("#tab-analysis", "#tab-map", "#tab-edit", "#tab-provenance"))
+                        self.assertGreaterEqual(kinds, 50, "the measure found too little text to mean anything")
+                        self.assertEqual(low, [], f"{label}: text below {MINIMUM_CONTRAST}:1")
                         context.close()
 
     def test_themes_preserve_overlays_and_credit_and_honor_manifest_choice(self):

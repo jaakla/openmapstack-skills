@@ -540,6 +540,19 @@ class DashboardInBrowserTests(unittest.TestCase):
                     f"{label}: credit text {measured['text']} on {measured['background']} has contrast "
                     f"{measured['text_ratio']:.2f}:1, below {MINIMUM_CONTRAST}:1")
 
+    def test_every_text_element_is_readable_in_both_themes(self) -> None:
+        # Issue 252: the "passed" status pill was 3.71:1 in the light theme.
+        from tests.test_dashboard_template_browser import MINIMUM_CONTRAST, unreadable_text
+
+        for label, scheme, toggle in self.THEMES:
+            with self.subTest(theme=label):
+                page = self.open_in_theme(scheme, toggle)
+                page.click("#tab-findings")
+                self.assertTrue(page.locator(".pill.ok").first.is_visible(), "the status pill must be among the measured")
+                kinds, failures = unreadable_text(page, ("#tab-analysis", "#tab-findings", "#tab-map", "#tab-provenance"))
+                self.assertGreaterEqual(kinds, 30, "the measure found too little text to mean anything")
+                self.assertEqual(failures, [], f"{label}: text below {MINIMUM_CONTRAST}:1")
+
     def test_every_link_is_readable_in_both_themes(self) -> None:
         # Issue 247: the download link and the two delivery credits had the browser's own link blue,
         # 1.56:1 on the dark surface.
