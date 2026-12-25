@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -161,6 +162,24 @@ class WithoutQgisTests(unittest.TestCase):
         self.assertIn("qgis.runtime_load names it", tree_hint)
         self.assertNotIn("does not report", tree_hint)
 
+    def test_tests_and_checks_clear_the_shared_project_through_the_helper(self) -> None:
+        # A bare clear() leaves what QGIS queued for the next project opened in the process (see
+        # `_clear_project`). The example pipelines are not scanned: each clears a fresh project once, at
+        # the start of its own process, where nothing is queued and no second project follows.
+        # By name: the files that use the shared project call it `project` or `instance`.
+        bare = re.compile(r"^\s*(project|instance)\.clear\(\)\s*(#.*)?$")
+        found = []
+        for folder in ("tests", "openmapstack", "evals", "scripts"):
+            for path in sorted((REPO_ROOT / folder).rglob("*.py")):
+                text = path.read_text(encoding="utf-8", errors="replace")
+                if "QgsProject" not in text:
+                    continue
+                lines = text.splitlines()
+                for number, line in enumerate(lines, 1):
+                    if bare.match(line) and "def _clear_project" not in "\n".join(lines[max(0, number - 12):number]):
+                        found.append(f"{path.relative_to(REPO_ROOT)}:{number}: {line.strip()}")
+        self.assertEqual(found, [], "clear the shared QGIS project with openmapstack.checks.qgis._clear_project")
+
     def test_ci_runs_these_tests_in_the_qgis_container(self) -> None:
         import yaml
 
@@ -277,12 +296,12 @@ class InQgisTests(unittest.TestCase):
 
         workspace = raw_project(TWO_LAYERS)
         instance = QgsProject.instance()
-        instance.clear()
+        qgis_checks._clear_project(instance)
         try:
             self.assertTrue(instance.read(str(workspace / "project.qgs")))
             self.assertTrue(instance.write(str(workspace / "written.qgz")))
         finally:
-            instance.clear()
+            qgis_checks._clear_project(instance)
         result = self.load(workspace, path="written.qgz")
         self.assertEqual(outcome(result), ("passed", None), result.detail)
         self.assertEqual(len(result.data["layers"]), 2)
@@ -351,8 +370,7 @@ class InQgisTests(unittest.TestCase):
                     QCoreApplication.processEvents()  # where a queued removal would be delivered
                     self.assertEqual(sorted(instance.mapLayers()), ["candidates_layer", "second_layer_id"])
                 finally:
-                    instance.clear()
-                    QCoreApplication.processEvents()
+                    qgis_checks._clear_project(instance)
         # The case it was found with: the Tartu example after a project whose tree named one of its ids.
         qgis_checks.layer_tree_resolves(raw_project(qgs([("candidates_layer", "A")], ["candidates_layer", "main_roads_layer"])),
                                         path="project.qgs")
