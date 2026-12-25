@@ -15,6 +15,7 @@ from unittest.mock import patch
 import yaml
 
 from openmapstack.validation import validate_project
+from tests.browser_routes import EVERY_REMOTE_REQUEST, MapLibraryRoute
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE = REPO_ROOT / "examples" / "terrain-slope"
@@ -417,11 +418,15 @@ class DashboardInBrowserTests(unittest.TestCase):
         cls.playwright.stop()
 
     def open(self, width: int, height: int):
-        page = self.browser.new_page(viewport={"width": width, "height": height})
+        # The basemap needs the network; the legend, the notices and the layout do not. The map
+        # library comes from the vendored copy, every other remote request is refused, and a
+        # request that slips past the route fails offline.
+        page = self.browser.new_page(viewport={"width": width, "height": height}, offline=True)
         self.addCleanup(page.close)
-        # The basemap needs the network; the legend, the notices and the layout do not.
-        page.route("https://**", lambda route: route.abort())
+        remote = MapLibraryRoute()
+        page.route(EVERY_REMOTE_REQUEST, remote)
         page.goto((EXAMPLE / "dashboard.html").resolve().as_uri(), wait_until="domcontentloaded")
+        remote.assert_library_ran(self, page)
         page.wait_for_selector("#map-legend li", state="attached")
         return page
 

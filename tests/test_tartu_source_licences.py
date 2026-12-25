@@ -72,10 +72,11 @@ class LandBoardLicenceTests(unittest.TestCase):
             except Error as error:
                 self.skipTest(f"Chromium unavailable: {error}")
             with browser:
-                page = browser.new_page(viewport={"width": 1440, "height": 960})
-                page.route("http*://**", lambda route: route.abort())
-                route_basemap(page)
+                page = browser.new_page(viewport={"width": 1440, "height": 960}, offline=True)
+                # Serves the vendored map library and a test basemap; refuses every other remote request.
+                provider = route_basemap(page)
                 page.goto((EXAMPLE / "dashboard.html").as_uri(), wait_until="load")
+                provider.library.assert_library_ran(self, page)
                 page.click("#tab-provenance")
                 links = page.evaluate(
                     """() => Object.fromEntries([...document.querySelectorAll('#panel-provenance .card')]

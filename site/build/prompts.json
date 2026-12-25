@@ -10,7 +10,7 @@
       "skill": "open-map-stack",
       "parameters": [
         {"name": "place", "label": "Place", "hint": "A city, region or country.", "placeholder": "your city or area"},
-        {"name": "feed", "label": "GTFS feed address", "hint": "Optional. Leave it empty and the agent looks for the official feeds.", "placeholder": "GTFS feed URL, or delete this part", "type": "url", "text": " (start from this feed: {value})", "empty": ""}
+        {"name": "feed", "label": "GTFS feed address", "hint": "Optional. Leave it empty and the agent looks for the official feeds.", "placeholder": "GTFS feed address", "type": "url", "text": " (start from this feed: {value})", "empty": ""}
       ],
       "prompt": [
         "Use the open-map-stack skill to build a public transport map and door-to-door journey planner for {place}, like the Tallinn transit demo at https://jaakla.github.io/tallinn-transit/.",
@@ -29,7 +29,7 @@
       "parameters": [
         {"name": "place", "label": "Place", "hint": "A city or municipality.", "placeholder": "your city or area"},
         {"name": "minutes", "label": "Walking time, minutes", "hint": "The demo uses 15 minutes at 4.8 km/h, which is 1,200 m.", "placeholder": "minutes", "type": "number", "units": ["minutes", "minute", "mins", "min"], "default": "15"},
-        {"name": "schools", "label": "School list address", "hint": "Optional. An official list or map service of schools. Leave it empty and the agent looks for one.", "placeholder": "address of an official school list, or delete this part", "type": "url", "text": " (start from: {value})", "empty": ""}
+        {"name": "schools", "label": "School list address", "hint": "Optional. An official list or map service of schools. Leave it empty and the agent looks for one.", "placeholder": "address of an official school list", "type": "url", "text": " (start from: {value})", "empty": ""}
       ],
       "prompt": [
         "Use the open-map-stack skill to find which parts of {place}, and what share of its residents, are more than a {minutes}-minute walk from a school, like the Tartu school walk demo at https://jaakla.github.io/openmapstack-samples/tartu-school-walk/.",
@@ -48,8 +48,8 @@
       "parameters": [
         {"name": "place", "label": "Place", "hint": "A town, or a district of a city. The demo covers 2 × 2 km.", "placeholder": "your town or district"},
         {"name": "capacity", "label": "Panel capacity, kWp", "hint": "The demo starts with 20 kWp.", "placeholder": "capacity in kWp", "type": "number", "units": ["kWp", "kW"], "default": "20"},
-        {"name": "surface", "label": "Surface model address", "hint": "Optional. A surface model (DSM) of 1 m or finer, for shading. Leave it empty and the agent looks for one.", "placeholder": "DSM address, or delete this part", "type": "url", "text": " (start from: {value})", "empty": ""},
-        {"name": "prices", "label": "Electricity price area", "hint": "Optional. A day-ahead market area such as EE or DE-LU, for the value of the energy. Leave it empty to leave out the value.", "placeholder": "price area, or delete this sentence", "text": " Value the energy with the day-ahead spot prices of the {value} price area.", "empty": " Leave out the value of the energy."}
+        {"name": "surface", "label": "Surface model address", "hint": "Optional. A surface model (DSM) of 1 m or finer, for shading. Leave it empty and the agent looks for one.", "placeholder": "surface model address", "type": "url", "text": " (start from: {value})", "empty": ""},
+        {"name": "prices", "label": "Electricity price area", "hint": "Optional. A day-ahead market area such as EE or DE-LU, for the value of the energy. Leave it empty to leave out the value.", "placeholder": "price area, such as EE", "text": " Value the energy with the day-ahead spot prices of the {value} price area.", "empty": " Leave out the value of the energy."}
       ],
       "prompt": [
         "Use the open-map-stack skill to build a solar panel planning tool for a 2 × 2 km area of {place}, like the PV location demo at https://jaakla.github.io/openmapstack-samples/pv-location/: draw a panel area, set its orientation, tilt and capacity, starting at {capacity} kWp, and compare clear-sky, weather-adjusted and locally shaded production.",

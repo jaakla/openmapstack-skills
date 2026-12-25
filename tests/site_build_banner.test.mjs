@@ -1,19 +1,17 @@
-// Run with: node --test tests/site_build_page.test.mjs
-// The prompt definitions in site/build/prompts.json, the prompt renderer and analytics rules of
-// site/build/banner.js, its page mode on site/build/index.html, and site/analytics.js.
+// Run with: node --test tests/site_build_banner.test.mjs
+// The prompt definitions in site/build/prompts.json, and the prompt renderer and analytics rules
+// of site/build/banner.js.
 // tests/test_build_banner_browser.py drives the same script in a real browser.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import vm from 'node:vm';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
-const page = read('../site/build/index.html');
 const script = read('../site/build/banner.js');
 const analytics = read('../site/analytics.js');
 const definitions = JSON.parse(read('../site/build/prompts.json'));
 const demos = definitions.demos;
-const BUILD = 'https://jaakla.github.io/openmapstack-skills/build/';
 
 // Objects made inside a vm context have their own prototypes; compare plain copies.
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -23,14 +21,9 @@ const plain = value => JSON.parse(JSON.stringify(value));
 function api() {
   const part = /\n {2}\/\/ -- pure functions[^\n]*\n([\s\S]*?)\n {2}\/\/ -- end of the pure functions\n/.exec(script);
   assert.ok(part, 'banner.js marks its pure functions');
-  return vm.runInNewContext(`'use strict';\n${part[1]}\n({ render, permitted, payload, demosOf, milliseconds });`);
+  return vm.runInNewContext(`'use strict';\n${part[1]}\n({ render, permitted, payload, demosOf, milliseconds, shown, isOptional });`);
 }
-const { render, permitted, payload, demosOf, milliseconds } = api();
-
-const decode = text => text.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
-const fallback = Object.fromEntries([...page.matchAll(
-  /<article class="build-prompt" id="([^"]+)" data-demo="([^"]+)"[\s\S]*?<textarea id="([^"]+)"[^>]*>([\s\S]*?)<\/textarea>/g)]
-  .map(([, id, demo, , text]) => { assert.equal(id, demo); return [demo, decode(text)]; }));
+const { render, permitted, payload, demosOf, milliseconds, shown, isOptional } = api();
 
 test('each definition is complete, and its template uses exactly its parameters', () => {
   assert.equal(definitions.schema, 'openmapstack-build-prompts/v1');
@@ -69,19 +62,62 @@ test('each definition is complete, and its template uses exactly its parameters'
   }
 });
 
-test('the page without JavaScript shows the prompt the script renders with placeholders', () => {
-  assert.deepEqual(Object.keys(fallback), demos.map(demo => demo.id));
-  for (const demo of demos) {
-    assert.equal(fallback[demo.id], render(demo, {}, true), demo.id);
-    assert.ok(fallback[demo.id].includes(`<${demo.parameters[0].placeholder}>`), demo.id);
-    assert.doesNotMatch(fallback[demo.id], /\{[a-z]+\}/);
+// The texts in this file were written by render() as it was before the compact dialog (banner.js
+// at c76708d). The dialog copies what render() returns, so its wording must not have changed.
+const TEXTS = new URL('./fixtures/build_prompt_texts.json', import.meta.url);
+test('the prompt for given values is byte for byte what the earlier renderer gave', () => {
+  const expected = JSON.parse(readFileSync(TEXTS, 'utf8'));
+  if (process.env.OPENMAPSTACK_UPDATE_PROMPT_TEXTS === '1') {
+    for (const item of expected.cases) item.text = render(demos.find(demo => demo.id === item.demo), item.values);
+    writeFileSync(TEXTS, JSON.stringify(expected, null, 1) + '\n');
   }
+  assert.deepEqual([...new Set(expected.cases.map(item => item.demo))], demos.map(demo => demo.id), 'every entry has cases');
+  for (const demo of demos) {
+    const cases = expected.cases.filter(item => item.demo === demo.id);
+    assert.ok(cases.length >= 5, demo.id);
+    const names = demo.parameters.map(parameter => parameter.name);
+    assert.ok(cases.some(item => names.every(name => item.values[name])), `${demo.id}: a case with every value`);
+    assert.ok(cases.some(item => names.every(name => !item.values[name])), `${demo.id}: a case with none`);
+    for (const item of cases) {
+      assert.deepEqual(Object.keys(item.values), names, demo.id);
+      assert.equal(render(demo, item.values), item.text, `${demo.id} ${JSON.stringify(item.values)}`);
+    }
+  }
+});
+
+test('every part the visitor must fill in is in the paragraphs the dialog shows unfolded', () => {
+  assert.deepEqual(demos.map(demo => [demo.id, shown(demo)]),
+    [['tallinn-transit', 1], ['tartu-school-walk', 1], ['pv-location', 1], ['tallinn-tram-options', 2]]);
+  for (const demo of demos) {
+    const count = shown(demo);
+    const visible = demo.prompt.slice(0, count).join('\n');
+    const required = demo.parameters.filter(parameter => !isOptional(parameter));
+    assert.ok(required.length >= 1, demo.id);
+    for (const parameter of required) {
+      assert.ok(visible.includes(`{${parameter.name}}`), `${demo.id}.${parameter.name} is visible without unfolding`);
+    }
+    // The headline stays a headline: at most two paragraphs, and something is left to fold.
+    assert.ok(count <= 2, `${demo.id} shows ${count} paragraphs`);
+    assert.ok(demo.prompt.length - count >= 1, demo.id);
+    // The dialog splits the text into paragraphs at line ends, and an optional part needs both texts.
+    for (const line of demo.prompt) assert.doesNotMatch(line, /\n/);
+    for (const parameter of demo.parameters.filter(isOptional)) {
+      assert.equal(typeof parameter.text, 'string', `${demo.id}.${parameter.name}`);
+      assert.equal('default' in parameter, false, `${demo.id}.${parameter.name}: an optional part starts switched off`);
+    }
+  }
+  // The rule itself: the last paragraph with a required parameter decides.
+  const made = (prompt) => ({ parameters: [{ name: 'a' }, { name: 'b' }, { name: 'c', empty: '' }], prompt });
+  assert.equal(shown(made(['{a} {b}', 'x', '{c}'])), 1);
+  assert.equal(shown(made(['{a}', 'x', '{b}', '{c}'])), 3);
+  assert.equal(shown(made(['x', '{c}'])), 1);
 });
 
 test('the form starts from the defaults and fills in what the visitor types', () => {
   for (const demo of demos) {
     const initial = render(demo, Object.fromEntries(demo.parameters.map(p => [p.name, p.default ?? ''])));
     assert.equal(initial, render(demo), demo.id);
+    assert.doesNotMatch(initial, /\{[a-z]+\}/);
     assert.ok(initial.includes(`<${demo.parameters[0].placeholder}>`), `${demo.id}: an empty place stays visible`);
     const values = Object.fromEntries(demo.parameters.map(p => [p.name, p.type === 'number' ? '42' : `  value of ${p.name}  `]));
     const filled = render(demo, values);
@@ -166,8 +202,10 @@ test('a delay attribute is seconds from 0 up, and anything else is the default',
 
 test('the banner names agents in text; its icons are its own inline paths, with no image, logo or font loaded', () => {
   assert.match(script, /const NAMES = 'Claude Code · Codex · Cursor · \+ more';/);
-  assert.match(script, /const AGENTS = 'Works in your own agent: Claude Code, Codex, Antigravity, GitHub Copilot, Cursor\.';/);
-  assert.match(script, /const TERMS = 'Free: it runs in your own agent, with no account, and nothing you type is sent to us\.';/);
+  assert.match(script, /const PASTE = 'Paste it into Claude Code, Codex, Cursor or another agent\.';/);
+  // "Free" is the card's label only: the dialog does not say it.
+  assert.deepEqual(script.match(/\bfree\b/gi), ['free', 'free', 'free', 'Free']);
+  assert.match(script, /class: 'free' \}, icon\(NO_CARD\), 'Free'\)/);
   // No markup strings, no image or font reference, no emoji: icons are path data set with setAttribute.
   assert.doesNotMatch(script, /<svg|<img|<path|url\(|\.png|\.svg|\.woff|@font-face|@import|fonts\.|xlink|<use/);
   assert.doesNotMatch(script, /element\('(img|svg|picture|canvas|object|embed|iframe)'/);
@@ -217,131 +255,23 @@ test('an event carries the event name and the demo id, and nothing about the pag
   // The script sends events only through payload(): no other event names, no page address.
   assert.deepEqual([...new Set(script.match(/send\('[a-z_]+'\)/g))].sort(),
     ["send('build_dialog_opened')", "send('build_prompt_copied')"]);
-  // location.search is read only by page mode, to compare ?demo= with the page's own ids.
   for (const pattern of [/location\.(href|pathname|hash)/, /document\.(cookie|referrer|title)/,
     /innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function/]) {
     assert.ok(!pattern.test(script), `banner.js uses ${pattern.exec(script)?.[0]}`);
   }
-  assert.equal(script.match(/location\.search/g).length, 1);
+  assert.doesNotMatch(script, /location\.search|dataset\.mode/, 'the page mode is gone');
 });
 
 test('the script stays small and defines nothing on the host page', () => {
-  assert.ok(Buffer.byteLength(script) < 28000, `banner.js is ${Buffer.byteLength(script)} bytes`);
+  assert.ok(Buffer.byteLength(script) < 32000, `banner.js is ${Buffer.byteLength(script)} bytes`);
   const context = vm.createContext({ document: { currentScript: null } });
   const before = Object.getOwnPropertyNames(context).sort();
   vm.runInContext(script, context);
   assert.deepEqual(Object.getOwnPropertyNames(context).sort(), before);
 });
 
-// Page mode on build/index.html: ?demo=<id> selection. The prompts file is unreachable here, so
-// only the selection runs. Every property write is logged, so a test can show the parameter
-// never reaches the page.
-function logged(target, writes) {
-  return new Proxy(target, { set(object, key, value) { writes.push([key, value]); object[key] = value; return true; } });
-}
-function loadPage(search, options = {}) {
-  const writes = [];
-  const articles = demos.map(demo => logged({ dataset: { demo: demo.id }, hidden: false, querySelector: () => null }, writes));
-  const notice = logged({ hidden: true, textContent: 'That link does not match a prompt on this page. Choose one below.' }, writes);
-  const all = logged({ hidden: true }, writes);
-  const document = logged({
-    title: 'Build this for my area · OpenMapStack skills',
-    currentScript: { src: BUILD + 'banner.js', dataset: { mode: 'page' } },
-    querySelectorAll: selector => ({ '.build-prompt[data-demo]': articles })[selector] || [],
-    querySelector: selector => ({ '.build-notice': notice, '.build-all': all })[selector] || null,
-  }, writes);
-  const captured = [];
-  const window = options.analytics === false ? {}
-    : { omsAnalytics: { track: (name, properties) => captured.push([name, properties]) } };
-  vm.runInContext(script, vm.createContext({
-    window, document, location: new URL(BUILD + search), URL, URLSearchParams,
-    fetch: () => Promise.reject(new Error('offline')),
-  }));
-  return { articles, notice, all, document, writes, captured };
-}
-const visible = state => state.articles.filter(article => !article.hidden).map(article => article.dataset.demo);
-
-test('page: an allowlisted id shows only its prompt and records it once', () => {
-  for (const { id } of demos) {
-    const state = loadPage('?demo=' + encodeURIComponent(id));
-    assert.deepEqual(visible(state), [id]);
-    assert.equal(state.all.hidden, false);
-    assert.equal(state.notice.hidden, true);
-    assert.deepEqual(plain(state.captured), [['build_prompt_opened', { demo: id }]]);
-  }
-});
-
-test('page: an unknown id is never rendered: the list is shown with fixed text and no event', () => {
-  const unknown = ['<img src=x onerror=alert(1)>', '__proto__', 'constructor', 'toString', 'TALLINN-TRANSIT',
-    demos[0].id + ' ', ' ' + demos[0].id, demos[0].id + '/', 'tallinn', ''];
-  for (const value of unknown) {
-    const state = loadPage('?demo=' + encodeURIComponent(value));
-    assert.deepEqual(visible(state), demos.map(demo => demo.id), JSON.stringify(value));
-    assert.equal(state.notice.hidden, false);
-    assert.equal(state.all.hidden, true);
-    assert.deepEqual(plain(state.captured), []);
-    for (const [key, written] of state.writes) {
-      assert.ok(typeof written !== 'string' || value === '' || !written.includes(value), `${key} echoes ${value}`);
-      assert.notEqual(key, 'innerHTML');
-    }
-    assert.equal(state.document.title, 'Build this for my area · OpenMapStack skills');
-  }
-  // Repeated parameters: only the first is compared, and it must match exactly.
-  assert.deepEqual(plain(loadPage('?demo=nope&demo=' + demos[0].id).captured), []);
-});
-
-test('page: a missing id shows the full list without a notice or an event, with or without analytics', () => {
-  for (const search of ['', '?other=tallinn-transit']) {
-    const state = loadPage(search);
-    assert.deepEqual(visible(state), demos.map(demo => demo.id));
-    assert.equal(state.notice.hidden, true);
-    assert.deepEqual(plain(state.captured), []);
-  }
-  assert.deepEqual(visible(loadPage('?demo=' + demos[1].id, { analytics: false })), [demos[1].id]);
-});
-
-// The analytics side: the real analytics.js, as tests/site_analytics.test.mjs boots it.
-function bootAnalytics(href = BUILD) {
-  const document = { currentScript: { dataset: { release: 'abc123' } }, referrer: '',
-    head: { append() {} }, createElement: () => ({}), addEventListener() {} };
-  const window = {};
-  vm.runInContext(analytics, vm.createContext({ window, document, location: new URL(href), URL,
-    navigator: { onLine: true, webdriver: false, userAgent: 'Mozilla/5.0 Chrome/145' } }));
-  return { window, config: window.posthog?._i[0][1],
-    captures: () => (window.posthog || []).filter(row => row[0] === 'capture' && row[1] !== '$pageview') };
-}
-
-test('analytics.js allows exactly the ids in prompts.json', () => {
-  const declared = /const buildDemos = \[([^\]]*)\];/.exec(analytics);
-  assert.ok(declared);
-  assert.deepEqual([...declared[1].matchAll(/'([^']+)'/g)].map(match => match[1]), demos.map(demo => demo.id));
-});
-
-test('build page events carry only their name and an allowlisted demo id', () => {
-  const { window, config, captures } = bootAnalytics(BUILD + '?demo=' + demos[0].id + '#x');
-  for (const { id: demo } of demos) {
-    for (const name of ['build_prompt_opened', 'build_prompt_copied']) {
-      window.omsAnalytics.track(name, { demo, prompt: 'SECRET', place: 'SECRET', text: 'SECRET' });
-      assert.deepEqual(JSON.parse(JSON.stringify(captures().at(-1).slice(1, 3))), [name, { demo }]);
-      const sent = config.before_send({ event: name, properties: { demo, prompt: 'SECRET',
-        $current_url: BUILD + '?demo=' + demo + '&place=SECRET' } });
-      assert.equal(sent.properties.demo, demo);
-      assert.equal(sent.properties.$current_url, BUILD);
-      assert.doesNotMatch(JSON.stringify(sent), /SECRET|\?demo/);
-    }
-  }
-  // Unknown ids, and ids from other fields' lists, are dropped.
-  for (const demo of ['unknown', 'codex', 'tartu', 'open-map-stack', '__proto__']) {
-    assert.equal('demo' in config.before_send({ event: 'build_prompt_opened', properties: { demo } }).properties, false, demo);
-  }
-  for (const field of ['client', 'skill', 'feature', 'target_site']) {
-    assert.equal(field in config.before_send({ event: 'build_prompt_copied', properties: { [field]: demos[0].id } }).properties, false, field);
-  }
-});
-
-test('analytics stays off outside production, and the page does not need it', () => {
-  const { window, captures } = bootAnalytics('http://localhost:8000/build/?demo=' + demos[0].id);
-  window.omsAnalytics.track('build_prompt_opened', { demo: demos[0].id });
-  assert.equal(window.posthog, undefined);
-  assert.deepEqual(plain(captures()), []);
+// The homepage's analytics no longer knows the prompt page, which is gone.
+test('the homepage analytics has no event or id list for the removed prompt page', () => {
+  assert.doesNotMatch(analytics, /build_prompt|buildDemos|build\//);
+  assert.match(read('../site/build/index.html'), /<meta http-equiv="refresh" content="0; url=\.\.\/">/);
 });

@@ -313,7 +313,7 @@ _CHECK_GUIDANCE: dict[str, tuple[str, str]] = {
     ),
     "qgis.layer_tree_resolves": (
         "Open the project in PyQGIS and check that every layer tree entry holds a loaded layer.",
-        "Fix what qgis.layer_ids_survive_load names. Ids that QGIS generates are long enough; a script that sets ids with setId() must use 11 characters or more.",
+        "Fix what qgis.layer_ids_survive_load names. Ids that QGIS generates are long enough; a script that sets ids with setId() must use 11 characters or more. If that check passes, either the entry belongs to a group embedded from another project (run qgis.layer_ids_survive_load on that project), or QGIS did not create a layer the tree names, for example one of a layer type it does not know or an embedded layer the other project does not hold: correct that <maplayer>. qgis.runtime_load does not report such a layer, because it judges only the layers QGIS created.",
     ),
     "presentation.layers_use_semantic_roles": (
         "Check that every layer in presentation.map.layers declares a semantic_role.",
