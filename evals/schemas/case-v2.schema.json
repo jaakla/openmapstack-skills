@@ -18,6 +18,12 @@
         "enum": ["contract_ci", "mutation_tests", "agent_benchmark", "integration_visual"]
       }
     },
+    "requires": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"},
+      "description": "Importable modules the case needs; a missing one skips the case with a stated reason."
+    },
     "fixture": {"type": "object"},
     "live": {"type": "object"},
     "visual": {"type": "object"},
