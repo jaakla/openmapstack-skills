@@ -246,15 +246,37 @@ def _qgis_application() -> Any:
     return _QGIS_APPLICATION
 
 
+def _clear_project(project: Any) -> None:
+    """Empty the shared project and let QGIS finish what `clear()` leaves queued.
+
+    Clearing a project whose layer tree names an id that no layer has leaves a
+    removal of that id queued. It is delivered at the next turn of the event
+    loop, which can come while the next project is being read (a WMS layer
+    makes a blocking request), and it then removes that project's layer with
+    the same id. Delivering it here keeps one project's fault out of the next.
+    """
+    from qgis.PyQt.QtCore import QCoreApplication  # type: ignore
+
+    project.clear()
+    QCoreApplication.processEvents()
+
+
 def runtime_load(
     workspace: Path,
     path: str = "project.qgz",
     project_dir: str = ".",
     render_png: str | None = None,
 ) -> AssertionResult:
-    """PyQGIS runtime layer validity check. Records not_testable (never an
-    implicit pass) when PyQGIS is unavailable, matching the spec's explicit
-    four-state contract.
+    """QGIS opens the project, creates every layer it declares, and every layer is valid.
+
+    Records not_testable (never an implicit pass) when PyQGIS is unavailable,
+    matching the spec's explicit four-state contract.
+
+    QGIS drops some declared layers at load without an error: a layer of a
+    type it does not know, an embedded layer that the other project does not
+    hold, a second layer under an id already used. Such a layer is in no list
+    QGIS gives, so the declared layers are read from the document and compared
+    with the loaded ones (`layers_not_created`).
 
     Beyond "does it load", this checks every layer is valid, records
     datasource/geometry-type/CRS per layer, records the layer tree's
@@ -277,16 +299,35 @@ def runtime_load(
     _qgis_application()
     # QgsProject.instance() is the only project object PyQGIS reliably loads
     # layers into in this offscreen/headless setup; a freshly constructed
-    # QgsProject() silently loads zero layers. clear() resets it between
-    # calls so repeated invocations in one process never leak state between
+    # QgsProject() silently loads zero layers. It is cleared before and after
+    # each call, and what clearing leaves queued is delivered (_clear_project),
+    # so that repeated invocations in one process do not leak state between
     # unrelated .qgz files.
     project = QgsProject.instance()
-    project.clear()
+    _clear_project(project)
     try:
         if not project.read(str(qgz_path)):
             return failed(f"{path} failed to load in PyQGIS", code="load_failed")
 
         layers = project.mapLayers()
+        try:
+            # QGIS reads a file of any other name as a project document; so does this.
+            xml = _read_qgs_text(qgz_path) if qgz_path.suffix.lower() in (".qgz", ".qgs") else _decode_qgs(qgz_path.read_bytes())
+            declared = _layer_ids_and_tree(xml) if xml is not None else None
+        except Exception:  # noqa: BLE001 - a document this reader cannot parse leaves nothing to compare
+            declared = None
+        dropped = _declared_layers_not_created(declared, sorted(layers.keys())) if declared is not None else None
+        if dropped and (dropped["not_created"] or dropped["shortfall"]):
+            counts = (f"the project declares {dropped['declared_layers']} layer(s) and QGIS created "
+                      f"{dropped['created_layers']}")
+            named = (f"QGIS did not create declared layer(s) {dropped['not_created']}" if dropped["not_created"]
+                     else f"QGIS did not create {dropped['shortfall']} of the declared layers {dropped['replaced_ids']}")
+            return failed(
+                f"{path}: {named}; {counts}. QGIS drops such a layer without an error: for example one of a type it "
+                "does not know, an embedded layer that the other project does not hold, a second layer under an id "
+                "already used, or a layer whose <layerDependencies> name a layer that the project does not have",
+                code="layers_not_created", **dropped,
+            )
         invalid = [lyr.name() for lyr in layers.values() if not lyr.isValid()]
         if invalid:
             return failed(f"invalid layers: {invalid}", code="invalid_layers")
@@ -354,6 +395,15 @@ def runtime_load(
                     layers=layer_details,
                 )
 
+        if dropped is None:
+            # QGIS reads some documents that a standard XML parser refuses. Every other finding came first;
+            # what is left cannot be a pass, because the declared layers were never compared.
+            return not_testable(
+                f"{path}: QGIS opened the project and its {len(layers)} layer(s) are valid, but the document could not "
+                "be parsed to compare the layers it declares with the layers QGIS created",
+                code="declared_layers_unreadable",
+            )
+
         return passed(
             f"all {len(layers)} layers valid under PyQGIS runtime",
             layers=layer_details,
@@ -361,7 +411,7 @@ def runtime_load(
             rendered=bool(render_png) and not render_error,
         )
     finally:
-        project.clear()
+        _clear_project(project)
 
 
 # QGIS keeps a layer id it reads from a project file only when the id is
@@ -405,6 +455,10 @@ def _read_qgs_text(path: Path) -> str | None:
         raw = path.read_bytes()
     else:
         return None
+    return _decode_qgs(raw)
+
+
+def _decode_qgs(raw: bytes) -> str:
     if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
         return raw.decode("utf-16", errors="replace")
     return raw.decode("utf-8-sig", errors="replace")
@@ -495,7 +549,9 @@ def _layer_ids_and_tree(xml: str) -> dict[str, Any]:
                 continue
             if node.tagName == "layer-tree-layer":
                 tree_ids.append(node.getAttribute("id"))
-                if embedded_from(node) is not None and node.getAttribute("id") not in embedded:
+                # Not when the id is a layer of this document: QGIS finds that layer and embeds nothing.
+                if (embedded_from(node) is not None and node.getAttribute("id") not in embedded
+                        and node.getAttribute("id") not in layer_ids):
                     embedded.append(node.getAttribute("id"))
             elif node.tagName == "layer-tree-group":
                 if embedded_from(node) is not None:
@@ -516,6 +572,48 @@ def _layer_ids_and_tree(xml: str) -> dict[str, Any]:
         "tree_id_with_line_break": bool(_TREE_ID_WITH_CONTROL_SPACE.search(xml)),
         "has_tree": bool(trees),
         "has_legacy_legend": bool(children(root, "legend")),
+    }
+
+
+def _declared_layers_not_created(document: dict[str, Any], loaded_ids: list[str]) -> dict[str, Any]:
+    """Declared layers that QGIS did not create, from the document and the ids QGIS loaded.
+
+    QGIS keeps a plain id of eleven characters or more. A declared layer with
+    such an id that is not among the loaded ones was therefore not created,
+    and neither was a second layer under an id already used: QGIS loads one
+    layer per id. These are named (`not_created`).
+
+    A layer whose id QGIS replaces is loaded under an id that is not in the
+    document, so such layers can only be counted, against the loaded ids the
+    document does not declare. When there are fewer of those than layers with
+    a replaced id, `shortfall` layers were not created, among `replaced_ids`.
+    A group embedded from another project adds loaded layers that the document
+    does not declare. They can hide a shortfall, and a named layer too when
+    one of them has the id of the dropped layer.
+    """
+    declared = list(document["layer_ids"]) + list(document["embedded_ids"])
+    # An id that is not plain text may be read differently by QGIS: count it, do not name it. So may an id
+    # with a byte that is not valid UTF-8: this reader writes one U+FFFD for a broken sequence, QGIS one a byte.
+    uncertain = set(declared) if document["tree_id_with_line_break"] else set(document["odd_ids"])
+    uncertain |= {layer_id for layer_id in declared if "\ufffd" in layer_id}
+    loaded = set(loaded_ids)
+    not_created: list[str] = []
+    replaced: list[str] = []
+    kept: set[str] = set()
+    for layer_id in declared:
+        if layer_id in uncertain or _utf16_length(layer_id) < QGIS_KEPT_LAYER_ID_MIN_LENGTH:
+            replaced.append(layer_id)
+        elif layer_id in kept or layer_id not in loaded:
+            not_created.append(layer_id)
+        else:
+            kept.add(layer_id)
+    undeclared = [layer_id for layer_id in loaded_ids if layer_id not in kept]
+    return {
+        "not_created": sorted(set(not_created)),
+        "shortfall": max(0, len(replaced) - len(undeclared)),
+        "replaced_ids": sorted(set(replaced)),
+        "declared_layers": len(declared),
+        "created_layers": len(loaded_ids),
     }
 
 
@@ -549,8 +647,7 @@ def layer_ids_survive_load(workspace: Path, path: str = "project.qgz", project_d
 
     The check judges ids only. A layer QGIS cannot create, such as one of an
     unknown type or an embedded layer that the other project does not hold,
-    passes here; `qgis.layer_tree_resolves` reports it, and `qgis.runtime_load`
-    does not, because it judges only the layers QGIS created.
+    passes here; `qgis.runtime_load` reports it (`layers_not_created`).
     """
     import zlib
 
@@ -660,7 +757,7 @@ def layer_tree_resolves(workspace: Path, path: str = "project.qgz", project_dir:
         return failed(f"{path} does not exist", code="file_missing")
     _qgis_application()
     project = QgsProject.instance()
-    project.clear()
+    _clear_project(project)
     try:
         if not project.read(str(qgz_path)):
             return failed(f"{path} failed to load in PyQGIS", code="load_failed")
@@ -692,7 +789,7 @@ def layer_tree_resolves(workspace: Path, path: str = "project.qgz", project_dir:
             )
         return passed(f"{path}: all {len(nodes)} layer tree entries hold a loaded layer", **evidence)
     finally:
-        project.clear()
+        _clear_project(project)
 
 
 def _render_extent_png(
@@ -1049,7 +1146,7 @@ def layers_match_manifest(workspace: Path, path: str = "project.qgz", project_di
 
     _qgis_application()
     project = QgsProject.instance()
-    project.clear()
+    _clear_project(project)
     try:
         if not project.read(str(qgz_path)):
             return failed(f"{path} failed to load in PyQGIS", code="load_failed")
@@ -1120,7 +1217,7 @@ def layers_match_manifest(workspace: Path, path: str = "project.qgz", project_di
             client_local_layers=skipped,
         )
     finally:
-        project.clear()
+        _clear_project(project)
 
 
 def every_declared_layer_renders(
@@ -1166,7 +1263,7 @@ def every_declared_layer_renders(
 
     _qgis_application()
     project = QgsProject.instance()
-    project.clear()
+    _clear_project(project)
     try:
         if not project.read(str(qgz_path)):
             return failed(f"{path} failed to load in PyQGIS", code="load_failed")
@@ -1232,7 +1329,7 @@ def every_declared_layer_renders(
             render_diff_fraction=fractions,
         )
     finally:
-        project.clear()
+        _clear_project(project)
 
 
 def every_layer_declares_crs(

@@ -437,12 +437,11 @@ class StaticLayerIdTests(unittest.TestCase):
                 self.assertEqual(entries[name]["dimension"], "presentation_contract")
                 self.assertTrue(entries[name]["oracle_free"])
                 self.assertTrue(entries[name]["summary"] and entries[name]["fix_hint"])
-        # The runtime check also fails for a layer QGIS never created, which the other runtime check does not report.
+        # The runtime check also fails for a layer QGIS never created; `qgis.runtime_load` is the check that names it.
         hint = entries["qgis.layer_tree_resolves"]["fix_hint"]
         self.assertIn("qgis.layer_ids_survive_load", hint)
-        self.assertIn("QGIS did not create a layer the tree names", hint)
         self.assertIn("a group embedded from another project", hint)
-        self.assertIn("qgis.runtime_load does not report such a layer", hint)
+        self.assertIn("QGIS did not create the layer: qgis.runtime_load names it", hint)
         record = api.run_check("qgis.layer_ids_survive_load", project([("slope", "Slope")], ["slope"]), {})
         self.assertEqual((record["status"], record["code"]), ("failed", "layer_id_too_short"))
 
@@ -681,8 +680,8 @@ class InQgisTests(unittest.TestCase):
         self.assertEqual((outcome(static), outcome(runtime)),
                          (("warning", "layer_not_in_tree"), ("warning", "layer_not_in_tree")), f"{static.detail} | {runtime.detail}")
 
-    def test_a_layer_qgis_cannot_create_fails_here_and_nowhere_else(self) -> None:
-        # The fix hint says so: the document's ids are fine, and `qgis.runtime_load` judges only the layers QGIS created.
+    def test_a_layer_qgis_cannot_create_fails_in_both_runtime_checks(self) -> None:
+        # The document's ids are fine. The tree entry holds no layer, and `qgis.runtime_load` names the layer.
         text = qgs([("candidates_layer", "A"), ("second_layer_id", "B")], ["candidates_layer", "second_layer_id"])
         marker = '<maplayer type="vector" geometry="Polygon"><id>second_layer_id'
         self.assertEqual(text.count(marker), 1)
@@ -692,7 +691,9 @@ class InQgisTests(unittest.TestCase):
         self.assertEqual(outcome(result), ("failed", "layer_tree_unresolved"), result.detail)
         self.assertEqual(result.data["unresolved"], ["second_layer_id"])
         self.assertEqual(result.data["loaded_layer_ids"], ["candidates_layer"])
-        self.assertEqual(qgis_checks.runtime_load(workspace, path="project.qgs").status, "passed")
+        loaded = qgis_checks.runtime_load(workspace, path="project.qgs")
+        self.assertEqual(outcome(loaded), ("failed", "layers_not_created"), loaded.detail)
+        self.assertEqual(loaded.data["not_created"], ["second_layer_id"])
 
     def test_decoding_and_a_default_namespace_agree_with_qgis(self) -> None:
         declared = '<?xml version="1.0" encoding="ISO-8859-1"?>'
