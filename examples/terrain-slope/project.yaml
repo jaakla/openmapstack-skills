@@ -1,0 +1,412 @@
+schema: openmapstack-project/v1
+delivery:
+  schema: openmapstack-delivery/v1
+  targets:
+  - id: dashboard
+    kind: dashboard
+    mode: local
+    output: dashboard
+    inputs:
+    - slope
+    - zone_slope
+    - zones
+    evidence: dashboard_evidence
+  - id: qgis
+    kind: qgis
+    mode: local
+    output: qgis_project
+    inputs:
+    - slope
+    - zone_slope
+    - zones
+    evidence: qgis_evidence
+project:
+  id: terrain-slope-tartu-south
+  title: Terrain slope in three municipalities south of Tartu
+  question: How steep is the terrain surface in Kambja, Nõo and Tartu municipalities, and which of the three is
+    the steepest?
+  created_at: '2026-12-23T00:00:00Z'
+  updated_at: '2026-12-23T21:15:22.855703+00:00'
+  status: validated
+  aoi:
+    bbox:
+    - 26.38
+    - 58.1
+    - 26.89
+    - 58.48
+    crs: EPSG:4326
+  author:
+    name: OpenMapStack example maintainers
+    email: examples@example.invalid
+  generated_with:
+    tool: OpenMapStack
+    url: https://jaakla.github.io/openmapstack-skills/
+interpretation:
+  objective: Measure slope on a 30 m elevation surface in a metric CRS and summarise it per municipality.
+  assumptions:
+  - id: A1
+    statement: Slope is the steepest gradient of the elevation surface at a pixel, in degrees from horizontal, computed
+      with Horn's method from the eight neighbours on a 30 m grid.
+    rationale: Horn's method is the common default for rough terrain and is stated so the figure can be compared
+      with other tools.
+  - id: A2
+    statement: Slope is measured in EPSG:3301 (L-EST97), where one grid unit is one metre in both directions and
+      elevation is in metres.
+    rationale: The source tile is geographic, with heights in metres. A gradient taken on that grid would be wrong
+      in both directions, and by different factors, because at 58° north a degree of longitude is about half as
+      long as a degree of latitude.
+  - id: A3
+    statement: A pixel belongs to the municipality that holds its centre. Pixels outside the three municipalities
+      are nodata and enter no statistic.
+    rationale: Every pixel is counted once, and the zone totals add up to the raster.
+  - id: A4
+    statement: '"Steep" means steeper than 5 degrees.'
+    rationale: A plain threshold for this lowland region; it is a declared parameter, not a standard.
+  - id: A5
+    statement: Elevation is resampled onto the 30 m grid with bilinear interpolation.
+    rationale: It does not overshoot and smooths the least of the methods that do not copy pixels. The choice matters
+      for the level of the result; the warnings give the size.
+sources:
+  elevation:
+    role: authoritative_input
+    provider: European Space Agency, Copernicus programme
+    dataset: Copernicus DEM GLO-30 Public (digital surface model), tile N58 E026
+    source_url: https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N58_00_E026_00_DEM/Copernicus_DSM_COG_10_N58_00_E026_00_DEM.tif
+    portal_page: https://registry.opendata.aws/copernicus-dem/
+    access:
+      method: https
+      retrieved_at: '2026-12-23T19:20:00Z'
+      file:
+        name: Copernicus_DSM_COG_10_N58_00_E026_00_DEM.tif
+        format: Cloud-optimized GeoTIFF, float32, 2400 x 3600 pixels
+        size_bytes: 31096905
+      request_spec: One anonymous HTTPS GET of the whole tile. No query, no credentials.
+    version:
+      identifier: Copernicus_DSM_COG_10_N58_00_E026_00_DEM (Copernicus DEM 2021 release)
+      published_at: '2022-05-09'
+    pin:
+      class: local_snapshot
+      path: data/source/Copernicus_DSM_COG_10_N58_00_E026_00_DEM.tif
+      sha256: sha256:41b05cdd7031e1955682f15ce1409ba9ce769c13441091671316be19bcbd3a7d
+      captured_at: '2026-12-23T19:20:00Z'
+    selection:
+      filter: The whole tile; the pipeline reads the part under the declared grid.
+    license:
+      name: Copernicus DEM GLO-30 Public licence (free of charge; attribution required)
+      url: https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM
+      attribution: produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH
+        2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved
+    schema:
+      crs: EPSG:4326 (geographic; 1.5 arc-second by 1 arc-second pixels at this latitude)
+      vertical_units: metre, heights above the EGM2008 geoid
+      horizontal_units: degree
+    rationale: An open global elevation model with one small tile that holds all three municipalities. It is a surface
+      model, which the warnings state.
+  municipalities:
+    role: authoritative_input
+    provider: Maa- ja Ruumiamet (Estonian Land and Spatial Development Board)
+    dataset: Administrative and settlement division, municipalities (omavalitsus), export of 1 November 2026
+    source_url: https://s3.pilw.io/rp-kemit-kataster/EHAK/omavalitsus_shp.zip
+    portal_page: https://geoportaal.maaruum.ee/eng/spatial-data/administrative-and-settlement-division-p312.html
+    access:
+      method: local
+      retrieved_at: '2026-12-23T19:20:00Z'
+      file:
+        name: municipalities.geojson
+        format: GeoJSON, EPSG:3301
+        row_count: 3
+      request_spec: Downloaded omavalitsus_shp.zip from the link on the dataset page on 23 December 2026 (sha256
+        596714ef561e4ac4d1c403dcdd2e884b5be05ba6247e0e840ddfc97353c7eee5) and kept the three features with OKOOD
+        0283, 0528 and 0793, with all attributes and unchanged coordinates. The publisher replaces the archive every
+        month, so the snapshot is stored in the project.
+    version:
+      identifier: omavalitsus, EKSPORT 2026-11-01
+      published_at: '2026-11-01'
+    pin:
+      class: local_snapshot
+      path: data/source/municipalities.geojson
+      sha256: sha256:4891ff30cfc9addb5d4e60bf181f0786cd3765d8d1905f605d90cb9a020c8125
+      captured_at: '2026-12-23T19:20:00Z'
+    selection:
+      filter: OKOOD IN ('0283', '0528', '0793')
+    license:
+      name: Use not restricted; the source and the validity date must be named (terms on the dataset page)
+      url: https://geoportaal.maaruum.ee/eng/spatial-data/administrative-and-settlement-division-p312.html
+      terms: The use of administrative and settlement units data is not restricted, but the reference to the data
+        source (i.e. Estonian Land and Spatial Development Board) and validity date must be made!
+      attribution: Administrative and settlement units, Estonian Land and Spatial Development Board 01.11.2026
+    schema:
+      crs: EPSG:3301 (L-EST97)
+      key: OKOOD
+      columns:
+      - ONIMI
+      - OKOOD
+      - MNIMI
+      - MKOOD
+      - TYYP
+      - EKSPORT
+      - geometry
+    rationale: The official municipal boundaries. Three whole municipalities lie inside one elevation tile.
+overrides: []
+processing:
+  analysis_crs: EPSG:3301
+  storage_crs: EPSG:4326
+  steps:
+  - id: reproject_elevation
+    operation: reproject elevation onto the declared grid
+    inputs:
+    - elevation
+    output: elevation_grid
+    crs: EPSG:3301
+    resampling: bilinear
+    grid_size:
+    - 905
+    - 1254
+  - id: compute_slope
+    operation: slope in degrees, Horn 3 x 3
+    input: elevation_grid
+    output: slope_grid
+    crs: EPSG:3301
+  - id: mask_to_zones
+    operation: set pixels outside the municipalities to nodata
+    inputs:
+    - slope_grid
+    - municipalities
+    output: slope_raster
+    crs: EPSG:3301
+  - id: zonal_statistics
+    operation: slope statistics per municipality from valid pixels
+    inputs:
+    - slope_raster
+    - municipalities
+    output: zone_statistics
+    crs: EPSG:3301
+    steep_threshold_deg: 5
+  - id: render_views
+    operation: render
+    inputs:
+    - slope_raster
+    - zone_statistics
+    output: views
+    slope_class_breaks_deg:
+    - 0
+    - 1
+    - 2
+    - 4
+    - 8
+    - 15
+    table_columns:
+    - zone_name
+    - slope_mean_deg
+    - slope_median_deg
+    - slope_p90_deg
+    - steep_share_pct
+findings:
+  schema: openmapstack-findings/v1
+  output: findings
+outputs:
+  slope:
+    path: data/derived/slope.tif
+    format: Cloud-optimized GeoTIFF (EPSG:3301)
+    kind: raster
+    generated_by: mask_to_zones
+    raster:
+      crs: EPSG:3301
+      grid:
+        origin:
+        - 641430
+        - 6482850
+        resolution:
+        - 30
+        - 30
+      nodata: -9999
+      dtype: float32
+      units: degree
+      value_range:
+      - 0
+      - 90
+      cog: true
+  zone_slope:
+    path: data/derived/zone-slope.csv
+    format: CSV
+    kind: table
+    generated_by: zonal_statistics
+    table:
+      key:
+      - zone_id
+      columns:
+      - name: zone_id
+        type: string
+        label: Municipality code
+      - name: zone_name
+        type: string
+        label: Municipality
+      - name: valid_pixels
+        type: integer
+        unit: pixels
+        label: Pixels
+      - name: area_km2
+        type: number
+        unit: km²
+        label: Area
+      - name: slope_mean_deg
+        type: number
+        unit: °
+        label: Mean
+      - name: slope_median_deg
+        type: number
+        unit: °
+        label: Median
+      - name: slope_p90_deg
+        type: number
+        unit: °
+        label: 90th percentile
+      - name: steep_share_pct
+        type: number
+        unit: '%'
+        label: Over 5°
+    downloads:
+    - csv
+  zones:
+    path: data/derived/zones.geojson
+    format: GeoJSON (EPSG:4326)
+    generated_by: zonal_statistics
+  slope_preview:
+    path: data/derived/slope-preview.png
+    format: PNG
+    kind: document
+    generated_by: render_views
+    note: A picture of the slope classes for the web map, at half resolution in Web Mercator. Not data; the raster
+      is slope.
+  findings:
+    path: findings.md
+    format: Markdown
+    kind: document
+    generated_by: render_views
+  dashboard:
+    path: dashboard.html
+    format: HTML
+    kind: document
+    generated_by: render_views
+  dashboard_evidence:
+    path: delivery/dashboard-evidence.json
+    format: JSON
+    kind: document
+    generated_by: render_views
+  qgis_project:
+    path: project.qgz
+    format: QGZ
+    kind: document
+    generated_by: render_views
+  qgis_evidence:
+    path: delivery/qgis-evidence.json
+    format: JSON
+    kind: document
+    generated_by: render_views
+validation:
+  required:
+  - sources_match_pins
+  - grid_inside_tile
+  - slope_in_range
+  - every_zone_has_pixels
+  - zone_pixels_sum_to_raster
+  - no_zone_pixel_without_slope
+  domain_checks: []
+presentation:
+  design_language: openmapstack-views/0.1
+  intent: analytical_workspace
+  primary_view: map
+  layout:
+    type: map_with_sidebar
+  tables:
+  - output: zone_slope
+    title: Slope per municipality
+    downloads:
+    - csv
+  map:
+    engine_preference: maplibre
+    basemap:
+      id: osm-standard
+      kind: raster-xyz
+      tiles:
+      - https://tile.openstreetmap.org/{z}/{x}/{y}.png
+      attribution: © OpenStreetMap contributors
+    layer_groups:
+    - id: result
+      title: Slope
+      default_open: true
+    - id: zones
+      title: Municipalities
+      default_open: true
+    layers:
+    - source: slope
+      title: Slope (degrees)
+      group: result
+      semantic_role: primary_result
+      geometry: raster
+      style:
+        visual_priority: primary
+        opacity: 0.8
+    - source: zones
+      title: Municipality boundaries
+      group: zones
+      semantic_role: context
+      geometry: polygon
+      style:
+        visual_priority: secondary
+  legend:
+    visible: true
+    mode: semantic
+  provenance_ui:
+    show_assumptions: true
+warnings:
+- id: surface_not_terrain
+  severity: medium
+  layer: slope
+  issue: surface_model_not_bare_earth
+  statement: The elevation source is a surface model. Buildings and forest edges add slope that the bare ground
+    does not have.
+  mitigation: Use a bare-earth terrain model, such as the national lidar terrain model, for ground slope.
+- id: pixel_size
+  severity: low
+  layer: slope
+  issue: resolution_limit
+  statement: Slope is measured over 30 m pixels. Banks, ditches and other features narrower than that are smoothed
+    out.
+  mitigation: Use a finer elevation model where short slopes matter.
+- id: resampling_sensitivity
+  severity: medium
+  layer: slope
+  issue: method_dependent_level
+  statement: The level of the result depends on how elevation is resampled onto the grid. Cubic convolution gives
+    mean slopes 6 to 7 % higher than the bilinear method used here, and nearest neighbour 8 to 10 % higher. The
+    order of the three municipalities is the same with all three.
+  mitigation: Compare municipalities with each other, not with slope figures made by another method.
+- id: flattened_water
+  severity: low
+  layer: slope
+  issue: source_editing
+  statement: The elevation source flattens lakes and rivers. They count as 0° slope in the statistics; exactly flat
+    pixels are under 0.1 % of each municipality.
+  mitigation: Mask water bodies first where they would matter.
+runtime:
+  implementation:
+    preferred_engine: python
+    pipeline: pipeline.py
+    dependencies:
+    - dashboard-template.html
+    - requirements.txt
+  environment:
+    python: '3.12'
+runs:
+  latest:
+    id: run-20261223-211522
+    status: passed
+    started_at: '2026-12-23T21:15:22.325627+00:00'
+    completed_at: '2026-12-23T21:15:22.855703+00:00'
+    inputs_hash: sha256:5d0a5b0d2dc97304ceb25804782626107b38f9f91f385c30c026af739cafa823
+    outputs_hash: sha256:40e600dd0bb22185db35c95b279cc3634568eedf9d3e77978f9bc5b6bbcf38b5
+    record:
+      path: runs/run-20261223-211522.json
+    validation_report:
+      path: validation/latest-report.json

@@ -23,9 +23,9 @@ const plain = value => JSON.parse(JSON.stringify(value));
 function api() {
   const part = /\n {2}\/\/ -- pure functions[^\n]*\n([\s\S]*?)\n {2}\/\/ -- end of the pure functions\n/.exec(script);
   assert.ok(part, 'banner.js marks its pure functions');
-  return vm.runInNewContext(`'use strict';\n${part[1]}\n({ render, permitted, payload, demosOf });`);
+  return vm.runInNewContext(`'use strict';\n${part[1]}\n({ render, permitted, payload, demosOf, milliseconds });`);
 }
-const { render, permitted, payload, demosOf } = api();
+const { render, permitted, payload, demosOf, milliseconds } = api();
 
 const decode = text => text.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
 const fallback = Object.fromEntries([...page.matchAll(
@@ -151,6 +151,33 @@ test('a malformed prompts file draws nothing instead of throwing', () => {
   assert.deepEqual([...demosOf({ schema: definitions.schema, demos: [broken[0], demos[1]] }).keys()], [demos[1].id]);
 });
 
+test('a delay attribute is seconds from 0 up, and anything else is the default', () => {
+  assert.equal(milliseconds(undefined, 6), 6000);
+  assert.equal(milliseconds('10', 6), 10000);
+  assert.equal(milliseconds(' 0.5 ', 6), 500);
+  assert.equal(milliseconds('0', 30), 0);
+  for (const value of ['', ' ', '-1', 'soon', 'NaN', 'Infinity', '1e999', '6s', null, 3]) {
+    assert.equal(milliseconds(value, 30), 30000, JSON.stringify(value));
+  }
+  // The defaults the documentation states, and no other way to set them.
+  assert.match(script, /milliseconds\(script\.dataset\.delay, 6\)/);
+  assert.match(script, /milliseconds\(script\.dataset\.fallbackDelay, 30\)/);
+});
+
+test('the banner names agents in text; its icons are its own inline paths, with no image, logo or font loaded', () => {
+  assert.match(script, /const NAMES = 'Claude Code · Codex · Cursor · \+ more';/);
+  assert.match(script, /const AGENTS = 'Works in your own agent: Claude Code, Codex, Antigravity, GitHub Copilot, Cursor\.';/);
+  assert.match(script, /const TERMS = 'Free: it runs in your own agent, with no account, and nothing you type is sent to us\.';/);
+  // No markup strings, no image or font reference, no emoji: icons are path data set with setAttribute.
+  assert.doesNotMatch(script, /<svg|<img|<path|url\(|\.png|\.svg|\.woff|@font-face|@import|fonts\.|xlink|<use/);
+  assert.doesNotMatch(script, /element\('(img|svg|picture|canvas|object|embed|iframe)'/);
+  assert.doesNotMatch(script, /\p{Extended_Pictographic}/u);
+  assert.equal(script.match(/createElementNS/g).length, 2, 'only icon() makes SVG nodes');
+  // The only addresses in the script: the event endpoint and the SVG namespace.
+  assert.deepEqual([...new Set(script.match(/https?:\/\/[^'"`\s)]+/g))].sort(),
+    ['http://www.w3.org/2000/svg', 'https://eu.i.posthog.com/i/v0/e/', 'https://jaakla.github.io/openmapstack-skills/build/banner.js']);
+});
+
 test('the shipped script has no test hook and reads no host global by a private name', () => {
   assert.doesNotMatch(script, /__oms|globalThis\.__|window\.__/);
 });
@@ -199,7 +226,7 @@ test('an event carries the event name and the demo id, and nothing about the pag
 });
 
 test('the script stays small and defines nothing on the host page', () => {
-  assert.ok(Buffer.byteLength(script) < 20000, `banner.js is ${Buffer.byteLength(script)} bytes`);
+  assert.ok(Buffer.byteLength(script) < 28000, `banner.js is ${Buffer.byteLength(script)} bytes`);
   const context = vm.createContext({ document: { currentScript: null } });
   const before = Object.getOwnPropertyNames(context).sort();
   vm.runInContext(script, context);
