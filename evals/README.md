@@ -311,6 +311,10 @@ Playwright Chromium):
   move. This caught the reference project's POI markers being absent from
   every QGIS snapshot while the static, runtime and blank-render checks all
   passed;
+- `qgis.layer_tree_resolves` — every layer tree entry of the opened project
+  holds a loaded layer. QGIS replaces a layer id of ten characters or fewer
+  on load; the layer stays valid and its tree entry holds nothing. Its
+  static twin `qgis.layer_ids_survive_load` runs in fixture CI too;
 - `qgis.styles_declared` / `qgis.groups_match_manifest` — static checks that
   every map layer declares a renderer and that the .qgz layer tree mirrors
   the manifest's layer groups (they run in fixture CI too);

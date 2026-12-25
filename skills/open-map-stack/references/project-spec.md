@@ -1597,7 +1597,9 @@ project.yaml
      </properties>
      ```
 
-   All three traps are specific to hand-written `.qgs` XML. Building through the PyQGIS API (`QgsRasterLayer("type=xyz&url=…", name, "wms")`, `QgsProject.setCrs`, `QgsProject.write`) avoids them: the providers resolve their own CRS and QGIS serialises everything it needs on save. Nothing about a project with these faults looks broken — layers are valid, datasources resolve, the render is not blank — which makes them **confidently wrong maps**, the worst failure mode in the catalogue.
+5. **Every layer id is longer than ten characters.** QGIS keeps a layer id it reads from a project file only when the id has more than ten characters. It replaces a shorter one, such as `<id>parcels</id>`, with a generated id on every load. The layer tree entry still names the id in the file, so it holds no layer: the layer panel lists the name without a symbol, and the map draws without the layer, although the layer loads as valid. Write ids such as `candidate_parcels_layer`, as plain characters, and use exactly the same text in `<maplayer><id>` and in `<layer-tree-layer id="…">`, with no white space around it. The check is `qgis.layer_ids_survive_load`; `openmapstack validate` and `verify` both run it.
+
+The traps of rules 4 and 5 are specific to hand-written `.qgs` XML. Building through the PyQGIS API (`QgsRasterLayer("type=xyz&url=…", name, "wms")`, `QgsProject.setCrs`, `QgsProject.write`) avoids them, as long as the script does not set short layer ids itself with `setId()`: the providers resolve their own CRS and QGIS serialises everything it needs on save. Nothing about a project with these faults looks broken — layers are valid, datasources resolve, the render is not blank — which makes them **confidently wrong maps**, the worst failure mode in the catalogue.
 
 ### 5.3 Layer Tree Groups & Semantic Styling
 The layer tree groups in `<layer-tree-group>` and map layers in `<projectlayers>` must mirror the shared presentation hierarchy (and the web view when selected):
