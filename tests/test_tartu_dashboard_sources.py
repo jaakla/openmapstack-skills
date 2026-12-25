@@ -9,16 +9,13 @@ from pathlib import Path
 import yaml
 
 from openmapstack.integrity import declared_input_paths, sha256_file
+from tests.browser_routes import EVERY_REMOTE_REQUEST, MAPLIBRE, MapLibraryRoute
 
 
 DASHBOARD = Path(__file__).resolve().parents[1] / "examples/tartu-development/dashboard.html"
-VENDOR = DASHBOARD.parents[2] / "evals/fixtures/vendor/maplibre-gl-3.6.2"
 
-
-def route_basemap(page, *, source_id="candidates", layer_id="pois"):
-    """Real MapLibre renderer with deterministic, offline provider responses."""
-    seen = []
-    script = (VENDOR / "maplibre-gl.js").read_text() + """
+# Appended to the vendored map library: a handle on the page's map for the tests.
+TEST_MAP_HANDLE = """
 const TestMap = maplibregl.Map;
 maplibregl.Map = class extends TestMap {
   constructor(options) {
@@ -27,10 +24,28 @@ maplibregl.Map = class extends TestMap {
   }
 };
 """
-    page.route("https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js",
-               lambda route: route.fulfill(body=script, content_type="application/javascript"))
-    page.route("https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css",
-               lambda route: route.fulfill(body=(VENDOR / "maplibre-gl.css").read_bytes(), content_type="text/css"))
+
+
+class ProviderRequests(list):
+    """The URLs a page asked the basemap provider for.
+
+    `library` is the route that answered every other remote request: it served the vendored map
+    library and refused the rest.
+    """
+
+    library: MapLibraryRoute
+
+
+def route_basemap(page, *, source_id="candidates", layer_id="pois"):
+    """Real MapLibre renderer with deterministic, offline provider responses.
+
+    Returns the provider URLs the page asks for. Any other remote request is refused, so a page
+    under this route cannot reach the network.
+    """
+    seen = ProviderRequests()
+    seen.library = MapLibraryRoute(script_suffix=TEST_MAP_HANDLE)
+    # Registered first: Playwright asks the route registered last first, so the provider routes win.
+    page.route(EVERY_REMOTE_REQUEST, seen.library)
 
     def provider(route):
         url = route.request.url
@@ -49,7 +64,7 @@ maplibregl.Map = class extends TestMap {
                     "minzoom": 0, "maxzoom": 15}
         else:
             # Serve a real synthetic land polygon through the vector renderer.
-            tile = VENDOR.parent.parent / "vector-basemap/land.mvt"
+            tile = MAPLIBRE.parent.parent / "vector-basemap/land.mvt"
             route.fulfill(body=tile.read_bytes(), content_type="application/x-protobuf",
                           headers={"Access-Control-Allow-Origin": "*"})
             return
@@ -81,9 +96,10 @@ class TartuDashboardSourceTests(unittest.TestCase):
             except Error as error:
                 self.skipTest(f"Chromium unavailable: {error}")
             with browser:
-                page = browser.new_page(viewport={"width": 1440, "height": 960})
-                route_basemap(page)
+                page = browser.new_page(viewport={"width": 1440, "height": 960}, offline=True)
+                provider = route_basemap(page)
                 page.goto(DASHBOARD.as_uri(), wait_until="domcontentloaded")
+                provider.library.assert_library_ran(self, page)
                 page.locator('[data-tab="map"]').click()
                 page.locator('[data-lineage="candidates_tier1"]').wait_for()
                 self.assertEqual(page.locator('[data-lineage]').count(), 7)
@@ -132,13 +148,16 @@ class TartuDashboardSourceTests(unittest.TestCase):
                             html = html[:match.start(1)] + json.dumps(view) + html[match.end(1):]
                         target = Path(directory) / "dashboard.html"
                         target.write_text(html)
-                        context = browser.new_context(viewport={"width": 1440, "height": 960}, color_scheme="light")
+                        context = browser.new_context(viewport={"width": 1440, "height": 960}, color_scheme="light",
+                                                      offline=True)
                         page = context.new_page()
                         seen = route_basemap(page)
                         errors = []
                         page.on("pageerror", lambda error: errors.append(str(error)))
                         page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
                         page.goto(target.as_uri(), wait_until="domcontentloaded")
+                        # Before any wait for the map: a route that serves nothing must fail here, at once.
+                        seen.library.assert_library_ran(self, page)
                         page.locator('[data-tab="map"]').click()
                         page.wait_for_function("window.testMap && testMap.isStyleLoaded() && !!testMap.getLayer('basemap-land') && !!testMap.getLayer('main-roads')")
                         credit = "Regional provider" if custom else "Protomaps tiles by goplex.ee"

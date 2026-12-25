@@ -17,6 +17,7 @@ from openmapstack.checks import presentation as presentation_checks
 from openmapstack.checks import visual as visual_checks
 from openmapstack.cli import main
 from openmapstack.verify import verify_project
+from tests.browser_routes import EVERY_REMOTE_REQUEST, MapLibraryRoute
 from tests.evals.helpers import make_workspace, minimal_project, write_project
 from tests.evals.test_visual_assertions import solid_png
 
@@ -295,11 +296,15 @@ class TemplateAndStaticHooksTests(unittest.TestCase):
             except Error as exc:
                 self.skipTest(f"Chromium unavailable: {exc}")
             try:
-                page = browser.new_page(viewport={"width": 1200, "height": 800})
-                page.route("http*://**", lambda route: route.abort())
+                # No network: the map library comes from the vendored copy, every other remote
+                # request is refused, and a request that slips past the route fails offline.
+                page = browser.new_page(viewport={"width": 1200, "height": 800}, offline=True)
+                remote = MapLibraryRoute()
+                page.route(EVERY_REMOTE_REQUEST, remote)
                 page_errors = []
                 page.on("pageerror", lambda err: page_errors.append(str(err)))
                 page.goto((workspace / "dashboard.html").as_uri(), wait_until="domcontentloaded")
+                remote.assert_library_ran(self, page)
                 page.click("#tab-findings")
                 panel = page.locator('[data-testid="findings"]')
                 self.assertTrue(panel.is_visible())
@@ -340,7 +345,9 @@ class TemplateAndStaticHooksTests(unittest.TestCase):
                 self.assertIn("schema: openmapstack-findings/v1", page.locator("#findings-frontmatter").text_content())
 
                 # Without app_data.findings, the tab shows the fallback hint and hides the report card
+                remote.served.clear()
                 page.goto((fallback_workspace / "dashboard.html").as_uri(), wait_until="domcontentloaded")
+                remote.assert_library_ran(self, page)
                 page.click("#tab-findings")
                 self.assertIn("No pipeline findings embedded", page.locator("#findings-meta").inner_text())
                 self.assertFalse(page.locator("#findings-report-card").is_visible())
