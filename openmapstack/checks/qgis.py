@@ -367,12 +367,13 @@ def runtime_load(
 # QGIS keeps a layer id it reads from a project file only when the id is
 # longer than this many UTF-16 code units; a shorter one is replaced by a
 # generated id on every load. QgsMapLayer::readLayerXml, src/core/qgsmaplayer.cpp
-# (the same line from QGIS 2.18 to 3.44): `mne.text().length() > 10`.
+# (the same condition in the 2.18, 3.22 and 3.44 release branches, the ones
+# that were read): `mne.text().length() > 10`.
 QGIS_KEPT_LAYER_ID_MIN_LENGTH = 11
 
 _ASTRAL_REFERENCE = re.compile(r"&#(x[0-9a-fA-F]+|[0-9]+);")
 _TREE_ID_WITH_CONTROL_SPACE = re.compile(
-    r"<layer-tree-layer\b[^>]*?\sid\s*=\s*(?:\"[^\"]*[\t\r\n][^\"]*\"|'[^']*[\t\r\n][^']*')"
+    r"<(?:layer-tree-layer|maplayer)\b[^>]*?\sid\s*=\s*(?:\"[^\"]*[\t\r\n][^\"]*\"|'[^']*[\t\r\n][^']*')"
 )
 
 
@@ -433,7 +434,11 @@ def _layer_ids_and_tree(xml: str) -> dict[str, Any]:
     - Layers are the `<maplayer>` children of the first `<projectlayers>` under
       the root. A layer's id is the text of its first `<id>` child; a layer
       without one has the empty id. An embedded layer (`embedded="1"`) carries
-      its id in an attribute and takes its definition from another project.
+      its id in an attribute and takes its definition from another project. A
+      tree entry marked as embedded is an embedded layer too, with or without
+      such a `<maplayer>`: QGIS loads it from the tree entry alone.
+    - An embedded group in the tree takes its layers from another project;
+      they are not in this document.
     - The layer tree is the first `<layer-tree-group>` under the root, followed
       through nested groups only. Copies of the tree inside print layouts and
       map themes are not the layer panel.
@@ -455,13 +460,26 @@ def _layer_ids_and_tree(xml: str) -> dict[str, Any]:
     def not_plain(text: str) -> bool:
         return _has_odd_space(text) or (astral_references and any(ord(character) > 0xFFFF for character in text))
 
+    def embedded_from(node: Any) -> str | None:
+        """The project a tree node is embedded from, in either spelling of its custom properties."""
+        properties: dict[str, str] = {}
+        for holder in children(node, "customproperties"):
+            entries = children(holder, "property") + [
+                option for outer in children(holder, "Option") for option in children(outer, "Option")]
+            for entry in entries:
+                properties[entry.getAttribute("key") or entry.getAttribute("name")] = entry.getAttribute("value")
+        return properties.get("embedded_project", "") if properties.get("embedded") == "1" else None
+
     layer_ids: list[str] = []
     embedded: list[str] = []
+    embedded_groups: list[str] = []
     odd: list[str] = []
     containers = children(root, "projectlayers")
     for layer in children(containers[0], "maplayer") if containers else []:
         if layer.getAttribute("embedded") == "1":
             embedded.append(layer.getAttribute("id"))
+            if not_plain(embedded[-1]):
+                odd.append(embedded[-1])
             continue
         id_elements = children(layer, "id")
         text, plain = _id_text(id_elements[0]) if id_elements else ("", True)
@@ -477,7 +495,11 @@ def _layer_ids_and_tree(xml: str) -> dict[str, Any]:
                 continue
             if node.tagName == "layer-tree-layer":
                 tree_ids.append(node.getAttribute("id"))
+                if embedded_from(node) is not None and node.getAttribute("id") not in embedded:
+                    embedded.append(node.getAttribute("id"))
             elif node.tagName == "layer-tree-group":
+                if embedded_from(node) is not None:
+                    embedded_groups.append(node.getAttribute("name"))
                 walk(node)
 
     trees = children(root, "layer-tree-group")
@@ -487,6 +509,7 @@ def _layer_ids_and_tree(xml: str) -> dict[str, Any]:
     return {
         "layer_ids": layer_ids,
         "embedded_ids": embedded,
+        "embedded_groups": embedded_groups,
         "tree_ids": tree_ids,
         "odd_ids": sorted(set(odd)),
         # The XML parser turns a tab or line break inside an attribute into a space; QGIS keeps it.
@@ -507,7 +530,8 @@ def layer_ids_survive_load(workspace: Path, path: str = "project.qgz", project_d
     `qgis.layer_tree_resolves` asks QGIS itself.
 
     Fails for:
-    - an id that is too short (`layer_id_too_short`);
+    - an id that is too short (`layer_id_too_short`). An embedded layer's id
+      counts too: QGIS reads that layer from the other project by the same rule;
     - an id used by two layers, of which QGIS loads the first (`layer_id_duplicate`);
     - a tree entry whose id is not the exact text of a kept layer's `<id>` (`layer_tree_unresolved`);
     - layers and no tree entry at all (`layer_tree_empty`);
@@ -518,9 +542,15 @@ def layer_ids_survive_load(workspace: Path, path: str = "project.qgz", project_d
       alike, so the check does not predict what QGIS does with them. This is
       stricter than QGIS, which opens some such projects correctly.
 
-    A layer that is in no tree entry, while others are, is a warning. The check
-    judges ids only: whether QGIS can create each layer is `qgis.runtime_load`'s
-    question.
+    A layer that is in no tree entry, while others are, is a warning. So is an
+    embedded group (`embedded_group_not_judged`): QGIS reads its layers, by the
+    same rule, from the other project, which this check does not open; run the
+    check on that project.
+
+    The check judges ids only. A layer QGIS cannot create, such as one of an
+    unknown type or an embedded layer that the other project does not hold,
+    passes here; `qgis.layer_tree_resolves` reports it, and `qgis.runtime_load`
+    does not, because it judges only the layers QGIS created.
     """
     import zlib
 
@@ -538,7 +568,7 @@ def layer_ids_survive_load(workspace: Path, path: str = "project.qgz", project_d
     except Exception as exc:  # noqa: BLE001 - expat raises ExpatError; a broken document is a finding
         return failed(f"{path} is not well-formed XML: {exc}", code="qgs_malformed")
     layer_ids, tree_ids, embedded = document["layer_ids"], document["tree_ids"], document["embedded_ids"]
-    if not layer_ids and not embedded and not tree_ids:
+    if not layer_ids and not embedded and not tree_ids and not document["embedded_groups"]:
         return not_testable(f"{path} declares no map layers and no layer tree entries", code="no_layers")
 
     evidence = {"layer_ids": layer_ids, "tree_ids": tree_ids, "embedded_layer_ids": embedded,
@@ -551,14 +581,18 @@ def layer_ids_survive_load(workspace: Path, path: str = "project.qgz", project_d
             "the same in <id> and in <layer-tree-layer id=...>",
             code="layer_id_not_plain", not_plain=document["odd_ids"], **evidence,
         )
-    short = sorted({layer_id for layer_id in layer_ids if _utf16_length(layer_id) < QGIS_KEPT_LAYER_ID_MIN_LENGTH})
+    short = sorted({layer_id for layer_id in layer_ids + embedded
+                    if _utf16_length(layer_id) < QGIS_KEPT_LAYER_ID_MIN_LENGTH})
     if short:
         example = _kept_id_example(short[0])
+        short_embedded = sorted(set(short) & set(embedded))
         return failed(
             f"{path}: QGIS replaces layer id(s) {short} on load, because it keeps an id only when it has more than "
             "10 characters. The layer tree entry then holds no layer and the map draws without it. Use ids of 11 "
-            f"characters or more, for example {example!r}, in <id> and in <layer-tree-layer id=...>",
-            code="layer_id_too_short", replaced=short, example=example, **evidence,
+            f"characters or more, for example {example!r}, in <id> and in <layer-tree-layer id=...>"
+            + (f". {short_embedded} are embedded layers: QGIS reads each from the project it is embedded from, so "
+               "change the id there as well as here" if short_embedded else ""),
+            code="layer_id_too_short", replaced=short, replaced_embedded=short_embedded, example=example, **evidence,
         )
     duplicates = sorted({layer_id for layer_id in layer_ids if layer_ids.count(layer_id) > 1})
     if duplicates:
@@ -580,7 +614,8 @@ def layer_ids_survive_load(workspace: Path, path: str = "project.qgz", project_d
             "builds the layer tree from the legend, which this check does not read",
             code="legacy_legend_not_judged", **evidence,
         )
-    if not tree_ids:
+    # An embedded group brings tree entries that are not in this document, so the tree is not known to be empty.
+    if not tree_ids and not document["embedded_groups"]:
         return failed(
             f"{path}: the project has {len(known)} layer(s) and no layer tree entry, so QGIS lists and draws none of "
             "them; add a <layer-tree-layer id=...> for each layer under the root <layer-tree-group>",
@@ -591,6 +626,13 @@ def layer_ids_survive_load(workspace: Path, path: str = "project.qgz", project_d
         return warning(
             f"{path}: layers {outside} are in no layer tree entry, so QGIS neither lists nor draws them",
             code="layer_not_in_tree", outside_tree=outside, **evidence,
+        )
+    if document["embedded_groups"]:
+        return warning(
+            f"{path}: the layer tree embeds group(s) {document['embedded_groups']} from another project. QGIS reads "
+            "their layers from that project by the same rule, and this check does not open it: run "
+            "qgis.layer_ids_survive_load on that project",
+            code="embedded_group_not_judged", embedded_groups=document["embedded_groups"], **evidence,
         )
     return passed(
         f"{path}: QGIS keeps all {len(known)} layer ids, and every layer tree entry names one", **evidence
