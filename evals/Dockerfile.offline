@@ -3,11 +3,19 @@ FROM python:3.12-slim
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    OPENMAPSTACK_SPATIAL_EXTENSION_DIR=/opt/openmapstack-duckdb-extensions
+    OPENMAPSTACK_SPATIAL_EXTENSION_DIR=/opt/openmapstack-duckdb-extensions \
+    OPENMAPSTACK_REQUIRE_CASE_MODULES=1
+
+# rasterio's wheel bundles GDAL but links the system libexpat, which the slim
+# image does not carry; without it `import rasterio` fails and the raster
+# cases cannot build.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libexpat1 \
+    && rm -rf /var/lib/apt/lists/*
 
 ARG DUCKDB_VERSION=2.0.*
-COPY evals/requirements.txt evals/requirements.txt
-RUN python -m pip install --no-cache-dir -r evals/requirements.txt "duckdb==${DUCKDB_VERSION}"
+COPY evals/requirements.txt evals/requirements-raster.txt evals/
+RUN python -m pip install --no-cache-dir -r evals/requirements.txt -r evals/requirements-raster.txt "duckdb==${DUCKDB_VERSION}"
 
 COPY . .
 RUN python -m pip install --no-cache-dir . \

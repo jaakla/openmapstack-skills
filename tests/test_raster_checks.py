@@ -34,6 +34,9 @@ ALWAYS = (
     "dtype_matches_declared",
 )
 ALL_CHECKS = (*ALWAYS, "values_within_declared_range", "extent_within_aoi", "cog_valid")
+CLASS_CHECK = "values_are_declared_classes"
+VALUE_CHECK = "value_at"
+CATALOGUE = (*ALL_CHECKS, CLASS_CHECK)
 
 RASTER_PATH = "data/derived/slope.tif"
 # A 40 x 30 grid of 10 m pixels in Estonia (EPSG:3301), inside the AOI below.
@@ -51,6 +54,12 @@ def raster_declaration(**overrides: Any) -> dict[str, Any]:
         "value_range": [0, 90],
         "cog": True,
     }
+    block.update(overrides)
+    return block
+
+
+def class_declaration(**overrides: Any) -> dict[str, Any]:
+    block = raster_declaration(dtype="uint8", nodata=0, units="class", value_range=[10, 50], classes=[10, 20, 50])
     block.update(overrides)
     return block
 
@@ -254,7 +263,7 @@ class RasterChecksNoDependencyTests(unittest.TestCase):
             code = main(["checks", "--json"])
         self.assertEqual(code, 0, err.getvalue())
         entries = {entry["name"]: entry for entry in json.loads(out.getvalue())["checks"]}
-        for name in ALL_CHECKS:
+        for name in CATALOGUE:
             with self.subTest(check=name):
                 entry = entries[f"raster.{name}"]
                 self.assertEqual(entry["dimension"], "gis_correctness")
@@ -263,9 +272,30 @@ class RasterChecksNoDependencyTests(unittest.TestCase):
                 self.assertTrue(entry["fix_hint"])
                 self.assertTrue(next(p for p in entry["parameters"] if p["name"] == "output")["required"])
         listed = {d.name for d in api.list_checks() if d.module == "raster"}
-        self.assertEqual(listed, {f"raster.{name}" for name in ALL_CHECKS})
+        self.assertEqual(listed, {f"raster.{name}" for name in (*CATALOGUE, VALUE_CHECK)})
+        value = entries[f"raster.{VALUE_CHECK}"]
+        self.assertFalse(value["oracle_free"])
+        self.assertTrue(value["summary"] and value["fix_hint"])
+        self.assertIn(f"raster.{VALUE_CHECK}", api.api_info()["known_answer_checks"])
         self.assertEqual(api.api_info()["checks"], len(api.list_checks()))
-        self.assertTrue(api.negotiate(required_checks=[f"raster.{name}" for name in ALL_CHECKS])["compatible"])
+        self.assertTrue(api.negotiate(required_checks=[f"raster.{name}" for name in CATALOGUE])["compatible"])
+
+    def test_a_broken_install_keeps_its_own_error_message(self) -> None:
+        import builtins
+
+        real_import = builtins.__import__
+
+        def broken(name, *args, **kwargs):
+            if name == "rasterio":
+                raise ImportError("libexpat.so.1: cannot open shared object file")
+            return real_import(name, *args, **kwargs)
+
+        workspace = write_raster_project(raster_project())
+        with patch.object(builtins, "__import__", side_effect=broken):
+            record = api.run_check("raster.dtype_matches_declared", workspace, {"output": "slope"})
+        self.assertEqual((record["status"], record["code"]), ("not_testable", "raster_reader_missing"))
+        self.assertIn("libexpat.so.1", record["detail"])
+        self.assertIn("could not be imported", record["detail"])
 
     def test_every_check_is_not_testable_without_rasterio(self) -> None:
         workspace = write_raster_project(raster_project())
@@ -275,6 +305,62 @@ class RasterChecksNoDependencyTests(unittest.TestCase):
                     record = api.run_check(f"raster.{name}", workspace, {"output": "slope"})
                     self.assertEqual((record["status"], record["code"]), ("not_testable", "raster_reader_missing"))
                     self.assertIn("openmapstack[raster]", record["detail"])
+
+    def test_class_check_is_planned_with_classes_and_not_testable_without_rasterio(self) -> None:
+        workspace = write_raster_project(raster_project(class_declaration()))
+        with patch.dict(sys.modules, {"rasterio": None}):
+            record = api.run_check(f"raster.{CLASS_CHECK}", workspace, {"output": "slope"})
+            result = verify_project(workspace / "project.yaml")
+        self.assertEqual((record["status"], record["code"]), ("not_testable", "raster_reader_missing"))
+        run = next(run for run in result.checks if run.name == f"raster.{CLASS_CHECK}")
+        self.assertEqual(outcome(run.result), ("not_testable", "raster_reader_missing"))
+
+    def test_value_check_is_not_testable_without_rasterio_and_never_planned_by_verify(self) -> None:
+        workspace = write_raster_project(raster_project())
+        args = {"output": "slope", "x": ORIGIN[0] + 5, "y": ORIGIN[1] - 5, "equals": 12}
+        with patch.dict(sys.modules, {"rasterio": None}):
+            record = api.run_check(f"raster.{VALUE_CHECK}", workspace, args)
+            result = verify_project(workspace / "project.yaml")
+        self.assertEqual((record["status"], record["code"]), ("not_testable", "raster_reader_missing"))
+        self.assertNotIn(f"raster.{VALUE_CHECK}", {run.name for run in result.checks})
+
+    def test_value_check_rejects_malformed_arguments(self) -> None:
+        workspace = write_raster_project(raster_project())
+        good = {"output": "slope", "x": 1.0, "y": 2.0, "equals": 3}
+        for change in ({"x": math.nan}, {"y": "north"}, {"equals": "missing"}, {"equals": math.inf},
+                       {"equals": True}, {"tolerance": -1}, {"band": 0}, {"band": 1.5}):
+            with self.subTest(change=change):
+                record = api.run_check(f"raster.{VALUE_CHECK}", workspace, {**good, **change})
+                self.assertEqual((record["status"], record["code"]), ("not_testable", "check_error"))
+
+    def test_classes_agree_with_dtype_range_and_nodata(self) -> None:
+        for label, block, expected in (
+            ("beyond dtype", {k: v for k, v in class_declaration(classes=[10, 300]).items() if k != "value_range"},
+             "classes [300] cannot be stored as uint8"),
+            ("outside range", class_declaration(classes=[10, 20, 60]), "classes [60] lie outside raster.value_range [10, 50]"),
+            ("nodata listed", class_declaration(classes=[0, 10], value_range=[0, 50]), "must not list the nodata value 0"),
+        ):
+            with self.subTest(label=label):
+                errors = raster_checks.declaration_errors("slope", raster_project(block)["outputs"]["slope"])
+                self.assertEqual(len(errors), 1, errors)
+                self.assertIn(expected, errors[0])
+        no_range = class_declaration()
+        del no_range["value_range"]
+        self.assertEqual(raster_checks.declaration_errors("slope", raster_project(no_range)["outputs"]["slope"]), [])
+
+    def test_classes_must_be_distinct_integers_on_an_integer_dtype(self) -> None:
+        for label, block, expected in (
+            ("empty", class_declaration(classes=[]), "distinct integer class codes"),
+            ("float", class_declaration(classes=[1.5]), "distinct integer class codes"),
+            ("repeat", class_declaration(classes=[10, 10]), "distinct integer class codes"),
+            ("float dtype", class_declaration(dtype="float32"), "needs an integer raster.dtype"),
+        ):
+            with self.subTest(label=label):
+                errors = raster_checks.declaration_errors("slope", raster_project(block)["outputs"]["slope"])
+                self.assertEqual(len(errors), 1, errors)
+                self.assertIn(expected, errors[0])
+        self.assertEqual(schema_errors(raster_project(class_declaration())), [])
+        self.assertTrue(schema_errors(raster_project(class_declaration(classes=[1.5]))))
 
     def test_verify_plans_every_raster_check_and_none_passes_without_rasterio(self) -> None:
         workspace = write_raster_project(raster_project())
@@ -596,6 +682,158 @@ class RasterChecksTests(unittest.TestCase):
         for name in ("dtype_matches_declared", "nodata_matches_declared", "values_within_declared_range"):
             self.assert_outcome(name, workspace, "passed")
 
+    # -- classes ------------------------------------------------------------
+
+    def class_raster(self, values: Any, **overrides: Any) -> Path:
+        return self.write(raster_project(class_declaration(**overrides)), values=values, dtype="uint8", nodata=0)
+
+    def test_class_raster_with_declared_codes_passes_and_reports_counts(self) -> None:
+        values = np.full((30, 40), 10)
+        values[:, 20:] = 50
+        values[0, :] = 0  # nodata
+        workspace = self.class_raster(values)
+        record = self.assert_outcome(CLASS_CHECK, workspace, "passed")
+        self.assertEqual(record["data"]["pixel_counts"], {"10": 29 * 20, "50": 29 * 20})
+
+    def test_interpolated_code_inside_the_value_range_fails(self) -> None:
+        values = np.full((30, 40), 10)
+        values[:, 20:] = 50
+        values[:, 19] = 30  # what an averaging resampler writes on the class edge
+        workspace = self.class_raster(values)
+        self.assert_outcome("values_within_declared_range", workspace, "passed")
+        record = self.assert_outcome(CLASS_CHECK, workspace, "failed", "undeclared_class_values")
+        self.assertEqual(record["data"]["undeclared"], {"30": 30})
+
+    def test_class_check_without_classes_is_not_testable_and_empty_raster_warns(self) -> None:
+        workspace = self.write()
+        self.assert_outcome(CLASS_CHECK, workspace, "not_testable", "classes_undeclared")
+        workspace = self.class_raster(np.zeros((30, 40)))
+        self.assert_outcome(CLASS_CHECK, workspace, "warning", "no_valid_pixels")
+
+    # -- value at a map position ---------------------------------------------
+
+    def value(self, workspace: Path, row: int, column: int, equals: Any, **extra: Any) -> dict[str, Any]:
+        args = {"output": "slope", "x": ORIGIN[0] + 10 * column + 5, "y": ORIGIN[1] - 10 * row - 5,
+                "equals": equals, **extra}
+        return api.run_check(f"raster.{VALUE_CHECK}", workspace, args)
+
+    def gradient(self) -> Any:
+        rows, columns = np.indices((30, 40))
+        values = (rows + columns / 100).astype("float64")  # row 7, column 12 holds 7.12
+        values[0, 0] = -9999.0
+        return values
+
+    def test_value_at_a_map_position_matches_within_tolerance(self) -> None:
+        workspace = self.write(values=self.gradient())
+        record = self.value(workspace, 7, 12, 7.12, tolerance=1e-5)
+        self.assertEqual((record["status"], record["code"]), ("passed", None), record["detail"])
+        self.assertEqual((record["data"]["row"], record["data"]["column"]), (7, 12))
+        record = self.value(workspace, 7, 12, 7.12)
+        self.assertEqual((record["status"], record["code"]), ("failed", "pixel_value_mismatch"))  # float32 is not 7.12
+        record = self.value(workspace, 7, 12, 7.2, tolerance=0.05)
+        self.assertEqual((record["status"], record["code"]), ("failed", "pixel_value_mismatch"))
+        self.assertIn("expected 7.2 within 0.05", record["detail"])
+
+    def test_value_at_tells_nodata_from_a_measurement_both_ways(self) -> None:
+        workspace = self.write(values=self.gradient())
+        record = self.value(workspace, 0, 0, "nodata")
+        self.assertEqual((record["status"], record["data"]["actual"]), ("passed", "nodata"))
+        record = self.value(workspace, 0, 0, -9999)
+        self.assertEqual((record["status"], record["code"]), ("failed", "pixel_value_mismatch"))
+        record = self.value(workspace, 3, 3, "nodata")
+        self.assertEqual((record["status"], record["code"]), ("failed", "pixel_value_mismatch"))
+        self.assertIn("expected nodata", record["detail"])
+
+    def test_value_at_fails_for_a_flipped_or_shifted_raster_with_the_same_header(self) -> None:
+        values = self.gradient()
+        healthy = self.value(self.write(values=values), 7, 12, 7.12, tolerance=1e-5)
+        self.assertEqual(healthy["status"], "passed")
+        flipped = self.value(self.write(values=np.flipud(values)), 7, 12, 7.12, tolerance=1e-5)
+        self.assertEqual((flipped["status"], flipped["code"]), ("failed", "pixel_value_mismatch"))
+        shifted = self.value(self.write(values=np.roll(values, 1, axis=1)), 7, 12, 7.12, tolerance=1e-5)
+        self.assertEqual((shifted["status"], shifted["code"]), ("failed", "pixel_value_mismatch"))
+
+    def test_value_at_outside_the_raster_or_on_a_missing_band_fails(self) -> None:
+        workspace = self.write(values=self.gradient())
+        record = self.value(workspace, 30, 0, 1)
+        self.assertEqual((record["status"], record["code"]), ("failed", "point_outside_raster"))
+        record = self.value(workspace, 0, -1, 1)
+        self.assertEqual((record["status"], record["code"]), ("failed", "point_outside_raster"))
+        record = self.value(workspace, 3, 3, 3.03, band=2, tolerance=1e-5)
+        self.assertEqual((record["status"], record["code"]), ("failed", "band_missing"))
+
+    def test_value_at_reads_the_pixel_that_holds_the_point_not_the_nearest_centre(self) -> None:
+        workspace = self.write(values=self.gradient())
+        # 0.1 m inside the upper-left corner of pixel (7, 12), far from its centre.
+        args = {"output": "slope", "x": ORIGIN[0] + 120.1, "y": ORIGIN[1] - 70.1, "equals": 7.12, "tolerance": 1e-5}
+        self.assertEqual(api.run_check(f"raster.{VALUE_CHECK}", workspace, args)["status"], "passed")
+        args.update(x=ORIGIN[0] + 119.9, equals=7.11)
+        self.assertEqual(api.run_check(f"raster.{VALUE_CHECK}", workspace, args)["status"], "passed")
+
+    def test_value_at_far_outside_never_wraps_back_into_the_raster(self) -> None:
+        # Metres asked of a grid in degrees give a pixel index beyond 32 bits.
+        project = raster_project(raster_declaration(crs="EPSG:4326", grid={"origin": [26.7, 58.4], "resolution": [0.0001, 0.0001]}),
+                                 format="GeoTIFF (EPSG:4326)")
+        project["processing"]["steps"][1]["crs"] = "EPSG:4326"
+        workspace = self.write(project, values=self.gradient(), crs="EPSG:4326", origin=(26.7, 58.4), resolution=0.0001)
+        for x, y in ((659005.0, 6474115.0), (-1e12, 1e12), (26.7 + 2**32 * 0.0001 + 0.00005, 58.39995), (1e300, 0.0)):
+            with self.subTest(point=(x, y)):
+                record = api.run_check(f"raster.{VALUE_CHECK}", workspace, {"output": "slope", "x": x, "y": y, "equals": 0})
+                self.assertEqual((record["status"], record["code"]), ("failed", "point_outside_raster"), record["detail"])
+
+    def test_value_at_compares_64_bit_integers_exactly(self) -> None:
+        big = 2**53 + 1
+        project = raster_project(raster_declaration(dtype="int64", nodata=-1, value_range=[0, 2**62], units="count"))
+        values = np.full((30, 40), big, dtype="int64")
+        workspace = self.write(project, values=values, dtype="int64", nodata=-1, driver="GTiff")
+        self.assertEqual(self.value(workspace, 3, 3, big)["status"], "passed")
+        record = self.value(workspace, 3, 3, big - 1)
+        self.assertEqual((record["status"], record["code"]), ("failed", "pixel_value_mismatch"))
+
+    def test_outside_points_of_the_eval_cases_fail_on_a_raster_that_is_too_large(self) -> None:
+        # Cases 034, 035 and 036 require a point just east and one just south of the declared extent
+        # to lie outside the raster. A mutation case cannot hold this defect (its target must
+        # pass on the healthy project), so the bite of those assertions is shown here.
+        import subprocess
+
+        cases = REPO_ROOT / "evals" / "cases"
+        project = make_workspace() / "project"
+        subprocess.run([sys.executable, str(REPO_ROOT / "evals/fixtures/raster/gen.py"), str(project)], check=True)
+        for case_id, output in (("034-raster-categorical-resampling", "landcover_30m"),
+                                ("035-raster-nodata-handling", "slope"),
+                                ("036-raster-reprojection-grid", "elevation_grid")):
+            entries = [e for e in yaml.safe_load((cases / case_id / "expected.yaml").read_text(encoding="utf-8"))["assertions"]
+                       if e.get("expect_code") == "point_outside_raster"]
+            self.assertEqual(len(entries), 2)
+            path = project / yaml.safe_load((project / "project.yaml").read_text(encoding="utf-8"))["outputs"][output]["path"]
+            for entry in entries:
+                record = api.run_check(entry["assert"], project, entry["args"])
+                self.assertEqual((record["status"], record["code"]), ("failed", "point_outside_raster"))
+            with rasterio.open(path) as src:
+                profile, data = src.profile, src.read(1)
+            grown = np.pad(data, ((0, 1), (0, 1)), mode="edge")  # one row and one column too many
+            profile.update(width=grown.shape[1], height=grown.shape[0])
+            with rasterio.open(path, "w", **profile) as dst:
+                dst.write(grown, 1)
+            self.assertEqual(api.run_check("raster.grid_matches_declared", project, {"output": output})["status"], "passed")
+            for entry in entries:
+                record = api.run_check(entry["assert"], project, entry["args"])
+                self.assertNotEqual(record["code"], "point_outside_raster", "the point now lies inside the raster")
+
+    def test_value_at_a_valid_nan_pixel_never_matches_a_number(self) -> None:
+        values = self.gradient()
+        values[5, 5] = np.nan
+        workspace = self.write(values=values)
+        record = self.value(workspace, 5, 5, 5.05, tolerance=1000)
+        self.assertEqual((record["status"], record["code"]), ("failed", "pixel_value_mismatch"))
+        self.assertEqual(record["data"]["actual"], "nan")
+
+    def test_value_at_an_integer_raster_is_exact(self) -> None:
+        classes = np.tile(np.array([10, 20, 50, 10, 20], dtype="uint8"), (30, 8))
+        workspace = self.class_raster(classes)
+        self.assertEqual(self.value(workspace, 4, 2, 50)["status"], "passed")
+        self.assertEqual(self.value(workspace, 4, 2, 20)["code"], "pixel_value_mismatch")
+
     # -- value range --------------------------------------------------------
 
     def test_one_pixel_outside_the_range_fails_with_its_count(self) -> None:
@@ -765,6 +1003,8 @@ class RasterChecksTests(unittest.TestCase):
         for name in ALL_CHECKS:
             with self.subTest(check=name):
                 self.assert_outcome(name, workspace, "not_testable", "raster_unreadable")
+        workspace = write_raster_project(raster_project(class_declaration()), payload=b"II*\x00garbage")
+        self.assert_outcome(CLASS_CHECK, workspace, "not_testable", "raster_unreadable")
 
 
 if __name__ == "__main__":

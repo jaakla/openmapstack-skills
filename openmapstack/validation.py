@@ -761,6 +761,7 @@ class _Validator:
                 self._qgis_layer_crs()
                 self._qgis_datasource_formats()
                 self._qgis_layer_crs_data()
+                self._qgis_layer_ids()
         elif "delivery" in self.project and not delivery.declaration_errors(self.project, self.root):
             for target in delivery.targets(self.project):
                 if target.get("kind") != "qgis":
@@ -774,6 +775,7 @@ class _Validator:
                     ("every_layer_declares_crs", qgis_checks.every_layer_declares_crs),
                     ("datasources_portable", qgis_checks.datasources_portable),
                     ("layer_crs_matches_data", qgis_checks.layer_crs_matches_data),
+                    ("layer_ids_survive_load", qgis_checks.layer_ids_survive_load),
                 ):
                     result = checker(self.root, path=path)
                     self.add(f"delivery.{target['id']}.qgis.{name}", result.status, result.detail, path=path, **result.data)
@@ -805,6 +807,20 @@ class _Validator:
         result = qgis_checks.layer_crs_matches_data(self.root)
         if result.status in {"passed", "failed"}:
             self.add("qgis.layer_crs_data", result.status, result.detail, path="project.qgz", **result.data)
+
+    def _qgis_layer_ids(self) -> None:
+        """Delegates to ``verify``'s ``qgis.layer_ids_survive_load``.
+
+        QGIS replaces a layer id of ten characters or fewer on load; the layer
+        still loads as valid, and its layer tree entry holds no layer. An
+        unreadable archive or one without layers is already reported by
+        ``qgis.layer_crs``. A document that is not well-formed XML is reported
+        here (``qgs_malformed``): the neighbouring checks read it with
+        patterns and do not notice.
+        """
+        result = qgis_checks.layer_ids_survive_load(self.root)
+        if result.data.get("code") not in {"file_missing", "not_a_zip", "no_qgs_document", "no_layers"}:
+            self.add("qgis.layer_ids", result.status, result.detail, path="project.qgz", **result.data)
 
     def _qgis_layer_crs(self) -> None:
         """Every map layer must declare a complete CRS, with reprojection on.

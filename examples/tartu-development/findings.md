@@ -5,7 +5,7 @@ question: Identify potentially developable parcels meeting accessibility, educat
   catchment (25-minute walking distance to city-owned kindergarten and school), and
   land-use criteria in Tartu, and show them on an interactive map with education POIs
   and catchment areas.
-run_id: run-20261221-112639
+run_id: run-20261223-230232
 scope: Tartu linn land screening using pinned source snapshots captured 2026-12-03,
   2026-12-15
 validation:
@@ -48,7 +48,7 @@ validation:
   - id: education_access_method
     status: passed
 validation_report: validation/latest-report.json
-context_sha256: sha256:b5308d270192b7326f12ead2e22c9ba6bc3c1b15811f292b2e65750eaf13b0fd
+context_sha256: sha256:64b44d214903c25f46a0d828e1468da972b8f504475c9df3b134c0eb97b96e18
 assumptions:
 - id: A1
   statement: '"Near a main road" is interpreted as <= 2000 m planar distance to a
@@ -209,7 +209,7 @@ evidence:
 
 Identify potentially developable parcels meeting accessibility, education catchment (25-minute walking distance to city-owned kindergarten and school), and land-use criteria in Tartu, and show them on an interactive map with education POIs and catchment areas.
 
-Scope: Tartu linn land screening using pinned source snapshots captured 2026-12-03, 2026-12-15. Run: `run-20261221-112639`. Validation: **warning**.
+Scope: Tartu linn land screening using pinned source snapshots captured 2026-12-03, 2026-12-15. Run: `run-20261223-230232`. Validation: **warning**.
 
 ## screened_parcels_and_education_tiers
 

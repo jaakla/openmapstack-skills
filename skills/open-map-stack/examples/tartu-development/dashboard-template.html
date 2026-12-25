@@ -1417,6 +1417,7 @@ const POIS = __POIS__;
         + '<div style="display:flex;gap:12px;flex-wrap:wrap">'
         + (s.source_url ? '<a href="' + esc(s.source_url) + '" target="_blank" rel="noopener">Direct source ↗</a>' : "")
         + (s.portal_page ? '<a href="' + esc(s.portal_page) + '" target="_blank" rel="noopener">Portal page ↗</a>' : "")
+        + (/^https?:\/\//.test(s.license_url || "") ? '<a href="' + esc(s.license_url) + '" target="_blank" rel="noopener" data-license-url>Licence terms ↗</a>' : "")
         + (s.columns.length ? '<span class="schema-toggle" data-schema>Schema (' + s.columns.length + ") ▾</span>" : "")
         + "</div>"
         + (s.columns.length ? '<div class="schema-cols" hidden>' + esc(s.columns.join(", ")) + "</div>" : "")

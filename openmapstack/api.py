@@ -116,6 +116,7 @@ KNOWN_ANSWER_CHECKS = frozenset(
         "geodata.coordinate_pair_equals",
         "tiling.command_matches",
         "delivery.selection_is",
+        "raster.value_at",
     }
 )
 
@@ -306,6 +307,14 @@ _CHECK_GUIDANCE: dict[str, tuple[str, str]] = {
         "Open the delivered HTML view in headless Chromium and verify no errors plus visible provenance and warnings.",
         "Expose exactly one visible [data-openmapstack-provenance] element on initial load containing every source provider name, and render every declared warning statement in visible text.",
     ),
+    "qgis.layer_ids_survive_load": (
+        "Check from the .qgs document that QGIS keeps every layer id on load and that every layer tree entry names one.",
+        "Give every layer an id of 11 characters or more (for example `candidate_parcels_layer`), written as plain characters, and use exactly the same text in <maplayer><id> and in <layer-tree-layer id=...>; QGIS replaces shorter ids on load. Give every layer a tree entry.",
+    ),
+    "qgis.layer_tree_resolves": (
+        "Open the project in PyQGIS and check that every layer tree entry holds a loaded layer.",
+        "Fix what qgis.layer_ids_survive_load names. Ids that QGIS generates are long enough; a script that sets ids with setId() must use 11 characters or more.",
+    ),
     "presentation.layers_use_semantic_roles": (
         "Check that every layer in presentation.map.layers declares a semantic_role.",
         "Add `semantic_role` (e.g., primary_result, source, context, constraint, hypothetical) to each entry under presentation.map.layers.",
@@ -373,6 +382,14 @@ _CHECK_GUIDANCE: dict[str, tuple[str, str]] = {
     "raster.values_within_declared_range": (
         "Check that every valid pixel of a raster output lies in outputs.<key>.raster.value_range.",
         "Check units, the CRS used for the computation and nodata masking; pixels outside the range usually mean nodata entered the calculation or the units are wrong.",
+    ),
+    "raster.values_are_declared_classes": (
+        "Check that every valid pixel of a categorical raster output holds a code listed in outputs.<key>.raster.classes.",
+        "Resample and reproject class rasters with nearest neighbour or mode, never an averaging method; or correct outputs.<key>.raster.classes.",
+    ),
+    "raster.value_at": (
+        "Check that the pixel holding a map position stores a known value, or is nodata.",
+        "Check that the raster was reprojected or resampled onto the declared grid, not relabelled, shifted or flipped; x and y are in the raster's own CRS.",
     ),
     "raster.extent_within_aoi": (
         "Check that a raster output's bounds lie inside project.aoi.",
