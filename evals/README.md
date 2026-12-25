@@ -118,6 +118,37 @@ transforms and GDAL exports: an asymmetric coordinate oracle passes on its healt
 control and fails on swapped axes. Runtime coordinates provide the guarantee;
 static Python analysis cannot certify connection state.
 
+Cases `033`–`036` are the raster cases: zonal statistics per polygon,
+resampling of a class raster, nodata handling and reprojection onto a declared
+grid, on synthetic grids whose expected values are worked out in each case
+file. Cases 034, 035 and 036 assert raster values at map positions
+(`raster.value_at`) as well as the file header, so the right georeferencing
+over values that were flipped, shifted or never reprojected fails at the
+asserted pixels; case 033 asserts the zone table and the zone polygons.
+Mutations `983`–`996` each inject one defect: zones shifted, nodata in a mean,
+classes resampled with an averaging method, the nodata value dropped, the grid
+shifted, the output left geographic, slope in the wrong unit, every touched
+pixel counted into a zone, slope computed through nodata, the class raster
+upside down, an array labelled but never reprojected, values half a pixel off
+under a correct header, zone polygons left unprojected, and a slope rim left
+at zero. Each has the healthy project
+as its control and one failing target; where the same defect fails further
+assertions of the positive case, the case file names them as left out. They
+show that the deterministic checks catch these defects, not that an agent
+avoids them. [COVERAGE.md](COVERAGE.md) lists what the cases cannot see.
+
+A case may list importable modules under `requires` (the raster cases list
+`rasterio`, which needs Python 3.12 or newer; install it with
+`pip install -r evals/requirements-raster.txt`, a separate file because its
+numpy must not enter the other jobs that install `evals/requirements.txt`). Where one is missing the case is
+skipped with that reason and counted under skipped case definitions; it is not
+a pass. With `OPENMAPSTACK_REQUIRE_CASE_MODULES=1`, as CI sets it, the case runs
+anyway and a missing module is a setup failure; any value other than `0` or `1`
+is a configuration error. A module that is installed but fails to import (a
+missing system library) is not skipped either way: the case runs and fails. The last lines of a run say how
+many cases were skipped for a missing runtime and which module was missing,
+apart from the cases the mode does not support.
+
 Every score type also publishes a `capability` block — assertions evaluated,
 how many were `not_testable`, and how many soft gates went unmet — and the
 runner says so on the same screen as the pass rate. A rate produced by an
@@ -280,6 +311,10 @@ Playwright Chromium):
   move. This caught the reference project's POI markers being absent from
   every QGIS snapshot while the static, runtime and blank-render checks all
   passed;
+- `qgis.layer_tree_resolves` — every layer tree entry of the opened project
+  holds a loaded layer. QGIS replaces a layer id of ten characters or fewer
+  on load; the layer stays valid and its tree entry holds nothing. Its
+  static twin `qgis.layer_ids_survive_load` runs in fixture CI too;
 - `qgis.styles_declared` / `qgis.groups_match_manifest` — static checks that
   every map layer declares a renderer and that the .qgz layer tree mirrors
   the manifest's layer groups (they run in fixture CI too);

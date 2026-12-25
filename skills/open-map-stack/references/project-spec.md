@@ -562,6 +562,7 @@ outputs:
       dtype: float32
       units: degree               # unit of the pixel values
       value_range: [0, 90]        # optional; inclusive bounds of valid pixels
+      classes: [10, 20, 50]       # optional; the class codes of a categorical raster
       cog: true                   # optional; delivered as a cloud-optimized GeoTIFF
 ```
 
@@ -579,7 +580,8 @@ outputs:
 - **Each field is read back from the file.** `raster.crs_matches_declared`,
   `raster.grid_matches_declared`, `raster.nodata_matches_declared` and
   `raster.dtype_matches_declared` always run; `raster.values_within_declared_range`
-  runs when `value_range` is declared, `raster.cog_valid` when `cog: true`, and
+  runs when `value_range` is declared, `raster.values_are_declared_classes` when
+  `classes` is, `raster.cog_valid` when `cog: true`, and
   `raster.extent_within_aoi` when `project.aoi` is declared and the output is
   not `extent: global`. `units` is declared for the reader; no check compares it
   with the file.
@@ -595,6 +597,12 @@ outputs:
 - **State the range you can defend.** Slope in degrees lies in 0–90, a share in
   0–1, a class raster in its class codes. A pixel outside the range usually means
   nodata entered the calculation or the units are wrong.
+- **Keep class codes whole.** Declare the codes of a land-cover or other
+  categorical raster in `classes` (an integer `dtype`), and resample or reproject
+  it with nearest neighbour or mode. An averaging method writes codes that are no
+  class, and they stay inside the value range. The codes must fit the `dtype`,
+  lie inside `value_range` where one is declared, and not include the nodata
+  value.
 - **Write a COG last.** Editing a cloud-optimized GeoTIFF in place, or adding
   overviews afterwards, breaks its layout.
 - A GeoTIFF without a declared `kind` is checked as before: it is compared
@@ -1589,7 +1597,9 @@ project.yaml
      </properties>
      ```
 
-   All three traps are specific to hand-written `.qgs` XML. Building through the PyQGIS API (`QgsRasterLayer("type=xyz&url=…", name, "wms")`, `QgsProject.setCrs`, `QgsProject.write`) avoids them: the providers resolve their own CRS and QGIS serialises everything it needs on save. Nothing about a project with these faults looks broken — layers are valid, datasources resolve, the render is not blank — which makes them **confidently wrong maps**, the worst failure mode in the catalogue.
+5. **Every layer id is longer than ten characters.** QGIS keeps a layer id it reads from a project file only when the id has more than ten characters. It replaces a shorter one, such as `<id>parcels</id>`, with a generated id on every load. The layer tree entry still names the id in the file, so it holds no layer: the layer panel lists the name without a symbol, and the map draws without the layer, although the layer loads as valid. Write ids such as `candidate_parcels_layer`, as plain characters, and use exactly the same text in `<maplayer><id>` and in `<layer-tree-layer id="…">`, with no white space around it. The check is `qgis.layer_ids_survive_load`; `openmapstack validate` and `verify` both run it.
+
+The traps of rules 4 and 5 are specific to hand-written `.qgs` XML. Building through the PyQGIS API (`QgsRasterLayer("type=xyz&url=…", name, "wms")`, `QgsProject.setCrs`, `QgsProject.write`) avoids them, as long as the script does not set short layer ids itself with `setId()`: the providers resolve their own CRS and QGIS serialises everything it needs on save. Nothing about a project with these faults looks broken — layers are valid, datasources resolve, the render is not blank — which makes them **confidently wrong maps**, the worst failure mode in the catalogue.
 
 ### 5.3 Layer Tree Groups & Semantic Styling
 The layer tree groups in `<layer-tree-group>` and map layers in `<projectlayers>` must mirror the shared presentation hierarchy (and the web view when selected):

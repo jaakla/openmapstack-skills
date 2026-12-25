@@ -50,3 +50,7 @@ venv/
 node_modules/
 .neon
 _site/
+# the terrain example fetches its elevation tile and regenerates its outputs
+examples/terrain-slope/data/source/*.tif
+examples/terrain-slope/data/derived/
+examples/terrain-slope/data/source/*.part
