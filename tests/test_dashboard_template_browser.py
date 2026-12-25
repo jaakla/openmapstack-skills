@@ -154,7 +154,9 @@ class DashboardTemplateBrowserTests(unittest.TestCase):
         page.wait_for_selector(".maplibregl-ctrl-attrib-inner")
         # Everything else the page asked for was refused. It may ask for the test basemap's tiles only:
         # a new remote dependency in the template shows up here.
-        self.assertEqual([url for url in self.remote.refused if not url.startswith(TEST_TILES)], [])
+        self.remote.assert_refused_only(self, TEST_TILES)
+        # And again when the test is over, for what the page asks for on a theme switch or a tab change.
+        self.addCleanup(self.remote.assert_refused_only, self, TEST_TILES)
         if toggle_theme:
             # The page opens in the system's theme; its Theme button switches to the other one.
             page.click("#theme-toggle")

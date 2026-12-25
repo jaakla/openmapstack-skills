@@ -1,14 +1,14 @@
 {
-  "run_id": "run-20261223-211522",
+  "run_id": "run-20261225-184200",
   "status": "passed",
-  "started_at": "2026-12-23T21:15:22.325627+00:00",
-  "completed_at": "2026-12-23T21:15:22.855703+00:00",
-  "inputs_hash": "sha256:5d0a5b0d2dc97304ceb25804782626107b38f9f91f385c30c026af739cafa823",
-  "outputs_hash": "sha256:40e600dd0bb22185db35c95b279cc3634568eedf9d3e77978f9bc5b6bbcf38b5",
+  "started_at": "2026-12-25T18:42:00.907121+00:00",
+  "completed_at": "2026-12-25T18:42:01.810367+00:00",
+  "inputs_hash": "sha256:07a74848e83f266f424bcc231e62df9d4edce327bc0d117bbe3078461dcfe1a2",
+  "outputs_hash": "sha256:ee0d5ebfda99ada34ba3af924d12031c4543c09a53e6498d70a6505656ac672c",
   "inputs": [
     {
       "path": "dashboard-template.html",
-      "sha256": "sha256:d83b23d1de3f65b12d91177b0fa99271eab2b8f0b3311dfe8f90ef0ce266c017"
+      "sha256": "sha256:ab2551dc50f647910a146a4bf53c86fe9cd72f8074f9cb65cfae6c96d4737e12"
     },
     {
       "path": "data/source/Copernicus_DSM_COG_10_N58_00_E026_00_DEM.tif",
@@ -30,7 +30,7 @@
   "outputs": [
     {
       "path": "dashboard.html",
-      "sha256": "sha256:b9691aaae4486a1a983492432c63ad976080656721e0c66a8bce2ec5ab97434a"
+      "sha256": "sha256:c0997811cfe62d7f4f9fcf740a06e0b76f1588cb09d7de042d15b32df5e0e46a"
     },
     {
       "path": "data/derived/slope-preview.png",
@@ -50,19 +50,19 @@
     },
     {
       "path": "delivery/dashboard-evidence.json",
-      "sha256": "sha256:59566d9b79ea072b0fbb7ccd1791188a0419769015acbd9da659243ce81f905c"
+      "sha256": "sha256:9e5462f3d481bd3ac77aaf850cc34d3e3570701cf9f7b5c79f16543c8a5a6627"
     },
     {
       "path": "delivery/qgis-evidence.json",
-      "sha256": "sha256:d502092ad4068d7ceaec3b6cf82e48e40e38a1d1ab1c3addfdb298ea16789e8d"
+      "sha256": "sha256:bb27926b57802971df1f4cc9b673fcb415f9b453f947401f1b282bfbc0b5cced"
     },
     {
       "path": "findings.md",
-      "sha256": "sha256:786e1363a53d0554c8f2151c048a00e40f5c0b553ff298fdc1591085a80b543c"
+      "sha256": "sha256:d756dee50a83bb5f48215e2436fcb321b89735fa99358ed745c5b688596aa5d0"
     },
     {
       "path": "project.qgz",
-      "sha256": "sha256:2b277330a36cd4af26b30ecdf2860d2d9588d436a80f360ca9fdbcd0ffd75b86"
+      "sha256": "sha256:97bd7335104697cf0f591b04a6c184ca4616e4be50d352b7b59a5a8c7a91e03a"
     }
   ],
   "environment": {
