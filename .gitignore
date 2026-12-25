@@ -7,7 +7,7 @@ __pycache__/
 *.egg-info/
 .pytest_cache/
 build/
-# The homepage's "Build this for my area" page, not build output.
+# The "Build this for my area" banner the demos load, not build output.
 !/site/build/
 dist/
 .DS_Store

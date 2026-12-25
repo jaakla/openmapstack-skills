@@ -1,23 +1,23 @@
-/* "Build this for my area": a call to action and a prompt form for OpenMapStack demos.
+/* "Build this for my area": a call to action and a prompt dialog for OpenMapStack demos.
  *
  * On a demo:  <script src="https://jaakla.github.io/openmapstack-skills/build/banner.js" data-demo="<id>" defer></script>
  *             It draws a small card at the top centre once the visitor has used the page, and nothing
  *             on a phone. Options: data-delay and data-fallback-delay (seconds), data-analytics="off".
- * On build/:  <script src="./banner.js" data-mode="page" defer></script> turns each prompt into the same form.
+ *             The card opens a dialog: the prompt as text, with the parts to fill in marked and
+ *             edited in place, and a copy button.
  *
  * The prompts come from prompts.json next to this file. An unknown or missing id draws nothing.
  * Everything drawn lives in a shadow root. The script defines no globals, sets no cookies and
  * writes nothing the visitor types into markup. See docs/build-for-my-area.md. */
 (() => {
   'use strict';
-  const COPIED = 'Prompt copied. Paste it into your agent.';
   const NO_CLIPBOARD = 'Clipboard unavailable. The prompt is selected; copy it with Ctrl+C or ⌘C.';
+  const HINT = 'Click a marked part to change it.';
+  const PASTE = 'Paste it into Claude Code, Codex, Cursor or another agent.';
   const TITLE = 'Build this for my area';
   const PROMPT = 'Prompt for your area';
   // Names as the vendors write them; each is an agent the pinned `skills` installer supports.
   const NAMES = 'Claude Code · Codex · Cursor · + more';
-  const AGENTS = 'Works in your own agent: Claude Code, Codex, Antigravity, GitHub Copilot, Cursor.';
-  const TERMS = 'Free: it runs in your own agent, with no account, and nothing you type is sent to us.';
   // The icons: our own drawings, as path data. A path that starts with a space is a stroke.
   const SPARK = ['0 0 24 24', 'M10 3c.5 4.3 2.2 6 6.5 6.5C12.2 10 10.5 11.7 10 16c-.5-4.3-2.2-6-6.5-6.5C7.8 9 9.5 7.3 10 3z',
     'M18 13.5c.25 2.1 1.150 3 3.250 3.250-2.1.25-3 1.150-3.250 3.250-.25-2.1-1.150-3-3.250-3.250 2.1-.25 3-1.150 3.250-3.250z',
@@ -26,8 +26,10 @@
   const NO_CARD = ['0 0 22 20', ' M4 4.5h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM2 8.5h18M4 18L18 2'];
   const ARROW = ['0 0 16 16', ' M3 8h9M8.5 4.5L12 8l-3.5 3.5'];
   const CROSS = ['0 0 16 16', ' M4 4l8 8M12 4l-8 8'];
+  const COPY = ['0 0 20 20', ' M8.8 7h6.4A1.8 1.8 0 0 1 17 8.8v6.9a1.8 1.8 0 0 1-1.8 1.8H8.8A1.8 1.8 0 0 1 7 15.7V8.8A1.8 1.8 0 0 1 8.8 7z'
+    + 'M13 4.5V4a1.5 1.5 0 0 0-1.5-1.5h-7A1.5 1.5 0 0 0 3 4v8a1.5 1.5 0 0 0 1.5 1.5H5'];
 
-  // -- pure functions: tests/site_build_page.test.mjs runs this part on its own, so the script
+  // -- pure functions: tests/site_build_banner.test.mjs runs this part on its own, so the script
   // needs no test hook. Nothing here touches the page.
   const TOKEN = 'phc_xD88zcSqjcjF2znkMUib6vjghN4CmLpn7CJz3kScQKNz';
   const CAPTURE = 'https://eu.i.posthog.com/i/v0/e/';
@@ -52,8 +54,7 @@
   }
 
   // The prompt: each {name} in the template becomes that parameter's value. An empty value
-  // becomes the parameter's "empty" text, or its <placeholder> if it has none. The page
-  // without JavaScript shows every parameter as its default or its <placeholder>. A unit the
+  // becomes the parameter's "empty" text, or its <placeholder> if it has none. A unit the
   // visitor types after a number is dropped, as the template already says it.
   function fill(parameter, value) {
     return (parameter.text ?? '{value}').split('{value}').join(value);
@@ -67,16 +68,25 @@
     }
     return value;
   }
-  function render(demo, values = {}, placeholders = false) {
+  function render(demo, values = {}) {
     const parameters = new Map(demo.parameters.map((parameter) => [parameter.name, parameter]));
     return demo.prompt.join('\n').replace(/\{([a-z]+)\}/g, (token, name) => {
       const parameter = parameters.get(name);
       if (!parameter) return token;
       const value = unitless(parameter, String(values[name] ?? parameter.default ?? '').trim());
       if (value) return fill(parameter, value);
-      if (!placeholders && 'empty' in parameter) return parameter.empty;
+      if ('empty' in parameter) return parameter.empty;
       return fill(parameter, `<${parameter.placeholder}>`);
     });
+  }
+
+  // A parameter with an "empty" text is optional; the visitor must fill in the others. The
+  // dialog shows the prompt's paragraphs up to the last one that holds a required parameter, so
+  // that every part to fill in is visible; the paragraphs after it are folded.
+  const isOptional = (parameter) => 'empty' in parameter;
+  function shown(demo) {
+    const required = demo.parameters.filter((parameter) => !isOptional(parameter)).map((parameter) => `{${parameter.name}}`);
+    return 1 + demo.prompt.reduce((last, line, index) => (required.some((token) => line.includes(token)) ? index : last), 0);
   }
 
   // Analytics: the same opt-outs as the homepage, production demos only, and nothing but the
@@ -106,7 +116,6 @@
   if (!script?.src) return;
   const here = new URL('.', script.src);
   const home = new URL('../', here);
-  const pageMode = script.dataset.mode === 'page';
 
   function load() {
     return fetch(new URL('prompts.json', here), { credentials: 'omit', referrerPolicy: 'no-referrer' })
@@ -138,15 +147,10 @@
     return svg;
   }
 
-  // On a demo the host element resets everything it would inherit from the page; on build/ it
-  // inherits the page's own type.
-  const HOST = {
-    banner: ':host { all: initial !important; display: contents !important; }',
-    page: ':host { display: block; }',
-  };
+  // The host element resets everything it would inherit from the page.
+  const HOST = ':host { all: initial !important; display: contents !important; }';
   const STYLE = `
 .root { font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #16211f; }
-.root.page { font: inherit; color: inherit; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 button, input, textarea { font: inherit; color: inherit; margin: 0; }
@@ -158,7 +162,7 @@ svg { width: 1em; height: 1em; flex: none; fill: currentColor; }
   background: #0b5d63; color: #fff; font-weight: 600; font-size: 14px; line-height: 1; padding: 9px 13px; }
 .cta:hover { background: #073b40; }
 .cta svg:first-child { font-size: 17px; color: #f2b84b; }
-button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px solid #f2a900; outline-offset: 2px; }
+:focus-visible { outline: 3px solid #f2a900; outline-offset: 2px; }
 .dismiss { display: inline-flex; cursor: pointer; border: 0; background: none; color: inherit; opacity: 0.6; border-radius: 50%;
   font-size: 14px; padding: 5px; flex: none; }
 .dismiss:hover { opacity: 1; background: rgba(127, 127, 127, 0.18); }
@@ -184,90 +188,181 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .tab svg { font-size: 15px; color: #f2b84b; }
 @media (prefers-reduced-motion: reduce) { .card.enter { animation: none; } }
 @media (max-width: 639px) { .card, .tab { display: none; } }
-dialog { width: min(640px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); padding: 0; border: 0; border-radius: 12px;
-  color: #16211f; background: #fff; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35); overflow: auto; }
+dialog { width: min(600px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); padding: 0; border: 0; border-radius: 14px;
+  color: #16211f; background: #fff; box-shadow: 0 14px 40px rgba(10, 30, 30, 0.3); overflow: auto; }
 dialog::backdrop { background: rgba(7, 30, 33, 0.55); }
-.panel { padding: 18px 20px 20px; display: grid; gap: 12px; }
-.head { display: flex; align-items: center; gap: 12px; }
-.head .pin { width: 36px; height: 36px; font-size: 20px; border-radius: 9px; }
-.head h2 { margin: 0; font-size: 20px; line-height: 1.25; flex: 1; }
-.intro, .terms, .foot, .hint-text, .note, .status { margin: 0; }
-.terms { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-left: 3px solid #f2b84b; border-radius: 0 6px 6px 0;
-  background: #eef5f4; color: #0b5d63; font-weight: 600; }
-.terms svg { font-size: 18px; }
-.foot, .hint-text, .note { color: #5b6b67; font-size: 0.9em; }
-.form { display: grid; gap: 12px; }
-.field { display: grid; gap: 3px; }
-.field label { font-weight: 600; }
-input, textarea { width: 100%; border: 1px solid #9db9bd; border-radius: 6px; padding: 7px 9px; background: #fff; color: #16211f; }
-textarea { min-height: 11em; resize: vertical; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-.note button, .link-button { cursor: pointer; border: 0; background: none; padding: 0; color: #0b5d63; text-decoration: underline; }
-.status { font-weight: 600; color: #1d6b37; min-height: 1.45em; }
-@media (max-width: 480px) { .panel { padding: 14px; } }
+.top { display: flex; align-items: center; gap: 10px; padding: 14px 16px 0; }
+.top .pin { width: 30px; height: 30px; font-size: 17px; border-radius: 8px; }
+.top h2 { margin: 0; font-size: 16px; line-height: 1.2; flex: 1; }
+.lead { padding: 14px 16px 0; font-size: 19px; font-weight: 500; line-height: 1.5; overflow-wrap: anywhere; }
+.lead p, .rest p, .foot { margin: 0 0 9px; }
+.chip { border-radius: 6px; padding: 1px 6px; background: #e7f3f1; color: #073b40; font-weight: 600; border-bottom: 2px solid #0b5d63;
+  cursor: text; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.chip:empty::before { content: attr(data-ph); }
+.chip.need:empty::before { font-weight: 500; }
+.chip.need { background: #fff4e0; color: #b45309; border-bottom: 2px dashed #b45309; }
+.hint { min-height: 20px; margin: 0; padding: 0 16px 8px; color: #5b6b67; font-size: 13px; }
+.pills { display: flex; flex-wrap: wrap; gap: 8px; padding: 2px 16px 6px; }
+.pill { cursor: pointer; border: 1px solid #8fb9b5; border-radius: 999px; background: #fff; color: #073b40; font-size: 13px;
+  font-weight: 500; padding: 4px 11px; }
+.pill::before { content: "+ "; }
+.pill[aria-pressed="true"] { background: #0b5d63; border-color: #0b5d63; color: #fff; }
+.pill[aria-pressed="true"]::before { content: "✓ "; }
+.optrow { display: flex; flex-direction: column; gap: 3px; padding: 0 16px 6px; }
+.optrow small, .foot, .meta { color: #5b6b67; font-size: 13px; }
+input, textarea { width: 100%; border: 1px solid #9db9bd; border-radius: 8px; padding: 7px 9px; background: #fff; color: #16211f; }
+details { margin: 2px 16px 10px; border: 1px solid #d5dedb; border-radius: 10px; }
+summary { cursor: pointer; padding: 7px 11px; color: #5b6b67; font-size: 13.5px; font-weight: 600; }
+.rest, .foot { padding: 0 11px; }
+.rest { color: #2c3a45; font-size: 14px; }
+.whole { display: block; width: calc(100% - 32px); margin: 0 16px 10px; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.end { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 16px 14px; border-top: 1px solid #d5dedb; }
+.status { color: #0b5d63; font-size: 13px; font-weight: 600; }
+.status.todo { color: #b45309; }
+.meta { flex: 1; min-width: 150px; }
+@media (prefers-reduced-motion: no-preference) { .chip, .pill { transition: background 0.15s, color 0.15s; } }
 `;
 
-  // The form shared by the dialog and the page: one field per parameter, the live prompt, copy.
-  function form(demo, onCopy) {
-    const fields = demo.parameters.map((parameter) => {
-      const id = `oms-${parameter.name}`;
-      const number = parameter.type === 'number';
-      const input = element('input', {
-        id, name: parameter.name, type: number ? 'text' : parameter.type === 'url' ? 'url' : 'text',
-        inputmode: number ? 'decimal' : null, autocomplete: parameter.name === 'place' ? 'address-level2' : 'off',
-        spellcheck: 'false', maxlength: parameter.type === 'url' ? 2048 : 300, 'aria-describedby': `${id}-hint`,
+  // The dialog's content: the prompt as text. Its first paragraphs are shown large, with each
+  // required parameter as a marked part that is edited in place. Optional parameters are
+  // switches below, each with one input. The other paragraphs are folded, and copied too.
+  // Nothing typed becomes markup: a part holds text only, and a paste arrives as plain text.
+  function builder(demo, onCopy) {
+    const values = Object.fromEntries(demo.parameters.map((parameter) => [parameter.name, parameter.default ?? '']));
+    const count = shown(demo);
+    const text = () => render(demo, values);
+    const live = [];
+    const hint = element('p', { id: 'oms-hint', class: 'hint' }, HINT);
+    const status = element('span', { class: 'status', role: 'status' });
+    const rest = element('div', { class: 'rest' });
+    const whole = element('textarea', { class: 'whole', readonly: true, hidden: true, rows: 6, 'aria-label': 'The prompt' });
+    const copy = element('button', { type: 'button', class: 'cta copy' }, icon(COPY), 'Copy prompt');
+    const fields = [];
+    const update = () => {
+      live.forEach((refresh) => refresh());
+      rest.replaceChildren(...text().split('\n').slice(count).map((line) => element('p', {}, line)));
+      const missing = demo.parameters.filter((parameter) => !isOptional(parameter) && !values[parameter.name].trim()).length;
+      status.textContent = missing ? `${missing} to fill` : 'Ready';
+      status.classList.toggle('todo', missing > 0);
+      whole.hidden = true;
+    };
+    // Enter in a part or an input goes to the next one, and from the last to the copy button.
+    const onward = (node) => (event) => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      const open = fields.filter((field) => field.getClientRects().length);
+      (open[open.indexOf(node) + 1] ?? copy).focus();
+    };
+
+    const part = (parameter) => {
+      const { name } = parameter;
+      const node = element('span', { id: `oms-${name}`, class: 'chip', role: 'textbox', 'aria-label': parameter.label,
+        'aria-describedby': 'oms-hint', 'aria-required': 'true', 'data-ph': parameter.default ?? parameter.placeholder, spellcheck: 'false',
+        enterkeyhint: 'next', inputmode: parameter.type === 'number' ? 'decimal' : null });
+      // Plain text only where the browser has it; elsewhere the handlers below keep the part plain.
+      try { node.contentEditable = 'plaintext-only'; } catch { /* an older browser */ }
+      if (node.contentEditable !== 'plaintext-only') node.contentEditable = 'true';
+      // An emptied part with a default takes the default at once: it shows as the placeholder
+      // while the part has the focus, and as its text afterwards. Nothing moves when focus leaves.
+      const read = () => {
+        const value = node.textContent.replace(/\s+/g, ' ');
+        if (node.firstElementChild || !value.trim()) node.textContent = value.trim() ? value : '';
+        values[name] = value.trim() ? value : parameter.default ?? '';
+        node.classList.toggle('need', !values[name]);
+        update();
+      };
+      node.textContent = values[name];
+      node.addEventListener('input', read);
+      node.addEventListener('focus', () => { hint.textContent = `${parameter.label}: ${parameter.hint}`; });
+      node.addEventListener('blur', () => { node.textContent = values[name].trim(); });
+      node.addEventListener('keydown', onward(node));
+      node.addEventListener('paste', (event) => {
+        event.preventDefault();
+        const pasted = (event.clipboardData?.getData('text/plain') ?? '').replace(/\s+/g, ' ');
+        if (!document.execCommand('insertText', false, pasted)) node.textContent += pasted;
+        read();
       });
-      input.value = parameter.default ?? '';
-      return { parameter, input, node: element('div', { class: 'field' },
-        element('label', { for: id }, parameter.label),
-        input,
-        element('p', { id: `${id}-hint`, class: 'hint-text' }, parameter.hint)) };
-    });
-    const values = () => Object.fromEntries(fields.map(({ parameter, input }) => [parameter.name, input.value]));
-    const preview = element('textarea', { id: 'oms-prompt', rows: 10, spellcheck: 'false', 'aria-describedby': 'oms-prompt-hint' });
-    const regenerate = element('button', { type: 'button' }, 'Write it again from the fields');
-    const note = element('p', { class: 'note', hidden: true },
-      'You edited the prompt, so the fields above no longer change it. ', regenerate);
-    const copy = element('button', { type: 'button', class: 'cta' }, icon(SPARK), 'Copy prompt');
-    const status = element('p', { class: 'status', role: 'status', 'aria-live': 'polite' });
-    let edited = false;
-    const update = () => { if (!edited) preview.value = render(demo, values()); };
-    preview.value = render(demo, values());
-    fields.forEach(({ input }) => input.addEventListener('input', () => { status.textContent = ''; update(); }));
-    preview.addEventListener('input', () => {
-      edited = preview.value !== render(demo, values());
-      note.hidden = !edited;
-      status.textContent = '';
-    });
-    regenerate.addEventListener('click', () => { edited = false; note.hidden = true; update(); preview.focus(); });
+      node.addEventListener('drop', (event) => event.preventDefault());
+      node.addEventListener('beforeinput', (event) => {
+        if (/^format|^insert(Paragraph|LineBreak)/.test(event.inputType)) event.preventDefault();
+      });
+      node.classList.toggle('need', !values[name]);
+      fields.push(node);
+      return node;
+    };
+    const lead = element('div', { class: 'lead' }, ...demo.prompt.slice(0, count).map((line) => {
+      const paragraph = element('p');
+      for (const bit of line.split(/(\{[a-z]+\})/)) {
+        const parameter = demo.parameters.find((item) => `{${item.name}}` === bit);
+        if (!parameter) paragraph.append(bit);
+        else if (!isOptional(parameter)) paragraph.append(part(parameter));
+        else {
+          const span = element('span');
+          live.push(() => { span.textContent = render({ parameters: [parameter], prompt: [bit] }, values); });
+          paragraph.append(span);
+        }
+      }
+      return paragraph;
+    }));
+
+    const pills = element('div', { class: 'pills' });
+    const rows = element('div');
+    for (const parameter of demo.parameters.filter(isOptional)) {
+      const { name } = parameter;
+      const id = `oms-${name}`;
+      const url = parameter.type === 'url';
+      const input = element('input', { id, type: url ? 'url' : 'text', 'aria-label': parameter.label, 'aria-describedby': `${id}-hint`,
+        placeholder: parameter.placeholder, spellcheck: 'false', autocomplete: 'off', maxlength: url ? 2048 : 300 });
+      const row = element('div', { class: 'optrow', hidden: true }, input, element('small', { id: `${id}-hint` }, parameter.hint));
+      const pill = element('button', { type: 'button', class: 'pill', 'aria-pressed': 'false' }, parameter.label);
+      pill.addEventListener('click', () => {
+        const on = row.hidden;
+        row.hidden = !on;
+        pill.setAttribute('aria-pressed', String(on));
+        input.value = '';
+        values[name] = '';
+        update();
+        if (on) input.focus();
+      });
+      input.addEventListener('input', () => { values[name] = input.value; update(); });
+      input.addEventListener('focus', () => { hint.textContent = HINT; });
+      input.addEventListener('keydown', onward(input));
+      fields.push(input);
+      pills.append(pill);
+      rows.append(row);
+    }
+
     copy.addEventListener('click', async () => {
       try {
-        await navigator.clipboard.writeText(preview.value);
-        status.textContent = COPIED;
+        await navigator.clipboard.writeText(text());
+        status.textContent = 'Copied';
+        status.classList.remove('todo');
         onCopy();
       } catch {
-        preview.focus();
-        preview.select();
+        whole.value = text();
+        whole.hidden = false;
+        whole.focus();
+        whole.select();
         status.textContent = NO_CLIPBOARD;
       }
     });
-    const node = element('div', { class: 'form' },
-      ...fields.map(({ node: field }) => field),
-      element('div', { class: 'field' },
-        element('label', { for: 'oms-prompt' }, 'Prompt'),
-        preview,
-        element('p', { id: 'oms-prompt-hint', class: 'hint-text' }, 'It changes as you fill in the fields. You can also edit it here.'),
-        note),
-      element('div', { class: 'actions' }, copy, status));
-    return { node, first: fields[0]?.input };
+    const more = demo.prompt.length - count;
+    const folded = element('details', {},
+      element('summary', {}, `The rest of the prompt, ${more} more paragraph${more === 1 ? '' : 's'}`), rest,
+      element('p', { class: 'foot' }, 'Needs the ', element('code', {}, demo.skill), ' skill. ',
+        element('a', { href: new URL('#install', home).href, target: '_blank', rel: 'noopener noreferrer' },
+          'Install it from the OpenMapStack homepage'), '.'));
+    update();
+    return { nodes: [lead, hint, pills, rows, folded, whole, element('div', { class: 'end' }, copy, status, element('span', { class: 'meta' }, PASTE))],
+      first: fields[0] };
   }
 
   // A constructed style sheet applies on a page whose Content-Security-Policy blocks inline
   // styles; a <style> element is the fallback for browsers without one. The banner checks that
   // its styles applied before it stays on the page.
-  function shadow(host, kind) {
+  function shadow(host) {
     const root = host.attachShadow({ mode: 'open' });
-    const css = HOST[kind] + STYLE;
+    const css = HOST + STYLE;
     let adopted = false;
     try {
       if ('adoptedStyleSheets' in root && typeof CSSStyleSheet === 'function') {
@@ -278,41 +373,9 @@ textarea { min-height: 11em; resize: vertical; font: 13px/1.5 ui-monospace, SFMo
       }
     } catch { /* use the <style> element */ }
     if (!adopted) root.append(element('style', {}, css));
-    const wrapper = element('div', { class: kind === 'page' ? 'root page' : 'root' });
+    const wrapper = element('div', { class: 'root' });
     root.append(wrapper);
     return { root, wrapper };
-  }
-
-  if (pageMode) {
-    // build/index.html: ?demo=<id> shows only that prompt. The value is only compared with the
-    // page's own ids and is never written into the page.
-    const articles = Array.from(document.querySelectorAll('.build-prompt[data-demo]'));
-    let requested = null;
-    try { requested = new URLSearchParams(location.search).get('demo'); } catch { /* show the list */ }
-    const selected = articles.map((article) => article.dataset.demo).find((id) => id === requested) || null;
-    const track = (name, demo) => window.omsAnalytics?.track(name, { demo });
-    if (selected) {
-      articles.forEach((article) => { article.hidden = article.dataset.demo !== selected; });
-      const all = document.querySelector('.build-all');
-      if (all) all.hidden = false;
-      track('build_prompt_opened', selected);
-    } else if (requested !== null) {
-      const notice = document.querySelector('.build-notice');
-      if (notice) notice.hidden = false;
-    }
-    load().then((demos) => {
-      for (const article of articles) {
-        const demo = demos.get(article.dataset.demo);
-        const holder = article.querySelector('.build-form');
-        if (!demo || !holder || holder.shadowRoot) continue;
-        try {
-          // Build the form before the shadow root hides the text fallback.
-          const { node } = form(demo, () => track('build_prompt_copied', demo.id));
-          shadow(holder, 'page').wrapper.append(node);
-        } catch { /* this prompt keeps its text form */ }
-      }
-    }).catch(() => {});
-    return;
   }
 
   // On a demo: nothing to do, and nothing fetched, without an id, on a phone, when the script
@@ -389,7 +452,7 @@ textarea { min-height: 11em; resize: vertical; font: 13px/1.5 ui-monospace, SFMo
     // A second copy of the script, loaded before this one drew, stops here.
     if (!demo || drawn()) { stop(); return; }
     const host = document.createElement('openmapstack-build');
-    const { root, wrapper } = shadow(host, 'banner');
+    const { root, wrapper } = shadow(host);
 
     const open = element('button', { type: 'button', class: 'cta', 'aria-haspopup': 'dialog' }, icon(SPARK), PROMPT, icon(ARROW));
     const hide = element('button', { type: 'button', class: 'dismiss', 'aria-label': `Minimise “${TITLE}”`, title: 'Minimise' }, icon(CROSS));
@@ -402,21 +465,10 @@ textarea { min-height: 11em; resize: vertical; font: 13px/1.5 ui-monospace, SFMo
       title: 'Show' }, icon(SPARK), 'Your area');
 
     const close = element('button', { type: 'button', class: 'dismiss', 'aria-label': 'Close' }, icon(CROSS));
-    const { node, first } = form(demo, () => send('build_prompt_copied'));
-    const install = new URL('#install', home).href;
-    const all = new URL('./', here).href;
-    const dialog = element('dialog', { 'aria-labelledby': 'oms-title', 'aria-describedby': 'oms-intro' },
-      element('div', { class: 'panel' },
-        element('div', { class: 'head' }, element('span', { class: 'pin' }, icon(PIN)), element('h2', { id: 'oms-title' }, TITLE), close),
-        element('p', { id: 'oms-intro', class: 'intro' },
-          `Make a prompt that asks your AI coding agent to repeat the ${demo.label} demo for a place you choose. `
-          + 'Fill in the fields, check the prompt, then copy it into your agent.'),
-        element('p', { class: 'terms' }, icon(NO_CARD), TERMS),
-        node,
-        element('p', { class: 'foot' }, AGENTS),
-        element('p', { class: 'foot' }, 'Needs the ', element('code', {}, demo.skill), ' skill. ',
-          element('a', { href: install, target: '_blank', rel: 'noopener noreferrer' }, 'Install it from the OpenMapStack homepage'),
-          '. ', element('a', { href: all, target: '_blank', rel: 'noopener noreferrer' }, 'All prompts'), '.')));
+    const { nodes, first } = builder(demo, () => send('build_prompt_copied'));
+    const dialog = element('dialog', { 'aria-labelledby': 'oms-title' },
+      element('div', { class: 'top' }, element('span', { class: 'pin' }, icon(PIN)), element('h2', { id: 'oms-title' }, PROMPT), close),
+      ...nodes);
 
     open.addEventListener('click', () => {
       dialog.showModal();
@@ -444,7 +496,7 @@ textarea { min-height: 11em; resize: vertical; font: 13px/1.5 ui-monospace, SFMo
     dialog.addEventListener('keydown', (event) => {
       if (event.key !== 'Tab') return;
       const focusable = Array.from(dialog.querySelectorAll('button, input, textarea, a[href]'))
-        .filter((item) => !item.closest('[hidden]') && !item.disabled);
+        .filter((item) => item.getClientRects().length);
       const index = focusable.indexOf(root.activeElement);
       const next = event.shiftKey ? (index <= 0 ? focusable.length - 1 : -1) : (index === focusable.length - 1 ? 0 : -1);
       if (next >= 0) { event.preventDefault(); focusable[next].focus(); }
