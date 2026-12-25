@@ -144,6 +144,53 @@ class DashboardBrowserTests(unittest.TestCase):
                         self.assertEqual(errors, [])
                         context.close()
 
+    # Text of this page that is below 4.5:1 today, in the light theme: the basemap credit (3.64:1), the rank
+    # and the summary line of a zone row (4.15:1) and the tab labels (4.39:1). The rules are in the example's
+    # own template, an attested run input, and the example cannot be regenerated before issue 250 makes its
+    # pipeline reproducible. Its one regeneration fixes these.
+    KNOWN_LOW_TEXT = {"div.maplibregl-ctrl-attrib-inner", "span.rank", "span.zone-summary", "button.tab"}
+
+    def low_contrast_text(self) -> dict[str, set[str]]:
+        """Element kinds below the minimum contrast on the committed page, by theme."""
+        try:
+            from playwright.sync_api import Error, sync_playwright
+        except ImportError:
+            self.skipTest("Playwright unavailable")
+        from tests.test_dashboard_template_browser import MINIMUM_CONTRAST, kinds_of_text
+
+        low: dict[str, set[str]] = {}
+        with sync_playwright() as runtime:
+            try:
+                browser = runtime.chromium.launch(headless=True)
+            except Error as error:
+                self.skipTest(f"Chromium unavailable: {error}")
+            with browser:
+                for scheme in ("light", "dark"):
+                    context = browser.new_context(viewport={"width": 1440, "height": 960}, color_scheme=scheme)
+                    page = context.new_page()
+                    route_basemap(page, source_id="zones", layer_id="hubs")
+                    page.goto((EXAMPLE / "dashboard.html").as_uri(), wait_until="domcontentloaded")
+                    page.wait_for_function("window.testMap && testMap.isStyleLoaded()")
+                    page.wait_for_selector(".maplibregl-ctrl-attrib-inner")
+                    kinds = kinds_of_text(page, ("#tab-analysis", "#tab-map", "#tab-data"))
+                    self.assertGreaterEqual(len(kinds), 40, "the measure found too little text to mean anything")
+                    low[scheme] = {item["element"] for item in kinds if item["ratio"] < MINIMUM_CONTRAST}
+                    context.close()
+        return low
+
+    def test_no_text_is_unreadable_beyond_the_known_styles(self):
+        # Holds today and must keep holding: nothing else on the page falls below the minimum.
+        low = self.low_contrast_text()
+        self.assertEqual(low["dark"], set())
+        self.assertEqual(low["light"] - self.KNOWN_LOW_TEXT, set())
+
+    @unittest.expectedFailure  # Issue 250: remove this mark, and KNOWN_LOW_TEXT, when the regenerated page is committed.
+    def test_every_text_element_is_readable_in_both_themes(self):
+        # Fails today for the styles in KNOWN_LOW_TEXT and for nothing else (the test above holds the
+        # rest). When issue 250 fixes them this passes, and an unexpected success fails the run.
+        low = self.low_contrast_text()
+        self.assertEqual(low, {"light": set(), "dark": set()})
+
     def test_offline_controls_selection_and_responsive_layout(self):
         try:
             from playwright.sync_api import Error, sync_playwright

@@ -145,8 +145,8 @@ def unreadable_links(page, tabs: tuple[str, ...]) -> tuple[dict[str, dict], list
     return seen, failures
 
 
-def unreadable_text(page, tabs: tuple[str, ...]) -> tuple[int, list[str]]:
-    """How many kinds of text the page shows on these tabs, and a line for each kind below the minimum contrast.
+def kinds_of_text(page, tabs: tuple[str, ...]) -> list[dict]:
+    """Every kind of text the page shows on these tabs, each with its worst contrast.
 
     A kind is an element name with its classes, a text colour and a background. Every element that
     holds text of its own is measured, links and the basemap credit included; text in a disabled
@@ -159,9 +159,15 @@ def unreadable_text(page, tabs: tuple[str, ...]) -> tuple[int, list[str]]:
             key = (item["element"], item["colour"], item["on"])
             if key not in worst or item["ratio"] < worst[key]["ratio"]:
                 worst[key] = item
+    return list(worst.values())
+
+
+def unreadable_text(page, tabs: tuple[str, ...]) -> tuple[int, list[str]]:
+    """How many kinds of text the page shows on these tabs, and a line for each kind below the minimum contrast."""
+    kinds = kinds_of_text(page, tabs)
     failures = sorted(f"{item['ratio']:.2f}:1 <{item['element']}> {item['colour']} on {item['on']}: {item['text'][:40]!r}"
-                      for item in worst.values() if item["ratio"] < MINIMUM_CONTRAST)
-    return len(worst), failures
+                      for item in kinds if item["ratio"] < MINIMUM_CONTRAST)
+    return len(kinds), failures
 
 
 # The basemap of the test project as the page embeds it, and the one these tests put in its place.
