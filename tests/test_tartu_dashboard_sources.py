@@ -124,6 +124,7 @@ class TartuDashboardSourceTests(unittest.TestCase):
                 page.locator('[data-basemap="dark"]').click()
                 self.assertIn("styles/5.7.2/dark.json", page.locator("#basemapLineage").inner_text())
                 self.assertEqual(page.locator("#basemapLineage .lineage-stage").count(), 1)
+                provider.library.assert_refused_only(self)
 
     def test_themes_preserve_overlays_and_credit_and_honor_manifest_choice(self):
         try:
@@ -184,6 +185,7 @@ class TartuDashboardSourceTests(unittest.TestCase):
                             self.assertTrue(any(url.endswith(".mvt") for url in seen))
                             self.assertIn("https://tiles.goplex.ee/styles/5.7.2/dark.json", seen)
                         self.assertEqual(errors, [])
+                        seen.library.assert_refused_only(self)
                         context.close()
 
 

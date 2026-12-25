@@ -142,6 +142,7 @@ class DashboardBrowserTests(unittest.TestCase):
                             self.assertIn("https://tiles.goplex.ee/planet-20261006.json", seen)
                         self.assertTrue(any(url.endswith(".mvt") for url in seen))
                         self.assertEqual(errors, [])
+                        seen.library.assert_refused_only(self)
                         context.close()
 
     def test_offline_controls_selection_and_responsive_layout(self):
@@ -164,12 +165,15 @@ class DashboardBrowserTests(unittest.TestCase):
         remote = MapLibraryRoute(available=False)
         page.route(EVERY_REMOTE_REQUEST, remote)
         page.goto((EXAMPLE / "dashboard.html").as_uri(), wait_until="domcontentloaded")
-        # The disabled Fit button stays; the page replaces the message's first wording after ten seconds.
-        page.wait_for_function("document.getElementById('fit').disabled")
+        # The message starts as "Loading map…". When the library fails to load the page says so, and ten
+        # seconds after load it replaces that wording with a second one, which stays: wait for either.
+        unavailable = r"^Map (library unavailable|is unavailable or still loading)\. "
+        page.wait_for_function("pattern => new RegExp(pattern).test(document.getElementById('map-message').textContent)",
+                               arg=unavailable)
         remote.assert_library_refused(self, page)
         self.assertTrue(page.locator("#map-message").is_visible())
-        self.assertRegex(page.locator("#map-message").inner_text(),
-                         r"^Map (library unavailable|is unavailable or still loading)\. ")
+        self.assertRegex(page.locator("#map-message").inner_text(), unavailable)
+        self.assertTrue(page.locator("#fit").is_disabled())
         page.wait_for_selector(".zone-row")
         page.locator("#tab-map").click()
         self.assertFalse(page.locator("#lineage-context").evaluate("node => node.open"))
@@ -221,6 +225,8 @@ class DashboardBrowserTests(unittest.TestCase):
         page.wait_for_function("document.querySelector('#inspector').parentElement.id === 'mobile-inspector'")
         self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
         self.assertEqual(errors, [])
+        # Without its library the page asks for nothing else: no basemap style, no tiles.
+        remote.assert_refused_only(self)
 
 
 class LatestFleetTests(unittest.TestCase):

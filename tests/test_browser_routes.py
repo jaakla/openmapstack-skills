@@ -141,6 +141,25 @@ class MapLibraryRouteTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "refused no map library request|!= \\[\\]"):
             remote.assert_library_refused(self, page)
 
+    def test_refused_requests_are_checked_against_what_the_page_may_ask_for(self) -> None:
+        remote = MapLibraryRoute()
+        self.load(remote)
+        remote.assert_refused_only(self, "http://plain.invalid/", "https://cdn.invalid/")
+        with self.assertRaisesRegex(AssertionError, "https://cdn.invalid/other.js"):
+            remote.assert_refused_only(self, "http://plain.invalid/")
+        with self.assertRaisesRegex(AssertionError, "asked for more than the map library"):
+            remote.assert_refused_only(self)
+        # With the library refused too, its two files are expected and everything else still counts.
+        unavailable = MapLibraryRoute(available=False)
+        self.load(unavailable)
+        unavailable.assert_refused_only(self, "http://plain.invalid/", "https://cdn.invalid/")
+        with self.assertRaisesRegex(AssertionError, "http://plain.invalid/picture.png"):
+            unavailable.assert_refused_only(self, "https://cdn.invalid/")
+        # A route that was never called has refused nothing: this assertion alone proves no interception.
+        never = MapLibraryRoute()
+        self.load(never, pattern=re.compile(r"^matches-nothing://"))
+        never.assert_refused_only(self)
+
     def test_script_suffix_runs_after_the_library(self) -> None:
         remote = MapLibraryRoute(script_suffix="\nwindow.suffixSaw = typeof maplibregl.Map;\n")
         page = self.load(remote)

@@ -41,10 +41,18 @@ class MapLibraryRoute:
         self.served: list[str] = []
         self.refused: list[str] = []
 
+    @staticmethod
+    def library_file(url: str) -> str | None:
+        """The library file a URL asks for, or None for any other request."""
+        for name in LIBRARY_FILES:
+            if "/maplibre-gl@" in url and url.endswith("/" + name):
+                return name
+        return None
+
     def __call__(self, route) -> None:
         url = route.request.url
         for name in LIBRARY_FILES if self.available else ():
-            if "/maplibre-gl@" in url and url.endswith("/" + name):
+            if self.library_file(url) == name:
                 try:
                     body = (MAPLIBRE / name).read_bytes()
                 except OSError:
@@ -69,3 +77,14 @@ class MapLibraryRoute:
         test.assertTrue(any("/maplibre-gl@" in url and url.endswith("/maplibre-gl.js") for url in self.refused),
                         f"the route refused no map library request: {self.refused}")
         test.assertEqual(page.evaluate("() => typeof maplibregl"), "undefined")
+
+    def assert_refused_only(self, test, *allowed: str) -> None:
+        """The page asked for nothing unexpected: every refused request is to one of these addresses.
+
+        A new remote dependency of the page shows up here; the offline page keeps it off the network
+        either way. With `available=False` the library's own files are expected among the refused.
+        Call it after the page has done what the test makes it do: only requests made so far count.
+        """
+        unexpected = [url for url in self.refused
+                      if not url.startswith(allowed) and (self.available or self.library_file(url) is None)]
+        test.assertEqual(unexpected, [], f"the page asked for more than {list(allowed) or 'the map library'}")

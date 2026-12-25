@@ -350,6 +350,8 @@ class TemplateAndStaticHooksTests(unittest.TestCase):
                 remote.assert_library_ran(self, page)
                 page.click("#tab-findings")
                 self.assertIn("No pipeline findings embedded", page.locator("#findings-meta").inner_text())
+                # Both pages asked for nothing but the library and the test project's basemap.
+                remote.assert_refused_only(self, "https://tiles.goplex.ee/")
                 self.assertFalse(page.locator("#findings-report-card").is_visible())
                 self.assertEqual(page_errors, [])
             finally:
