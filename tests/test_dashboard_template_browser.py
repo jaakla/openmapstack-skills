@@ -76,6 +76,68 @@ CREDIT_CONTRAST = """() => {
   };
 }"""
 
+# Every element the selector finds that is laid out on the page (every link, by default), with its text
+# colour, the background it sits on and their WCAG contrast ratio. The background is what the element
+# and its ancestors paint, composited from the nearest opaque one; a page that paints none is white.
+# Inside the map, where no ancestor is opaque, the map is behind the text: the ratio is then the worse
+# of a black and a white map, as in CREDIT_CONTRAST. What is not read is an error, not a number: a
+# colour syntax other than sRGB, and a background image or gradient behind the text. The colour is the
+# element's own; a child element with another colour is not looked at.
+LINK_CONTRAST = """(selector) => {
+  const channel = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+  const luminance = (c) => 0.2126 * channel(c[0]) + 0.7152 * channel(c[1]) + 0.0722 * channel(c[2]);
+  const parse = (text) => {
+    if (!/^(rgba?\\(|color\\(srgb )/.test(text)) throw new Error("unsupported colour syntax: " + text);
+    const n = text.replace(/^color\\(srgb /, "").match(/-?[\\d.]+(e-?\\d+)?/g).map(Number);
+    const scale = text.startsWith("color(") ? 255 : 1;
+    return [n[0] * scale, n[1] * scale, n[2] * scale, n.length > 3 ? n[3] : 1];
+  };
+  const over = (top, under) => [0, 1, 2].map((i) => top[i] * top[3] + under[i] * (1 - top[3]));
+  const ratio = (a, b) => { const x = luminance(a), y = luminance(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const backdrops = (element) => {
+    const layers = [];
+    let bases = [[255, 255, 255]];
+    for (let e = element; e; e = e.parentElement) {
+      if (e.classList.contains("maplibregl-map")) { bases = [[0, 0, 0], [255, 255, 255]]; break; }
+      const style = getComputedStyle(e);
+      if (style.backgroundImage !== "none") throw new Error("background image behind the text: " + style.backgroundImage.slice(0, 80));
+      const colour = parse(style.backgroundColor);
+      if (colour[3] > 0) layers.push(colour);
+      if (colour[3] === 1) break;
+    }
+    return bases.map((base) => layers.slice().reverse().reduce((under, layer) => over(layer, under), base));
+  };
+  return [...document.querySelectorAll(selector || "a")]
+    .filter((a) => a.getClientRects().length && getComputedStyle(a).visibility !== "hidden")
+    .map((a) => {
+      const colour = getComputedStyle(a).color;
+      const measured = backdrops(a).map((under) => [ratio(over(parse(colour), under), under), under]);
+      const worst = measured.reduce((x, y) => (y[0] < x[0] ? y : x));
+      return {
+        text: a.textContent.trim().slice(0, 60),
+        in_credit: !!a.closest(".maplibregl-ctrl-attrib"),
+        colour,
+        on: "rgb(" + worst[1].map(Math.round).join(", ") + ")",
+        ratio: worst[0],
+      };
+    });
+}"""
+
+
+def unreadable_links(page, tabs: tuple[str, ...]) -> tuple[dict[str, dict], list[str]]:
+    """Every link the page shows on these tabs, by its text, and a line for each one below the minimum contrast."""
+    seen: dict[str, dict] = {}
+    for tab in tabs:
+        page.click(tab)
+        for link in page.evaluate(LINK_CONTRAST):
+            worst = seen.get(link["text"])
+            if worst is None or link["ratio"] < worst["ratio"]:
+                seen[link["text"]] = link
+    failures = [f"{link['text']!r}: {link['colour']} on {link['on']} is {link['ratio']:.2f}:1"
+                for link in seen.values() if link["ratio"] < MINIMUM_CONTRAST]
+    return seen, failures
+
+
 # The basemap of the test project as the page embeds it, and the one these tests put in its place.
 VECTOR_BASEMAP = json.dumps({
     "id": "goplex-protomaps",
@@ -235,6 +297,85 @@ class DashboardTemplateBrowserTests(unittest.TestCase):
                 # Text and link #4e5d6c on the opaque light surface #ffffff.
                 self.assertAlmostEqual(measured["text_ratio"], 6.76, delta=0.01)
                 self.assertAlmostEqual(measured["link_ratio"], 6.76, delta=0.01)
+
+    # --- links -------------------------------------------------------------
+
+    def test_every_link_is_readable_in_both_themes(self) -> None:
+        tabs = ("#tab-analysis", "#tab-findings", "#tab-map", "#tab-provenance")
+        for label, kwargs, page_background in (
+            ("system light", {"color_scheme": "light"}, "rgb(247, 248, 250)"),
+            ("system dark", {"color_scheme": "dark"}, "rgb(15, 20, 26)"),
+            ("switched to dark with the Theme button", {"color_scheme": "light", "toggle_theme": True}, "rgb(15, 20, 26)"),
+            ("switched to light with the Theme button", {"color_scheme": "dark", "toggle_theme": True}, "rgb(247, 248, 250)"),
+        ):
+            with self.subTest(theme=label):
+                page = self.open_dashboard(viewport={"width": 1200, "height": 800}, **kwargs)
+                self.assertEqual(page.evaluate("() => getComputedStyle(document.body).backgroundColor"), page_background)
+                seen, failures = unreadable_links(page, tabs)
+                # The links of the test project must be among the measured ones: the two delivery credits,
+                # which no rule styled, and the basemap credit's link.
+                for text in ("OpenMapStack", "Test Analyst (analyst@example.com)", "OpenStreetMap"):
+                    self.assertIn(text, seen, f"not measured; the page showed {sorted(seen)}")
+                self.assertTrue(seen["OpenStreetMap"]["in_credit"])
+                self.assertEqual(failures, [], f"{label}: links below {MINIMUM_CONTRAST}:1")
+                self.assertEqual(self.page_errors, [])
+
+    THEMES = (("system light", {"color_scheme": "light"}), ("system dark", {"color_scheme": "dark"}),
+              ("switched to dark with the Theme button", {"color_scheme": "light", "toggle_theme": True}),
+              ("switched to light with the Theme button", {"color_scheme": "dark", "toggle_theme": True}))
+
+    def test_text_on_accent_fills_and_in_a_map_popup_is_readable_in_both_themes(self) -> None:
+        # What the template styles and the test project does not show: a pressed option, the bar of an
+        # exploratory view, and a popup on the map with a link in it. Each is put on the page as the
+        # template's script and the map library write it.
+        add = """() => {
+          const chips = document.body.appendChild(document.createElement("div"));
+          chips.className = "chips";
+          chips.innerHTML = '<button aria-pressed="true">pressed option</button>';
+          const bar = document.body.appendChild(document.createElement("div"));
+          bar.className = "exploratory-bar";
+          bar.textContent = "exploratory view";
+          const popup = document.querySelector(".maplibregl-map").appendChild(document.createElement("div"));
+          popup.className = "maplibregl-popup maplibregl-popup-anchor-bottom";
+          popup.innerHTML = '<div class="maplibregl-popup-tip"></div><div class="maplibregl-popup-content">'
+            + 'popup text <a href="#popup">popup link</a></div>';
+        }"""
+        selector = '.chips button[aria-pressed="true"], .exploratory-bar, .maplibregl-popup-content, .maplibregl-popup-content a'
+        for label, kwargs in self.THEMES:
+            with self.subTest(theme=label):
+                page = self.open_dashboard(viewport={"width": 1200, "height": 800}, **kwargs)
+                page.evaluate(add)
+                measured = page.evaluate(LINK_CONTRAST, selector)
+                # The test project's own pressed option is measured with them.
+                texts = {item["text"] for item in measured}
+                for text in ("pressed option", "exploratory view", "popup text popup link", "popup link"):
+                    self.assertIn(text, texts, f"not measured; found {sorted(texts)}")
+                for item in measured:
+                    self.assertGreaterEqual(
+                        item["ratio"], MINIMUM_CONTRAST,
+                        f"{label}: {item['text']!r} is {item['colour']} on {item['on']}, {item['ratio']:.2f}:1")
+
+    def test_a_projects_own_accent_shows_in_both_system_themes(self) -> None:
+        # A project sets its colours where the design language says: light values on :root, dark values in
+        # the dark block. The page's script sets data-theme at load, so a rule for data-theme must not
+        # put the shipped value back.
+        shipped = (ROOT / "templates" / "dashboard.html").read_text(encoding="utf-8")
+        self.assertEqual(shipped.count("--oms-accent:#1d63dc;"), 1, "the light accent is declared once")
+        self.assertEqual(shipped.count("--oms-accent:#60a5fa;"), 2, "the dark accent is declared for both ways into the dark theme")
+        own = shipped.replace("--oms-accent:#1d63dc;", "--oms-accent:#b91c1c;").replace("--oms-accent:#60a5fa;", "--oms-accent:#fca5a5;", 1)
+        folder = template_tests.make_workspace()
+        template = folder / "own-accent-template.html"
+        template.write_text(own, encoding="utf-8")
+        self.template = template
+        accent = "() => getComputedStyle(document.documentElement).getPropertyValue('--oms-accent').trim()"
+        expected = {"system light": "#b91c1c", "system dark": "#fca5a5",
+                    # Only the first dark block was changed: the reader's own choice of dark keeps the shipped value.
+                    "switched to dark with the Theme button": "#60a5fa",
+                    "switched to light with the Theme button": "#b91c1c"}
+        for label, kwargs in self.THEMES:
+            with self.subTest(theme=label):
+                page = self.open_dashboard(viewport={"width": 1200, "height": 800}, **kwargs)
+                self.assertEqual(page.evaluate(accent), expected[label])
 
     def test_phone_dark_theme_credit_is_readable(self) -> None:
         page = self.open_dashboard(viewport=PHONE, color_scheme="dark")

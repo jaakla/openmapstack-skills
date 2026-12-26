@@ -504,31 +504,56 @@ class DashboardInBrowserTests(unittest.TestCase):
         self.assertEqual(measured["page"], 0)
         self.assertEqual(measured["after"], measured["before"], "the heading and the download link must not move")
 
+    # The four ways a reader gets a theme: the system's, and the page's Theme button from either one.
+    THEMES = (("system light", "light", False), ("system dark", "dark", False),
+              ("switched to dark with the Theme button", "light", True),
+              ("switched to light with the Theme button", "dark", True))
+
+    def open_in_theme(self, scheme: str, toggle: bool):
+        """The page with its map, in the given theme. The map library is served from the vendored copy;
+        the page opens offline and every other remote request is refused."""
+        from tests.test_dashboard_template_browser import EVERY_REMOTE_REQUEST, MapLibraryRoute
+
+        page = self.browser.new_page(viewport={"width": 1280, "height": 800}, color_scheme=scheme, offline=True)
+        self.addCleanup(page.close)
+        remote = MapLibraryRoute()
+        page.route(EVERY_REMOTE_REQUEST, remote)
+        page.goto((EXAMPLE / "dashboard.html").resolve().as_uri(), wait_until="domcontentloaded")
+        self.assertEqual(sorted(set(remote.served)), ["maplibre-gl.css", "maplibre-gl.js"],
+                         "the route did not serve the vendored map library")
+        page.wait_for_selector(".maplibregl-ctrl-attrib-inner")
+        if toggle:
+            page.click("#theme-toggle")
+        dark = page.evaluate("() => getComputedStyle(document.body).backgroundColor") == "rgb(15, 20, 26)"
+        self.assertEqual(dark, (scheme == "dark") != toggle, "the page must really be in the theme under test")
+        return page
+
     def test_basemap_credit_is_readable_in_both_themes(self) -> None:
         # The rules are the shipped template's (issue 237); this measures them on this example's page, by
-        # the measure of the template's own tests. The credit box needs the map library, which is served
-        # from the vendored copy; the page opens offline and every other remote request is refused.
-        from tests.test_dashboard_template_browser import (
-            CREDIT_CONTRAST, EVERY_REMOTE_REQUEST, MINIMUM_CONTRAST, MapLibraryRoute)
+        # the measure of the template's own tests.
+        from tests.test_dashboard_template_browser import CREDIT_CONTRAST, MINIMUM_CONTRAST
 
-        for scheme in ("light", "dark"):
-            with self.subTest(theme=scheme):
-                page = self.browser.new_page(viewport={"width": 1280, "height": 800}, color_scheme=scheme, offline=True)
-                self.addCleanup(page.close)
-                remote = MapLibraryRoute()
-                page.route(EVERY_REMOTE_REQUEST, remote)
-                page.goto((EXAMPLE / "dashboard.html").resolve().as_uri(), wait_until="domcontentloaded")
-                self.assertEqual(sorted(set(remote.served)), ["maplibre-gl.css", "maplibre-gl.js"],
-                                 "the route did not serve the vendored map library")
-                page.wait_for_selector(".maplibregl-ctrl-attrib-inner")
-                dark = page.evaluate("() => getComputedStyle(document.body).backgroundColor") == "rgb(15, 20, 26)"
-                self.assertEqual(dark, scheme == "dark", "the page must really be in the theme under test")
-                measured = page.evaluate(CREDIT_CONTRAST)
+        for label, scheme, toggle in self.THEMES:
+            with self.subTest(theme=label):
+                measured = self.open_in_theme(scheme, toggle).evaluate(CREDIT_CONTRAST)
                 self.assertIn("OpenStreetMap", measured["credit"])
                 self.assertGreaterEqual(
                     measured["text_ratio"], MINIMUM_CONTRAST,
-                    f"{scheme}: credit text {measured['text']} on {measured['background']} has contrast "
+                    f"{label}: credit text {measured['text']} on {measured['background']} has contrast "
                     f"{measured['text_ratio']:.2f}:1, below {MINIMUM_CONTRAST}:1")
+
+    def test_every_link_is_readable_in_both_themes(self) -> None:
+        # Issue 247: the download link and the two delivery credits had the browser's own link blue,
+        # 1.56:1 on the dark surface.
+        from tests.test_dashboard_template_browser import MINIMUM_CONTRAST, unreadable_links
+
+        for label, scheme, toggle in self.THEMES:
+            with self.subTest(theme=label):
+                page = self.open_in_theme(scheme, toggle)
+                seen, failures = unreadable_links(page, ("#tab-analysis", "#tab-findings", "#tab-map", "#tab-provenance"))
+                for text in ("Download CSV", "OpenMapStack", "Raw findings.md ↗"):
+                    self.assertIn(text, seen, f"not measured; the page showed {sorted(seen)}")
+                self.assertEqual(failures, [], f"{label}: links below {MINIMUM_CONTRAST}:1")
 
 
 try:

@@ -501,10 +501,11 @@ input[type="range"]::-moz-range-thumb {
 .map-status b { color: var(--oms-text); font-weight: 600; font-variant-numeric: tabular-nums; }
 
 .maplibregl-ctrl-group { border-radius: 8px !important; box-shadow: var(--shadow-md) !important; }
-/* The map engine's attribution is the page's only basemap credit: theme it
-   like the status pill so it stays readable in both themes. */
+/* The map engine's attribution is the page's only basemap credit: give it the
+   theme's surface and muted text. The box is opaque, so that its contrast
+   does not depend on the map behind it. */
 .maplibregl-ctrl.maplibregl-ctrl-attrib {
-  background: color-mix(in srgb, var(--oms-surface) 88%, transparent);
+  background: var(--oms-surface);
   color: var(--oms-text-muted);
 }
 .maplibregl-ctrl-attrib a { color: var(--oms-text-muted); }

@@ -18,15 +18,21 @@
   --oms-font-display:var(--oms-font-body);
   --oms-space-1:4px;--oms-space-2:8px;--oms-space-3:12px;--oms-space-4:16px;--oms-radius:8px;
 }
+/* Light values are declared once, above. Dark values are declared twice: for the system's dark theme, unless
+   the reader chose light, and for a reader who chose dark. The page's script sets data-theme at load and on
+   the Theme button. A project that changes a dark value changes it in both places. */
 @media (prefers-color-scheme:dark){
-  :root{
+  :root:not([data-theme="light"]){
     --oms-bg:#0f141a;--oms-surface:#161d26;--oms-surface-2:#1f2937;--oms-border:#2d3a4b;
     --oms-text:#e6edf3;--oms-text-muted:#9fb0c3;--oms-accent:#60a5fa;--oms-ok:#34d399;
     --oms-warn:#fbbf24;--oms-error:#f87171;--oms-exploratory:#a78bfa;
   }
 }
-html[data-theme="light"]{--oms-bg:#f7f8fa;--oms-surface:#ffffff;--oms-surface-2:#eef1f6;--oms-border:#d7dde6;--oms-text:#16202a;--oms-text-muted:#4e5d6c;}
-html[data-theme="dark"]{--oms-bg:#0f141a;--oms-surface:#161d26;--oms-surface-2:#1f2937;--oms-border:#2d3a4b;--oms-text:#e6edf3;--oms-text-muted:#9fb0c3;}
+html[data-theme="dark"]{
+  --oms-bg:#0f141a;--oms-surface:#161d26;--oms-surface-2:#1f2937;--oms-border:#2d3a4b;
+  --oms-text:#e6edf3;--oms-text-muted:#9fb0c3;--oms-accent:#60a5fa;--oms-ok:#34d399;
+  --oms-warn:#fbbf24;--oms-error:#f87171;--oms-exploratory:#a78bfa;
+}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;font-family:var(--oms-font-body);background:var(--oms-bg);color:var(--oms-text);overflow:hidden}
 .app{display:grid;grid-template-columns:minmax(280px,360px) 1fr;height:100vh;width:100vw}
@@ -48,9 +54,9 @@ html,body{margin:0;height:100%;font-family:var(--oms-font-body);background:var(-
 .swatch{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:middle}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .chips button{border:1px solid var(--oms-border);background:var(--oms-surface);color:var(--oms-text);border-radius:999px;padding:4px 10px;font-size:12px;cursor:pointer}
-.chips button[aria-pressed="true"]{background:var(--oms-accent);color:#fff;border-color:var(--oms-accent)}
+.chips button[aria-pressed="true"]{background:var(--oms-accent);color:var(--oms-surface);border-color:var(--oms-accent)}
 .btn{border:1px solid var(--oms-border);background:var(--oms-surface);color:var(--oms-text);border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer}
-.exploratory-bar{background:var(--oms-exploratory);color:#fff;padding:8px 12px;font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.exploratory-bar{background:var(--oms-exploratory);color:var(--oms-surface);padding:8px 12px;font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:8px}
 .exploratory-bar[hidden]{display:none}
 .exploratory-bar button{background:#fff;color:#111;border:0;border-radius:4px;padding:4px 8px;font-size:12px;font-weight:600;cursor:pointer}
 .provenance-strip{border-top:1px solid var(--oms-border);padding:var(--oms-space-2) var(--oms-space-4);font-size:11px;color:var(--oms-text-muted);background:var(--oms-surface-2);overflow-wrap:anywhere}
@@ -73,6 +79,8 @@ html,body{margin:0;height:100%;font-family:var(--oms-font-body);background:var(-
 .md-body p{margin:0}.md-body ul{margin:0;padding-left:16px;display:flex;flex-direction:column;gap:4px}
 .md-body li{color:var(--oms-text-muted)}.md-body li strong{color:var(--oms-text)}
 .md-body code{background:var(--oms-surface);border:1px solid var(--oms-border);border-radius:4px;padding:0 4px;font-family:var(--oms-font-data);font-size:11px}
+/* Every link takes the theme's accent. The browser's own link blue is unreadable on the dark surfaces. */
+a{color:var(--oms-accent)}
 .md-body a,.ev-item a,.findings-head a{color:var(--oms-accent);text-decoration:none}
 .md-body a:hover,.ev-item a:hover,.findings-head a:hover{text-decoration:underline}
 .ev-item{background:var(--oms-surface);border:1px solid var(--oms-border);border-radius:6px;padding:8px 10px;margin-bottom:8px;font-size:11.5px;display:flex;flex-direction:column;gap:4px;overflow-wrap:anywhere}
@@ -84,6 +92,13 @@ html,body{margin:0;height:100%;font-family:var(--oms-font-body);background:var(-
    light on light in the dark theme. Give the box the theme's own surface and text colours. */
 .maplibregl-ctrl.maplibregl-ctrl-attrib{background:var(--oms-surface);color:var(--oms-text-muted)}
 .maplibregl-ctrl-attrib a{color:var(--oms-text-muted)}
+/* The library draws a popup white in both themes as well. */
+.maplibregl-popup-content{background:var(--oms-surface);color:var(--oms-text)}
+.maplibregl-popup-close-button{color:var(--oms-text)}
+.maplibregl-popup-anchor-top .maplibregl-popup-tip,.maplibregl-popup-anchor-top-left .maplibregl-popup-tip,.maplibregl-popup-anchor-top-right .maplibregl-popup-tip{border-bottom-color:var(--oms-surface)}
+.maplibregl-popup-anchor-bottom .maplibregl-popup-tip,.maplibregl-popup-anchor-bottom-left .maplibregl-popup-tip,.maplibregl-popup-anchor-bottom-right .maplibregl-popup-tip{border-top-color:var(--oms-surface)}
+.maplibregl-popup-anchor-left .maplibregl-popup-tip{border-right-color:var(--oms-surface)}
+.maplibregl-popup-anchor-right .maplibregl-popup-tip{border-left-color:var(--oms-surface)}
 @media (max-width:760px){
   html,body{overflow:auto;height:auto}
   /* minmax(0,1fr), not 1fr: a 1fr track is at least as wide as its widest content, so one wide table widened the page */
