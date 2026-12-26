@@ -26,7 +26,7 @@ project:
   question: How steep is the terrain surface in Kambja, Nõo and Tartu municipalities, and which of the three is
     the steepest?
   created_at: '2026-12-23T00:00:00Z'
-  updated_at: '2026-12-25T20:26:50.038226+00:00'
+  updated_at: '2026-12-25T23:21:06.551974+00:00'
   status: validated
   aoi:
     bbox:
@@ -400,13 +400,13 @@ runtime:
     python: '3.12'
 runs:
   latest:
-    id: run-20261225-202649
+    id: run-20261225-232105
     status: passed
-    started_at: '2026-12-25T20:26:49.355333+00:00'
-    completed_at: '2026-12-25T20:26:50.038226+00:00'
-    inputs_hash: sha256:bbb36e7310d89f4911c48c2c6a9ed367675657dc8e7a398b9f01a4a741d790e8
-    outputs_hash: sha256:fadf6fb1b8cd0c4c11dc43834375b6e6a2237b42a6f3d64a6471689cc556765a
+    started_at: '2026-12-25T23:21:05.596215+00:00'
+    completed_at: '2026-12-25T23:21:06.551974+00:00'
+    inputs_hash: sha256:d5bcca490d562ffce928ba35404501cf02ae616a816ff3fdeb224a23b200de5f
+    outputs_hash: sha256:d96776de128f8ddf85a91f3e67ef7abc23db358f8a3a37ce4884ed7f19974fd6
     record:
-      path: runs/run-20261225-202649.json
+      path: runs/run-20261225-232105.json
     validation_report:
       path: validation/latest-report.json

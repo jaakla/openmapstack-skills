@@ -10,6 +10,14 @@
    new: draft-override editor on the Edit tab, per-layer lineage, basemap
    theme switch. */
 :root { --oms-exploratory: var(--oms-warn); }
+/* Status colours as text. A status colour is too faint on its own tint and on the greyer surfaces, so
+   text takes it mixed a quarter towards the page's text colour: darker in the light theme, lighter in
+   the dark one. Fills, borders and dots keep the status colour itself. */
+:root {
+  --ok-text: color-mix(in srgb, var(--oms-ok) 75%, var(--oms-text));
+  --warn-text: color-mix(in srgb, var(--oms-warn) 75%, var(--oms-text));
+  --err-text: color-mix(in srgb, var(--oms-error) 75%, var(--oms-text));
+}
 :root {
   color-scheme: light dark;
   --oms-font-body: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -23,7 +31,8 @@
   --border-strong: #c5cddb;
   --oms-text: #101720;
   --oms-text-muted: #5a6675;
-  --text-faint: #8c96a4;
+  --text-faint: #5f6a78;
+  --mark-faint: #8c96a4;
   --oms-accent: #0f766e;
   --accent-text: #0b5c56;
   --accent-soft: rgba(15, 118, 110, 0.10);
@@ -51,7 +60,8 @@
   --border-strong: #33445a;
   --oms-text: #e6ecf3;
   --oms-text-muted: #93a2b4;
-  --text-faint: #6d7d90;
+  --text-faint: #8594a8;
+  --mark-faint: #6d7d90;
   --oms-accent: #2dd4bf;
   --accent-text: #5eead4;
   --accent-soft: rgba(45, 212, 191, 0.12);
@@ -76,7 +86,8 @@
     --border-strong: #c5cddb;
     --oms-text: #101720;
     --oms-text-muted: #5a6675;
-    --text-faint: #8c96a4;
+    --text-faint: #5f6a78;
+  --mark-faint: #8c96a4;
     --oms-accent: #0f766e;
     --accent-text: #0b5c56;
     --accent-soft: rgba(15, 118, 110, 0.10);
@@ -154,9 +165,9 @@ code, .mono { font-family: var(--oms-font-data); font-size: 11px; }
   white-space: nowrap;
 }
 .pill .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.pill.ok { color: var(--oms-ok); background: var(--ok-soft); border-color: transparent; }
-.pill.warn { color: var(--oms-warn); background: var(--warn-soft); border-color: transparent; }
-.pill.err { color: var(--oms-error); background: var(--err-soft); border-color: transparent; }
+.pill.ok { color: var(--ok-text); background: var(--ok-soft); border-color: transparent; }
+.pill.warn { color: var(--warn-text); background: var(--warn-soft); border-color: transparent; }
+.pill.err { color: var(--err-text); background: var(--err-soft); border-color: transparent; }
 .pill.info { color: var(--accent-text); background: var(--accent-soft); border-color: transparent; }
 
 .icon-btn {
@@ -206,7 +217,7 @@ code, .mono { font-family: var(--oms-font-data); font-size: 11px; }
 .tab .tab-badge {
   display: inline-block; margin-left: 5px;
   font-size: 10px; font-weight: 700;
-  color: var(--oms-warn);
+  color: var(--warn-text);
 }
 .panel-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .panel-scroll::-webkit-scrollbar { width: 10px; }
@@ -233,7 +244,7 @@ code, .mono { font-family: var(--oms-font-data); font-size: 11px; }
 .acc > summary .chev {
   margin-left: auto; flex: none;
   transition: transform 0.18s ease;
-  color: var(--text-faint);
+  color: var(--mark-faint);
 }
 .acc[open] > summary .chev { transform: rotate(90deg); }
 .acc > summary .sum-count {
@@ -258,7 +269,7 @@ code, .mono { font-family: var(--oms-font-data); font-size: 11px; }
 }
 .metric.primary .val { color: var(--accent-text); }
 .metric .lbl { font-size: 11px; color: var(--oms-text-muted); margin-top: 3px; }
-.metric .delta { font-size: 10.5px; font-weight: 600; color: var(--oms-warn); margin-top: 3px; font-variant-numeric: tabular-nums; }
+.metric .delta { font-size: 10.5px; font-weight: 600; color: var(--warn-text); margin-top: 3px; font-variant-numeric: tabular-nums; }
 .metric .delta:empty { display: none; }
 
 .field { display: flex; flex-direction: column; gap: 7px; }
@@ -268,7 +279,7 @@ code, .mono { font-family: var(--oms-font-data); font-size: 11px; }
   margin-left: auto; font-family: var(--oms-font-data); font-size: 11.5px;
   font-variant-numeric: tabular-nums; color: var(--accent-text);
 }
-.field-head .value.off-canonical { color: var(--oms-warn); }
+.field-head .value.off-canonical { color: var(--warn-text); }
 .field .hint { font-size: 11px; color: var(--text-faint); }
 
 input[type="range"] {
@@ -325,7 +336,7 @@ input[type="range"]::-moz-range-thumb {
 .switch .knob {
   position: absolute; top: 3px; left: 3px;
   width: 14px; height: 14px; border-radius: 50%;
-  background: var(--text-faint); transition: transform 0.18s, background 0.18s;
+  background: var(--mark-faint); transition: transform 0.18s, background 0.18s;
   pointer-events: none;
 }
 .switch input:checked ~ .track { background: var(--accent-soft); border-color: var(--oms-accent); }
@@ -356,7 +367,8 @@ input[type="range"]::-moz-range-thumb {
 .layer-row .txt .t { font-size: 12px; }
 .layer-row .txt .d { font-size: 10.5px; color: var(--text-faint); }
 .layer-row .n { font-size: 11px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
-.layer-row.is-off .txt .t, .layer-row.is-off .n { opacity: 0.45; }
+/* A layer that is switched off: its name takes the muted colour. Fading the row made its text unreadable. */
+.layer-row.is-off .txt .t { color: var(--oms-text-muted); }
 .layer-item { border-bottom: 1px solid var(--oms-border); padding-bottom: 4px; }
 .layer-item:last-child { border-bottom: 0; }
 .layer-lineage { margin: 0 8px 5px 52px; }
@@ -383,7 +395,7 @@ input[type="range"]::-moz-range-thumb {
   border: 1px solid transparent;
 }
 .note .ico { flex: none; font-size: 13px; line-height: 1.2; }
-.note.warn { background: var(--warn-soft); color: var(--oms-warn); border-color: color-mix(in srgb, var(--oms-warn) 28%, transparent); }
+.note.warn { background: var(--warn-soft); color: var(--warn-text); border-color: color-mix(in srgb, var(--oms-warn) 28%, transparent); }
 .note.info { background: var(--accent-soft); color: var(--accent-text); border-color: color-mix(in srgb, var(--oms-accent) 25%, transparent); }
 .note strong { font-weight: 640; }
 
@@ -394,9 +406,10 @@ input[type="range"]::-moz-range-thumb {
   color: var(--oms-text); transition: all 0.15s; white-space: nowrap;
 }
 .btn:hover { border-color: var(--oms-accent); color: var(--accent-text); }
-.btn.primary { background: var(--oms-accent); border-color: var(--oms-accent); color: #05201d; }
-.btn.primary:hover { filter: brightness(1.08); color: #05201d; }
-.btn.danger { color: var(--oms-error); border-color: color-mix(in srgb, var(--oms-error) 38%, var(--oms-border)); }
+/* Text on the accent takes the surface colour: white on the light theme's dark teal, near-black on the dark theme's light one. */
+.btn.primary { background: var(--oms-accent); border-color: var(--oms-accent); color: var(--oms-surface); }
+.btn.primary:hover { filter: brightness(1.08); color: var(--oms-surface); }
+.btn.danger { color: var(--err-text); border-color: color-mix(in srgb, var(--oms-error) 38%, var(--oms-border)); }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; pointer-events: none; }
 .btn-row { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 
@@ -414,7 +427,8 @@ input[type="range"]::-moz-range-thumb {
 }
 .edit-form textarea { min-height: 62px; resize: vertical; line-height: 1.45; }
 .edit-form input:focus, .edit-form select:focus, .edit-form textarea:focus { border-color: var(--oms-accent); outline: none; }
-.edit-error { color: var(--oms-error); font-size: 11px; }
+.edit-error { color: var(--err-text); font-size: 11px; }
+::placeholder { color: var(--text-faint); opacity: 1; }
 .selection-card { border-left: 3px solid var(--oms-accent); }
 .draw-tools { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .draw-tools .btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--oms-accent); color: var(--accent-text); }
@@ -451,9 +465,9 @@ input[type="range"]::-moz-range-thumb {
   margin-left: auto; font-size: 10px; font-weight: 700;
   text-transform: uppercase; letter-spacing: 0.05em; padding: 2px 7px; border-radius: 999px;
 }
-.check-row .st.passed { color: var(--oms-ok); background: var(--ok-soft); }
-.check-row .st.warning { color: var(--oms-warn); background: var(--warn-soft); }
-.check-row .st.failed { color: var(--oms-error); background: var(--err-soft); }
+.check-row .st.passed { color: var(--ok-text); background: var(--ok-soft); }
+.check-row .st.warning { color: var(--warn-text); background: var(--warn-soft); }
+.check-row .st.failed { color: var(--err-text); background: var(--err-soft); }
 .check-row .st.not_testable { color: var(--text-faint); background: var(--surface-3); }
 .check-reason { font-size: 10.5px; color: var(--text-faint); padding: 0 0 6px 2px; }
 
@@ -463,7 +477,7 @@ input[type="range"]::-moz-range-thumb {
 .crit .body b { font-weight: 600; }
 .crit .tag {
   font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em;
-  color: var(--oms-warn); background: var(--warn-soft); padding: 1px 5px; border-radius: 4px; margin-left: 5px;
+  color: var(--warn-text); background: var(--warn-soft); padding: 1px 5px; border-radius: 4px; margin-left: 5px;
 }
 
 /* ------------------------------------------------------------------- map -- */
@@ -474,7 +488,7 @@ input[type="range"]::-moz-range-thumb {
   display: none; align-items: center; gap: 9px;
   padding: 7px 9px 7px 11px; border-radius: 999px;
   background: var(--oms-surface); border: 1px solid color-mix(in srgb, var(--oms-warn) 40%, transparent);
-  box-shadow: var(--shadow-md); font-size: 11.5px; color: var(--oms-warn); font-weight: 560;
+  box-shadow: var(--shadow-md); font-size: 11.5px; color: var(--warn-text); font-weight: 560;
 }
 .map-chip.is-on { display: flex; }
 .map-chip.draft { color: var(--accent-text); border-color: color-mix(in srgb, var(--oms-accent) 42%, transparent); }
@@ -492,8 +506,7 @@ input[type="range"]::-moz-range-thumb {
   display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
   max-width: calc(100% - 24px);
   padding: 6px 11px; border-radius: 999px;
-  background: color-mix(in srgb, var(--oms-surface) 88%, transparent);
-  backdrop-filter: blur(8px);
+  background: var(--oms-surface);
   border: 1px solid var(--oms-border); box-shadow: var(--shadow-sm);
   font-size: 11px; color: var(--oms-text-muted);
 }
@@ -537,12 +550,15 @@ input[type="range"]::-moz-range-thumb {
 .tooltip {
   position: absolute; z-index: 3; pointer-events: none;
   padding: 5px 9px; border-radius: 7px;
-  background: color-mix(in srgb, var(--oms-surface) 94%, transparent);
+  background: var(--oms-surface);
   border: 1px solid var(--oms-border); box-shadow: var(--shadow-md);
   font-size: 11.5px; white-space: nowrap; display: none;
 }
 .tooltip.is-on { display: block; }
 .tooltip .t-tier { font-weight: 640; }
+/* A tier is named in the page's text colour beside a swatch of its fill: the fill as a text colour is unreadable. */
+.tier-swatch { display: inline-block; width: 8px; height: 8px; border-radius: 2px; flex: none; }
+.tooltip .tier-swatch { margin-right: 5px; }
 
 @media (max-width: 900px) {
   #app {
@@ -1139,7 +1155,7 @@ const POIS = __POIS__;
       + '<label>New value<span id="editValueSlot">' + valueControl(first, fieldValue(first, p)) + "</span></label>"
       + '<label>Interpretation<select id="editKind"><option value="source_correction">Source correction</option>'
       + '<option value="scenario">Hypothetical scenario</option><option value="decision">Review decision</option></select></label>'
-      + '<label>Rationale <span style="color:var(--oms-error)">*</span><textarea id="editReason" placeholder="Why should this differ from the pinned source?"></textarea></label>'
+      + '<label>Rationale <span style="color:var(--err-text)">*</span><textarea id="editReason" placeholder="Why should this differ from the pinned source?"></textarea></label>'
       + '<label>Evidence URL or note<input id="editEvidence" type="text" placeholder="https://… or document reference"></label>'
       + '<div class="edit-error" id="editError" hidden></div>'
       + '<div class="btn-row">'
@@ -1177,7 +1193,7 @@ const POIS = __POIS__;
       + '<div class="edit-form"><label>Name<input id="drawName" type="text" placeholder="Scenario feature or annotation"></label>'
       + '<label>Kind<select id="drawKind"><option value="scenario">Hypothetical scenario</option>'
       + '<option value="annotation">Annotation</option><option value="aoi">Area of interest</option></select></label>'
-      + '<label>Rationale <span style="color:var(--oms-error)">*</span><textarea id="drawReason" placeholder="What does this user-drawn geometry represent?"></textarea></label>'
+      + '<label>Rationale <span style="color:var(--err-text)">*</span><textarea id="drawReason" placeholder="What does this user-drawn geometry represent?"></textarea></label>'
       + '<div class="edit-error" id="drawError" hidden></div>'
       + '<div class="btn-row"><button class="btn primary" type="button" data-finish-drawing disabled>Record drawing</button>'
       + '<button class="btn" type="button" data-undo-vertex disabled>Undo vertex</button>'
@@ -1793,8 +1809,8 @@ const POIS = __POIS__;
     const canonicalTier = String(p.suitability_tier || "");
     const drifted = canonicalTier.indexOf(t.canonical_prefix) !== 0;
     const contour = (value) => value == null ? "Outside sampled catchments" : "≤ " + value + " min contour";
-    return '<div class="pop-badge" style="background:' + t.fill + "22;color:" + t.fill + '">'
-      + esc(t.label) + "</div>"
+    return '<div class="pop-badge" style="background:' + t.fill + '22;color:var(--oms-text)">'
+      + '<span class="tier-swatch" style="background:' + t.fill + '"></span>' + esc(t.label) + "</div>"
       + '<div class="pop-title">' + esc(p.address || p.cadastral_id) + "</div>"
       + '<dl class="pop-kv">'
       + "<dt>Cadastral ID</dt><dd class=\"mono\">" + esc(p.cadastral_id) + "</dd>"
@@ -1804,7 +1820,7 @@ const POIS = __POIS__;
       + "<dt>To highway</dt><dd>" + int(p._road) + " m · " + esc(p.nearest_road_source) + "</dd>"
       + "<dt>School access</dt><dd>" + contour(p._ds) + "</dd>"
       + "<dt>Kindergarten access</dt><dd>" + contour(p._dk) + "</dd>"
-      + (drifted ? '<dt>Canonical run</dt><dd style="color:var(--oms-warn)">' + esc(canonicalTier) + "</dd>" : "")
+      + (drifted ? '<dt>Canonical run</dt><dd style="color:var(--warn-text)">' + esc(canonicalTier) + "</dd>" : "")
       + "</dl>"
       + '<div class="pop-foot"><span>' + esc(cadastreSource.provider || "") + " · "
       + esc(cadastreSource.version || "") + "</span>"
@@ -1815,7 +1831,7 @@ const POIS = __POIS__;
     const inactive = p[facilityClass()] === "scenario_inactive";
     const label = p.amenity === "school" ? "School" : "Kindergarten";
     return (inactive
-      ? '<div class="pop-badge" style="background:var(--err-soft);color:var(--oms-error)">'
+      ? '<div class="pop-badge" style="background:var(--err-soft);color:var(--err-text)">'
         + esc(p.override_id || "scenario") + " · excluded</div>"
       : '<div class="pop-badge" style="background:var(--accent-soft);color:var(--accent-text)">'
         + esc(label) + "</div>")
@@ -1825,7 +1841,7 @@ const POIS = __POIS__;
       + "<dt>Ownership</dt><dd>" + esc(p.ownership) + "</dd>"
       + "<dt>Address</dt><dd>" + esc(p.address || "—") + "</dd>"
       + "<dt>In analysis</dt><dd>" + (inactive
-        ? '<span style="color:var(--oms-warn)">excluded by a hypothetical outage — the source still lists it as active</span>'
+        ? '<span style="color:var(--warn-text)">excluded by a hypothetical outage — the source still lists it as active</span>'
         : "active, per the authoritative source") + "</dd>"
       + "<dt>Source ID</dt><dd class=\"mono\">" + esc(p.source_id) + "</dd></dl>"
       + '<div class="pop-foot"><span>' + esc(poiSource.provider || "") + " · retrieved "
@@ -1833,7 +1849,7 @@ const POIS = __POIS__;
   }
 
   function overridePopup(o) {
-    return '<div class="pop-badge" style="background:var(--warn-soft);color:var(--oms-warn)">'
+    return '<div class="pop-badge" style="background:var(--warn-soft);color:var(--warn-text)">'
       + esc(o.id) + " · hypothetical</div>"
       + '<div class="pop-title">' + esc(o.target) + "</div>"
       + "<p style=\"font-size:11.5px;color:var(--oms-text-muted)\">" + esc(o.rationale) + "</p>"
@@ -1866,8 +1882,8 @@ const POIS = __POIS__;
         if (!feature) return;
         map.getCanvas().style.cursor = state.drawMode ? "crosshair" : "pointer";
         map.setFilter("candidate-hover", ["==", ["get", "cadastral_id"], feature.properties.cadastral_id]);
-        tooltip.innerHTML = '<span class="t-tier" style="color:' + TIER[feature.properties._tier].fill + '">'
-          + esc(TIER[feature.properties._tier].label) + "</span> · "
+        tooltip.innerHTML = '<span class="tier-swatch" style="background:' + TIER[feature.properties._tier].fill + '"></span>'
+          + '<span class="t-tier">' + esc(TIER[feature.properties._tier].label) + "</span> · "
           + esc(feature.properties.address || feature.properties.cadastral_id)
           + " · " + ha(feature.properties.area_m2) + " ha";
         tooltip.classList.add("is-on");
