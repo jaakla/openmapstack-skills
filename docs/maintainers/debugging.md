@@ -57,6 +57,12 @@ Three failures have already escaped simpler validity checks:
 
 A nonblank render alone is insufficient. The visual suite includes layer-removal comparison and manifest reconciliation because a rendered image can be nonblank while a declared layer is absent.
 
+## QGIS keeps state between projects opened in one process
+
+Seen in QGIS 3.44.17. `QgsProject.clear()` on a project whose layer tree names an id that no layer has leaves a removal of that id queued. It is delivered at the next turn of the Qt event loop. If another project is open by then and has a layer with that id, that layer is removed: `project.mapLayers()` holds one layer fewer, and the project is sound. The turn can come inside `project.read()`, when a layer makes a blocking request (a WMS basemap does), which is why `examples/tartu-development/project.qgz` showed it and small OGR-only projects did not.
+
+Every check that uses the shared project clears it through `_clear_project` in `openmapstack/checks/qgis.py`, which calls `QCoreApplication.processEvents()` after `clear()`, so the removal is delivered while no project is open. Code that calls `QgsProject.instance().clear()` itself, in a test or a new check, must do the same; `tests/test_qgis_layers_created.py` holds the regression test.
+
 ## Visual mode expects its environment to be capable
 
 The scheduled visual job runs in `qgis/qgis:3.44-trixie` and installs Playwright/Chromium. Assertions scoped to visual mode are hard gates there. Missing PyQGIS/browser dependencies in an ordinary local Python environment should not be mistaken for a visual regression; use the correct container/environment or interpret the explicit `not_testable` result.

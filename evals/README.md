@@ -296,8 +296,9 @@ capable environment (weekly schedule + manual dispatch:
 `.github/workflows/eval-visual.yml`, container `qgis/qgis:3.44-trixie` plus
 Playwright Chromium):
 
-- `qgis.runtime_load` — every layer loads valid under PyQGIS and the
-  controlled-extent render succeeds; a blank render (missing layers,
+- `qgis.runtime_load` — QGIS creates every layer the project document
+  declares (`layers_not_created` otherwise), every layer loads valid under
+  PyQGIS and the controlled-extent render succeeds; a blank render (missing layers,
   collapsed extent, displaced CRS) fails with `blank_render`;
 - `qgis.layers_match_manifest` — every layer the manifest's
   `presentation.map.layers` claims is loaded with a resolvable CRS and the

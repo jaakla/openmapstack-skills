@@ -124,6 +124,7 @@ class TartuDashboardSourceTests(unittest.TestCase):
                 page.locator('[data-basemap="dark"]').click()
                 self.assertIn("styles/5.7.2/dark.json", page.locator("#basemapLineage").inner_text())
                 self.assertEqual(page.locator("#basemapLineage .lineage-stage").count(), 1)
+                provider.library.assert_refused_only(self)
 
     def test_basemap_credit_and_links_are_readable_in_both_themes(self):
         # Issue 247. The credit box was translucent: 4.45:1 in the light theme, in the worst case.
@@ -226,6 +227,8 @@ class TartuDashboardSourceTests(unittest.TestCase):
                             self.assertIn("https://tiles.goplex.ee/planet-20261006.json", seen)
                             self.assertTrue(any(url.endswith(".mvt") for url in seen))
                             self.assertIn("https://tiles.goplex.ee/styles/5.7.2/dark.json", seen)
+                        # Before the console errors: a refused request is one of them, without its address.
+                        seen.library.assert_refused_only(self)
                         self.assertEqual(errors, [])
                         context.close()
 

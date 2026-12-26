@@ -307,13 +307,17 @@ _CHECK_GUIDANCE: dict[str, tuple[str, str]] = {
         "Open the delivered HTML view in headless Chromium and verify no errors plus visible provenance and warnings.",
         "Expose exactly one visible [data-openmapstack-provenance] element on initial load containing every source provider name, and render every declared warning statement in visible text.",
     ),
+    "qgis.runtime_load": (
+        "Open the project in PyQGIS and check that QGIS created every declared layer, that every layer is valid and that the project CRS is valid.",
+        "For layers_not_created: give the named <maplayer> a layer type QGIS knows (vector, raster, ...), a unique id, layer dependencies that name layers of the project only, and, when it is embedded, a project file that holds a layer with that id. For invalid_layers: make each datasource resolve from the project file's folder.",
+    ),
     "qgis.layer_ids_survive_load": (
         "Check from the .qgs document that QGIS keeps every layer id on load and that every layer tree entry names one.",
         "Give every layer an id of 11 characters or more (for example `candidate_parcels_layer`), written as plain characters, and use exactly the same text in <maplayer><id> and in <layer-tree-layer id=...>; QGIS replaces shorter ids on load. Give every layer a tree entry.",
     ),
     "qgis.layer_tree_resolves": (
         "Open the project in PyQGIS and check that every layer tree entry holds a loaded layer.",
-        "Fix what qgis.layer_ids_survive_load names. Ids that QGIS generates are long enough; a script that sets ids with setId() must use 11 characters or more. If that check passes, either the entry belongs to a group embedded from another project (run qgis.layer_ids_survive_load on that project), or QGIS did not create a layer the tree names, for example one of a layer type it does not know or an embedded layer the other project does not hold: correct that <maplayer>. qgis.runtime_load does not report such a layer, because it judges only the layers QGIS created.",
+        "Fix what qgis.layer_ids_survive_load names. Ids that QGIS generates are long enough; a script that sets ids with setId() must use 11 characters or more. If that check passes, either the entry belongs to a group embedded from another project (run qgis.layer_ids_survive_load on that project), or QGIS did not create the layer: qgis.runtime_load names it.",
     ),
     "presentation.layers_use_semantic_roles": (
         "Check that every layer in presentation.map.layers declares a semantic_role.",
