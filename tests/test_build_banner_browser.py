@@ -1129,7 +1129,9 @@ class BannerBrowserTests(unittest.TestCase):
         # tallinn-tram-options has a required part in its second paragraph, so two paragraphs show.
         expected = {"tallinn-transit": (1, ["oms-place"]), "tartu-school-walk": (1, ["oms-place", "oms-minutes"]),
                     "pv-location": (1, ["oms-place", "oms-capacity"]),
-                    "tallinn-tram-options": (2, ["oms-place", "oms-distance", "oms-options"])}
+                    "tallinn-tram-options": (2, ["oms-place", "oms-distance", "oms-options"]),
+                    "toompea-3d": (1, ["oms-place"]), "estonia-embeddings-browser": (1, ["oms-place"]),
+                    "urban-network-audit": (1, ["oms-place"])}
         for demo in DEMOS:
             with self.subTest(demo=demo):
                 page = self.open_page(self.write_host(f"lead-{demo}.html", self.tag(demo)))

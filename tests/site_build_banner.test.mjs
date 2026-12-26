@@ -29,7 +29,8 @@ test('each definition is complete, and its template uses exactly its parameters'
   assert.equal(definitions.schema, 'openmapstack-build-prompts/v1');
   const ids = demos.map(demo => demo.id);
   assert.deepEqual(ids, [...new Set(ids)]);
-  assert.deepEqual(ids, ['tallinn-transit', 'tartu-school-walk', 'pv-location', 'tallinn-tram-options']);
+  assert.deepEqual(ids, ['tallinn-transit', 'tartu-school-walk', 'pv-location', 'tallinn-tram-options',
+    'toompea-3d', 'estonia-embeddings-browser', 'urban-network-audit']);
   for (const demo of demos) {
     assert.match(demo.id, /^[a-z0-9]+(?:-[a-z0-9]+)*$/);
     for (const key of ['label', 'title', 'summary', 'skill']) assert.ok(demo[key]?.trim(), `${demo.id}.${key}`);
@@ -87,7 +88,8 @@ test('the prompt for given values is byte for byte what the earlier renderer gav
 
 test('every part the visitor must fill in is in the paragraphs the dialog shows unfolded', () => {
   assert.deepEqual(demos.map(demo => [demo.id, shown(demo)]),
-    [['tallinn-transit', 1], ['tartu-school-walk', 1], ['pv-location', 1], ['tallinn-tram-options', 2]]);
+    [['tallinn-transit', 1], ['tartu-school-walk', 1], ['pv-location', 1], ['tallinn-tram-options', 2],
+      ['toompea-3d', 1], ['estonia-embeddings-browser', 1], ['urban-network-audit', 1]]);
   for (const demo of demos) {
     const count = shown(demo);
     const visible = demo.prompt.slice(0, count).join('\n');

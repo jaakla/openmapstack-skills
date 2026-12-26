@@ -286,6 +286,23 @@ class BuildBannerFilesTests(unittest.TestCase):
         documented = (ROOT / "docs/build-for-my-area.md").read_text(encoding="utf-8").split("\n## ", 1)[0]
         self.assertEqual(re.findall(r"^\| `([^`]+)` \|", documented, re.M), list(self.demos))
 
+    def test_a_sample_without_a_prompt_is_recorded_with_its_reason(self) -> None:
+        # Issue 228: a sample has a prompt or a stated reason for none, never both.
+        document = (ROOT / "docs/build-for-my-area.md").read_text(encoding="utf-8")
+        self.assertEqual(document.count("\n## Samples without a prompt\n"), 1)
+        section = document.split("\n## Samples without a prompt\n", 1)[1].split("\n## ", 1)[0]
+        rows = re.findall(r"^\| `([^`]+)` \| (.+) \|$", section, re.M)
+        body = [line for line in section.splitlines() if "|" in line][2:]
+        self.assertEqual(len(rows), len(body), "every row of the table is | `id` | reason |")
+        for identifier, reason in rows:
+            self.assertNotIn(identifier, list(self.demos), f"{identifier} has a prompt and a reason for none")
+            self.assertGreaterEqual(len(reason.split()), 15, f"{identifier}: the reason is too short to be one")
+        # The gallery is in another repository, so the record is held by this list, as the prompt ids
+        # are held in tests/site_build_banner.test.mjs. A sample that gets a prompt leaves both.
+        self.assertEqual([identifier for identifier, _ in rows],
+                         ["battlefield-visibility", "detailplaneering", "lembitu-insolatsioon", "nuclear-siting",
+                          "tartu-sillad", "urban-heat-dashboard"])
+
     def test_build_publishes_the_script_the_prompts_and_a_redirect(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
