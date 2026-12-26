@@ -47,6 +47,16 @@ The fixture generator historically wrote `geom`, which hid a real-world bug: Geo
 
 Do not reintroduce hardcoded `geom` assumptions in new generic checks. A checker intended for user projects should discover the geometry column or require explicit safe addressing.
 
+## A DuckDB pipeline can write other bytes on the next run or the next machine
+
+Three causes, found in `examples/nyc-private-mobility/` (issue 250). `verify --rerun` shows only the second:
+
+- **A floating-point aggregate.** `stddev_samp` (of integers too: it computes in floating point), and `avg` and `sum` over doubles, add their terms in the order the threads deliver the rows, so the last digits can change from run to run. The rerun comparison rounds floats to 12 decimals (`openmapstack/checks/rerun.py`) and does not see it. Compute from exact integer sums where the inputs are integers, or give the aggregate an order.
+- **A timestamp cast to text.** `CAST(x AS VARCHAR)` of a `TIMESTAMP WITH TIME ZONE` writes the session's time zone, which DuckDB takes from the machine. The clean rerun inherits `TZ`, so it passes where the files were made and fails elsewhere.
+- **The Parquet writer.** A Parquet file carries the DuckDB version that wrote it. Its bytes can be equal only within one version; compare values across versions.
+
+`tests/test_nyc_pipeline_reproducible.py` is the pattern for a test: two runs in one time zone and one in a far one, compared byte for byte.
+
 ## QGIS can be valid and still show the wrong map
 
 Three failures have already escaped simpler validity checks:
