@@ -67,7 +67,8 @@ in both a slope exactly on a break belongs to the class below it.
 |---|---|
 | ![The dashboard map with the slope picture, the class legend and the municipality boundaries](screenshots/dashboard.jpg) | ![The QGIS project rendering the slope raster with the same classes](screenshots/qgis.jpg) |
 
-Both screenshots are of the committed run. The QGIS one is a print layout
+The dashboard screenshot is of the committed run. The QGIS one does not change
+between runs of the same data and was taken at an earlier one; it is a print layout
 rendered by PyQGIS 3.44 without a display, with the project's own layer order;
 the notices under it are added by the layout, as the copyright label that shows
 them in the QGIS window is not drawn in a layout.
