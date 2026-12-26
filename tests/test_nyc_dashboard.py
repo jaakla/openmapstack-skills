@@ -77,6 +77,21 @@ class NycDashboardTests(unittest.TestCase):
             self.assertEqual(json.loads(match.group(1)), payload)
 
 
+# The screen position of a feature of this map layer that a click reaches first, or null.
+FEATURE_ON_SCREEN = """(layer) => {
+  const map = window.testMap;
+  const box = map.getCanvas().getBoundingClientRect();
+  for (const feature of map.queryRenderedFeatures({layers: [layer]})) {
+    const pixel = map.project(feature.geometry.coordinates);
+    const x = box.left + pixel.x, y = box.top + pixel.y;
+    const top = document.elementFromPoint(x, y);
+    const hits = map.queryRenderedFeatures([pixel.x, pixel.y], {layers: ["hubs", "fleet", "zone-fill", "zone-context"]});
+    if (top === map.getCanvas() && hits.length && hits[0].layer.id === layer) return [x, y];
+  }
+  return null;
+}"""
+
+
 def assert_library_ran(test, page, seen) -> None:
     """The route of `seen` served the vendored map library and it is the one that ran.
 
@@ -155,39 +170,19 @@ class DashboardBrowserTests(unittest.TestCase):
                         self.assertEqual(errors, [])
                         context.close()
 
-    # Kinds of text on this page that are below 4.5:1 today. Light theme: the basemap credit (3.64:1), the
-    # rank and the summary line of a zone row (4.15:1), the tab labels (4.39:1), and the muted text of the
-    # map key and the map footer, whose boxes are slightly translucent (4.33:1 over a dark map). Dark
-    # theme: the placeholder of the search field (3.49:1). The rules are in the example's own template, an
-    # attested run input, and the example cannot be regenerated before issue 250 makes its pipeline
-    # reproducible. Its one regeneration fixes these.
-    #
-    # An element without a class is listed with its colours. "span" alone would also cover any other
-    # faint span the page gets before then. With the colours, only one in the same text colour on the
-    # same background is covered; that includes one the page fades further with `opacity`, which is
-    # not in the name. The colour of the placeholder is the browser's own, as the template sets none:
-    # a browser that changes it fails the test below with the new colour in the message.
-    KNOWN_LOW_TEXT = {
-        "light": {"div.maplibregl-ctrl-attrib-inner", "span.rank", "span.zone-summary", "button.tab",
-                  "span rgb(100, 118, 128) on rgb(245, 245, 245)",
-                  "small rgb(100, 118, 128) on rgb(245, 245, 245)", "span.projection"},
-        "dark": {"input rgb(117, 117, 117) on rgb(20, 35, 43)"},
-    }
-
-    @staticmethod
-    def kind(item: dict) -> str:
-        """The name a kind of text has in KNOWN_LOW_TEXT."""
-        return item["element"] if "." in item["element"] else f"{item['element']} {item['colour']} on {item['on']}"
-
-    def low_contrast_text(self) -> dict[str, set[str]]:
-        """Element kinds below the minimum contrast on the committed page, by theme."""
+    def test_every_text_element_is_readable_in_both_themes(self):
+        # Issue 250. Before it, in the light theme: the basemap credit 3.64:1; the rank and the summary
+        # line of a pressed zone row 4.15:1; under the pointer, the selected tab 4.39:1, another tab and
+        # the inspector's close button 4.15:1, and the button of the exploratory note 4.02:1; the muted
+        # text of the map key and the map footer 4.33:1 over a dark map. In the dark theme: the
+        # placeholder of the search field 3.49:1, in the browser's own grey. The page has no theme
+        # switch; the system's theme is the only way to either one.
         try:
             from playwright.sync_api import Error, sync_playwright
         except ImportError:
             self.skipTest("Playwright unavailable")
-        from tests.test_dashboard_template_browser import MINIMUM_CONTRAST, kinds_of_text
+        from tests.test_dashboard_template_browser import CREDIT_CONTRAST, MINIMUM_CONTRAST, unreadable_text
 
-        low: dict[str, set[str]] = {}
         with sync_playwright() as runtime:
             try:
                 browser = runtime.chromium.launch(headless=True)
@@ -195,34 +190,103 @@ class DashboardBrowserTests(unittest.TestCase):
                 self.skipTest(f"Chromium unavailable: {error}")
             with browser:
                 for scheme in ("light", "dark"):
-                    context = browser.new_context(viewport={"width": 1440, "height": 960}, color_scheme=scheme,
-                                                  offline=True)
-                    page = context.new_page()
-                    seen = route_basemap(page, source_id="zones", layer_id="hubs")
-                    page.goto((EXAMPLE / "dashboard.html").as_uri(), wait_until="domcontentloaded")
-                    assert_library_ran(self, page, seen)
-                    page.wait_for_function("window.testMap && testMap.isStyleLoaded()")
-                    page.wait_for_selector(".maplibregl-ctrl-attrib-inner")
-                    kinds = kinds_of_text(page, ("#tab-analysis", "#tab-map", "#tab-data"))
-                    self.assertGreaterEqual(len(kinds), 40, "the measure found too little text to mean anything")
-                    low[scheme] = {self.kind(item) for item in kinds if item["ratio"] < MINIMUM_CONTRAST}
-                    # After the page showed every tab: it asked for nothing but the library and its basemap.
-                    seen.library.assert_refused_only(self)
-                    context.close()
-        return low
+                    with self.subTest(theme=scheme):
+                        context = browser.new_context(viewport={"width": 1440, "height": 960}, color_scheme=scheme,
+                                                      offline=True)
+                        page = context.new_page()
+                        seen = route_basemap(page, source_id="zones", layer_id="hubs")
+                        page.goto((EXAMPLE / "dashboard.html").as_uri(), wait_until="domcontentloaded")
+                        assert_library_ran(self, page, seen)
+                        page.wait_for_function(
+                            "window.testMap && testMap.isStyleLoaded() && !!testMap.getLayer('hubs') && !!testMap.getLayer('fleet')")
+                        page.wait_for_selector(".maplibregl-ctrl-attrib-inner")
+                        channels = page.evaluate(
+                            "() => getComputedStyle(document.documentElement).backgroundColor.match(/[\\d.]+/g).slice(0, 3).map(Number)")
+                        self.assertEqual(sum(channels) < 384, scheme == "dark",
+                                         f"the page must really be in the theme under test; its background is {channels}")
 
-    def test_no_text_is_unreadable_beyond_the_known_styles(self):
-        # Holds today and must keep holding: exactly the listed kinds are below the minimum. A new faint
-        # kind fails this, and so does a listed one that a partial fix made readable: then it leaves the list.
-        low = self.low_contrast_text()
-        self.assertEqual(low, self.KNOWN_LOW_TEXT)
+                        def readable(state: str) -> None:
+                            """Nothing the page shows now is below the minimum contrast."""
+                            self.assertEqual(unreadable_text(page, (None,))[1], [],
+                                             f"{scheme}, {state}: text below {MINIMUM_CONTRAST}:1")
 
-    @unittest.expectedFailure  # Issue 250: remove this mark, and KNOWN_LOW_TEXT, when the regenerated page is committed.
-    def test_every_text_element_is_readable_in_both_themes(self):
-        # Fails today for the styles in KNOWN_LOW_TEXT and for nothing else (the test above holds the
-        # rest). When issue 250 fixes them this passes, and an unexpected success fails the run.
-        low = self.low_contrast_text()
-        self.assertEqual(low, {"light": set(), "dark": set()})
+                        credit = page.evaluate(CREDIT_CONTRAST)
+                        self.assertIn("Protomaps tiles by goplex.ee", credit["credit"])
+                        self.assertGreaterEqual(
+                            credit["text_ratio"], MINIMUM_CONTRAST,
+                            f"{scheme}: credit text {credit['text']} on {credit['background']} has contrast "
+                            f"{credit['text_ratio']:.2f}:1, below {MINIMUM_CONTRAST}:1")
+                        # Every tab. The pointer stays on the tab it clicked, so each is also measured under it.
+                        kinds, low = unreadable_text(page, ("#tab-analysis", "#tab-map", "#tab-data"))
+                        self.assertGreaterEqual(kinds, 40, "the measure found too little text to mean anything")
+                        self.assertEqual(low, [], f"{scheme}: text below {MINIMUM_CONTRAST}:1")
+                        # What the map says on a click, before a selection moves the map: a hub and a fleet point.
+                        for layer, words in (("hubs", "Capacity:"), ("fleet", "Demo timestamp:")):
+                            point = page.evaluate(FEATURE_ON_SCREEN, layer)
+                            self.assertIsNotNone(point, f"no feature of the layer {layer} is drawn where a click reaches it")
+                            page.mouse.click(point[0], point[1])
+                            page.wait_for_selector(".maplibregl-popup-content")
+                            self.assertIn(words, page.locator(".maplibregl-popup-content").inner_text())
+                            readable(f"the popup of the layer {layer}")
+                            page.hover(".maplibregl-popup-close-button")
+                            readable(f"the pointer on the close button of the popup of the layer {layer}")
+                            page.locator(".maplibregl-popup-close-button").click()
+                        # A selected zone: its pressed row, with the pointer on it, and the inspector.
+                        page.click("#tab-analysis")
+                        page.locator(".zone-row").first.click()
+                        self.assertTrue(page.locator("#inspector").is_visible())
+                        readable("a zone selected, the pointer on its row")
+                        page.locator(".zone-row").nth(1).hover()
+                        readable("the pointer on another row")
+                        page.hover("#inspector .close")
+                        readable("the pointer on the inspector's close button")
+                        # Every studied zone, one of them not eligible: the reasons, and the note of an exploratory view.
+                        page.select_option("#scope", "all")
+                        page.locator(".zone-row").last.click()
+                        self.assertTrue(page.locator("#inspector .reasons").is_visible(), "the last zone must be an ineligible one")
+                        self.assertTrue(page.locator("#exploratory").is_visible())
+                        readable("all zones, an ineligible zone selected")
+                        page.hover("#reset-filters")
+                        readable("the pointer on the button of the exploratory note")
+                        page.fill("#search", "no such zone")
+                        self.assertTrue(page.locator("#rank-list .empty").is_visible())
+                        readable("a search without a match")
+                        page.hover("#clear-filters")
+                        readable("the pointer on the button of the empty list")
+                        page.click("#reset-filters")
+                        # The pointer on each button of the header, the map toolbar and the list, and on the
+                        # other tabs; then the notice of the first one.
+                        for button in ("#share", "#reset", "#fit", "#fit-visible", "#export", "#tab-map", "#tab-data"):
+                            page.hover(button)
+                            readable(f"the pointer on {button}")
+                        page.click("#share")
+                        page.wait_for_function("document.getElementById('notice').textContent.length > 0")
+                        self.assertTrue(page.locator("#notice").is_visible())
+                        readable("the notice after Copy view link")
+                        # The folded parts of the other two tabs, open. Chromium gives folded text its boxes,
+                        # so the sweep of the tabs above has measured it already; this holds it for a browser
+                        # that does not.
+                        for tab, panel in (("#tab-map", "#panel-map"), ("#tab-data", "#panel-data")):
+                            page.click(tab)
+                            summaries = page.locator(f"{panel} summary").all()
+                            self.assertGreater(len(summaries), 0)
+                            for summary in summaries:
+                                summary.click()
+                            readable(f"{tab} with every folded part open")
+                        # A check that failed and one with a warning. The committed run has neither; the
+                        # page writes a check's status as the class and the text of its label.
+                        labels = page.locator("#checks .check span")
+                        self.assertGreaterEqual(labels.count(), 2)
+                        self.assertEqual(set(labels.all_inner_texts()), {"PASSED"})
+                        page.evaluate("""() => {
+                            const labels = document.querySelectorAll("#checks .check span");
+                            labels[0].className = labels[0].textContent = "failed";
+                            labels[1].className = labels[1].textContent = "warning";
+                        }""")
+                        readable("a failed check and a check with a warning")
+                        # After everything the test made the page do: it asked for nothing but the library and its basemap.
+                        seen.library.assert_refused_only(self)
+                        context.close()
 
     def test_offline_controls_selection_and_responsive_layout(self):
         try:

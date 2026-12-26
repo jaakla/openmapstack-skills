@@ -32,6 +32,9 @@ class LiveTripDemandTests(unittest.TestCase):
                         UNION ALL
                         SELECT 2, 'cell-b',
                                ST_GeomFromText('POLYGON((1 0,2 0,2 1,1 1,1 0))')
+                        UNION ALL
+                        SELECT 3, 'cell-c',
+                               ST_GeomFromText('POLYGON((0 1,1 1,1 2,0 2,0 1))')
                     ) TO '{zones}' (FORMAT PARQUET)
                 """)
                 duck.execute(f"""
@@ -40,6 +43,7 @@ class LiveTripDemandTests(unittest.TestCase):
                                1.0 AS trip_distance_km, ST_Point(0.2, 0.2) AS pickup_point
                         UNION ALL SELECT 'b', DATE '2026-08-01', 2.0, ST_Point(0.3, 0.3)
                         UNION ALL SELECT 'c', DATE '2026-08-02', 3.0, ST_Point(0.4, 0.4)
+                        UNION ALL SELECT 'd', DATE '2026-08-02', 5.0, ST_Point(0.5, 1.5)
                         UNION ALL SELECT 'outside', DATE '2026-08-02', 4.0, ST_Point(3, 3)
                     ) TO '{trips}' (FORMAT PARQUET)
                 """)
@@ -50,11 +54,13 @@ class LiveTripDemandTests(unittest.TestCase):
                     f"SELECT taxi_zone_id, trips_total, trips_peak_day, trips_stddev_day, "
                     f"active_days, mean_trip_km FROM {relation} ORDER BY taxi_zone_id"
                 ).fetchall()
-                self.assertEqual(len(rows), 2)
+                self.assertEqual(len(rows), 3)
                 self.assertEqual(rows[0][0:3], (1, 3, 2))
                 self.assertAlmostEqual(rows[0][3], 0.70710678, places=6)
                 self.assertEqual(rows[0][4:], (2, 2.0))
                 self.assertEqual(rows[1], (2, 0, 0, 0.0, 0, None))
+                # One active day has no measured variability: 0, not the NaN of 0 / 0 (issue 250).
+                self.assertEqual(rows[2], (3, 1, 1, 0.0, 1, 5.0))
         finally:
             duck.close()
 
