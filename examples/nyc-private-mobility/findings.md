@@ -4,7 +4,7 @@ project_id: nyc-private-mobility
 question: Identify promising NYC areas for a new operations/charging hub for tenant
   alpha, using current fleet and hub coverage and account demand, and show ranked
   candidate zones on an interactive map while respecting all database access restrictions.
-run_id: run-20261226-183540
+run_id: run-20261226-202150
 scope: pinned tenant-alpha synthetic business snapshots on the NYC H3 resolution-8
   study grid
 validation:
@@ -130,7 +130,7 @@ evidence:
       generated_by: export_candidates
     files:
     - path: data/derived/hub-candidates.parquet
-      sha256: sha256:44e105e310a1243609989ea7523d57a3d91255cecd5ca8c4625a1cbcde365988
+      sha256: sha256:0a1d57a047709170b759f86597a783e1d67695bf385a853b605ddd949b545985
   zone_metrics_geojson:
     definition:
       path: data/derived/zone-metrics.geojson
@@ -146,13 +146,13 @@ evidence:
       generated_by: combine_metrics
     files:
     - path: data/derived/zone-metrics.parquet
-      sha256: sha256:56799e6d3194cd29353d506ea4f37522107ce206f571b0873ccd3ea1626050cf
+      sha256: sha256:af5d911fae0c79a562db5c4babd17486bc25a532dc9aecabdd59aa3e7881d587
 ---
 # Findings
 
 Identify promising NYC areas for a new operations/charging hub for tenant alpha, using current fleet and hub coverage and account demand, and show ranked candidate zones on an interactive map while respecting all database access restrictions.
 
-Scope: pinned tenant-alpha synthetic business snapshots on the NYC H3 resolution-8 study grid. Run: `run-20261226-183540`. Validation: **passed**.
+Scope: pinned tenant-alpha synthetic business snapshots on the NYC H3 resolution-8 study grid. Run: `run-20261226-202150`. Validation: **passed**.
 
 ## eligible_hub_cells
 

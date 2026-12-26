@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from fractions import Fraction
 from pathlib import Path
 
 import yaml
@@ -129,10 +130,14 @@ class PipelineRunsTests(unittest.TestCase):
 
 
 class ExactSpreadTests(unittest.TestCase):
-    def test_trips_stddev_day_is_the_exact_value_at_any_thread_count(self) -> None:
-        # The expected value is computed here from the daily counts with exact integers. The floating-point
-        # aggregate that the pipeline used before differs from it in the last digit for about a third of
-        # the zones, and differently from run to run.
+    def test_trips_stddev_day_is_within_one_ulp_of_the_true_value_at_any_thread_count(self) -> None:
+        # The true sample variance of a zone's daily counts is a fraction of integers, computed here
+        # exactly. The written value must be the true standard deviation to within one unit in its last
+        # place: the true variance lies between the squares of the value minus and plus math.ulp of it
+        # (its two neighbouring doubles, except just at a power of two). The pipeline takes one division
+        # and one root in doubles, so it is not always the nearest double; on these captures it is at
+        # most 0.67 of a unit away. The floating-point aggregate that the pipeline used before was about
+        # two units away at one thread and up to 3.2 at more.
         duck = connect_spatial()
         if duck is None:
             self.skipTest("DuckDB Spatial unavailable")
@@ -149,9 +154,15 @@ class ExactSpreadTests(unittest.TestCase):
         """).fetchall():
             counts.setdefault(zone, []).append(trips)
 
-        def spread(daily: list[int]) -> float:
+        def variance(daily: list[int]) -> Fraction:
             n, total, squares = len(daily), sum(daily), sum(trips * trips for trips in daily)
-            return math.sqrt((n * squares - total * total) / (n * (n - 1))) if n > 1 else 0.0
+            return Fraction(n * squares - total * total, n * (n - 1)) if n > 1 else Fraction(0)
+
+        def is_true_value(written: float, true: Fraction) -> bool:
+            if true == 0:
+                return written == 0.0
+            step = Fraction(math.ulp(written))
+            return written > 0 and max(Fraction(written) - step, 0) ** 2 <= true <= (Fraction(written) + step) ** 2
 
         for threads in (1, 4):
             with self.subTest(threads=threads):
@@ -159,12 +170,13 @@ class ExactSpreadTests(unittest.TestCase):
                 relation = pipeline.demand_relation(duck, snapshots)
                 written = dict(duck.execute(f"SELECT taxi_zone_id, trips_stddev_day FROM {relation}").fetchall())
                 self.assertEqual(len(written), 83)
-                expected = {zone: spread(counts.get(zone, [])) for zone in written}
-                self.assertGreater(sum(1 for value in expected.values() if value > 0), 60,
+                true = {zone: variance(counts.get(zone, [])) for zone in written}
+                self.assertGreater(sum(1 for value in true.values() if value > 0), 60,
                                    "too few zones have a spread for this comparison to mean anything")
-                different = {zone: (written[zone], expected[zone]) for zone in written if written[zone] != expected[zone]}
-                self.assertEqual(different, {}, "zones whose trips_stddev_day is not the exact value")
-
+                wrong = {zone: (written[zone], float(true[zone]) ** 0.5) for zone in written
+                         if not is_true_value(written[zone], true[zone])}
+                self.assertEqual(wrong, {}, "zones whose trips_stddev_day is more than one unit in the last place "
+                                            "from the true value (written, about the true value)")
 
     def test_zone_metrics_are_the_same_at_any_thread_count(self) -> None:
         # Every column of the zone metrics, not only the one above: none may follow the number of threads.

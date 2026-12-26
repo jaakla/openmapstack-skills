@@ -1,13 +1,13 @@
 {
-  "run_id": "run-20261226-183540",
-  "started_at": "2026-12-26T18:35:40.125687+00:00",
-  "completed_at": "2026-12-26T18:35:40.640839+00:00",
+  "run_id": "run-20261226-202150",
+  "started_at": "2026-12-26T20:21:49.877258+00:00",
+  "completed_at": "2026-12-26T20:21:50.494114+00:00",
   "status": "passed",
   "inputs_hash": "sha256:d2b26063af20d731d0341b99f62f2b473dfe5e4c045b55ed0f5eec014945faf1",
-  "outputs_hash": "sha256:3891582b9d8b8350e4dda52317ff53244c6517334f771a17a801e2ea8cff11ea",
+  "outputs_hash": "sha256:d1e620c19d47e1278f292eb5e678011ca57f116804ce6715c2336ef038032eec",
   "environment": {
     "python": "3.12.14",
-    "duckdb": "2.0.0",
+    "duckdb": "1.5.5",
     "h3": "4.5.0",
     "analysis_crs": "EPSG:32618"
   },
@@ -216,7 +216,7 @@
     },
     {
       "path": "data/derived/hub-candidates.parquet",
-      "sha256": "sha256:44e105e310a1243609989ea7523d57a3d91255cecd5ca8c4625a1cbcde365988"
+      "sha256": "sha256:0a1d57a047709170b759f86597a783e1d67695bf385a853b605ddd949b545985"
     },
     {
       "path": "data/derived/zone-metrics.geojson",
@@ -224,15 +224,15 @@
     },
     {
       "path": "data/derived/zone-metrics.parquet",
-      "sha256": "sha256:56799e6d3194cd29353d506ea4f37522107ce206f571b0873ccd3ea1626050cf"
+      "sha256": "sha256:af5d911fae0c79a562db5c4babd17486bc25a532dc9aecabdd59aa3e7881d587"
     },
     {
       "path": "findings.md",
-      "sha256": "sha256:77f95aab92419a7a9d2aff1a5c72874dd5bafae714a618ffd774fc06399ff69e"
+      "sha256": "sha256:d4ff24cc75a22e57c70ea602931858bd51968a2462a8d26fd0173ee4d63707b9"
     },
     {
       "path": "project.qgz",
-      "sha256": "sha256:d5d4d3e21b9f600ffb2fcd2e7ae319b2d59326136b25f934211aa2e72542f5a5"
+      "sha256": "sha256:a446c4e63961b2747d18df22e4115cc15c570a04385223dc28aebbf34f94f8ac"
     }
   ]
 }
