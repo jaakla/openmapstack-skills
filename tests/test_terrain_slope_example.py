@@ -428,6 +428,8 @@ class DashboardInBrowserTests(unittest.TestCase):
         page.goto((EXAMPLE / "dashboard.html").resolve().as_uri(), wait_until="domcontentloaded")
         remote.assert_library_ran(self, page)
         page.wait_for_selector("#map-legend li", state="attached")
+        # When the test is over: the page asked for nothing but the library and its basemap's tiles.
+        self.addCleanup(remote.assert_refused_only, self, "https://tile.openstreetmap.org/")
         return page
 
     def test_legend_is_over_the_map_on_every_tab_and_follows_the_layer_toggle(self) -> None:
