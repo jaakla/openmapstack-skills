@@ -144,11 +144,17 @@ class DashboardBrowserTests(unittest.TestCase):
                         self.assertEqual(errors, [])
                         context.close()
 
-    # Text of this page that is below 4.5:1 today, in the light theme: the basemap credit (3.64:1), the rank
-    # and the summary line of a zone row (4.15:1) and the tab labels (4.39:1). The rules are in the example's
-    # own template, an attested run input, and the example cannot be regenerated before issue 250 makes its
-    # pipeline reproducible. Its one regeneration fixes these.
-    KNOWN_LOW_TEXT = {"div.maplibregl-ctrl-attrib-inner", "span.rank", "span.zone-summary", "button.tab"}
+    # Kinds of text on this page that are below 4.5:1 today. Light theme: the basemap credit (3.64:1), the
+    # rank and the summary line of a zone row (4.15:1), the tab labels (4.39:1), and the muted text of the
+    # map key and the map footer, whose boxes are slightly translucent (4.33:1 over a dark map). Dark
+    # theme: the placeholder of the search field (3.49:1). The rules are in the example's own template, an
+    # attested run input, and the example cannot be regenerated before issue 250 makes its pipeline
+    # reproducible. Its one regeneration fixes these.
+    KNOWN_LOW_TEXT = {
+        "light": {"div.maplibregl-ctrl-attrib-inner", "span.rank", "span.zone-summary", "button.tab",
+                  "span", "small", "span.projection"},
+        "dark": {"input"},
+    }
 
     def low_contrast_text(self) -> dict[str, set[str]]:
         """Element kinds below the minimum contrast on the committed page, by theme."""
@@ -166,7 +172,8 @@ class DashboardBrowserTests(unittest.TestCase):
                 self.skipTest(f"Chromium unavailable: {error}")
             with browser:
                 for scheme in ("light", "dark"):
-                    context = browser.new_context(viewport={"width": 1440, "height": 960}, color_scheme=scheme)
+                    context = browser.new_context(viewport={"width": 1440, "height": 960}, color_scheme=scheme,
+                                                  offline=True)
                     page = context.new_page()
                     route_basemap(page, source_id="zones", layer_id="hubs")
                     page.goto((EXAMPLE / "dashboard.html").as_uri(), wait_until="domcontentloaded")
@@ -179,10 +186,10 @@ class DashboardBrowserTests(unittest.TestCase):
         return low
 
     def test_no_text_is_unreadable_beyond_the_known_styles(self):
-        # Holds today and must keep holding: nothing else on the page falls below the minimum.
+        # Holds today and must keep holding: exactly the listed kinds are below the minimum. A new faint
+        # kind fails this, and so does a listed one that a partial fix made readable: then it leaves the list.
         low = self.low_contrast_text()
-        self.assertEqual(low["dark"], set())
-        self.assertEqual(low["light"] - self.KNOWN_LOW_TEXT, set())
+        self.assertEqual(low, self.KNOWN_LOW_TEXT)
 
     @unittest.expectedFailure  # Issue 250: remove this mark, and KNOWN_LOW_TEXT, when the regenerated page is committed.
     def test_every_text_element_is_readable_in_both_themes(self):

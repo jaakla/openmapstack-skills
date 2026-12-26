@@ -80,10 +80,13 @@ CREDIT_CONTRAST = """() => {
 # colour, the background it sits on and their WCAG contrast ratio. The selector ":text" stands for
 # every element that holds text of its own, except inside a disabled control. The background is what the element
 # and its ancestors paint, composited from the nearest opaque one; a page that paints none is white.
-# Inside the map, where no ancestor is opaque, the map is behind the text: the ratio is then the worse
-# of a black and a white map, as in CREDIT_CONTRAST. What is not read is an error, not a number: a
+# Where the map is behind the text and nothing opaque lies between (inside the map, or in a box laid
+# over it), the ratio is the worse of a black and a white map, as in CREDIT_CONTRAST. Text that the
+# page fades with `opacity`, on the element or an ancestor, is measured as faded. A field that shows a
+# placeholder is measured by its placeholder colour. What is not read is an error, not a number: a
 # colour syntax other than sRGB, and a background image or gradient behind the text. The colour is the
-# element's own; a child element with another colour is not looked at.
+# element's own; a child element with another colour is measured as an element of its own if it holds
+# text, and not otherwise.
 LINK_CONTRAST = """(selector) => {
   const channel = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
   const luminance = (c) => 0.2126 * channel(c[0]) + 0.7152 * channel(c[1]) + 0.0722 * channel(c[2]);
@@ -95,11 +98,18 @@ LINK_CONTRAST = """(selector) => {
   };
   const over = (top, under) => [0, 1, 2].map((i) => top[i] * top[3] + under[i] * (1 - top[3]));
   const ratio = (a, b) => { const x = luminance(a), y = luminance(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const map = document.querySelector(".maplibregl-map");
+  const overlaps = (a, b) => { const x = a.getBoundingClientRect(), y = b.getBoundingClientRect();
+    return x.left < y.right && y.left < x.right && x.top < y.bottom && y.top < x.bottom; };
+  const faded = (element) => { let alpha = 1;
+    for (let e = element; e; e = e.parentElement) alpha *= Number(getComputedStyle(e).opacity);
+    return alpha; };
   const backdrops = (element) => {
     const layers = [];
     let bases = [[255, 255, 255]];
     for (let e = element; e; e = e.parentElement) {
-      if (e.classList.contains("maplibregl-map")) { bases = [[0, 0, 0], [255, 255, 255]]; break; }
+      // The map is behind: the element is in it, or in a box that shares an ancestor with it and lies over it.
+      if (map && (e === map || (e.contains(map) && overlaps(element, map)))) { bases = [[0, 0, 0], [255, 255, 255]]; break; }
       const style = getComputedStyle(e);
       if (style.backgroundImage !== "none") throw new Error("background image behind the text: " + style.backgroundImage.slice(0, 80));
       const colour = parse(style.backgroundColor);
@@ -109,18 +119,22 @@ LINK_CONTRAST = """(selector) => {
     return bases.map((base) => layers.slice().reverse().reduce((under, layer) => over(layer, under), base));
   };
   const ownText = (e) => [...e.childNodes].some((node) => node.nodeType === 3 && node.textContent.trim().length);
+  const placeholder = (e) => /^(input|textarea)$/i.test(e.tagName) && e.placeholder && !e.value;
   const found = selector === ":text"
     ? [...document.querySelectorAll("body *")].filter((e) => !/^(script|style|noscript|option)$/i.test(e.tagName)
-        && ownText(e) && !e.closest("[disabled]"))
+        && (ownText(e) || placeholder(e)) && !e.closest("[disabled]"))
     : [...document.querySelectorAll(selector || "a")];
   return found
     .filter((a) => a.getClientRects().length && getComputedStyle(a).visibility !== "hidden")
     .map((a) => {
-      const colour = getComputedStyle(a).color;
-      const measured = backdrops(a).map((under) => [ratio(over(parse(colour), under), under), under]);
+      const shown = placeholder(a) ? getComputedStyle(a, "::placeholder") : getComputedStyle(a);
+      const colour = shown.color;
+      const text = parse(colour);
+      text[3] *= faded(a) * (placeholder(a) ? Number(shown.opacity) : 1);
+      const measured = backdrops(a).map((under) => [ratio(over(text, under), under), under]);
       const worst = measured.reduce((x, y) => (y[0] < x[0] ? y : x));
       return {
-        text: a.textContent.trim().slice(0, 60),
+        text: (placeholder(a) ? a.placeholder : a.textContent).trim().slice(0, 60),
         element: a.tagName.toLowerCase() + (typeof a.className === "string" && a.className ? "." + a.className.trim().split(/\\s+/).join(".") : ""),
         in_credit: !!a.closest(".maplibregl-ctrl-attrib"),
         colour,
@@ -131,8 +145,14 @@ LINK_CONTRAST = """(selector) => {
 }"""
 
 
+# A page that animates its colours is measured at rest: read in mid-change, a colour is neither the
+# old nor the new one, and what is measured depends on the moment.
+AT_REST = "*,*::before,*::after{transition:none!important;animation:none!important}"
+
+
 def unreadable_links(page, tabs: tuple[str, ...]) -> tuple[dict[str, dict], list[str]]:
     """Every link the page shows on these tabs, by its text, and a line for each one below the minimum contrast."""
+    page.add_style_tag(content=AT_REST)
     seen: dict[str, dict] = {}
     for tab in tabs:
         page.click(tab)
@@ -145,16 +165,18 @@ def unreadable_links(page, tabs: tuple[str, ...]) -> tuple[dict[str, dict], list
     return seen, failures
 
 
-def kinds_of_text(page, tabs: tuple[str, ...]) -> list[dict]:
+def kinds_of_text(page, tabs: tuple[str | None, ...]) -> list[dict]:
     """Every kind of text the page shows on these tabs, each with its worst contrast.
 
     A kind is an element name with its classes, a text colour and a background. Every element that
     holds text of its own is measured, links and the basemap credit included; text in a disabled
     control is not, as WCAG exempts it.
     """
+    page.add_style_tag(content=AT_REST)
     worst: dict[tuple[str, str, str], dict] = {}
     for tab in tabs:
-        page.click(tab)
+        if tab:  # None: measure the page as it stands, without changing the tab
+            page.click(tab)
         for item in page.evaluate(LINK_CONTRAST, ":text"):
             key = (item["element"], item["colour"], item["on"])
             if key not in worst or item["ratio"] < worst[key]["ratio"]:
@@ -396,7 +418,7 @@ class DashboardTemplateBrowserTests(unittest.TestCase):
                 self.assertEqual(failures, [], f"{label}: text below {MINIMUM_CONTRAST}:1")
 
     def test_status_pills_are_readable_in_both_themes(self) -> None:
-        # The test project shows one status only. All three are put on the page, in a card and on the
+        # The test project shows no status pill. All three are put on the page, in a card and on the
         # sidebar's own surface, as the template's script writes them.
         add = """() => {
           for (const host of [document.querySelector("#warnings-card"), document.querySelector(".sidebar")]) {

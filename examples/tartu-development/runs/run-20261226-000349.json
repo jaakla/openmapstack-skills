@@ -1,10 +1,10 @@
 {
-  "run_id": "run-20261225-231932",
-  "started_at": "2026-12-25T23:19:32.090576+00:00",
-  "completed_at": "2026-12-25T23:21:03.753062+00:00",
+  "run_id": "run-20261226-000349",
+  "started_at": "2026-12-26T00:03:49.781735+00:00",
+  "completed_at": "2026-12-26T00:04:00.167652+00:00",
   "status": "warning",
-  "inputs_hash": "sha256:20ed399437c70160b6d87c657f9b1635ad778477086a14f41394b38e3b6fafec",
-  "outputs_hash": "sha256:194f4bead2a7ee63e4ece9a7137a68c6041ca1bbda4be07470e382cc45d94160",
+  "inputs_hash": "sha256:adcaddbbfc32d1b6300a45f3b38eff0639556467aaa564a89bc03f4c5c746311",
+  "outputs_hash": "sha256:eb3503927d9cfd5eab9c345320cc6bc857a2e8dddbae1d36a559909fc19319de",
   "source_manifest": "data/source/manifest.json",
   "validation_report": "validation/latest-report.json",
   "sources": [
@@ -28,7 +28,7 @@
   "inputs": [
     {
       "path": "dashboard-template.html",
-      "sha256": "sha256:835c7c58c1f21299c3dbf328e14213a531dc1cfd87b0b3a91d6a3bc0e6e223d5"
+      "sha256": "sha256:f8247b269b3fc103b17b602351e738a394aec028a8b027103b123b32ba45d7f4"
     },
     {
       "path": "data/overrides/planned-road.geojson",
@@ -122,11 +122,11 @@
     },
     {
       "path": "findings.md",
-      "sha256": "sha256:9a606240a7230279f5d40c80ddab10931c4063811a5c97c8449caf70f43c5f78"
+      "sha256": "sha256:58e347cd902445a0cda0413c0445bf411fe5ff5527daf933bae4fae9267d2346"
     },
     {
       "path": "project.qgz",
-      "sha256": "sha256:2340b190b27ae2e87fb4bdf362d851b5ab4d8f323fe43e86c6fd602e43b2427b"
+      "sha256": "sha256:801bcd4a349a82dfd9d27350b9f2209eb4359e75a50c8adb61c7c98f63afdcf6"
     },
     {
       "path": "validation/routing-evidence.json",

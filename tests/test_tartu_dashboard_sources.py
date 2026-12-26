@@ -26,6 +26,25 @@ maplibregl.Map = class extends TestMap {
 """
 
 
+# The screen position of a candidate parcel that the map draws, or null.
+PARCEL_ON_SCREEN = """() => {
+  const map = window.testMap;
+  for (const layer of ["tier1-fill", "tier2-fill"]) {
+    if (!map.getLayer(layer)) continue;
+    for (const feature of map.queryRenderedFeatures({layers: [layer]})) {
+      const ring = feature.geometry.type === "Polygon" ? feature.geometry.coordinates[0] : feature.geometry.coordinates[0][0];
+      const centre = [0, 1].map((i) => ring.reduce((sum, point) => sum + point[i], 0) / ring.length);
+      const pixel = map.project(centre);
+      if (map.queryRenderedFeatures([pixel.x, pixel.y], {layers: [layer]}).length) {
+        const box = map.getCanvas().getBoundingClientRect();
+        return [box.left + pixel.x, box.top + pixel.y];
+      }
+    }
+  }
+  return null;
+}"""
+
+
 class ProviderRequests(list):
     """The URLs a page asked the basemap provider for.
 
@@ -169,9 +188,39 @@ class TartuDashboardSourceTests(unittest.TestCase):
                         self.assertEqual(failures, [], f"{label}: links below {MINIMUM_CONTRAST}:1")
                         # Issue 252: every kind of text, not only links. The faint text was 2.55:1 to 2.99:1 in
                         # the light theme and the primary button 3.12:1.
-                        kinds, low = unreadable_text(page, ("#tab-analysis", "#tab-map", "#tab-edit", "#tab-provenance"))
+                        tabs = ("#tab-analysis", "#tab-map", "#tab-edit", "#tab-provenance")
+                        kinds, low = unreadable_text(page, tabs)
                         self.assertGreaterEqual(kinds, 50, "the measure found too little text to mean anything")
                         self.assertEqual(low, [], f"{label}: text below {MINIMUM_CONTRAST}:1")
+                        # The layer that is switched off by default is among the measured: its row was faded to 1.9:1.
+                        page.click("#tab-map")
+                        self.assertTrue(page.locator(".layer-row.is-off .txt .t").first.is_visible())
+                        # What the map says about a parcel: the tooltip on hover and the popup on a click.
+                        # The tier was named in its fill colour, 2.5:1 to 3.3:1 in the light theme.
+                        point = page.evaluate(PARCEL_ON_SCREEN)
+                        self.assertIsNotNone(point, "no candidate parcel is drawn on the map")
+                        page.mouse.move(point[0], point[1])
+                        page.wait_for_selector("#tooltip.is-on")
+                        self.assertTrue(page.locator("#tooltip .tier-swatch").is_visible())
+                        self.assertEqual(unreadable_text(page, (None,))[1], [], f"{label}: tooltip")
+                        page.mouse.click(point[0], point[1])
+                        page.wait_for_selector(".maplibregl-popup-content .pop-badge")
+                        self.assertEqual(unreadable_text(page, (None,))[1], [], f"{label}: popup")
+                        # Edit mode, with its draft note and its form fields and their placeholders.
+                        page.click("#editModeToggle")
+                        self.assertTrue(page.locator(".note.warn", has_text="Draft preview").is_visible())
+                        self.assertEqual(unreadable_text(page, tabs)[1], [], f"{label}: Edit mode")
+                        # A moved control: the notes and the tag of an exploratory view.
+                        page.click("#tab-analysis")
+                        page.evaluate("""() => {
+                            const control = document.getElementById("ctlArea");
+                            control.value = Number(control.min) + (Number(control.max) - Number(control.min)) / 4;
+                            control.dispatchEvent(new Event("input", {bubbles: true}));
+                            control.dispatchEvent(new Event("change", {bubbles: true}));
+                        }""")
+                        shown = "(selector) => [...document.querySelectorAll(selector)].filter((e) => e.getClientRects().length).length"
+                        self.assertGreater(page.evaluate(shown, ".crit .tag"), 0, "the tag of a changed criterion must be shown")
+                        self.assertEqual(unreadable_text(page, tabs)[1], [], f"{label}: a control moved")
                         context.close()
 
     def test_themes_preserve_overlays_and_credit_and_honor_manifest_choice(self):
