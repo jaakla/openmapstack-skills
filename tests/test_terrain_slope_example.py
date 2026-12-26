@@ -519,9 +519,10 @@ class DashboardInBrowserTests(unittest.TestCase):
         remote = MapLibraryRoute()
         page.route(EVERY_REMOTE_REQUEST, remote)
         page.goto((EXAMPLE / "dashboard.html").resolve().as_uri(), wait_until="domcontentloaded")
-        self.assertEqual(sorted(set(remote.served)), ["maplibre-gl.css", "maplibre-gl.js"],
-                         "the route did not serve the vendored map library")
+        remote.assert_library_ran(self, page)
         page.wait_for_selector(".maplibregl-ctrl-attrib-inner")
+        # When the test is over, as in `open`: the page asked for nothing but the library and its basemap's tiles.
+        self.addCleanup(remote.assert_refused_only, self, "https://tile.openstreetmap.org/")
         if toggle:
             page.click("#theme-toggle")
         dark = page.evaluate("() => getComputedStyle(document.body).backgroundColor") == "rgb(15, 20, 26)"

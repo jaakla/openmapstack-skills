@@ -167,8 +167,9 @@ class TartuDashboardSourceTests(unittest.TestCase):
                         context = browser.new_context(viewport={"width": 1440, "height": 960}, color_scheme=scheme,
                                                       offline=True)
                         page = context.new_page()
-                        route_basemap(page)
+                        provider = route_basemap(page)
                         page.goto(DASHBOARD.as_uri(), wait_until="domcontentloaded")
+                        provider.library.assert_library_ran(self, page)
                         page.wait_for_function("window.testMap && testMap.isStyleLoaded()")
                         page.wait_for_selector(".maplibregl-ctrl-attrib-inner")
                         if toggle:
@@ -222,6 +223,8 @@ class TartuDashboardSourceTests(unittest.TestCase):
                         shown = "(selector) => [...document.querySelectorAll(selector)].filter((e) => e.getClientRects().length).length"
                         self.assertGreater(page.evaluate(shown, ".crit .tag"), 0, "the tag of a changed criterion must be shown")
                         self.assertEqual(unreadable_text(page, tabs)[1], [], f"{label}: a control moved")
+                        # After everything the test made the page do: it asked for nothing but the library and its basemap.
+                        provider.library.assert_refused_only(self)
                         context.close()
 
     def test_themes_preserve_overlays_and_credit_and_honor_manifest_choice(self):

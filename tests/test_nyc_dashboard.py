@@ -77,6 +77,21 @@ class NycDashboardTests(unittest.TestCase):
             self.assertEqual(json.loads(match.group(1)), payload)
 
 
+def assert_library_ran(test, page, seen) -> None:
+    """The route of `seen` served the vendored map library and it is the one that ran.
+
+    The page adds its library script itself. Wait for the library alone, briefly, so that a route
+    that serves nothing fails here and not as a timeout of the wait for the map.
+    """
+    from playwright.sync_api import Error
+
+    try:
+        page.wait_for_function("typeof maplibregl !== 'undefined'", timeout=10000)
+    except Error:  # a timeout; the assertion below says why
+        pass
+    seen.library.assert_library_ran(test, page)
+
+
 class DashboardBrowserTests(unittest.TestCase):
     def test_vector_basemap_credit_and_toggles_preserve_analysis_and_manifest_choice(self):
         try:
@@ -107,13 +122,7 @@ class DashboardBrowserTests(unittest.TestCase):
                         page.on("pageerror", lambda error: errors.append(str(error)))
                         page.on("console", lambda message: errors.append(message.text) if message.type == "error" else None)
                         page.goto(target.as_uri(), wait_until="domcontentloaded")
-                        # The page adds its library script itself. Wait for the library alone, briefly, so that
-                        # a route that serves nothing fails here and not as a timeout of the wait for the map.
-                        try:
-                            page.wait_for_function("typeof maplibregl !== 'undefined'", timeout=10000)
-                        except Error:  # a timeout; the assertion below says why
-                            pass
-                        seen.library.assert_library_ran(self, page)
+                        assert_library_ran(self, page, seen)
                         page.wait_for_function("window.testMap && testMap.isStyleLoaded() && !!testMap.getLayer('basemap-land') && !!testMap.getLayer('zone-fill')")
                         credit = "Regional provider" if custom else "Protomaps tiles by goplex.ee"
                         self.assertIn(credit, page.locator(".maplibregl-ctrl-attrib").inner_text())
@@ -152,11 +161,23 @@ class DashboardBrowserTests(unittest.TestCase):
     # theme: the placeholder of the search field (3.49:1). The rules are in the example's own template, an
     # attested run input, and the example cannot be regenerated before issue 250 makes its pipeline
     # reproducible. Its one regeneration fixes these.
+    #
+    # An element without a class is listed with its colours. "span" alone would also cover any other
+    # faint span the page gets before then. With the colours, only one in the same text colour on the
+    # same background is covered; that includes one the page fades further with `opacity`, which is
+    # not in the name. The colour of the placeholder is the browser's own, as the template sets none:
+    # a browser that changes it fails the test below with the new colour in the message.
     KNOWN_LOW_TEXT = {
         "light": {"div.maplibregl-ctrl-attrib-inner", "span.rank", "span.zone-summary", "button.tab",
-                  "span", "small", "span.projection"},
-        "dark": {"input"},
+                  "span rgb(100, 118, 128) on rgb(245, 245, 245)",
+                  "small rgb(100, 118, 128) on rgb(245, 245, 245)", "span.projection"},
+        "dark": {"input rgb(117, 117, 117) on rgb(20, 35, 43)"},
     }
+
+    @staticmethod
+    def kind(item: dict) -> str:
+        """The name a kind of text has in KNOWN_LOW_TEXT."""
+        return item["element"] if "." in item["element"] else f"{item['element']} {item['colour']} on {item['on']}"
 
     def low_contrast_text(self) -> dict[str, set[str]]:
         """Element kinds below the minimum contrast on the committed page, by theme."""
@@ -177,13 +198,16 @@ class DashboardBrowserTests(unittest.TestCase):
                     context = browser.new_context(viewport={"width": 1440, "height": 960}, color_scheme=scheme,
                                                   offline=True)
                     page = context.new_page()
-                    route_basemap(page, source_id="zones", layer_id="hubs")
+                    seen = route_basemap(page, source_id="zones", layer_id="hubs")
                     page.goto((EXAMPLE / "dashboard.html").as_uri(), wait_until="domcontentloaded")
+                    assert_library_ran(self, page, seen)
                     page.wait_for_function("window.testMap && testMap.isStyleLoaded()")
                     page.wait_for_selector(".maplibregl-ctrl-attrib-inner")
                     kinds = kinds_of_text(page, ("#tab-analysis", "#tab-map", "#tab-data"))
                     self.assertGreaterEqual(len(kinds), 40, "the measure found too little text to mean anything")
-                    low[scheme] = {item["element"] for item in kinds if item["ratio"] < MINIMUM_CONTRAST}
+                    low[scheme] = {self.kind(item) for item in kinds if item["ratio"] < MINIMUM_CONTRAST}
+                    # After the page showed every tab: it asked for nothing but the library and its basemap.
+                    seen.library.assert_refused_only(self)
                     context.close()
         return low
 
