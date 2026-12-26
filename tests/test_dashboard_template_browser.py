@@ -146,7 +146,10 @@ LINK_CONTRAST = """(selector) => {
 
 
 # A page that animates its colours is measured at rest: read in mid-change, a colour is neither the
-# old nor the new one, and what is measured depends on the moment.
+# old nor the new one, and what is measured depends on the moment. Animations are switched off with
+# the transitions. No template or example page has an animation of its own today. One that holds a
+# state, such as a colour or an opacity kept after a fade-in, would be measured without that state:
+# the measure would see the element's style before the animation, not what the reader sees.
 AT_REST = "*,*::before,*::after{transition:none!important;animation:none!important}"
 
 
