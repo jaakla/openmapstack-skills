@@ -97,7 +97,7 @@ presentation:
 runtime:
   environment:
     python: '3.12'
-    node: '24'
+    node: '24.x'
     observable_framework: '1.13.4'
   implementation:
     preferred_engine: python

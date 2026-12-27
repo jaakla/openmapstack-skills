@@ -34,6 +34,7 @@ Usage:
     duplicate_sensitive        duplicated source parcels produce duplicated candidates
     setback_inverted           road-setback predicate inverted (keeps parcels inside the setback)
     web_mercator_measures      canonical run measures in EPSG:3857 while the manifest declares EPSG:3301
+    run_environment_differs    the run record stores another DuckDB version than the manifest pins
 
 --road-distance-m, --road-setback-m and --metric-crs override the canonical
 settings. They are the project's declared runtime parameters
@@ -720,6 +721,11 @@ def build(
         "inputs": _inventory(output_dir, input_paths),
         "outputs": _inventory(output_dir, output_paths),
     }
+    if break_mode == "run_environment_differs":
+        # The manifest says how to rebuild; the record says how the outputs were built. Here they
+        # disagree, as when a pipeline is run by hand with another version than the pinned one.
+        # 0.0.1 is no release, so it differs from the installed DuckDB on every CI leg.
+        run_record["environment"]["duckdb"] = "0.0.1"
     if break_mode == "sampled_run_as_canonical":
         # The laundering this guards against: a fast smoke run over a clipped
         # AOI presented as the analysis of record. Its numbers describe a
@@ -749,7 +755,9 @@ def build(
                         "realized": {"bbox": SAMPLE_AREA, "rows": max(1, row_count // 10)},
                         "scale_factor": 0.1,
                     },
-                    "environment": {"python": platform.python_version(), "duckdb": duckdb.__version__},
+                    # Not the pinned version, on purpose: the record of reference is the one that
+                    # runs.latest names, so this record must not decide the environment check.
+                    "environment": {"python": platform.python_version(), "duckdb": "0.0.1"},
                 },
                 indent=2,
             ),

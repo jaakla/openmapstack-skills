@@ -55,7 +55,7 @@ def finalize(project: dict, started: datetime.datetime, checks: list[dict], *, c
     (ROOT / 'validation/latest-report.json').write_text(json.dumps(report, indent=2) + '\n')
     record = {'run_id': run_id, 'status': status, 'started_at': started.isoformat(), 'completed_at': completed,
         'inputs_hash': ih, 'outputs_hash': oh, 'inputs': file_inventory(ROOT, inputs), 'outputs': file_inventory(ROOT, outputs),
-        'environment': {'python': platform.python_version()}}
+        'environment': {'python': platform.python_version(), 'duckdb': importlib.metadata.version('duckdb')}}
     (ROOT / 'runs').mkdir(exist_ok=True)
     (ROOT / f'runs/{run_id}.json').write_text(json.dumps(record, indent=2) + '\n')
     project['project']['status'] = 'failed' if status == 'failed' else 'validated'

@@ -197,6 +197,13 @@ agent adherence, complete rendered parity, turnkey integrations or publication.
 | The canonical run stays argument-free when a sampling parameter is declared | unit tests | — |
 | A pipeline that promotes its own sampled run into `runs.latest` | unit tests (CLI guard) | — |
 
+## Run record
+
+| Risk | Positive | Mutation |
+|---|---|---|
+| The run of record stores the package versions that `runtime.environment` pins; a difference is a warning, not a failure | 001, 016 | 999 `run-environment-differs` |
+| A pinned package that the record does not store, a record without an environment, a declaration without a package pin | unit tests | — |
+
 ## Known gaps (tracked)
 
 1. **PostGIS / warehouse canary** — needs a live service; candidate design is
