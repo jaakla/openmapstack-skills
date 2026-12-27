@@ -10,6 +10,11 @@ There is no separate page of prompts. The old address
 the homepage, so that published links do not end in an error. The homepage does not link the
 prompts, and a phone gets none: the banner is the only way in.
 
+A prompt shows how the demo was made and is a starting point, not a recipe. The visitor
+follows it up with their own questions and changes, their agent builds a somewhat different
+project each time, and the result depends on the data their area has. The skills make that
+project auditable; they do not make it a copy of the demo. See [decision 0010](maintainers/decisions/0010-auditable-variation-not-templates.md).
+
 | id | Demo |
 |---|---|
 | `tallinn-transit` | [Tallinn transit](https://jaakla.github.io/tallinn-transit/) |
