@@ -16,6 +16,11 @@ prompts, and a phone gets none: the banner is the only way in.
 | `tartu-school-walk` | [Tartu school walk](https://jaakla.github.io/openmapstack-samples/tartu-school-walk/) |
 | `pv-location` | [PV location](https://jaakla.github.io/openmapstack-samples/pv-location/) |
 | `tallinn-tram-options` | [Tallinn tram options](https://jaakla.github.io/openmapstack-samples/tallinn-tram-options/) |
+| `toompea-3d` | [Toompea 3D atlas](https://jaakla.github.io/openmapstack-samples/toompea-3d/) |
+| `estonia-embeddings-browser` | [Estonia embeddings](https://jaakla.github.io/openmapstack-samples/estonia-embeddings-browser/) |
+| `urban-network-audit` | [Urban network audit](https://jaakla.github.io/openmapstack-samples/urban-network-audit/) |
+
+The other samples of the gallery have no prompt; [Samples without a prompt](#samples-without-a-prompt) says why.
 
 ## The script line in a demo
 
@@ -113,8 +118,8 @@ dialog does not say "Free": copying a prompt costs nothing, and the agent it is 
 not be free. The card keeps its "Free" label.
 
 Every required parameter is visible without unfolding. The headline is the prompt's paragraphs
-up to the last one that holds a required parameter: one paragraph for three of the demos, two
-for `tallinn-tram-options`, whose line options are named in its second paragraph. The prompt
+up to the last one that holds a required parameter: one paragraph for every demo but
+`tallinn-tram-options`, which shows two because its line options are named in its second paragraph. The prompt
 texts were not reordered for this. `tests/site_build_banner.test.mjs` checks the rule on every
 entry, and allows at most two headline paragraphs.
 
@@ -139,8 +144,8 @@ name, and `aria-pressed` carries the state. A browser without
 on one line, formatting commands and line breaks are refused, and a drop is ignored. Where the
 clipboard cannot be written, the whole prompt appears in a read-only box, selected, to copy by
 hand. Under `prefers-reduced-motion` nothing in the dialog fades or moves. With every optional
-part on, the dialog fits a 1280 × 800 window without scrolling for all four demos; the tallest,
-`tallinn-tram-options`, is about 675 px high.
+part on, the dialog fits a 1280 × 800 window without scrolling for every demo; the tallest,
+`tallinn-tram-options`, is about 690 px high.
 
 The dialog is in an element of its own, `<openmapstack-build-dialog>`, which goes into `<body>`
 when the dialog first opens; the card's `<openmapstack-build>` stays on `<html>`. Firefox cannot
@@ -219,8 +224,10 @@ analytics.
    which of the demo's data the visitor's sources replace. The last asks the agent to list each
    source with its publisher, licence and date before building.
 3. Say in the pull request which of the demo's sources exist worldwide and which the visitor
-   must supply. A demo that cannot honestly be repeated elsewhere gets no prompt.
-4. Add the id to the table above.
+   must supply. A demo that cannot honestly be repeated elsewhere gets no prompt: add it to
+   [Samples without a prompt](#samples-without-a-prompt) with the reason.
+4. Add the id to the table above, and remove its row from
+   [Samples without a prompt](#samples-without-a-prompt) if it has one.
 5. Add cases for the entry to
    [`tests/fixtures/build_prompt_texts.json`](../tests/fixtures/build_prompt_texts.json): sets of
    values, with `"text": ""`. Run
@@ -234,3 +241,22 @@ analytics.
 
 A merge to `main` publishes the change on the homepage, and every demo that loads the script
 shows it.
+
+## Samples without a prompt
+
+A sample gets a prompt only if its analysis can honestly be repeated elsewhere. These samples of
+the [gallery](https://jaakla.github.io/openmapstack-samples/) have none. `detailplaneering` and
+`nuclear-siting` fail that test on a source. `battlefield-visibility` and `lembitu-insolatsioon`
+are left out for another reason: a repeat would pass for something their own pages say they are
+not. The two external samples are hosted outside the gallery's repository and were read from
+their public pages only, so no prompt was written for them. The reasons are as read in December
+2026 (issue 228); a sample that changes can be read again.
+
+| id | Why it has no prompt |
+|---|---|
+| `battlefield-visibility` | A simulation, not a finding about a place: its drones and their movement are simulated. The page itself says the zones are simulated and not operational, and that a zone with no visibility found does not establish safety. A prompt can ask for those labels but cannot make them stay, and the result would be a safety-coded map of a real place. A source is not the reason: open laser scanning fine enough for a 1 m surface exists in many countries, and the `toompea-3d` prompt stops where there is none. |
+| `detailplaneering` | The page is one detailed plan's own drawings in 3D. They were recovered from layered vector files by rules written for those files: named drawing layers, printed coordinate crosses and a table transcribed by hand. A plan published as a scan gives nothing to recover. The sample records the reuse terms of the plan's documents as not verified. |
+| `lembitu-insolatsioon` | A screening for one planning procedure against one national sunlight guideline, with a hypothetical building layout. One of its two analyses checks the noise assessment of the neighbouring mill's plan, which no other site has. The page says its result does not replace a sunlight assessment and that the plan needs a separate noise assessment. |
+| `nuclear-siting` | A catalogue of one legal procedure: its criteria and thresholds come mostly from the screening table of Estonia's state special plan and from the 2023 nationwide analysis behind it. Several of its applied exclusions rest on registers that are often not open elsewhere, such as defence structures with their zones and underground mining areas, or on legal categories of Estonia and its region, such as limited-conservation areas and woodland key habitats. Elsewhere an agent would have to invent thresholds or reuse Estonia's, unless that country publishes its own. |
+| `tartu-sillad` | Hosted outside the gallery's repository. Its repository is not public, so its manifest and findings file were not read; its two public pages were. The landing page says that the code and the source data of its citywide screening model are not in the repository, and that the screening scales daily use from one 2020 count on an existing bridge. No prompt was written from the pages alone. |
+| `urban-heat-dashboard` | Hosted outside the gallery's repository. No public repository is linked for it, so only its public page was read. Its analysis rests on dense temperature measurements across one city, which are rare. No prompt was written from the page alone. |

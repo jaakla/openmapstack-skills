@@ -77,6 +77,63 @@
         "Take each option from a plan, study or public decision, with its source. Do not invent routes; if you cannot find the options, ask me. Rank the options under more than one weighting and say which results change.",
         "Before building anything, list each source with its publisher, licence and date, and pin the exact files. Then build it as a reproducible project, run it, validate it, and tell me what could not be checked."
       ]
+    },
+    {
+      "id": "toompea-3d",
+      "label": "Toompea 3D atlas",
+      "title": "3D explorer of a hill or old town",
+      "url": "https://jaakla.github.io/openmapstack-samples/toompea-3d/",
+      "summary": "a 3D explorer of a hill or old town from an official 3D model of the buildings, airborne laser scanning and an aerial photograph, with measuring, cross-sections and sun shadows.",
+      "skill": "open-map-stack",
+      "parameters": [
+        {"name": "place", "label": "Place", "hint": "A hill, old town or district of a city. The demo covers 1.2 × 1.2 km.", "placeholder": "your old town or district"},
+        {"name": "model", "label": "3D city model address", "hint": "Optional. A detailed 3D model of the buildings, with real roofs and walls, published by the city or the state. Leave it empty and the agent looks for one.", "placeholder": "3D city model address", "type": "url", "text": " (start from: {value})", "empty": ""}
+      ],
+      "prompt": [
+        "Use the open-map-stack skill to build an interactive 3D explorer of a 1.2 × 1.2 km area of {place}, like the Toompea Digital Atlas demo at https://jaakla.github.io/openmapstack-samples/toompea-3d/: view the buildings of the official 3D model, the laser-scanned point cloud and the ground elevation, click a surface to read its source, measure between two points, cut a cross-section, and see sun shadows for a date and time. Ask me where to centre the area.",
+        "Replace the demo's sample data: the City of Tallinn's detailed 3D model of the Old Town with an official detailed 3D model of the buildings of my area{model}; the Estonian Land and Spatial Development Board's airborne laser scanning and aerial photograph with the official ones of my area; and its Toompea place labels with landmarks of my area from OpenStreetMap. Leave out the demo's flag, and use the time zone of my area for the sun shadows.",
+        "If no open airborne laser scanning covers my area, tell me and stop; do not build the scene from a coarse global elevation model. If there is no detailed 3D model of the buildings that I may reuse, tell me, and show an official block model of the buildings, marked on the page as a generalised model, or only the point cloud and the ground; do not extrude building outlines, and do not copy a 3D map service unless its publisher's terms allow reuse; where they are silent, ask me first.",
+        "Draw only geometry that the listed sources publish, plus a ground surface gridded from the laser-scanned ground points, and say on the page which source each surface comes from, its year, and whether it is a survey or a model built from one. Record the height datum of each source. Where two sources differ, convert one with a published transformation, such as the official geoid model, name it on the page, and check that the buildings stand on the laser-scanned ground; if no transformation is published, tell me, keep the heights as published, and report only the horizontal distance between points from different sources. Record the measuring and cross-section tools in the project as an exploratory exception that I asked for, and label them on the page as exploratory, not survey-grade. Label the sun shadows as illustrative, not as a daylight study.",
+        "Before building anything, list each source with its publisher, licence and date, and pin the exact files. Then build it as a reproducible project, run it, validate it, and tell me what could not be checked."
+      ]
+    },
+    {
+      "id": "estonia-embeddings-browser",
+      "label": "Estonia embeddings",
+      "title": "Satellite embeddings browser",
+      "url": "https://jaakla.github.io/openmapstack-samples/estonia-embeddings-browser/",
+      "summary": "click a map to see where else the land looks alike, and what changed between years, from open satellite embeddings.",
+      "skill": "open-map-stack",
+      "parameters": [
+        {"name": "place", "label": "Place", "hint": "A country or a region. The demo covers a rectangle around Estonia, sea included, about 105,000 km².", "placeholder": "your country or region"},
+        {"name": "second", "label": "Second model", "hint": "Optional. A second embedding model to compare by rank; the demo adds TESSERA. It is a long download: the demo read about 63 GB for each year. Leave it empty to use AlphaEarth alone.", "placeholder": "second model, such as TESSERA", "text": " Add {value} as a second model on the same cells: tell me the size of its download first, never combine its vectors with AlphaEarth's, and compare the two only by the ranks of their scores.", "empty": " Leave out the demo's second model, TESSERA."}
+      ],
+      "prompt": [
+        "Use the open-map-stack skill to build a satellite embeddings browser for {place}, like the Estonia satellite embeddings demo at https://jaakla.github.io/openmapstack-samples/estonia-embeddings-browser/: click the map to see where else the land looks like the place clicked, see what changed between three years (the demo uses 2018, 2021 and 2025), and show which reference places of known land cover a clicked place is most like.",
+        "Replace the demo's sample data: its cut of the AlphaEarth annual satellite embeddings over Estonia with the same embeddings over my area, and its hand-picked Estonian reference places, their land cover classes and their photos with reference places in my area. Keep the AlphaEarth model, which covers the world's land.{second}",
+        "Take each reference place from a published land cover map of my area, or from a named place that can be checked, and say which; do not invent places or classes. Show a photo of a reference place only if it is openly licensed and shows that place, with its author and licence; otherwise leave the photo out. If the embeddings do not cover a part of my area or one of the years, tell me before you build, and show it as no data.",
+        "Build one layer for the whole area that is coarse enough to compute in the browser; in the page, read full-resolution pixels only for the part of the map in view. Tell me the size of every download before you start it. Show the likeness to reference places with its score, as a hint; do not present it, or any similarity score, as a land cover classification.",
+        "Before building anything, list each source with its publisher, licence and date, and pin the exact files. Then build it as a reproducible project, run it, validate it, and tell me what could not be checked."
+      ]
+    },
+    {
+      "id": "urban-network-audit",
+      "label": "Urban network audit",
+      "title": "Audit walking and cycling networks",
+      "url": "https://jaakla.github.io/openmapstack-samples/urban-network-audit/",
+      "summary": "where a city's walking and cycling network on OpenStreetMap has gaps, how it differs from the official street register, and what share of residents can reach a stop or a school.",
+      "skill": "open-map-stack",
+      "parameters": [
+        {"name": "place", "label": "Place", "hint": "A city or municipality. The demo covers three cities; the prompt audits one.", "placeholder": "your city or area"},
+        {"name": "register", "label": "Street register address", "hint": "Optional. An official register or map service of streets, paths or cycleways. Leave it empty and the agent looks for one.", "placeholder": "address of an official street or path register", "type": "url", "text": " (start from: {value})", "empty": ""}
+      ],
+      "prompt": [
+        "Use the open-map-stack skill to audit the walking and cycling network of {place}, like the urban network audit demo at https://jaakla.github.io/openmapstack-samples/urban-network-audit/: find where the OpenStreetMap network is broken or incomplete, compare it with the official street and path register, and report separately what share of residents reach a public transport stop within a 5-minute walk, a school within a 15-minute walk, and a school within a 10-minute ride.",
+        "Replace the demo's sample data: its dated OSM extracts of Tartu, Tallinn and Riga with a dated OSM extract of my area; their official street, path and cycleway registers with the official register for my area{register}; and their schools, timetable stops and districts with the official ones for my area. Replace the Estonian and Latvian population grids with an official population grid for my area, or a global grid such as GHSL if there is none, and share out each cell's residents over the buildings or address points of my area.",
+        "If no official street or path register covers my area, tell me, and leave out the comparison with it and every score that depends on it; do not compare OpenStreetMap with another map made from OpenStreetMap. If there is one, say what it covers and what it leaves out. If there is no official list of schools, or no official timetable feed for the stops, tell me before you use OpenStreetMap instead.",
+        "Take the rules on where cycling is allowed from the traffic law of my country, name the provision, and ask me to confirm your reading; until I do, count dedicated cycle paths only. Look for disconnected paths, missing road crossings, junctions that do not join, missing surface and lighting tags, and main roads without a cycle path. Measure walking along the network at 4.8 km/h, and state the cycling speed you use. Count general-education schools, and say which kinds you count. Call each gap a candidate: give me a sample to check against aerial images, and report the share I confirm. Do not rank my area against the demo's cities.",
+        "Before building anything, list each source with its publisher, licence and date, and pin the exact files. Then build it as a reproducible project, run it, validate it, and tell me what could not be checked."
+      ]
     }
   ]
 }
