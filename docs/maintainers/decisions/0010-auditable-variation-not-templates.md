@@ -40,7 +40,7 @@ holds and what could not be checked. Variation between runs is therefore visible
 judged. It is not removed.
 
 A "Build this for my area" prompt is a starting point that shows how the demo was made. It is
-not a tested recipe, and the page does not promise the demo's result for another area.
+not a tested recipe, and the banner does not promise the demo's result for another area.
 
 ## Consequences
 
@@ -53,7 +53,7 @@ not a tested recipe, and the page does not promise the demo's result for another
 - No recorded "same prompt, another area" runs are kept as evidence for a prompt. New sample
   topics, with their data and runs, belong in
   [openmapstack-samples](https://github.com/jaakla/openmapstack-samples), and their prompts are
-  added to the Build page as described in [Build this for my area](../../build-for-my-area.md).
+  added to the banner dialog as described in [Build this for my area](../../build-for-my-area.md).
 - A prompt stays short. It says which of the demo's data to replace and asks the agent to list
   its sources before it builds and to say what it could not check.
 
