@@ -18,15 +18,21 @@
   --oms-font-display:var(--oms-font-body);
   --oms-space-1:4px;--oms-space-2:8px;--oms-space-3:12px;--oms-space-4:16px;--oms-radius:8px;
 }
+/* Light values are declared once, above. Dark values are declared twice: for the system's dark theme, unless
+   the reader chose light, and for a reader who chose dark. The page's script sets data-theme at load and on
+   the Theme button. A project that changes a dark value changes it in both places. */
 @media (prefers-color-scheme:dark){
-  :root{
+  :root:not([data-theme="light"]){
     --oms-bg:#0f141a;--oms-surface:#161d26;--oms-surface-2:#1f2937;--oms-border:#2d3a4b;
     --oms-text:#e6edf3;--oms-text-muted:#9fb0c3;--oms-accent:#60a5fa;--oms-ok:#34d399;
     --oms-warn:#fbbf24;--oms-error:#f87171;--oms-exploratory:#a78bfa;
   }
 }
-html[data-theme="light"]{--oms-bg:#f7f8fa;--oms-surface:#ffffff;--oms-surface-2:#eef1f6;--oms-border:#d7dde6;--oms-text:#16202a;--oms-text-muted:#4e5d6c;}
-html[data-theme="dark"]{--oms-bg:#0f141a;--oms-surface:#161d26;--oms-surface-2:#1f2937;--oms-border:#2d3a4b;--oms-text:#e6edf3;--oms-text-muted:#9fb0c3;}
+html[data-theme="dark"]{
+  --oms-bg:#0f141a;--oms-surface:#161d26;--oms-surface-2:#1f2937;--oms-border:#2d3a4b;
+  --oms-text:#e6edf3;--oms-text-muted:#9fb0c3;--oms-accent:#60a5fa;--oms-ok:#34d399;
+  --oms-warn:#fbbf24;--oms-error:#f87171;--oms-exploratory:#a78bfa;
+}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;font-family:var(--oms-font-body);background:var(--oms-bg);color:var(--oms-text);overflow:hidden}
 .app{display:grid;grid-template-columns:minmax(280px,360px) 1fr;height:100vh;width:100vw}
@@ -38,7 +44,8 @@ html,body{margin:0;height:100%;font-family:var(--oms-font-body);background:var(-
 .tabs button[aria-selected="true"]{color:var(--oms-text);border-bottom-color:var(--oms-accent);background:var(--oms-surface)}
 .panels{flex:1;min-height:0;overflow-y:auto;padding:var(--oms-space-3) var(--oms-space-4)}
 .tabpanel[hidden]{display:none}
-.card{background:var(--oms-surface-2);border:1px solid var(--oms-border);border-radius:var(--oms-radius);padding:var(--oms-space-3);margin-bottom:var(--oms-space-3)}
+/* overflow-x:auto: content wider than the card, such as a table, scrolls inside the card */
+.card{background:var(--oms-surface-2);border:1px solid var(--oms-border);border-radius:var(--oms-radius);padding:var(--oms-space-3);margin-bottom:var(--oms-space-3);overflow-x:auto}
 .card h2{margin:0 0 var(--oms-space-2);font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--oms-text-muted)}
 .metric-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:var(--oms-space-2)}
 .metric{background:var(--oms-surface);border:1px solid var(--oms-border);border-radius:6px;padding:var(--oms-space-2)}
@@ -47,9 +54,9 @@ html,body{margin:0;height:100%;font-family:var(--oms-font-body);background:var(-
 .swatch{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:middle}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .chips button{border:1px solid var(--oms-border);background:var(--oms-surface);color:var(--oms-text);border-radius:999px;padding:4px 10px;font-size:12px;cursor:pointer}
-.chips button[aria-pressed="true"]{background:var(--oms-accent);color:#fff;border-color:var(--oms-accent)}
+.chips button[aria-pressed="true"]{background:var(--oms-accent);color:var(--oms-surface);border-color:var(--oms-accent)}
 .btn{border:1px solid var(--oms-border);background:var(--oms-surface);color:var(--oms-text);border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer}
-.exploratory-bar{background:var(--oms-exploratory);color:#fff;padding:8px 12px;font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.exploratory-bar{background:var(--oms-exploratory);color:var(--oms-surface);padding:8px 12px;font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:8px}
 .exploratory-bar[hidden]{display:none}
 .exploratory-bar button{background:#fff;color:#111;border:0;border-radius:4px;padding:4px 8px;font-size:12px;font-weight:600;cursor:pointer}
 .provenance-strip{border-top:1px solid var(--oms-border);padding:var(--oms-space-2) var(--oms-space-4);font-size:11px;color:var(--oms-text-muted);background:var(--oms-surface-2);overflow-wrap:anywhere}
@@ -59,9 +66,11 @@ html,body{margin:0;height:100%;font-family:var(--oms-font-body);background:var(-
 .warn-item{font-size:12px;border-left:3px solid var(--oms-warn);padding-left:8px;margin:6px 0}
 .findings-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px}
 .pill{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em}
-.pill.ok{color:var(--oms-ok);background:color-mix(in srgb,var(--oms-ok) 14%,transparent)}
-.pill.warn{color:var(--oms-warn);background:color-mix(in srgb,var(--oms-warn) 14%,transparent)}
-.pill.err{color:var(--oms-error);background:color-mix(in srgb,var(--oms-error) 14%,transparent)}
+/* A status colour on its own tint is too faint to read: 3.7:1 for "passed" in the light theme. The text is the
+   status colour mixed a quarter towards the page's text colour, which darkens it in light and lightens it in dark. */
+.pill.ok{color:color-mix(in srgb,var(--oms-ok) 75%,var(--oms-text));background:color-mix(in srgb,var(--oms-ok) 14%,transparent)}
+.pill.warn{color:color-mix(in srgb,var(--oms-warn) 75%,var(--oms-text));background:color-mix(in srgb,var(--oms-warn) 14%,transparent)}
+.pill.err{color:color-mix(in srgb,var(--oms-error) 75%,var(--oms-text));background:color-mix(in srgb,var(--oms-error) 14%,transparent)}
 .kv{display:grid;grid-template-columns:76px minmax(0,1fr);gap:3px 8px;margin:0;font-size:11.5px}
 .kv dt{color:var(--oms-text-muted)}.kv dd{margin:0;overflow-wrap:anywhere}
 .mono{font-family:var(--oms-font-data);font-size:11px}
@@ -72,6 +81,8 @@ html,body{margin:0;height:100%;font-family:var(--oms-font-body);background:var(-
 .md-body p{margin:0}.md-body ul{margin:0;padding-left:16px;display:flex;flex-direction:column;gap:4px}
 .md-body li{color:var(--oms-text-muted)}.md-body li strong{color:var(--oms-text)}
 .md-body code{background:var(--oms-surface);border:1px solid var(--oms-border);border-radius:4px;padding:0 4px;font-family:var(--oms-font-data);font-size:11px}
+/* Every link takes the theme's accent. The browser's own link blue is unreadable on the dark surfaces. */
+a{color:var(--oms-accent)}
 .md-body a,.ev-item a,.findings-head a{color:var(--oms-accent);text-decoration:none}
 .md-body a:hover,.ev-item a:hover,.findings-head a:hover{text-decoration:underline}
 .ev-item{background:var(--oms-surface);border:1px solid var(--oms-border);border-radius:6px;padding:8px 10px;margin-bottom:8px;font-size:11.5px;display:flex;flex-direction:column;gap:4px;overflow-wrap:anywhere}
@@ -79,11 +90,23 @@ html,body{margin:0;height:100%;font-family:var(--oms-font-body);background:var(-
 .ev-chip{font-family:var(--oms-font-data);font-size:10px;padding:2px 6px;border-radius:4px;background:color-mix(in srgb,var(--oms-accent) 12%,transparent);color:var(--oms-accent)}
 .yaml-details summary{cursor:pointer;font-size:12px;font-weight:600;color:var(--oms-text-muted)}
 .yaml-pre{margin:8px 0 0;padding:8px 10px;background:var(--oms-surface);border:1px solid var(--oms-border);border-radius:6px;font-family:var(--oms-font-data);font-size:10.5px;line-height:1.45;overflow-x:auto;max-height:240px;white-space:pre;color:var(--oms-text-muted)}
+/* The map library draws its credit box light in both themes, and the box inherits the page's text colour:
+   light on light in the dark theme. Give the box the theme's own surface and text colours. */
+.maplibregl-ctrl.maplibregl-ctrl-attrib{background:var(--oms-surface);color:var(--oms-text-muted)}
+.maplibregl-ctrl-attrib a{color:var(--oms-text-muted)}
+/* The library draws a popup white in both themes as well. */
+.maplibregl-popup-content{background:var(--oms-surface);color:var(--oms-text)}
+.maplibregl-popup-close-button{color:var(--oms-text)}
+.maplibregl-popup-anchor-top .maplibregl-popup-tip,.maplibregl-popup-anchor-top-left .maplibregl-popup-tip,.maplibregl-popup-anchor-top-right .maplibregl-popup-tip{border-bottom-color:var(--oms-surface)}
+.maplibregl-popup-anchor-bottom .maplibregl-popup-tip,.maplibregl-popup-anchor-bottom-left .maplibregl-popup-tip,.maplibregl-popup-anchor-bottom-right .maplibregl-popup-tip{border-top-color:var(--oms-surface)}
+.maplibregl-popup-anchor-left .maplibregl-popup-tip{border-right-color:var(--oms-surface)}
+.maplibregl-popup-anchor-right .maplibregl-popup-tip{border-left-color:var(--oms-surface)}
 @media (max-width:760px){
   html,body{overflow:auto;height:auto}
-  .app{grid-template-columns:1fr;grid-template-rows:360px auto;height:auto;min-height:100vh}
+  /* minmax(0,1fr), not 1fr: a 1fr track is at least as wide as its widest content, so one wide table widened the page */
+  .app{grid-template-columns:minmax(0,1fr);grid-template-rows:360px auto;height:auto;min-height:100vh}
   .map-wrap{order:1;height:360px;width:100%}
-  .sidebar{order:2;border-right:0;border-top:1px solid var(--oms-border);overflow:visible}
+  .sidebar{order:2;border-right:0;border-top:1px solid var(--oms-border);overflow:visible;min-width:0}
   .panels{overflow:visible}
 }
 </style>

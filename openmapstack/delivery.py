@@ -20,6 +20,8 @@ SCHEMA = "openmapstack-delivery/v1"
 EVIDENCE_SCHEMA = "openmapstack-delivery-evidence/v1"
 METADATA_SCHEMA = "openmapstack-view/v1"
 KINDS = {"dashboard", "qgis", "observable"}
+# Output kinds that hold analytical results a view or a finding may rest on.
+ANALYTICAL_KINDS = frozenset({"geodata", "table", "raster"})
 
 
 def default_delivery(inputs: list[str]) -> dict[str, Any]:
@@ -89,7 +91,7 @@ def declaration_errors(project: dict[str, Any], root: Path) -> list[str]:
             paths.add(path)
         for key in target["inputs"]:
             output = outputs.get(key)
-            if not isinstance(output, dict) or output.get("kind", "geodata") not in {"geodata", "table"}:
+            if not isinstance(output, dict) or output.get("kind", "geodata") not in ANALYTICAL_KINDS:
                 errors.append(f"{tid}: input {key!r} must bind an analytical output")
             elif project_path(root, output.get("path")) is None:
                 errors.append(f"{tid}: input {key!r} has an unsafe output path")
@@ -143,7 +145,7 @@ def shared_semantics(project: dict[str, Any]) -> dict[str, Any]:
         "sources": project.get("sources"), "overrides": project.get("overrides"),
         "processing": project.get("processing"), "presentation": presentation,
         "output_definitions": {key: value for key, value in (project.get("outputs") or {}).items()
-                               if isinstance(value, dict) and value.get("kind", "geodata") in {"geodata", "table"}},
+                               if isinstance(value, dict) and value.get("kind", "geodata") in ANALYTICAL_KINDS},
         "warnings": project.get("warnings") or [],
     }
 

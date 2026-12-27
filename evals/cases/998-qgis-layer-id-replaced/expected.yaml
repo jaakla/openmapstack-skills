@@ -1,0 +1,33 @@
+id: 998-qgis-layer-id-replaced
+case_type: mutation
+modes: [fixture]
+score_types: { fixture: mutation_tests }
+project_dir: project
+hard_gate: true
+mutation:
+  control_generator: "{python} {evals_dir}/fixtures/reference_pipeline/gen.py {project_dir}"
+fixture:
+  generator: "{python} {evals_dir}/fixtures/reference_pipeline/gen.py {project_dir} --break=qgis_short_layer_id"
+  source_baseline:
+    - { source: ../../fixtures/mini-tartu/parcels.geojson, destination: data/source/parcels.geojson }
+    - { source: ../../fixtures/mini-tartu/roads.geojson, destination: data/source/roads.geojson }
+    - { source: ../../fixtures/mini-tartu/pois.geojson, destination: data/source/pois.geojson }
+
+# The candidate layer's id is `parcels`, in <id> and in the layer tree alike.
+# QGIS keeps an id only when it is longer than ten characters; it replaces
+# this one on load, and the layer tree entry then holds no layer. The layer
+# loads as valid, its datasource, CRS and style are right; the layer panel
+# lists its name without a symbol and the map draws without it. The document
+# is otherwise the healthy one, so every other static QGIS check passes.
+assertions:
+  - assert: project.conforms_to_schema
+  - assert: validation.run_record_matches
+  - assert: qgis.static_valid
+  - assert: qgis.datasources_portable
+  - assert: qgis.styles_declared
+  - assert: qgis.every_layer_declares_crs
+  - assert: qgis.layer_crs_matches_data
+  - assert: qgis.groups_match_manifest
+  - assert: qgis.layer_ids_survive_load
+    expect: failed
+    expect_code: layer_id_too_short

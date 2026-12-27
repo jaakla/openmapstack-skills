@@ -41,6 +41,7 @@ from . import delivery
 from .checks import project as project_checks
 from .checks import provenance as provenance_checks
 from .checks import qgis as qgis_checks
+from .checks import raster as raster_checks
 from .checks import rerun as rerun_checks
 from .checks import tables as table_checks
 from .checks import validation as validation_checks
@@ -375,6 +376,31 @@ def verify_project(
         if isinstance(get_in(manifest, "project", "aoi"), dict) and spec.get("extent") != "global":
             _run(runs, "geodata.layer_extent_within_aoi", geodata_checks.layer_extent_within_aoi, root, path=path)
 
+    # -- rasters: a declared raster is the grid, type and values it says it is
+    has_aoi = isinstance(get_in(manifest, "project", "aoi"), dict)
+    for name, _path, _ in _declared_output_paths(manifest, kind="raster"):
+        spec = outputs_spec.get(name) or {}
+        block = spec.get("raster") if isinstance(spec.get("raster"), dict) else {}
+        plan: list[tuple[str, Callable[..., AssertionResult]]] = [
+            ("crs_matches_declared", raster_checks.crs_matches_declared),
+            ("grid_matches_declared", raster_checks.grid_matches_declared),
+            ("nodata_matches_declared", raster_checks.nodata_matches_declared),
+            ("dtype_matches_declared", raster_checks.dtype_matches_declared),
+        ]
+        if "value_range" in block:
+            plan.append(("values_within_declared_range", raster_checks.values_within_declared_range))
+        if "classes" in block:
+            plan.append(("values_are_declared_classes", raster_checks.values_are_declared_classes))
+        if has_aoi and spec.get("extent") != "global":
+            plan.append(("extent_within_aoi", raster_checks.extent_within_aoi))
+        if block.get("cog") is True:
+            plan.append(("cog_valid", raster_checks.cog_valid))
+        for check_name, fn in plan:
+            if fast:
+                _skip_fast(runs, f"raster.{check_name}", "skipped in --fast mode; run full `openmapstack verify` before delivery", output=name)
+            else:
+                _run(runs, f"raster.{check_name}", fn, root, output=name)
+
     # -- tables: non-spatial outputs are read back as tables, never as geodata
     for name, path, _ in _declared_output_paths(manifest, kind="table"):
         spec = outputs_spec.get(name) or {}
@@ -496,7 +522,8 @@ def verify_project(
             path = get_in(manifest, "outputs", target.get("output"), "path")
             if isinstance(path, str):
                 qgis_targets.append((f"delivery.{target['id']}.qgis", path))
-    qgis_runtime_names = {"runtime_load", "layers_match_manifest", "every_declared_layer_renders"}
+    qgis_runtime_names = {"runtime_load", "layers_match_manifest", "every_declared_layer_renders",
+                          "layer_tree_resolves"}
     for prefix, path in qgis_targets:
         for name, fn in (
             ("static_valid", qgis_checks.static_valid),
@@ -505,7 +532,9 @@ def verify_project(
             ("groups_match_manifest", qgis_checks.groups_match_manifest),
             ("every_layer_declares_crs", qgis_checks.every_layer_declares_crs),
             ("layer_crs_matches_data", qgis_checks.layer_crs_matches_data),
+            ("layer_ids_survive_load", qgis_checks.layer_ids_survive_load),
             ("runtime_load", qgis_checks.runtime_load),
+            ("layer_tree_resolves", qgis_checks.layer_tree_resolves),
             ("layers_match_manifest", qgis_checks.layers_match_manifest),
             ("every_declared_layer_renders", qgis_checks.every_declared_layer_renders),
         ):
@@ -593,11 +622,12 @@ def _verify_clean_rerun(
                 rerun_workspace=str(rerun_root),
                 paths=outputs,
             )
+        # Undeclared-kind GeoTIFFs keep their comparison; declared rasters join it.
         rasters = [
             path
             for _, path, _ in _declared_output_paths(manifest)
             if Path(path).suffix.lower() in RASTER_SUFFIXES
-        ]
+        ] + [path for _, path, _ in _declared_output_paths(manifest, kind="raster")]
         if rasters:
             _run(
                 runs,

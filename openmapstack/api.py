@@ -67,6 +67,7 @@ CHECK_MODULES = (
     "geodata",
     "methodology",
     "tiling",
+    "raster",
     "tables",
     "findings",
     "credits",
@@ -88,6 +89,7 @@ DIMENSIONS = {
     "geodata": "gis_correctness",
     "methodology": "gis_correctness",
     "tiling": "gis_correctness",
+    "raster": "gis_correctness",
     "tables": "table_correctness",
     "findings": "reproducibility_compliance",
     "credits": "presentation_contract",
@@ -114,6 +116,7 @@ KNOWN_ANSWER_CHECKS = frozenset(
         "geodata.coordinate_pair_equals",
         "tiling.command_matches",
         "delivery.selection_is",
+        "raster.value_at",
     }
 )
 
@@ -304,6 +307,18 @@ _CHECK_GUIDANCE: dict[str, tuple[str, str]] = {
         "Open the delivered HTML view in headless Chromium and verify no errors plus visible provenance and warnings.",
         "Expose exactly one visible [data-openmapstack-provenance] element on initial load containing every source provider name, and render every declared warning statement in visible text.",
     ),
+    "qgis.runtime_load": (
+        "Open the project in PyQGIS and check that QGIS created every declared layer, that every layer is valid and that the project CRS is valid.",
+        "For layers_not_created: give the named <maplayer> a layer type QGIS knows (vector, raster, ...), a unique id, layer dependencies that name layers of the project only, and, when it is embedded, a project file that holds a layer with that id. For invalid_layers: make each datasource resolve from the project file's folder.",
+    ),
+    "qgis.layer_ids_survive_load": (
+        "Check from the .qgs document that QGIS keeps every layer id on load and that every layer tree entry names one.",
+        "Give every layer an id of 11 characters or more (for example `candidate_parcels_layer`), written as plain characters, and use exactly the same text in <maplayer><id> and in <layer-tree-layer id=...>; QGIS replaces shorter ids on load. Give every layer a tree entry.",
+    ),
+    "qgis.layer_tree_resolves": (
+        "Open the project in PyQGIS and check that every layer tree entry holds a loaded layer.",
+        "Fix what qgis.layer_ids_survive_load names. Ids that QGIS generates are long enough; a script that sets ids with setId() must use 11 characters or more. If that check passes, either the entry belongs to a group embedded from another project (run qgis.layer_ids_survive_load on that project), or QGIS did not create the layer: qgis.runtime_load names it.",
+    ),
     "presentation.layers_use_semantic_roles": (
         "Check that every layer in presentation.map.layers declares a semantic_role.",
         "Add `semantic_role` (e.g., primary_result, source, context, constraint, hypothetical) to each entry under presentation.map.layers.",
@@ -351,6 +366,42 @@ _CHECK_GUIDANCE: dict[str, tuple[str, str]] = {
     "visual.dashboard_loads_in_browser": (
         "Open the dashboard in headless Chromium (desktop + 390px mobile) and verify map rendering, basemap tiles/attribution, panels, controls, and reset.",
         "Start from templates/dashboard.html (openmapstack-views/0.1); ensure #map has non-zero height and >=50% width at 390px, basemap attribution parties are visible, and every declared layer group/control uses data-oms-layer-group / data-oms-control / data-oms-reset.",
+    ),
+    "raster.crs_matches_declared": (
+        "Check that a raster output carries the CRS declared in outputs.<key>.raster.crs and in its generating step.",
+        "Write the raster in the CRS named by outputs.<key>.raster.crs; where the generating step declares `crs`, compute and write the raster in that CRS.",
+    ),
+    "raster.grid_matches_declared": (
+        "Check that a raster output's upper-left corner and pixel size match outputs.<key>.raster.grid.",
+        "Resample or reproject onto the declared grid (set the target transform explicitly), or correct outputs.<key>.raster.grid.{origin,resolution}.",
+    ),
+    "raster.nodata_matches_declared": (
+        "Check that every band of a raster output stores the nodata value declared in outputs.<key>.raster.nodata.",
+        "Set the nodata value when writing the raster so it equals outputs.<key>.raster.nodata.",
+    ),
+    "raster.dtype_matches_declared": (
+        "Check that every band of a raster output has the data type declared in outputs.<key>.raster.dtype.",
+        "Cast the array to outputs.<key>.raster.dtype before writing, or correct the declaration.",
+    ),
+    "raster.values_within_declared_range": (
+        "Check that every valid pixel of a raster output lies in outputs.<key>.raster.value_range.",
+        "Check units, the CRS used for the computation and nodata masking; pixels outside the range usually mean nodata entered the calculation or the units are wrong.",
+    ),
+    "raster.values_are_declared_classes": (
+        "Check that every valid pixel of a categorical raster output holds a code listed in outputs.<key>.raster.classes.",
+        "Resample and reproject class rasters with nearest neighbour or mode, never an averaging method; or correct outputs.<key>.raster.classes.",
+    ),
+    "raster.value_at": (
+        "Check that the pixel holding a map position stores a known value, or is nodata.",
+        "Check that the raster was reprojected or resampled onto the declared grid, not relabelled, shifted or flipped; x and y are in the raster's own CRS.",
+    ),
+    "raster.extent_within_aoi": (
+        "Check that a raster output's bounds lie inside project.aoi.",
+        "Clip the raster to the area of interest, check its CRS and axis order, or mark an intentionally wider raster `extent: global`.",
+    ),
+    "raster.cog_valid": (
+        "Check that a raster output declared raster.cog: true is laid out as a cloud-optimized GeoTIFF.",
+        "Write the file with GDAL's COG driver (tiled, internal overviews, directories before data) as the last write; do not edit it in place afterwards.",
     ),
     "rerun.clean_execution_succeeded": (
         "Rebuild the project in a clean temporary workspace containing only manifest, immutable inputs, and declared dependencies.",

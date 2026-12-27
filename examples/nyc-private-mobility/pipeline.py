@@ -196,6 +196,17 @@ def pinned_snapshot_paths(manifest: dict) -> dict[str, Path]:
 # -- metrics ------------------------------------------------------------------
 
 
+def utc_text(expression: str) -> str:
+    """SQL for a TIMESTAMP WITH TIME ZONE as text in UTC, such as "2026-09-01 12:26:00+00".
+
+    CAST(... AS VARCHAR) of such a value writes the session's time zone, which DuckDB takes from the
+    machine: the same capture gave "15:26:00+03" on a machine in Tallinn. epoch_us is the instant
+    itself, so this text is the same in every time zone. The fleet capture's recorded_at is the only
+    column it is used for; a timestamp without a time zone would get a "+00" it does not have.
+    """
+    return f"CAST(make_timestamp(epoch_us({expression})) AS VARCHAR) || '+00'"
+
+
 def demand_relation(duck, snapshots: dict[str, Path]) -> str:
     """Use reader-captured trip observations when the live source is present."""
     if "trip_events" not in snapshots:
@@ -220,9 +231,16 @@ def demand_relation(duck, snapshots: dict[str, Path]) -> str:
               ON ST_Contains(z.geom, t.pickup_point)
             GROUP BY 1, 2
         )
+        -- The sample standard deviation of the daily counts comes from integer sums, which are exact
+        -- in any order. stddev_samp adds floating-point terms in the order the threads deliver the
+        -- rows, and its last digits changed from run to run. A zone with fewer than two active days
+        -- has no measured variability: 0, as before.
         SELECT totals.taxi_zone_id, totals.h3_cell, totals.trips_total,
                coalesce(max(daily.trips), 0) AS trips_peak_day,
-               coalesce(stddev_samp(daily.trips), 0) AS trips_stddev_day,
+               CASE WHEN count(daily.trips) > 1 THEN sqrt(
+                   (count(daily.trips) * sum(daily.trips * daily.trips) - sum(daily.trips) * sum(daily.trips))
+                   / (count(daily.trips) * (count(daily.trips) - 1)))
+               ELSE 0 END AS trips_stddev_day,
                count(daily.demand_date) AS active_days,
                totals.mean_trip_km
         FROM totals
@@ -522,8 +540,8 @@ def write_hub_context(duck, snapshots: dict[str, Path]) -> dict:
                          "properties": {"hub_id": identifier, "name": name, "capacity": capacity}})
     (DERIVED / "existing-hubs.geojson").write_text(json.dumps({"type": "FeatureCollection", "features": features}, indent=2) + "\n")
     fleet_features = []
-    for vehicle_id, status, recorded_at, geometry in duck.execute("""
-        SELECT vehicle_id, status, CAST(recorded_at AS VARCHAR), ST_AsGeoJSON(geom)
+    for vehicle_id, status, recorded_at, geometry in duck.execute(f"""
+        SELECT vehicle_id, status, {utc_text('recorded_at')}, ST_AsGeoJSON(geom)
         FROM latest_fleet_positions WHERE geom IS NOT NULL
         ORDER BY vehicle_id
     """).fetchall():
@@ -541,7 +559,7 @@ def write_hub_context(duck, snapshots: dict[str, Path]) -> dict:
     )
     observations, vehicles, earliest, latest, tlc_derived = duck.execute(f"""
         SELECT (SELECT count(*) FROM read_parquet('{sql_path(snapshots['fleet_positions'])}')),
-               count(*), CAST(min(recorded_at) AS VARCHAR), CAST(max(recorded_at) AS VARCHAR),
+               count(*), {utc_text('min(recorded_at)')}, {utc_text('max(recorded_at)')},
                count(*) FILTER (WHERE vehicle_id LIKE 'TLC16-DEMO-%')
         FROM latest_fleet_positions
     """).fetchone()

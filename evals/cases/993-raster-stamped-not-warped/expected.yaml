@@ -1,0 +1,43 @@
+# The geographic array is thinned to 12 x 12 and labelled with the declared CRS, origin
+# and resolution. Nothing was reprojected. Every header check passes; the pixel at row 3,
+# column 2 does not hold the surface's 176 m.
+# Left out: 21 assertion(s) of the positive case(s) that fail, or cannot be evaluated, for the same defect:
+#   raster.value_at (elevation_grid)
+#   raster.values_within_declared_range (elevation_grid)
+# A mutation case has exactly one failing target; the rest are guards that pass.
+id: 993-raster-stamped-not-warped
+case_type: mutation
+modes: [fixture]
+score_types: {fixture: mutation_tests}
+project_dir: project
+hard_gate: true
+requires: [rasterio]
+fixture: {generator: '{python} {evals_dir}/fixtures/raster/gen.py {project_dir} --break stamped-not-warped'}
+mutation: {control_generator: '{python} {evals_dir}/fixtures/raster/gen.py {project_dir}'}
+assertions:
+- {assert: project.conforms_to_schema}
+- {assert: project.graph_resolves}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659025.0, y: 6474085.0, equals: 176, tolerance: 0.2}
+  expect: failed
+  expect_code: pixel_value_mismatch
+- assert: raster.crs_matches_declared
+  args: {output: elevation_grid}
+- assert: raster.grid_matches_declared
+  args: {output: elevation_grid}
+- assert: raster.nodata_matches_declared
+  args: {output: elevation_grid}
+- assert: raster.dtype_matches_declared
+  args: {output: elevation_grid}
+- assert: raster.extent_within_aoi
+  args: {output: elevation_grid}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659005.0, y: 6474115.0, equals: nodata}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659015.0, y: 6474115.0, equals: nodata}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659025.0, y: 6474115.0, equals: nodata}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659035.0, y: 6474115.0, equals: nodata}
+- assert: raster.value_at
+  args: {output: elevation_grid, x: 659005.0, y: 6474105.0, equals: nodata}

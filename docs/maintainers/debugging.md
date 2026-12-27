@@ -47,14 +47,31 @@ The fixture generator historically wrote `geom`, which hid a real-world bug: Geo
 
 Do not reintroduce hardcoded `geom` assumptions in new generic checks. A checker intended for user projects should discover the geometry column or require explicit safe addressing.
 
+## A DuckDB pipeline can write other bytes on the next run or the next machine
+
+Three causes, found in `examples/nyc-private-mobility/` (issue 250). `verify --rerun` shows only the second:
+
+- **A floating-point aggregate.** `stddev_samp` (of integers too: it computes in floating point), and `avg` and `sum` over doubles, add their terms in the order the threads deliver the rows, so the last digits can change from run to run. The rerun comparison rounds floats to 12 decimals (`openmapstack/checks/rerun.py`) and does not see it. Compute from exact integer sums where the inputs are integers, or give the aggregate an order.
+- **A timestamp cast to text.** `CAST(x AS VARCHAR)` of a `TIMESTAMP WITH TIME ZONE` writes the session's time zone, which DuckDB takes from the machine. The clean rerun inherits `TZ`, so it passes where the files were made and fails elsewhere.
+- **The Parquet writer.** A Parquet file carries the DuckDB version that wrote it. Its bytes can be equal only within one version; compare values across versions.
+
+`tests/test_nyc_pipeline_reproducible.py` is the pattern for a test: two runs in one time zone and one in a far one, compared byte for byte.
+
 ## QGIS can be valid and still show the wrong map
 
-Two failures have already escaped simpler validity checks:
+Three failures have already escaped simpler validity checks:
 
 1. **Missing or incomplete CRS in hand-written `.qgs` XML.** A Web-Mercator basemap with no `<srs>` may be interpreted in the project CRS and render ~1500 km from the analysis. An auth-id-only `<spatialrefsys>` is just as dangerous: `authid()` looks correct while QGIS treats the CRS as invalid and silently cannot transform or paint the layer. Prefer the PyQGIS API where possible. Static checks require full WKT/PROJ definitions and `ProjectionsEnabled`; real-QGIS checks require each manifest layer to change the rendered pixels.
 2. **Layer-tree ordering.** MapLibre/web layers are conventionally declared bottom-to-top, while QGIS paints the first tree entry on top. Copying manifest order verbatim can bury point/line layers under opaque polygons. The generated QGIS tree needs the appropriate reverse paint order.
+3. **Layer ids of ten characters or fewer.** `QgsMapLayer::readLayerXml` keeps the id in the file only when `text().length() > 10` (the same condition in the 2.18, 3.22 and 3.44 release branches, the ones that were read) and otherwise leaves the generated one. The layer tree resolves its entries by exact id, so the layer loads as valid under a new id while its tree entry holds no layer: the layer panel lists the name without a symbol, the canvas draws without the layer, and every validity check is green. `qgis.layer_ids_survive_load` predicts it from the document; `qgis.layer_tree_resolves` asks PyQGIS. A script that renders `project.mapLayers()` hides it; render from `layerTreeRoot().layerOrder()`. Hand-written XML is the usual source; a PyQGIS script that calls `setId()` with a short id writes the same file. The static check reads the document as QGIS 3.44 does (first `<projectlayers>`, first top-level `<layer-tree-group>`, UTF-8 whatever the declaration says) and refuses ids that are not plain text, because Qt's reader and a standard XML parser disagree on them (white space, CDATA, comments, numeric references above U+FFFF).
 
 A nonblank render alone is insufficient. The visual suite includes layer-removal comparison and manifest reconciliation because a rendered image can be nonblank while a declared layer is absent.
+
+## QGIS keeps state between projects opened in one process
+
+Seen in QGIS 3.44.17. `QgsProject.clear()` on a project whose layer tree names an id that no layer has leaves a removal of that id queued. It is delivered at the next turn of the Qt event loop. If another project is open by then and has a layer with that id, that layer is removed: `project.mapLayers()` holds one layer fewer, and the project is sound. The turn can come inside `project.read()`, when a layer makes a blocking request (a WMS basemap does), which is why `examples/tartu-development/project.qgz` showed it and small OGR-only projects did not.
+
+Every check that uses the shared project clears it through `_clear_project` in `openmapstack/checks/qgis.py`, which calls `QCoreApplication.processEvents()` after `clear()`, so the removal is delivered while no project is open. Tests and checks that clear the shared project themselves go through the same helper; a test in `tests/test_qgis_layers_created.py` refuses a bare `clear()` in them, and the regression test is beside it. The two example pipelines that build a QGIS project (`examples/tartu-development/qgis_delivery.py`, `examples/nyc-private-mobility/pipeline.py`) call `clear()` bare and are left so: each clears a fresh project once, at the start of its own process, where nothing is queued and no second project follows.
 
 ## Visual mode expects its environment to be capable
 

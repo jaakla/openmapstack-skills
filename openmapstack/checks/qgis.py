@@ -246,15 +246,37 @@ def _qgis_application() -> Any:
     return _QGIS_APPLICATION
 
 
+def _clear_project(project: Any) -> None:
+    """Empty the shared project and let QGIS finish what `clear()` leaves queued.
+
+    Clearing a project whose layer tree names an id that no layer has leaves a
+    removal of that id queued. It is delivered at the next turn of the event
+    loop, which can come while the next project is being read (a WMS layer
+    makes a blocking request), and it then removes that project's layer with
+    the same id. Delivering it here keeps one project's fault out of the next.
+    """
+    from qgis.PyQt.QtCore import QCoreApplication  # type: ignore
+
+    project.clear()
+    QCoreApplication.processEvents()
+
+
 def runtime_load(
     workspace: Path,
     path: str = "project.qgz",
     project_dir: str = ".",
     render_png: str | None = None,
 ) -> AssertionResult:
-    """PyQGIS runtime layer validity check. Records not_testable (never an
-    implicit pass) when PyQGIS is unavailable, matching the spec's explicit
-    four-state contract.
+    """QGIS opens the project, creates every layer it declares, and every layer is valid.
+
+    Records not_testable (never an implicit pass) when PyQGIS is unavailable,
+    matching the spec's explicit four-state contract.
+
+    QGIS drops some declared layers at load without an error: a layer of a
+    type it does not know, an embedded layer that the other project does not
+    hold, a second layer under an id already used. Such a layer is in no list
+    QGIS gives, so the declared layers are read from the document and compared
+    with the loaded ones (`layers_not_created`).
 
     Beyond "does it load", this checks every layer is valid, records
     datasource/geometry-type/CRS per layer, records the layer tree's
@@ -277,16 +299,35 @@ def runtime_load(
     _qgis_application()
     # QgsProject.instance() is the only project object PyQGIS reliably loads
     # layers into in this offscreen/headless setup; a freshly constructed
-    # QgsProject() silently loads zero layers. clear() resets it between
-    # calls so repeated invocations in one process never leak state between
+    # QgsProject() silently loads zero layers. It is cleared before and after
+    # each call, and what clearing leaves queued is delivered (_clear_project),
+    # so that repeated invocations in one process do not leak state between
     # unrelated .qgz files.
     project = QgsProject.instance()
-    project.clear()
+    _clear_project(project)
     try:
         if not project.read(str(qgz_path)):
             return failed(f"{path} failed to load in PyQGIS", code="load_failed")
 
         layers = project.mapLayers()
+        try:
+            # QGIS reads a file of any other name as a project document; so does this.
+            xml = _read_qgs_text(qgz_path) if qgz_path.suffix.lower() in (".qgz", ".qgs") else _decode_qgs(qgz_path.read_bytes())
+            declared = _layer_ids_and_tree(xml) if xml is not None else None
+        except Exception:  # noqa: BLE001 - a document this reader cannot parse leaves nothing to compare
+            declared = None
+        dropped = _declared_layers_not_created(declared, sorted(layers.keys())) if declared is not None else None
+        if dropped and (dropped["not_created"] or dropped["shortfall"]):
+            counts = (f"the project declares {dropped['declared_layers']} layer(s) and QGIS created "
+                      f"{dropped['created_layers']}")
+            named = (f"QGIS did not create declared layer(s) {dropped['not_created']}" if dropped["not_created"]
+                     else f"QGIS did not create {dropped['shortfall']} of the declared layers {dropped['replaced_ids']}")
+            return failed(
+                f"{path}: {named}; {counts}. QGIS drops such a layer without an error: for example one of a type it "
+                "does not know, an embedded layer that the other project does not hold, a second layer under an id "
+                "already used, or a layer whose <layerDependencies> name a layer that the project does not have",
+                code="layers_not_created", **dropped,
+            )
         invalid = [lyr.name() for lyr in layers.values() if not lyr.isValid()]
         if invalid:
             return failed(f"invalid layers: {invalid}", code="invalid_layers")
@@ -354,6 +395,15 @@ def runtime_load(
                     layers=layer_details,
                 )
 
+        if dropped is None:
+            # QGIS reads some documents that a standard XML parser refuses. Every other finding came first;
+            # what is left cannot be a pass, because the declared layers were never compared.
+            return not_testable(
+                f"{path}: QGIS opened the project and its {len(layers)} layer(s) are valid, but the document could not "
+                "be parsed to compare the layers it declares with the layers QGIS created",
+                code="declared_layers_unreadable",
+            )
+
         return passed(
             f"all {len(layers)} layers valid under PyQGIS runtime",
             layers=layer_details,
@@ -361,7 +411,385 @@ def runtime_load(
             rendered=bool(render_png) and not render_error,
         )
     finally:
-        project.clear()
+        _clear_project(project)
+
+
+# QGIS keeps a layer id it reads from a project file only when the id is
+# longer than this many UTF-16 code units; a shorter one is replaced by a
+# generated id on every load. QgsMapLayer::readLayerXml, src/core/qgsmaplayer.cpp
+# (the same condition in the 2.18, 3.22 and 3.44 release branches, the ones
+# that were read): `mne.text().length() > 10`.
+QGIS_KEPT_LAYER_ID_MIN_LENGTH = 11
+
+_ASTRAL_REFERENCE = re.compile(r"&#(x[0-9a-fA-F]+|[0-9]+);")
+_TREE_ID_WITH_CONTROL_SPACE = re.compile(
+    r"<(?:layer-tree-layer|maplayer)\b[^>]*?\sid\s*=\s*(?:\"[^\"]*[\t\r\n][^\"]*\"|'[^']*[\t\r\n][^']*')"
+)
+
+
+def _utf16_length(text: str) -> int:
+    return len(text.encode("utf-16-le", "surrogatepass")) // 2
+
+
+def _kept_id_example(layer_id: str) -> str:
+    """An id QGIS keeps, built from the one it replaces."""
+    base = re.sub(r"\W+", "_", layer_id).strip("_") or "project"
+    example = f"{base}_layer"
+    return example if _utf16_length(example) >= QGIS_KEPT_LAYER_ID_MIN_LENGTH else f"{base}_map_layer"
+
+
+def _read_qgs_text(path: Path) -> str | None:
+    """The project document as QGIS decodes it, or None when the archive holds none.
+
+    QGIS reads a document without a byte order mark as UTF-8 whatever its XML
+    declaration says, and turns each invalid byte into U+FFFD. File and member
+    names are matched without regard to case, as QGIS matches them.
+    """
+    if path.suffix.lower() == ".qgz":
+        with zipfile.ZipFile(path) as archive:
+            names = [name for name in archive.namelist() if name.lower().endswith(".qgs")]
+            if not names:
+                return None
+            raw = archive.read(names[0])
+    elif path.suffix.lower() == ".qgs":
+        raw = path.read_bytes()
+    else:
+        return None
+    return _decode_qgs(raw)
+
+
+def _decode_qgs(raw: bytes) -> str:
+    if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return raw.decode("utf-16", errors="replace")
+    return raw.decode("utf-8-sig", errors="replace")
+
+
+def _id_text(element: Any) -> tuple[str, bool]:
+    """The text of an `<id>` element, and whether it is one plain run of text.
+
+    Plain means: a single text node and nothing else. With a comment, a CDATA
+    section or a child element inside `<id>`, XML readers put the id together
+    differently, so the check does not judge such an id.
+    """
+    children = list(element.childNodes)
+    text = "".join(node.data for node in children if node.nodeType in (node.TEXT_NODE, node.CDATA_SECTION_NODE))
+    plain = len(children) <= 1 and all(node.nodeType == node.TEXT_NODE for node in children)
+    return text, plain
+
+
+def _has_odd_space(text: str) -> bool:
+    """White space other than single spaces inside the id: readers do not treat it alike."""
+    return text != text.strip() or any(character.isspace() and character != " " for character in text)
+
+
+def _layer_ids_and_tree(xml: str) -> dict[str, Any]:
+    """Layer ids and layer tree entries of a project document, read as QGIS 3.44 reads them.
+
+    - Layers are the `<maplayer>` children of the first `<projectlayers>` under
+      the root. A layer's id is the text of its first `<id>` child; a layer
+      without one has the empty id. An embedded layer (`embedded="1"`) carries
+      its id in an attribute and takes its definition from another project. A
+      tree entry marked as embedded is an embedded layer too, with or without
+      such a `<maplayer>`: QGIS loads it from the tree entry alone.
+    - An embedded group in the tree takes its layers from another project;
+      they are not in this document.
+    - The layer tree is the first `<layer-tree-group>` under the root, followed
+      through nested groups only. Copies of the tree inside print layouts and
+      map themes are not the layer panel.
+    - Element names are compared as written; QGIS does no namespace processing.
+    """
+    from xml.dom import minidom
+
+    document = minidom.parseString(xml)
+    root = document.documentElement
+
+    def children(parent: Any, name: str) -> list[Any]:
+        return [node for node in parent.childNodes if node.nodeType == node.ELEMENT_NODE and node.tagName == name]
+
+    astral_references = any(
+        int(match.group(1)[1:], 16) > 0xFFFF if match.group(1).startswith("x") else int(match.group(1)) > 0xFFFF
+        for match in _ASTRAL_REFERENCE.finditer(xml)
+    )
+
+    def not_plain(text: str) -> bool:
+        return _has_odd_space(text) or (astral_references and any(ord(character) > 0xFFFF for character in text))
+
+    def embedded_from(node: Any) -> str | None:
+        """The project a tree node is embedded from, in either spelling of its custom properties."""
+        properties: dict[str, str] = {}
+        for holder in children(node, "customproperties"):
+            entries = children(holder, "property") + [
+                option for outer in children(holder, "Option") for option in children(outer, "Option")]
+            for entry in entries:
+                properties[entry.getAttribute("key") or entry.getAttribute("name")] = entry.getAttribute("value")
+        return properties.get("embedded_project", "") if properties.get("embedded") == "1" else None
+
+    layer_ids: list[str] = []
+    embedded: list[str] = []
+    embedded_groups: list[str] = []
+    odd: list[str] = []
+    containers = children(root, "projectlayers")
+    for layer in children(containers[0], "maplayer") if containers else []:
+        if layer.getAttribute("embedded") == "1":
+            embedded.append(layer.getAttribute("id"))
+            if not_plain(embedded[-1]):
+                odd.append(embedded[-1])
+            continue
+        id_elements = children(layer, "id")
+        text, plain = _id_text(id_elements[0]) if id_elements else ("", True)
+        layer_ids.append(text)
+        if not plain or not_plain(text):
+            odd.append(text)
+
+    tree_ids: list[str] = []
+
+    def walk(group: Any) -> None:
+        for node in group.childNodes:
+            if node.nodeType != node.ELEMENT_NODE:
+                continue
+            if node.tagName == "layer-tree-layer":
+                tree_ids.append(node.getAttribute("id"))
+                # Not when the id is a layer of this document: QGIS finds that layer and embeds nothing.
+                if (embedded_from(node) is not None and node.getAttribute("id") not in embedded
+                        and node.getAttribute("id") not in layer_ids):
+                    embedded.append(node.getAttribute("id"))
+            elif node.tagName == "layer-tree-group":
+                if embedded_from(node) is not None:
+                    embedded_groups.append(node.getAttribute("name"))
+                walk(node)
+
+    trees = children(root, "layer-tree-group")
+    if trees:
+        walk(trees[0])
+    odd.extend(tree_id for tree_id in tree_ids if not_plain(tree_id))
+    return {
+        "layer_ids": layer_ids,
+        "embedded_ids": embedded,
+        "embedded_groups": embedded_groups,
+        "tree_ids": tree_ids,
+        "odd_ids": sorted(set(odd)),
+        # The XML parser turns a tab or line break inside an attribute into a space; QGIS keeps it.
+        "tree_id_with_line_break": bool(_TREE_ID_WITH_CONTROL_SPACE.search(xml)),
+        "has_tree": bool(trees),
+        "has_legacy_legend": bool(children(root, "legend")),
+    }
+
+
+def _declared_layers_not_created(document: dict[str, Any], loaded_ids: list[str]) -> dict[str, Any]:
+    """Declared layers that QGIS did not create, from the document and the ids QGIS loaded.
+
+    QGIS keeps a plain id of eleven characters or more. A declared layer with
+    such an id that is not among the loaded ones was therefore not created,
+    and neither was a second layer under an id already used: QGIS loads one
+    layer per id. These are named (`not_created`).
+
+    A layer whose id QGIS replaces is loaded under an id that is not in the
+    document, so such layers can only be counted, against the loaded ids the
+    document does not declare. When there are fewer of those than layers with
+    a replaced id, `shortfall` layers were not created, among `replaced_ids`.
+    A group embedded from another project adds loaded layers that the document
+    does not declare. They can hide a shortfall, and a named layer too when
+    one of them has the id of the dropped layer.
+    """
+    declared = list(document["layer_ids"]) + list(document["embedded_ids"])
+    # An id that is not plain text may be read differently by QGIS: count it, do not name it. So may an id
+    # with a byte that is not valid UTF-8: this reader writes one U+FFFD for a broken sequence, QGIS one a byte.
+    uncertain = set(declared) if document["tree_id_with_line_break"] else set(document["odd_ids"])
+    uncertain |= {layer_id for layer_id in declared if "\ufffd" in layer_id}
+    loaded = set(loaded_ids)
+    not_created: list[str] = []
+    replaced: list[str] = []
+    kept: set[str] = set()
+    for layer_id in declared:
+        if layer_id in uncertain or _utf16_length(layer_id) < QGIS_KEPT_LAYER_ID_MIN_LENGTH:
+            replaced.append(layer_id)
+        elif layer_id in kept or layer_id not in loaded:
+            not_created.append(layer_id)
+        else:
+            kept.add(layer_id)
+    undeclared = [layer_id for layer_id in loaded_ids if layer_id not in kept]
+    return {
+        "not_created": sorted(set(not_created)),
+        "shortfall": max(0, len(replaced) - len(undeclared)),
+        "replaced_ids": sorted(set(replaced)),
+        "declared_layers": len(declared),
+        "created_layers": len(loaded_ids),
+    }
+
+
+def layer_ids_survive_load(workspace: Path, path: str = "project.qgz", project_dir: str = ".") -> AssertionResult:
+    """Every layer keeps its id when QGIS opens the project, and every layer tree entry names such an id.
+
+    QGIS replaces a layer id of ten characters or fewer with a generated one
+    on every load. The layer tree still names the id from the file, so its
+    entry holds no layer: the layer panel lists the name without a symbol and
+    the map draws without the layer, while the layer itself loads as valid.
+    This check reads the document only and needs no QGIS;
+    `qgis.layer_tree_resolves` asks QGIS itself.
+
+    Fails for:
+    - an id that is too short (`layer_id_too_short`). An embedded layer's id
+      counts too: QGIS reads that layer from the other project by the same rule;
+    - an id used by two layers, of which QGIS loads the first (`layer_id_duplicate`);
+    - a tree entry whose id is not the exact text of a kept layer's `<id>` (`layer_tree_unresolved`);
+    - layers and no tree entry at all (`layer_tree_empty`);
+    - an id that is not plain text (`layer_id_not_plain`): white space other
+      than single spaces between characters, a comment, CDATA section or
+      element inside `<id>`, or a character outside the Basic Multilingual
+      Plane written as a numeric reference. XML readers do not treat these
+      alike, so the check does not predict what QGIS does with them. This is
+      stricter than QGIS, which opens some such projects correctly.
+
+    A layer that is in no tree entry, while others are, is a warning. So is an
+    embedded group (`embedded_group_not_judged`): QGIS reads its layers, by the
+    same rule, from the other project, which this check does not open; run the
+    check on that project.
+
+    The check judges ids only. A layer QGIS cannot create, such as one of an
+    unknown type or an embedded layer that the other project does not hold,
+    passes here; `qgis.runtime_load` reports it (`layers_not_created`).
+    """
+    import zlib
+
+    qgz_path = project_root(workspace, project_dir) / path
+    if not qgz_path.is_file():
+        return failed(f"{path} does not exist", code="file_missing")
+    try:
+        xml = _read_qgs_text(qgz_path)
+    except (zipfile.BadZipFile, zlib.error, OSError) as exc:
+        return failed(f"{path} cannot be read as a QGIS project archive: {exc}", code="not_a_zip")
+    if xml is None:
+        return failed(f"{path} does not contain a .qgs document", code="no_qgs_document")
+    try:
+        document = _layer_ids_and_tree(xml)
+    except Exception as exc:  # noqa: BLE001 - expat raises ExpatError; a broken document is a finding
+        return failed(f"{path} is not well-formed XML: {exc}", code="qgs_malformed")
+    layer_ids, tree_ids, embedded = document["layer_ids"], document["tree_ids"], document["embedded_ids"]
+    if not layer_ids and not embedded and not tree_ids and not document["embedded_groups"]:
+        return not_testable(f"{path} declares no map layers and no layer tree entries", code="no_layers")
+
+    evidence = {"layer_ids": layer_ids, "tree_ids": tree_ids, "embedded_layer_ids": embedded,
+                "minimum_length": QGIS_KEPT_LAYER_ID_MIN_LENGTH}
+    if document["odd_ids"] or document["tree_id_with_line_break"]:
+        return failed(
+            f"{path}: layer id(s) {document['odd_ids'] or 'in the layer tree'} are not plain text: they hold white "
+            "space at an end, a tab or line break, markup inside <id>, or a numeric reference to a character outside "
+            "the Basic Multilingual Plane. XML readers do not treat these alike. Write each id as plain characters, "
+            "the same in <id> and in <layer-tree-layer id=...>",
+            code="layer_id_not_plain", not_plain=document["odd_ids"], **evidence,
+        )
+    short = sorted({layer_id for layer_id in layer_ids + embedded
+                    if _utf16_length(layer_id) < QGIS_KEPT_LAYER_ID_MIN_LENGTH})
+    if short:
+        example = _kept_id_example(short[0])
+        short_embedded = sorted(set(short) & set(embedded))
+        return failed(
+            f"{path}: QGIS replaces layer id(s) {short} on load, because it keeps an id only when it has more than "
+            "10 characters. The layer tree entry then holds no layer and the map draws without it. Use ids of 11 "
+            f"characters or more, for example {example!r}, in <id> and in <layer-tree-layer id=...>"
+            + (f". {short_embedded} are embedded layers: QGIS reads each from the project it is embedded from, so "
+               "change the id there as well as here" if short_embedded else ""),
+            code="layer_id_too_short", replaced=short, replaced_embedded=short_embedded, example=example, **evidence,
+        )
+    duplicates = sorted({layer_id for layer_id in layer_ids if layer_ids.count(layer_id) > 1})
+    if duplicates:
+        return failed(
+            f"{path}: layer id(s) {duplicates} are used by more than one layer; QGIS loads only the first",
+            code="layer_id_duplicate", duplicates=duplicates, **evidence,
+        )
+    known = set(layer_ids) | set(embedded)
+    unresolved = sorted({tree_id for tree_id in tree_ids if tree_id not in known})
+    if unresolved:
+        return failed(
+            f"{path}: layer tree entries {unresolved} name no layer; a tree entry's id must equal the text of a "
+            "layer's <id> element exactly",
+            code="layer_tree_unresolved", unresolved=unresolved, **evidence,
+        )
+    if not document["has_tree"] and document["has_legacy_legend"]:
+        return warning(
+            f"{path}: the project has a <legend> element and no <layer-tree-group> (written before QGIS 2.4); QGIS "
+            "builds the layer tree from the legend, which this check does not read",
+            code="legacy_legend_not_judged", **evidence,
+        )
+    # An embedded group brings tree entries that are not in this document, so the tree is not known to be empty.
+    if not tree_ids and not document["embedded_groups"]:
+        return failed(
+            f"{path}: the project has {len(known)} layer(s) and no layer tree entry, so QGIS lists and draws none of "
+            "them; add a <layer-tree-layer id=...> for each layer under the root <layer-tree-group>",
+            code="layer_tree_empty", **evidence,
+        )
+    outside = sorted(known - set(tree_ids))
+    if outside:
+        return warning(
+            f"{path}: layers {outside} are in no layer tree entry, so QGIS neither lists nor draws them",
+            code="layer_not_in_tree", outside_tree=outside, **evidence,
+        )
+    if document["embedded_groups"]:
+        return warning(
+            f"{path}: the layer tree embeds group(s) {document['embedded_groups']} from another project. QGIS reads "
+            "their layers from that project by the same rule, and this check does not open it: run "
+            "qgis.layer_ids_survive_load on that project",
+            code="embedded_group_not_judged", embedded_groups=document["embedded_groups"], **evidence,
+        )
+    return passed(
+        f"{path}: QGIS keeps all {len(known)} layer ids, and every layer tree entry names one", **evidence
+    )
+
+
+def layer_tree_resolves(workspace: Path, path: str = "project.qgz", project_dir: str = ".") -> AssertionResult:
+    """In QGIS itself, every layer tree entry of the opened project holds a loaded layer.
+
+    The runtime twin of `qgis.layer_ids_survive_load`: QGIS opens the project
+    and each entry of its layer tree must hold a layer. A project whose layers
+    all load as valid can still have entries that hold none, when QGIS replaced
+    the ids on load; the map then draws without those layers. Layers and no
+    tree entry at all fail as well. A loaded layer outside a tree that has
+    entries is a warning. `not_testable`, never passed, without PyQGIS.
+    """
+    try:
+        from qgis.core import QgsProject  # type: ignore
+    except ImportError:
+        return not_testable(
+            "PyQGIS is not installed in this execution environment", code="pyqgis_unavailable"
+        )
+    qgz_path = project_root(workspace, project_dir) / path
+    if not qgz_path.exists():
+        return failed(f"{path} does not exist", code="file_missing")
+    _qgis_application()
+    project = QgsProject.instance()
+    _clear_project(project)
+    try:
+        if not project.read(str(qgz_path)):
+            return failed(f"{path} failed to load in PyQGIS", code="load_failed")
+        loaded = sorted(project.mapLayers().keys())
+        nodes = project.layerTreeRoot().findLayers()
+        unresolved = sorted({node.layerId() for node in nodes if node.layer() is None})
+        in_tree = {node.layerId() for node in nodes if node.layer() is not None}
+        evidence = {"loaded_layer_ids": loaded, "tree_ids": sorted(node.layerId() for node in nodes)}
+        if not loaded and not nodes:
+            return not_testable(f"{path} holds no layers and no layer tree entries", code="no_layers")
+        if unresolved:
+            return failed(
+                f"{path}: after loading, layer tree entries {unresolved} hold no layer; QGIS loaded the layers as "
+                f"{loaded}. Either QGIS replaced the layer's id on load (it keeps an id only when it has more than "
+                "10 characters) or it could not create the layer",
+                code="layer_tree_unresolved", unresolved=unresolved, **evidence,
+            )
+        if not nodes:
+            return failed(
+                f"{path}: QGIS loaded {len(loaded)} layer(s) and the layer tree has no entry, so it lists and draws "
+                "none of them",
+                code="layer_tree_empty", **evidence,
+            )
+        outside = sorted(layer_id for layer_id in loaded if layer_id not in in_tree)
+        if outside:
+            return warning(
+                f"{path}: loaded layers {outside} are in no layer tree entry",
+                code="layer_not_in_tree", outside_tree=outside, **evidence,
+            )
+        return passed(f"{path}: all {len(nodes)} layer tree entries hold a loaded layer", **evidence)
+    finally:
+        _clear_project(project)
 
 
 def _render_extent_png(
@@ -718,7 +1146,7 @@ def layers_match_manifest(workspace: Path, path: str = "project.qgz", project_di
 
     _qgis_application()
     project = QgsProject.instance()
-    project.clear()
+    _clear_project(project)
     try:
         if not project.read(str(qgz_path)):
             return failed(f"{path} failed to load in PyQGIS", code="load_failed")
@@ -789,7 +1217,7 @@ def layers_match_manifest(workspace: Path, path: str = "project.qgz", project_di
             client_local_layers=skipped,
         )
     finally:
-        project.clear()
+        _clear_project(project)
 
 
 def every_declared_layer_renders(
@@ -835,7 +1263,7 @@ def every_declared_layer_renders(
 
     _qgis_application()
     project = QgsProject.instance()
-    project.clear()
+    _clear_project(project)
     try:
         if not project.read(str(qgz_path)):
             return failed(f"{path} failed to load in PyQGIS", code="load_failed")
@@ -901,7 +1329,7 @@ def every_declared_layer_renders(
             render_diff_fraction=fractions,
         )
     finally:
-        project.clear()
+        _clear_project(project)
 
 
 def every_layer_declares_crs(

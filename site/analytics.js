@@ -9,18 +9,15 @@
   const site = 'skills-home';
   const script = document.currentScript;
   const release = script?.dataset.release || 'unversioned';
-  const events = new Set(['feature_used', 'install_command_copied', 'skill_downloaded', 'demo_opened', 'repo_opened',
-    'build_prompt_opened', 'build_prompt_copied']);
+  const events = new Set(['feature_used', 'install_command_copied', 'skill_downloaded', 'demo_opened', 'repo_opened']);
   const clients = ['chatgpt', 'claude', 'codex', 'cursor'];
   const skills = ['open-map-stack', 'reproducible-gis-project', 'geospatial-data-discovery', 'spatial-sql'];
   const demos = ['nyc', 'nyc-observable', 'tartu', 'tartu-observable', 'samples-gallery'];
-  // The ids in build/prompts.json, which build/index.html and build/banner.js read.
-  const buildDemos = ['tallinn-transit', 'tartu-school-walk', 'pv-location', 'tallinn-tram-options'];
   // Full collection or a single skill, for install_command_copied.
   const scopes = ['collection', 'skill'];
   // Each field accepts only its own fixed values; anything else is dropped.
   const allowed = new Map([['feature', clients], ['client', clients], ['skill', skills],
-    ['target_site', demos], ['demo', buildDemos], ['scope', scopes]]);
+    ['target_site', demos], ['scope', scopes]]);
   function permitted() {
     try {
       return location.protocol === 'https:' && location.hostname === 'jaakla.github.io'

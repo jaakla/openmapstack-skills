@@ -1,0 +1,128 @@
+name: Terrain example (raster project)
+
+# Regenerates examples/terrain-slope from its real sources and runs every
+# check, including the raster checks and a clean rerun. The fixture job can
+# only preflight this example: its elevation tile and derived raster are not
+# committed.
+#
+# It needs one 31 MB elevation tile from a public bucket, so it is not on
+# every pull request: an outage upstream must not redden unrelated work.
+# Pull requests reuse a tile cached under its pinned hash and fetch only when
+# the cache is empty, so they do not notice a change upstream. The weekly run
+# never uses the cache: it fetches the tile, and a tile whose bytes changed or
+# that was withdrawn fails that run by design; review the new data and update
+# the pin in project.yaml. The pipeline retries a dropped or cut connection,
+# not an error answer.
+
+on:
+  schedule:
+    - cron: "41 5 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "examples/terrain-slope/**"
+      - "openmapstack/**"
+      - "tests/test_terrain_slope_example.py"
+      - ".github/workflows/terrain-example.yml"
+
+jobs:
+  terrain-example:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the CLI with geodata, raster and browser support
+        run: |
+          pip install ".[geo,raster,visual]"
+          pip install -r examples/terrain-slope/requirements.txt
+          python -m playwright install --with-deps chromium
+
+      - name: Test the pipeline's functions and the committed project
+        env:
+          OPENMAPSTACK_RASTER_TESTS: "1"
+          # Chromium is installed above, so the dashboard's browser tests must run.
+          OPENMAPSTACK_REQUIRE_BROWSER: "1"
+        run: python -m unittest -v tests.test_terrain_slope_example
+
+      - name: Read the elevation tile's pinned hash
+        id: pin
+        run: |
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import yaml
+          pin = yaml.safe_load(open("examples/terrain-slope/project.yaml"))["sources"]["elevation"]["pin"]
+          print("sha256=" + pin["sha256"].removeprefix("sha256:"))
+          print("path=examples/terrain-slope/" + pin["path"])
+          PY
+
+      - name: Reuse the elevation tile that matches the pin
+        # Keyed on the pinned hash: a new pin never reuses an old tile, and the
+        # pipeline still checks the bytes against the pin on every run. Not on
+        # the schedule: that run exists to fetch the tile and notice a source
+        # that changed or was withdrawn.
+        if: github.event_name != 'schedule'
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.pin.outputs.path }}
+          key: terrain-elevation-${{ steps.pin.outputs.sha256 }}
+
+      - name: Regenerate the example from its pinned sources
+        working-directory: examples/terrain-slope
+        run: python pipeline.py
+
+      - name: Validate every artifact, not just the manifest
+        run: openmapstack validate examples/terrain-slope/project.yaml
+
+      - name: Verify the product, with a clean rerun
+        run: |
+          openmapstack verify examples/terrain-slope/project.yaml --rerun
+          openmapstack verify examples/terrain-slope/project.yaml --rerun --json > terrain-verify.json || true
+
+      - name: Every raster and browser check must have run and passed
+        # `verify` exits zero on not_testable. Here the libraries are installed,
+        # so a raster or browser check that did not pass is a failure.
+        run: |
+          python - <<'PY'
+          import json
+          checks = json.load(open("terrain-verify.json"))["checks"]
+          needed = [c for c in checks if c["check"].startswith(("raster.", "rerun.", "tables.", "visual."))
+                    or c["check"].endswith("web_view_loads")]
+          names = {c["check"] for c in needed}
+          for name in ("raster.crs_matches_declared", "raster.grid_matches_declared",
+                       "raster.nodata_matches_declared", "raster.dtype_matches_declared",
+                       "raster.values_within_declared_range", "raster.extent_within_aoi",
+                       "raster.cog_valid", "rerun.rasters_semantically_equal",
+                       "visual.dashboard_loads_in_browser"):
+              assert name in names, f"{name} was not planned"
+          bad = [(c["check"], c["status"], c["message"]) for c in needed if c["status"] != "passed"]
+          assert not bad, bad
+          print(f"{len(needed)} raster, rerun, table and browser checks passed")
+          PY
+
+      - name: QGIS opens the project and paints the raster
+        run: |
+          docker run --rm \
+            -e QT_QPA_PLATFORM=offscreen \
+            -e OPENMAPSTACK_REQUIRE_QGIS=1 \
+            -v "${PWD}:/workspace" \
+            -w /workspace \
+            qgis/qgis:3.44-trixie \
+            python3 -m unittest -v \
+              tests.test_terrain_slope_example.QgisRequiredTests \
+              tests.test_terrain_slope_example.QgisRuntimeTests
+
+      - name: Upload the views
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: terrain-example-views
+          path: |
+            examples/terrain-slope/dashboard.html
+            examples/terrain-slope/project.qgz
+            examples/terrain-slope/data/derived/zone-slope.csv
+            examples/terrain-slope/data/derived/slope-preview.png
+            terrain-verify.json

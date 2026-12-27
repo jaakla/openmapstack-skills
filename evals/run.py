@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import importlib.util
 import itertools
 import json
 import math
@@ -197,6 +198,12 @@ def _validate_case(case: Any, expected_path: Path) -> dict[str, Any]:
         if score_type == "integration_visual" and mode != "visual":
             raise ValueError(f"{expected_path}: integration_visual is only valid for visual mode")
 
+    requires = case.get("requires", [])
+    if not isinstance(requires, list) or any(
+        not isinstance(name, str) or not name.isidentifier() for name in requires
+    ):
+        raise ValueError(f"{expected_path}: requires must be a list of importable module names")
+
     if "visual" in modes and case_type != "mutation" and "fixture" not in modes:
         raise ValueError(
             f"{expected_path}: visual mode executes the fixture generator; positive cases must also declare fixture mode"
@@ -337,6 +344,37 @@ def _validate_case(case: Any, expected_path: Path) -> dict[str, Any]:
             raise ValueError(f"{expected_path}: {mode}.clean_rerun requires rerun.clean_execution_succeeded")
 
     return case
+
+
+REQUIRE_CASE_MODULES_ENV = "OPENMAPSTACK_REQUIRE_CASE_MODULES"
+
+
+def _require_case_modules() -> bool:
+    """Whether a case with a missing module must run (and fail) instead of being skipped.
+
+    Only "1" turns it on and only "0", empty or unset turn it off. Any other
+    value ("true", "yes") is a configuration error: read as "off" it would skip
+    the cases in the very job that asked for them.
+    """
+    value = os.environ.get(REQUIRE_CASE_MODULES_ENV, "")
+    if value in ("", "0"):
+        return False
+    if value == "1":
+        return True
+    raise ValueError(f"{REQUIRE_CASE_MODULES_ENV} must be 0 or 1, got {value!r}")
+
+
+def _missing_modules(names: list[str]) -> list[str]:
+    """Modules a case declares under ``requires`` that cannot be imported here."""
+    missing: list[str] = []
+    for name in names:
+        try:
+            found = importlib.util.find_spec(name) is not None
+        except (ImportError, ValueError):
+            found = False
+        if not found:
+            missing.append(name)
+    return missing
 
 
 def _load_case(case_dir: Path) -> dict[str, Any]:
@@ -1153,6 +1191,24 @@ def run_case(
 
     case_mode = mode_filter or supported_modes[0]
     score_type = case_def["score_types"][case_mode]
+    missing_modules = _missing_modules(case_def.get("requires") or [])
+    if missing_modules and not _require_case_modules():
+        # An optional runtime that is absent is a stated skip, not a pass and
+        # not a setup failure. CI sets the variable, so there the generator
+        # runs and fails loudly instead.
+        return {
+            "id": case_id,
+            "trial": trial,
+            "case_type": case_type,
+            "mode": case_mode,
+            "score_type": None,
+            "supported_modes": supported_modes,
+            "status": "skipped",
+            "skipped": True,
+            "skip_category": "runtime_missing",
+            "missing_modules": missing_modules,
+            "reason": f"requires {missing_modules}, which this Python cannot import",
+        }
     # Visual mode reuses the fixture execution config unless a dedicated
     # visual block exists: the same generator produces the artifacts, the
     # difference is the richer validation environment (PyQGIS + headless
@@ -1713,6 +1769,7 @@ def _paired_arms_summary(results: list[dict[str, Any]]) -> dict[str, Any] | None
 def build_summary(results: list[dict[str, Any]], run_config: dict[str, Any]) -> dict[str, Any]:
     not_attempted = sum(r.get("skip_category") == "provider_blocked" for r in results)
     ran = [r for r in results if r.get("status") != "skipped"]
+    runtime_missing = [r for r in results if r.get("skip_category") == "runtime_missing"]
     passed = [r for r in ran if r.get("status") == "passed"]
     assertion_failures = [r for r in ran if r.get("status") == "assertions_failed"]
     setup_failures = [r for r in ran if r.get("status") == "setup_failed"]
@@ -1747,6 +1804,10 @@ def build_summary(results: list[dict[str, Any]], run_config: dict[str, Any]) -> 
             "result_records": len(results),
             "trials_run": len(ran),
             "case_definitions_skipped": len(results) - len(ran) - not_attempted,
+            # Why they were skipped: a case that cannot run in this mode is by
+            # design; a case whose runtime is missing is coverage lost here.
+            "case_definitions_skipped_runtime_missing": len(runtime_missing),
+            "missing_runtime_modules": sorted({name for r in runtime_missing for name in r.get("missing_modules") or []}),
             "trials_not_attempted": not_attempted,
         },
         "outcomes": {
@@ -1929,6 +1990,7 @@ def main(argv: list[str] | None = None) -> int:
     }
 
     try:
+        _require_case_modules()  # a malformed value is a configuration error, not "off"
         case_dirs = discover_cases(args.case)
     except (OSError, ValueError) as exc:
         print(f"Invalid eval configuration: {exc}", file=sys.stderr)
@@ -2194,7 +2256,14 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  {row['arm']:6s} success {rate} {row['task_success_rate_95ci']}  median {cost}, tokens {row['median_tokens']}, {row['median_duration_s']}s")
     skipped = summary["selection"]["case_definitions_skipped"]
     if skipped:
-        print(f"Skipped case definitions: {skipped}")
+        missing = summary["selection"].get("case_definitions_skipped_runtime_missing", 0)
+        if missing:
+            modules = ", ".join(summary["selection"].get("missing_runtime_modules") or [])
+            print(f"Skipped case definitions: {skipped} ({missing} for a missing runtime: {modules}; "
+                  f"{skipped - missing} not supported in this mode)")
+            print(f"  NOTE  the {missing} case(s) skipped for a missing runtime are coverage this run did not have")
+        else:
+            print(f"Skipped case definitions: {skipped}")
     if summary["run_incomplete"]:
         print(f"Run incomplete: {summary['selection']['trials_not_attempted']} trials not attempted after a provider failure")
 

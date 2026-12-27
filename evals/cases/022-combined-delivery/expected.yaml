@@ -74,6 +74,9 @@ assertions:
   args:
     path: $DELIVERY:qgis
   hard_gate: false
+- assert: qgis.layer_ids_survive_load
+  args:
+    path: $DELIVERY:qgis
 - assert: delivery.evidence_matches
   args:
     target_id: observable

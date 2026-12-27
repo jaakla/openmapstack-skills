@@ -1594,6 +1594,9 @@ def _source_cards(manifest: list[dict]) -> list[dict]:
             "key": key,
             "provider": declared.get("provider", "Unknown"),
             "license": (declared.get("license") or {}).get("name") if isinstance(declared.get("license"), dict) else declared.get("license"),
+            # The Land Board's open data licence asks for the licence or its address
+            # beside redistributed data, and this page embeds the road geometries.
+            "license_url": (declared.get("license") or {}).get("url") if isinstance(declared.get("license"), dict) else None,
             "file": m.get("file", "n/a"),
             "table": m.get("table_name", "n/a"),
             "rows": m.get("rows"),

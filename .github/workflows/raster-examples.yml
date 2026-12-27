@@ -12,11 +12,15 @@ on:
       - 'pyproject.toml'
       - 'openmapstack/api.py'
       - 'openmapstack/checks/rerun.py'
+      - 'openmapstack/checks/raster.py'
+      - 'openmapstack/validation.py'
+      - 'openmapstack/schemas/project-v1.schema.json'
       - 'openmapstack/verify.py'
       - 'tests/test_raster_access.py'
       - 'tests/test_raster_reference_snippets.py'
       - 'tests/test_raster_totals.py'
       - 'tests/test_rerun_raster.py'
+      - 'tests/test_raster_checks.py'
       - 'scripts/sync_skill_assets.py'
       - 'evals/raster-access.md'
       - '.github/workflows/raster-examples.yml'
@@ -37,4 +41,4 @@ jobs:
       - name: Run local raster integration and mutation controls
         env:
           OPENMAPSTACK_RASTER_TESTS: '1'
-        run: python -m unittest -v tests.test_raster_access tests.test_raster_reference_snippets tests.test_raster_totals tests.test_rerun_raster
+        run: python -m unittest -v tests.test_raster_access tests.test_raster_reference_snippets tests.test_raster_totals tests.test_rerun_raster tests.test_raster_checks

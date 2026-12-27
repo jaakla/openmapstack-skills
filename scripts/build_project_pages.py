@@ -151,15 +151,15 @@ def build(destination: Path, *, observable_projects: Path | None = None) -> None
     if not re.fullmatch(r"[A-Za-z0-9-]+", release):
         raise ValueError("GITHUB_SHA must be a plain revision identifier")
     marker = 'data-release="local-build"'
-    for page in ("index.html", "build/index.html"):
-        markup = (SITE / page).read_text(encoding="utf-8")
-        if markup.count(marker) != 1:
-            raise ValueError(f"{page} must load analytics.js exactly once")
-        # Attribute page analytics to the deployed revision; nothing else changes.
-        (destination / page).parent.mkdir(parents=True, exist_ok=True)
-        (destination / page).write_text(
-            markup.replace(marker, f'data-release="{release}"'), encoding="utf-8")
-    for name in ("styles.css", "installation.js", "analytics.js", "build/banner.js", "build/prompts.json"):
+    markup = (SITE / "index.html").read_text(encoding="utf-8")
+    if markup.count(marker) != 1:
+        raise ValueError("index.html must load analytics.js exactly once")
+    # Attribute page analytics to the deployed revision; nothing else changes.
+    (destination / "index.html").write_text(
+        markup.replace(marker, f'data-release="{release}"'), encoding="utf-8")
+    # build/: the script and prompts the demos load, and a redirect where the prompt page was.
+    (destination / "build").mkdir(exist_ok=True)
+    for name in ("styles.css", "installation.js", "analytics.js", "build/banner.js", "build/prompts.json", "build/index.html"):
         shutil.copy2(SITE / name, destination / name)
     # Reuse the upload-package builder so site downloads retain full skill assets.
     subprocess.run(["bash", str(ROOT / "scripts/build-claude-skill-package.sh"),

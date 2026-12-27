@@ -285,7 +285,7 @@ class RuntimeLoadWithRealPyqgisTests(unittest.TestCase):
                 "geometry": {"type": "Point", "coordinates": [26.73, 58.31]}}]}))
         qgis_assertions._qgis_application()
         project = QgsProject.instance()
-        project.clear()
+        qgis_assertions._clear_project(project)
         project.setCrs(QgsCoordinateReferenceSystem("EPSG:3301"))
         project.setFileName(str(workspace / "project.qgz"))
         project.setFilePathStorage(Qgis.FilePathType.Relative)
@@ -293,7 +293,7 @@ class RuntimeLoadWithRealPyqgisTests(unittest.TestCase):
         self.assertTrue(layer.isValid())
         project.addMapLayer(layer)
         self.assertTrue(project.write())
-        project.clear()
+        qgis_assertions._clear_project(project)
         return workspace
 
     def test_native_project_loads_after_relocation_from_another_cwd(self):

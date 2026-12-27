@@ -65,6 +65,8 @@ def main() -> None:
         if target["kind"] == "qgis":
             # Contract fixture: complete CRS and portable source, not a claim of
             # native QGIS runtime success. That is checked independently.
+            # The layer id has more than 10 characters on purpose: QGIS replaces
+            # a shorter id on load and the layer tree entry then holds no layer.
             crs = '<spatialrefsys><authid>EPSG:3301</authid><proj4>+proj=lcc +lat_1=59.33333333333334 +lat_2=58 +lat_0=57.51755393055556 +lon_0=24 +x_0=500000 +y_0=6375000 +ellps=GRS80 +units=m +no_defs</proj4></spatialrefsys>'
             findings_path = ROOT / project["outputs"][project["findings"]["output"]]["path"]
             findings_relative = Path(os.path.relpath(findings_path, path.parent)).as_posix()
@@ -75,8 +77,8 @@ def main() -> None:
 <customproperties><property key="openmapstack.delivery" value="{html.escape(metadata, quote=True)}"/></customproperties>
 <projectMetadata><title>Synthetic parcel selection</title><abstract>{html.escape(abstract)}</abstract><author>{html.escape(project["project"]["author"]["name"])}</author>
 <links><link name="Findings" type="WWW:LINK" url="{html.escape(findings_url, quote=True)}" description="Pipeline-generated findings, relative to this QGIS project" format="Markdown" mimeType="text/markdown"/></links></projectMetadata>
-<layer-tree-group name=""><layer-tree-group name="Analysis"><layer-tree-layer id="candidates" name="candidates" checked="Qt::Checked"/></layer-tree-group></layer-tree-group>
-<projectlayers><maplayer type="vector" geometry="Polygon"><id>candidates</id><layername>candidates</layername>
+<layer-tree-group name=""><layer-tree-group name="Analysis"><layer-tree-layer id="candidates_layer" name="candidates" checked="Qt::Checked"/></layer-tree-group></layer-tree-group>
+<projectlayers><maplayer type="vector" geometry="Polygon"><id>candidates_layer</id><layername>candidates</layername>
 <datasource>./data/derived/candidates.geojson</datasource><provider>ogr</provider><srs>{crs}</srs>
 <renderer-v2 type="singleSymbol"><symbols><symbol name="0" type="fill"><layer class="SimpleFill"><Option type="Map"><Option name="color" value="42,117,166,255" type="QString"/></Option></layer></symbol></symbols></renderer-v2>
 </maplayer></projectlayers></qgis>'''

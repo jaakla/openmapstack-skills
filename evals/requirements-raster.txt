@@ -1,0 +1,10 @@
+# Runtime of the raster fixture cases (033-036, 983-996), which build and
+# grade GeoTIFFs. Kept out of requirements.txt on purpose: the wheel brings
+# numpy 2, which shadows a system numpy in a --system-site-packages venv (the
+# live benchmark job) and breaks the apt builds of osgeo.gdal_array, scipy and
+# matplotlib there, and its numpy makes a unit test of the numpy-free install
+# skip. Install it after the unit suite, only where the raster cases run.
+#
+# rasterio 1.5.2 needs Python 3.12+. Without it the raster cases are skipped
+# with a stated reason unless OPENMAPSTACK_REQUIRE_CASE_MODULES=1.
+rasterio>=1.5.2; python_version >= "3.12"

@@ -14,7 +14,7 @@ from urllib.parse import quote
 
 import yaml
 
-from .delivery import shared_semantics
+from .delivery import ANALYTICAL_KINDS, shared_semantics
 from .integrity import declared_output_paths, file_inventory, sha256_file
 from .project import get_in, project_path
 from .schema import _json_value, load_packaged_schema, validation_errors
@@ -108,7 +108,7 @@ def write_findings(root: Path, project: dict, *, report: dict, scope: str, findi
     for item in findings:
         for key in item.get("evidence", []):
             output = (project.get("outputs") or {}).get(key) if isinstance(key, str) else None
-            if not isinstance(output, dict) or output.get("kind", "geodata") not in {"geodata", "table"}:
+            if not isinstance(output, dict) or output.get("kind", "geodata") not in ANALYTICAL_KINDS:
                 raise ValueError(f"finding evidence {key!r} must reference an analytical output")
             paths = declared_output_paths({"outputs": {key: output}})
             if not paths:
@@ -212,7 +212,7 @@ def artifact_errors(root: Path, project: dict) -> list[str]:
         errors.append("findings evidence inventory differs from finding references")
     for key, evidence in metadata["evidence"].items():
         output = (project.get("outputs") or {}).get(key)
-        if not isinstance(output, dict) or output.get("kind", "geodata") not in {"geodata", "table"}:
+        if not isinstance(output, dict) or output.get("kind", "geodata") not in ANALYTICAL_KINDS:
             errors.append(f"findings evidence {key!r} does not resolve to an analytical output")
             continue
         if evidence["definition"] != output:
