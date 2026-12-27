@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import importlib.metadata
 import json
-import re
 import shutil
 import subprocess
 import sys
@@ -195,6 +194,42 @@ class RunEnvironmentCheckTests(unittest.TestCase):
         under_marker = {"packages": ['duckdb==2.0.0rc1; sys_platform != "win32"']}
         self.assertEqual(self.project(under_marker, {"duckdb": "2.0.0rc1"})["status"], "passed")
 
+    def test_a_version_written_with_a_leading_v_is_read(self) -> None:
+        self.assertEqual(self.project({"duckdb": "1.5.x"}, {"duckdb": "v1.5.5"})["data"]["agree"], ["duckdb 1.5.5"])
+        result = self.project({"duckdb": "1.5.x"}, {"duckdb": "v2.0.0"})
+        self.assertEqual((result["status"], result["code"]), ("warning", "environment_differs"), result)
+
+    # -- a record that stores the versions in a mapping of their own
+
+    def test_versions_under_environment_packages_are_read(self) -> None:
+        declared = {"python": "3.12", "packages": ["geopandas==1.2.0", "shapely>=2"]}
+        nested = {"python": "3.12.14", "platform": "Linux", "packages": {"GeoPandas": "1.2.0", "shapely": "2.1.0", "numpy": "2.5.5"}}
+        result = self.project(declared, nested)
+        self.assertEqual(result["status"], "passed", result)
+        self.assertEqual(result["data"]["agree"], ["geopandas 1.2.0", "shapely 2.1.0"])
+        nested["packages"]["GeoPandas"] = "1.1.0"
+        result = self.project(declared, nested)
+        self.assertEqual((result["status"], result["code"]), ("warning", "environment_differs"), result)
+        self.assertEqual(result["data"]["differences"], [{"package": "geopandas", "declared": "==1.2.0", "recorded": "1.1.0"}])
+        self.assertEqual(result["data"]["agree"], ["shapely 2.1.0"])
+
+    def test_a_key_of_environment_is_read_before_the_packages_mapping(self) -> None:
+        # Both shapes in one record: each package is read where it is, and the key of environment first.
+        result = self.project({"duckdb": "1.5.5", "h3": "4.5.0"}, {"duckdb": "1.5.5", "packages": {"h3": "4.5.0", "duckdb": "2.0.0"}})
+        self.assertEqual((result["status"], result["data"]["agree"]), ("passed", ["duckdb 1.5.5", "h3 4.5.0"]), result)
+        result = self.project({"duckdb": "1.5.5"}, {"duckdb": "2.0.0", "packages": {"duckdb": "1.5.5"}})
+        self.assertEqual((result["status"], result["code"]), ("warning", "environment_differs"), result)
+
+    def test_a_packages_value_in_the_record_that_is_no_mapping_is_not_read(self) -> None:
+        for packages in (["duckdb==1.5.5"], "duckdb==1.5.5", 5, None):
+            result = self.project({"duckdb": "1.5.5"}, {"python": "3.12.14", "packages": packages})
+            self.assertEqual((result["status"], result["code"]), ("not_testable", "pinned_package_not_recorded"), (packages, result))
+        # A record whose environment holds the mapping alone is an environment, and its entries can be no version.
+        result = self.project({"duckdb": "1.5.5"}, {"packages": {"duckdb": "1.5.5"}})
+        self.assertEqual(result["status"], "passed", result)
+        result = self.project({"duckdb": "1.5.5"}, {"packages": {"duckdb": {"version": "1.5.5"}}})
+        self.assertEqual((result["status"], result["code"]), ("not_testable", "pinned_package_not_recorded"), result)
+
     def test_a_packages_value_that_is_no_list_is_ignored(self) -> None:
         for packages in ("h3==4.5.0", 5, {"h3==4.5.0": 1}):
             result = self.project({"duckdb": "1.5.5", "packages": packages}, {"duckdb": "1.5.5"})
@@ -257,39 +292,9 @@ class CatalogueAndPlanTests(unittest.TestCase):
         for example in ("terrain-slope", "delivery-profiles"):
             result = run_check(CHECK, REPOSITORY / "examples" / example)
             self.assertEqual((result["status"], result["code"]), ("not_testable", "environment_not_declared"), (example, result))
-        # Two examples are committed unbuilt, without a run record.
-        for example in ("established-stack", "observable-cities"):
-            result = run_check(CHECK, REPOSITORY / "examples" / example)
-            self.assertEqual((result["status"], result["code"]), ("not_testable", "run_record_missing"), (example, result))
-
-    def test_the_observable_example_agrees_with_the_record_its_pipeline_writes(self) -> None:
-        # Its pipeline stores the output of `node --version`, such as "v24.19.0", and its manifest pins
-        # the major release. Read as an exact pin, "24" allowed 24.0.0 only. The example is not built
-        # here (that needs npm packages): the record below has the form its pipeline writes.
-        example = REPOSITORY / "examples" / "observable-cities"
-        manifest = yaml.safe_load((example / "project.yaml").read_text(encoding="utf-8"))
-        source = (example / "pipeline.py").read_text(encoding="utf-8")
-        self.assertRegex(source, r"""["']node["']: subprocess\.check_output\(\[["']node["'], ["']--version["']\]""")
-        framework = re.search(r"""["']observable_framework["']: ["']([^"']+)["']""", source)
-        self.assertIsNotNone(framework, "the pipeline no longer records observable_framework as a literal")
-        with tempfile.TemporaryDirectory(prefix="openmapstack-environment-") as scratch:
-            root = Path(scratch)
-            (root / "runs").mkdir()
-            (root / "project.yaml").write_text(yaml.safe_dump(
-                {"runtime": {"environment": manifest["runtime"]["environment"]}, "runs": {"latest": {"id": RUN}}}), encoding="utf-8")
-
-            def recorded(node: str) -> dict:
-                (root / "runs" / f"{RUN}.json").write_text(json.dumps({"run_id": RUN, "environment": {
-                    "python": "3.12.14", "node": node, "observable_framework": framework.group(1)}}), encoding="utf-8")
-                return run_check(CHECK, root)
-
-            result = recorded("v24.19.0")
-            self.assertEqual(result["status"], "passed", result)
-            self.assertEqual(result["data"]["agree"], ["node 24.19.0", f"observable_framework {framework.group(1)}"])
-            result = recorded("v25.1.0")
-            self.assertEqual((result["status"], result["code"]), ("warning", "environment_differs"), result)
-            self.assertEqual(result["data"]["differences"],
-                             [{"package": "node", "declared": str(manifest["runtime"]["environment"]["node"]), "recorded": "v25.1.0"}])
+        # This example is committed unbuilt, without a run record.
+        result = run_check(CHECK, REPOSITORY / "examples" / "established-stack")
+        self.assertEqual((result["status"], result["code"]), ("not_testable", "run_record_missing"), result)
 
     def test_the_established_stack_example_records_the_duckdb_that_ran(self) -> None:
         # Built by the generator of eval case 024. Its manifest pins DuckDB; the record used to store

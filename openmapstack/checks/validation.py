@@ -230,7 +230,8 @@ def run_environment_matches_declared(
     `runtime.environment` says how to rebuild the outputs; the record of `runs.latest` says how
     they were built. When the two name different versions of a pinned package, the documented
     rebuild may not give the committed files. This compares what the pipeline wrote into its
-    record, not what is installed now. A difference is a warning: the contract makes the
+    record, not what is installed now. A record stores a version as a key of `environment` or
+    of a `packages` mapping inside it; where both name a package, the key of `environment` is read. A difference is a warning: the contract makes the
     declaration the input of `openmapstack run`, not a condition on the record. `python` and the
     native tools are descriptive in the manifest and are not compared.
     """
@@ -255,7 +256,11 @@ def run_environment_matches_declared(
     recorded = record.get("environment")
     if not isinstance(recorded, dict) or not recorded:
         return not_testable(f"run record {latest_id} stores no environment", code="record_environment_missing")
-    versions = {canonicalize_name(str(name)): value for name, value in recorded.items()}
+    nested = recorded.get("packages")
+    nested = nested if isinstance(nested, dict) else {}
+    versions = {canonicalize_name(str(name)): value for name, value in nested.items()}
+    versions.update({canonicalize_name(str(name)): value for name, value in recorded.items()
+                     if not (name == "packages" and isinstance(value, dict))})
 
     agree: list[str] = []
     differences: list[dict[str, str]] = []

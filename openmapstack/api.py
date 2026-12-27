@@ -249,7 +249,7 @@ _CHECK_GUIDANCE: dict[str, tuple[str, str]] = {
     ),
     "validation.run_environment_matches_declared": (
         "Compare the package versions that runtime.environment pins with the environment stored in the run record of runs.latest.",
-        "Rerun the pipeline with the pinned versions (for a Python pipeline without runtime.implementation.command, openmapstack run installs them; an explicit command owns its environment), or change runtime.environment to the versions the run used; in the run record, store each pinned package under its declared name with the version that ran.",
+        "Rerun the pipeline with the pinned versions (for a Python pipeline without runtime.implementation.command, openmapstack run installs them; an explicit command owns its environment), or change runtime.environment to the versions the run used; in the run record's environment, store each pinned package under its declared name with the version that ran, as a key of environment or of a packages mapping inside it.",
     ),
     "geodata.geometry_all_valid": (
         "Read the produced geodata file with DuckDB Spatial and verify ST_IsValid for every geometry.",

@@ -144,6 +144,7 @@ def build(
     road_setback_m: float = ROAD_SETBACK_CANONICAL_M,
     metric_crs: str | None = None,
     sampled_run: bool = False,
+    nested_record_packages: bool = False,
 ) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
     (output_dir / "data" / "source").mkdir(parents=True, exist_ok=True)
@@ -726,6 +727,12 @@ def build(
         # disagree, as when a pipeline is run by hand with another version than the pinned one.
         # 0.0.1 is no release, so it differs from the installed DuckDB on every CI leg.
         run_record["environment"]["duckdb"] = "0.0.1"
+    if nested_record_packages:
+        # The other shape in which pipelines store what ran: the package versions in a mapping of
+        # their own, beside the interpreter and the platform.
+        recorded = run_record["environment"]
+        run_record["environment"] = {"python": recorded["python"], "platform": platform.system(),
+                                     "packages": {"duckdb": recorded["duckdb"]}}
     if break_mode == "sampled_run_as_canonical":
         # The laundering this guards against: a fast smoke run over a clipped
         # AOI presented as the analysis of record. Its numbers describe a
@@ -1326,13 +1333,16 @@ def main() -> int:
                          help="road-distance threshold in metres (declared runtime parameter)")
     parser.add_argument("--sampled-run", action="store_true",
                          help="also emit a sampled run record beside the canonical one")
+    parser.add_argument("--nested-record-packages", action="store_true",
+                         help="store the package versions of the run record under environment.packages")
     args = parser.parse_args()
 
     if args.output_dir.exists():
         shutil.rmtree(args.output_dir)
     build(args.output_dir, apply_override=not args.no_override, break_mode=args.break_mode,
           with_scenario_road=args.scenario_road, uncertain_completeness=args.uncertain_completeness,
-          road_distance_m=args.road_distance_m, sampled_run=args.sampled_run)
+          road_distance_m=args.road_distance_m, sampled_run=args.sampled_run,
+          nested_record_packages=args.nested_record_packages)
     print(f"wrote {args.output_dir}")
     return 0
 

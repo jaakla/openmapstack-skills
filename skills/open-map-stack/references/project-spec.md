@@ -1186,10 +1186,11 @@ every declared runtime dependency. Outputs MUST include every declared
 
 The record also stores an `environment` mapping with the versions that ran.
 Store each Python package that `runtime.environment` pins under its declared
-name. `verify` compares the two (`validation.run_environment_matches_declared`)
-and warns when the record names a version outside a pin: the documented rebuild
-may then not give the recorded outputs. `python` and the native tools are
-descriptive and are not compared.
+name, as a key of `environment` or of a `packages` mapping inside it. `verify`
+compares the two (`validation.run_environment_matches_declared`) and warns when
+the record names a version outside a pin: the documented rebuild may then not
+give the recorded outputs. `python` and the native tools are descriptive and are
+not compared.
 
 The canonical pipeline writes the run record and updates `runs.latest` and
 `project.status` in `project.yaml` itself, as `templates/pipeline.py` does.
