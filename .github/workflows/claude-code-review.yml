@@ -5,7 +5,11 @@ name: Claude Code Review
 # the label has no `claude-review` result at all, rather than a green check for
 # a review that did not happen. To ask again after new pushes, remove the label
 # and add it again; each request reviews the pull request as it is then, even
-# when Claude has commented on it before. (Owner's ruling of 2026-12-29, #211.)
+# when Claude has commented on it before. The check passes only when the review
+# succeeded, could launch its agents and posted its result to the pull request;
+# a closed or draft pull request is not reviewed, and the check then fails and
+# says so.
+# (Owner's ruling of 2026-12-29, #211.)
 
 on:
   pull_request:
@@ -45,13 +49,17 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           plugin_marketplaces: 'https://github.com/anthropics/claude-code.git'
           plugins: 'code-review@claude-code-plugins'
-          # The command runs as written. Its first step stops when Claude has
-          # already commented; that stop is for a review nobody asked for, and
-          # this one was asked for with the label.
+          # The command runs as written. Its first step also stops when Claude
+          # has already commented, for an automated pull request and for a
+          # trivial change; those stops are for a review nobody asked for, and
+          # this one was asked for with the label. Most pull requests here are
+          # opened by an App. Closed and draft pull requests still stop it.
           prompt: >-
             /code-review:code-review --comment ${{ github.repository }}/pull/${{ github.event.pull_request.number }}
             This review was requested with the claude-review label. A request is a request: in step 1,
-            do not stop because Claude has already commented on this pull request; review it as it is now.
+            do not stop because Claude has already commented on this pull request, because the pull request
+            was opened by an App or is otherwise automated, or because the change looks trivial or obviously
+            correct; review it as it is now. Stop in step 1 only if the pull request is closed or a draft.
           # The team's GitHub App opens most pull requests, and the action
           # refuses any non-User actor that is not listed here. Name that one
           # App; never '*', which on a public repository lets any App start a
@@ -64,12 +72,13 @@ jobs:
           # See https://github.com/anthropics/claude-code-action/blob/main/docs/usage.md
           # or https://code.claude.com/docs/en/cli-reference for available options
 
-      - name: Name the tools, denied tools and models of the review
+      - name: Check that the review ran, and name its tools and models
         # Names only: no tool input and no message text, which the action keeps
         # out of this public log (show_full_output is off). It fails the check
-        # when no review ran: the action skips, and its own step passes, when
-        # this file differs from the default branch's, as on a pull request
-        # that changes it.
+        # unless the run succeeded, launched subagents and posted to the pull
+        # request. The action itself skips, and its own step passes, when this
+        # file differs from the default branch's, and the command can stop at
+        # its first step without posting; neither may show as a green review.
         if: always()
         env:
           # The action writes its messages there; older versions name it only in the log.

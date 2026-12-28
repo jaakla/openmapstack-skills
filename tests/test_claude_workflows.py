@@ -86,6 +86,12 @@ class ReviewOnRequestTests(unittest.TestCase):
     def test_a_second_request_is_not_stopped_by_an_earlier_comment(self):
         prompt = " ".join(self.inputs["prompt"].split())
         self.assertIn("do not stop because Claude has already commented on this pull request", prompt)
+
+    def test_a_request_overrides_the_automated_and_trivial_stops_but_not_closed_or_draft(self):
+        prompt = " ".join(self.inputs["prompt"].split())
+        self.assertIn("because the pull request was opened by an App or is otherwise automated", prompt)
+        self.assertIn("or because the change looks trivial or obviously correct", prompt)
+        self.assertIn("Stop in step 1 only if the pull request is closed or a draft.", prompt)
         header = (WORKFLOWS / "claude-code-review.yml").read_text(encoding="utf-8")
         self.assertIn("remove the label\n# and add it again", header)
 
@@ -109,17 +115,26 @@ def summary_script():
 
 class ReviewSummaryTests(unittest.TestCase):
     SECRET = "token-like text the log must never show"
+    INLINE = "mcp__github_inline_comment__create_inline_comment"
 
-    def execution(self):
+    def execution(self, post=None, subagent="Agent", subtype="success", is_error=False, denied=(), failed=(),
+                  parent=None):
+        """A complete review; each argument takes one condition away."""
+        post = post or {"id": "p1", "name": self.INLINE, "input": {"body": self.SECRET, "confirmed": True}}
         return [
             {"type": "system", "subtype": "init", "model": "claude-sonnet-5-5"},
             {"type": "assistant", "message": {"content": [
                 {"type": "text", "text": self.SECRET},
-                {"type": "tool_use", "name": "Task", "input": {"prompt": self.SECRET}},
-                {"type": "tool_use", "name": "Bash", "input": {"command": "gh pr diff 1 # " + self.SECRET}}]}},
-            {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Task", "input": {}}]}},
-            {"type": "result", "subtype": "success", "num_turns": 7, "duration_ms": 61000, "total_cost_usd": 0.91,
-             "permission_denials": [{"tool_name": "WebFetch", "tool_use_id": "x", "tool_input": {"url": self.SECRET}}],
+                {"type": "tool_use", "id": "t1", "name": subagent, "input": {"prompt": self.SECRET}},
+                {"type": "tool_use", "id": "b1", "name": "Bash", "input": {"command": "gh pr diff 1 # " + self.SECRET}}]}},
+            {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t2", "name": subagent, "input": {}}]}},
+            {"type": "assistant", "parent_tool_use_id": parent, "message": {"content": [dict(post, type="tool_use")]}},
+            {"type": "user", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": i, "is_error": True, "content": self.SECRET} for i in failed]}},
+            {"type": "result", "subtype": subtype, "is_error": is_error, "num_turns": 7, "duration_ms": 61000,
+             "total_cost_usd": 0.91,
+             "permission_denials": [{"tool_name": "WebFetch", "tool_use_id": "x", "tool_input": {"url": self.SECRET}}]
+             + [{"tool_name": post["name"], "tool_use_id": i, "tool_input": {"x": self.SECRET}} for i in denied],
              "modelUsage": {"claude-opus-5-5": {"inputTokens": 1}, "claude-sonnet-5-5": {"inputTokens": 2}}},
         ]
 
@@ -134,8 +149,9 @@ class ReviewSummaryTests(unittest.TestCase):
 
     def test_names_counts_models_and_cost_and_nothing_else(self):
         code, out = self.run_script(json.dumps(self.execution()))
-        self.assertEqual(code, 0)
-        self.assertIn('tools_called: {"Bash": 1, "Task": 2}', out)
+        self.assertEqual(code, 0, out)
+        self.assertIn(f'tools_called: {{"Agent": 2, "Bash": 1, "{self.INLINE}": 1}}', out)
+        self.assertIn("The review ran, launched subagents and posted to the pull request.", out)
         self.assertIn('tools_denied: {"WebFetch": 1}', out)
         self.assertIn('models: ["claude-opus-5-5", "claude-sonnet-5-5"]', out)
         self.assertIn("reported_cost_usd: 0.91", out)
@@ -144,8 +160,80 @@ class ReviewSummaryTests(unittest.TestCase):
 
     def test_one_message_per_line_is_read_too(self):
         code, out = self.run_script("\n".join(json.dumps(item) for item in self.execution()))
-        self.assertEqual(code, 0)
-        self.assertIn('"Task": 2', out)
+        self.assertEqual(code, 0, out)
+        self.assertIn('"Agent": 2', out)
+
+    def test_a_summary_comment_posted_with_gh_pr_comment_counts(self):
+        for command in ("gh pr comment 276 --body " + self.SECRET, "gh pr comment owner/repo/pull/1 -F body.md",
+                        "gh pr comment 1 --body-file=- "):
+            with self.subTest(command=command[:20]):
+                post = {"id": "c1", "name": "Bash", "input": {"command": command}}
+                code, out = self.run_script(json.dumps(self.execution(post=post, subagent="Task")))
+                self.assertEqual(code, 0, out)
+                self.assertNotIn(self.SECRET, out)
+
+    def assert_fails(self, condition, **change):
+        code, out = self.run_script(json.dumps(self.execution(**change)))
+        self.assertEqual(code, 1, out)
+        self.assertIn(f"{condition} failed", out)
+        self.assertNotIn(self.SECRET, out)
+        return out
+
+    def test_a_run_that_did_not_succeed_fails(self):
+        self.assert_fails("run_succeeded", subtype="error_during_execution")
+        self.assert_fails("run_succeeded", is_error=True)
+        code, out = self.run_script(json.dumps(self.execution()[:-1]))
+        self.assertEqual(code, 1)
+        self.assertIn("run_succeeded failed", out)
+
+    def test_a_run_without_subagents_fails(self):
+        out = self.assert_fails("subagents_launched", subagent="Read")
+        self.assertNotIn("posted_to_pull_request failed", out)
+
+    def test_a_run_that_posted_nothing_fails(self):
+        self.assert_fails("posted_to_pull_request", post={"id": "v1", "name": "Bash", "input": {"command": "gh pr view 1"}})
+        self.assert_fails("posted_to_pull_request", post={"id": "h1", "name": "Bash", "input": {"command": "gh pr comment --help"}})
+
+    def test_an_inline_comment_counts_only_when_confirmed(self):
+        # The action buffers a call without confirmed: true and never posts one with confirmed: false.
+        for value in ({"body": self.SECRET, "confirmed": False}, {"body": self.SECRET}, {"confirmed": "true"}):
+            with self.subTest(input=sorted(value)):
+                self.assert_fails("posted_to_pull_request", post={"id": "p1", "name": self.INLINE, "input": value})
+
+    def test_a_post_by_a_subagent_does_not_count(self):
+        # Subagents inherit the inline-comment tool and probe it; the command posts from the main agent.
+        self.assert_fails("posted_to_pull_request", parent="t1")
+        post = {"id": "c1", "name": "Bash", "input": {"command": "gh pr comment 1 --body x"}}
+        self.assert_fails("posted_to_pull_request", post=post, parent="t1")
+
+    def test_a_denied_or_failed_post_does_not_count(self):
+        self.assert_fails("posted_to_pull_request", denied=["p1"])
+        self.assert_fails("posted_to_pull_request", failed=["p1"])
+
+    def test_a_run_that_stops_at_step_one_fails(self):
+        # Step 1 launches a Haiku agent, which decides to stop, perhaps after probing the
+        # inline-comment tool; the main agent then posts nothing.
+        stopped = [
+            {"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "id": "a1", "name": "Agent", "input": {"prompt": self.SECRET}}]}},
+            {"type": "assistant", "parent_tool_use_id": "a1", "message": {"content": [
+                {"type": "tool_use", "id": "s1", "name": self.INLINE, "input": {"body": self.SECRET, "confirmed": True}}]}},
+            {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "a1", "content": self.SECRET}]}},
+            {"type": "assistant", "message": {"content": [{"type": "text", "text": self.SECRET}]}},
+            {"type": "result", "subtype": "success", "is_error": False, "num_turns": 3},
+        ]
+        code, out = self.run_script(json.dumps(stopped))
+        self.assertEqual(code, 1)
+        self.assertIn("No complete review: posted_to_pull_request failed.", out)
+        self.assertNotIn("subagents_launched failed", out)
+        self.assertNotIn(self.SECRET, out)
+
+    def test_a_run_without_any_tool_call_fails_subagents_and_post(self):
+        stopped = [{"type": "assistant", "message": {"content": [{"type": "text", "text": self.SECRET}]}},
+                   {"type": "result", "subtype": "success", "is_error": False, "num_turns": 2}]
+        code, out = self.run_script(json.dumps(stopped))
+        self.assertEqual(code, 1)
+        self.assertIn("subagents_launched failed, posted_to_pull_request failed", out)
 
     def test_no_execution_file_means_no_review_and_fails_the_check(self):
         # The action skips, and its own step passes, when the workflow file differs from
