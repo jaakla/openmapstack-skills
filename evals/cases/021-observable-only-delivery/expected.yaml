@@ -30,6 +30,10 @@ assertions:
 - assert: delivery.declaration_valid
 - assert: project.conforms_to_schema
 - assert: project.graph_resolves
+# Where an agent records a tool that is not a Python package (issue 260). Not a gate: a warning
+# by contract, and in live mode it reports whether the agent followed the runtime guidance.
+- assert: project.no_tool_declared_as_package
+  hard_gate: false
 - assert: provenance.every_source_pinned
 - assert: geodata.crs_not_used_for_metrics
 - assert: presentation.layers_reference_outputs

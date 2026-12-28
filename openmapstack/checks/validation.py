@@ -236,7 +236,8 @@ def run_environment_matches_declared(
     record stores no version for, and, given a record with an environment, it is not testable
     only when none of the pinned packages could be compared. A difference is a warning: the
     contract makes the declaration the input of `openmapstack run`, not a condition on the
-    record. `python` and the native tools are descriptive in the manifest and are not compared.
+    record. Entries that `run` never installs are not compared: `python`, the native tools,
+    the `tools` mapping and a flat entry that names a known tool of another ecosystem.
     """
     from packaging.utils import canonicalize_name
     from packaging.version import InvalidVersion, Version
@@ -249,7 +250,7 @@ def run_environment_matches_declared(
     pins = declared_package_pins(proj)
     if not pins:
         return not_testable(
-            "runtime.environment pins no Python package version; python and native tools are not compared",
+            "runtime.environment pins no Python package version; python, native tools and other tools are not compared",
             code="environment_not_declared",
         )
     latest_id = str(get_in(proj, "runs.latest.id", "") or "")

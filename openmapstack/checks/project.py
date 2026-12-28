@@ -286,6 +286,35 @@ def parameters_match_steps(workspace: Path, project_dir: str = ".") -> Assertion
     )
 
 
+def no_tool_declared_as_package(workspace: Path, project_dir: str = ".") -> AssertionResult:
+    """No flat entry of runtime.environment names a known non-Python tool; unknown names cannot be told apart offline.
+
+    `openmapstack run` reads every other flat entry as a Python package pin and passes it to the
+    package installer; a tool of another ecosystem belongs under `runtime.environment.tools`,
+    where it is recorded and never installed. Only names on a short fixed list of language
+    runtimes and package managers are known: a name that is neither on it nor a Python package
+    cannot be told apart offline, so a pass does not prove that every flat entry is a package.
+    """
+    from ..environment import flat_requirement_candidates, is_other_ecosystem_tool
+
+    proj = load_project_yaml(workspace, project_dir)
+    if proj is None:
+        return failed("project.yaml missing", code="manifest_missing")
+    environment = get_in(proj, "runtime.environment")
+    if not isinstance(environment, dict):
+        return not_testable("runtime.environment is not a mapping", code="environment_not_declared")
+    entries = [name for name in flat_requirement_candidates(environment) if is_other_ecosystem_tool(name)]
+    if entries:
+        return warning(
+            f"runtime.environment has a flat entry that is read as a tool of another ecosystem: {', '.join(entries)}. "
+            "Record the tool under runtime.environment.tools, where it is recorded and never installed; "
+            "to install a Python distribution of this name, declare it under runtime.environment.packages",
+            code="tool_declared_as_package", entries=entries,
+        )
+    return passed("no flat entry of runtime.environment names a known tool of another ecosystem "
+                  "(names that are not on the known list cannot be told apart offline)")
+
+
 def duckdb_axis_order_explicit(
     workspace: Path, project_dir: str = ".", pipeline_path: str = "pipeline.py"
 ) -> AssertionResult:

@@ -809,6 +809,9 @@
             "packages": {
               "type": "array",
               "items": {"type": "string", "minLength": 1}
+            },
+            "tools": {
+              "description": "Tools that are not Python packages, as a mapping of name to version: recorded and shown, never installed. A scalar value is a flat package pin, as before. Not typed further, so that a manifest that used this key as free metadata still conforms."
             }
           }
         },

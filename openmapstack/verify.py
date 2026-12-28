@@ -46,6 +46,7 @@ from .checks import rerun as rerun_checks
 from .checks import tables as table_checks
 from .checks import validation as validation_checks
 from .environment import declared_package_pins
+from .environment import flat_requirement_candidates as _flat_requirement_candidates
 from .expectations import evaluate_expectation
 from .project import get_in, load_project
 from .rerun import perform_clean_rerun
@@ -266,6 +267,10 @@ def verify_project(
         _run(runs, "project.declared_files_exist", project_checks.declared_files_exist, root, files=declared)
     if get_in(manifest, "runtime", "implementation", "parameters") is not None:
         _run(runs, "project.parameters_match_steps", project_checks.parameters_match_steps, root)
+    environment = get_in(manifest, "runtime", "environment")
+    if isinstance(environment, dict) and _flat_requirement_candidates(environment):
+        # Only a flat entry in the place of a package pin can be a tool in the wrong place.
+        _run(runs, "project.no_tool_declared_as_package", project_checks.no_tool_declared_as_package, root)
 
     # -- provenance: sources are attributed, pinned, and licensed
     for name, fn in (

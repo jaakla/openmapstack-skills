@@ -19,6 +19,9 @@ from pathlib import Path
 
 import yaml
 
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
+
 from openmapstack.api import describe_check, list_checks, run_check
 from openmapstack.environment import declared_package_pins, pin_allows, python_requirements
 from openmapstack.verify import verify_project
@@ -289,6 +292,32 @@ class RunEnvironmentCheckTests(unittest.TestCase):
         self.assertEqual(declared_package_pins({"runtime": {"environment": "duckdb 1.5.5"}}), {})
         self.assertEqual(declared_package_pins({}), {})
 
+    def test_pins_are_what_run_installs(self) -> None:
+        # Issue 260: a tools mapping and a flat entry that names a tool of another ecosystem are
+        # never installed, so they are no pins; the same name under packages is installed, and is one.
+        for environment in (
+            {"python": "3.12", "duckdb": "1.5.5", "node": "24", "node.js": "24", " NPM ": "10",
+             "tools": {"node": "24", "observable_framework": "1.13.4"}},
+            {"duckdb": "1.5.5", "packages": ["node==1.0"]},
+            {"duckdb": "1.5.5", "tools": "1.0"},
+        ):
+            with self.subTest(environment=environment):
+                project = {"runtime": {"environment": environment}}
+                requirements = [Requirement(item) for item in python_requirements(project)]
+                installed = {canonicalize_name(item.name) for item in requirements if item.specifier and not item.url} - {"pyyaml"}
+                self.assertEqual(set(declared_package_pins(project)), installed)
+        self.assertEqual(sorted(declared_package_pins({"runtime": {"environment": {"duckdb": "1.5.5", "packages": ["node==1.0"]}}})),
+                         ["duckdb", "node"])
+
+    def test_a_flat_tool_of_another_ecosystem_is_neither_compared_nor_named(self) -> None:
+        declared = {"duckdb": "1.5.5", "node": "24", "tools": {"java": "21"}}
+        result = self.project(declared, {"duckdb": "1.5.5", "node": "v22.0.0", "java": "17"})
+        self.assertEqual((result["status"], result["data"]["agree"], result["data"]["not_recorded"]),
+                         ("passed", ["duckdb 1.5.5"], []), result)
+        self.assertNotIn("node", result["detail"])
+        result = self.project({"python": "3.12", "node": "24", "tools": {"java": "21"}}, {"node": "v22.0.0"})
+        self.assertEqual((result["status"], result["code"]), ("not_testable", "environment_not_declared"), result)
+
 
 class CatalogueAndPlanTests(unittest.TestCase):
     def test_the_check_is_listed_with_a_summary_and_a_hint(self) -> None:
@@ -309,6 +338,21 @@ class CatalogueAndPlanTests(unittest.TestCase):
         # New York pins duckdb and h3; the terrain example declares only python.
         self.assertIn(CHECK, self.planned("nyc-private-mobility"))
         self.assertNotIn(CHECK, self.planned("terrain-slope"))
+        # The Observable example records only tools that are not Python packages.
+        self.assertNotIn(CHECK, self.planned("observable-cities"))
+
+    def test_a_flat_tool_alone_does_not_plan_it(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="openmapstack-environment-") as scratch:
+            root = Path(scratch) / "project"
+            shutil.copytree(REPOSITORY / "examples" / "terrain-slope", root,
+                            ignore=shutil.ignore_patterns(".env", ".env.*", "__pycache__", ".openmapstack"))
+            manifest = yaml.safe_load((root / "project.yaml").read_text(encoding="utf-8"))
+            manifest["runtime"]["environment"] = {"python": "3.12", "node": "24"}
+            (root / "project.yaml").write_text(yaml.safe_dump(manifest, sort_keys=False), encoding="utf-8")
+            checks = {run.name for run in verify_project(root / "project.yaml", fast=True).checks}
+        self.assertNotIn(CHECK, checks)
+        # ... while the check that says where the entry belongs is planned.
+        self.assertIn("project.no_tool_declared_as_package", checks)
 
     def test_the_committed_examples_agree_with_their_declarations(self) -> None:
         for example, agree in (("nyc-private-mobility", ["duckdb", "h3"]), ("tartu-development", ["duckdb", "osmium", "pyvalhalla"])):

@@ -385,9 +385,13 @@ runtime:
     #     binding: {argument: "--sample-area"}
   environment:
     # `run` installs Python package pins into .openmapstack/venvs/ (gitignore it).
+    # Flat entries are such pins; python and the native tools (gdal, proj, qgis,
+    # postgis, postgresql) describe the native runtime instead. Use
+    # implementation.command to select another Python version or manage a
+    # Conda/QGIS environment.
     # Use packages: ["pyproj>=3.7,<4"] for explicit Python requirements.
-    # python/gdal/proj/qgis describe the native runtime; use implementation.command
-    # to select another Python version or manage a Conda/QGIS environment.
+    # A tool that is not a Python package goes under tools: recorded, never installed.
+    # tools: {node: "24"}
     python: "3.13"
     duckdb: TODO
     gdal: TODO

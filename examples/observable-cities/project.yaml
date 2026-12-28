@@ -97,8 +97,9 @@ presentation:
 runtime:
   environment:
     python: '3.12'
-    node: '24'
-    observable_framework: '1.13.4'
+    tools:
+      node: '24'
+      observable_framework: '1.13.4'
   implementation:
     preferred_engine: python
     pipeline: pipeline.py

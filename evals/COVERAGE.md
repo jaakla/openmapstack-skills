@@ -109,6 +109,7 @@ The alternatives in the table were measured on the same versions.
 | Pin classes (hash-matched local snapshot) | every case (all three fixture sources carry `pin: local_snapshot`) | 911 `mutated-source` (byte identity) |
 | Expired / inaccessible backend snapshot is `not_reproducible` | unit tests | 926 `expired-backend-snapshot` |
 | No credentials in `project.yaml`; connections by reference | every case | 927 `inline-credentials` |
+| A tool that is not a Python package is not a flat entry of `runtime.environment`, the place of a Python package pin | 001; 021 and 024 without a gate | 955 `tool-declared-as-package` |
 | Completeness reporting | 001 (mini-Tartu) | 907 `incomplete-pagination` |
 | Source immutability (byte identity) | every case (auto-inserted check) | 911 `mutated-source` |
 | Provider/access metadata | every case | — |
