@@ -1,6 +1,8 @@
 """Pedestrian-network evidence and parcel screening in the Tartu example."""
 
+import hashlib
 import importlib.util
+import io
 import json
 import shutil
 import sqlite3
@@ -8,6 +10,7 @@ import struct
 import sys
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest.mock import patch
 
@@ -93,6 +96,87 @@ class RoutingEvidenceTests(unittest.TestCase):
                 network.write_bytes(b"different snapshot")
                 with self.assertRaisesRegex(RuntimeError, "checksum mismatch"):
                     self.routing.fetch_network(root, source)
+
+    def _download_source(self, root, content=b"network snapshot"):
+        expected = "sha256:" + hashlib.sha256(content).hexdigest()
+        return {"pin": {"path": "network.osm.pbf", "sha256": expected},
+                "source_url": "https://download.example.invalid/snapshot.osm.pbf", "portal_page": "https://example.invalid",
+                "version": {"identifier": "test snapshot", "published_at": "2026-09-01"}}
+
+    def test_a_connection_error_is_retried_then_the_download_succeeds(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = self._download_source(root)
+            unreachable = urllib.error.URLError(OSError(101, "Network is unreachable"))
+            answers = [unreachable, TimeoutError("timed out"), io.BytesIO(b"network snapshot")]
+
+            def urlopen(url, timeout):
+                answer = answers.pop(0)
+                if isinstance(answer, BaseException):
+                    raise answer
+                return answer
+
+            with patch("urllib.request.urlopen", side_effect=urlopen) as opened, \
+                    patch.object(self.routing.time, "sleep") as slept, \
+                    patch.object(self.routing, "_log_addresses") as diagnosed, \
+                    self.assertLogs("tartu-routing", level="WARNING") as logged:
+                record = self.routing.fetch_network(root, source)
+            self.assertEqual(record["sha256"], source["pin"]["sha256"])
+            self.assertEqual(opened.call_count, 3)
+            self.assertEqual([call.args[0] for call in slept.call_args_list], [10, 20])
+            self.assertEqual(diagnosed.call_count, 2)
+            self.assertIn("Network is unreachable", "\n".join(logged.output))
+            self.assertFalse(list(root.glob("*.download")))
+
+    def test_an_http_error_fails_at_once_without_a_retry(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = self._download_source(root)
+            gone = urllib.error.HTTPError(source["source_url"], 404, "Not Found", None, None)
+            with patch("urllib.request.urlopen", side_effect=gone) as opened, \
+                    patch.object(self.routing.time, "sleep") as slept:
+                with self.assertRaises(urllib.error.HTTPError):
+                    self.routing.fetch_network(root, source)
+            self.assertEqual((opened.call_count, slept.call_count), (1, 0))
+            self.assertFalse((root / "network.osm.pbf").exists())
+            self.assertFalse(list(root.glob("*.download")))
+
+    def test_a_connection_that_keeps_failing_gives_up_after_the_last_attempt(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = self._download_source(root)
+            with patch("urllib.request.urlopen", side_effect=ConnectionResetError("reset")) as opened, \
+                    patch.object(self.routing.time, "sleep"), patch.object(self.routing, "_log_addresses"), \
+                    self.assertLogs("tartu-routing", level="WARNING"):
+                with self.assertRaises(ConnectionResetError):
+                    self.routing.fetch_network(root, source)
+            self.assertEqual(opened.call_count, self.routing.DOWNLOAD_ATTEMPTS)
+
+    def test_the_address_report_names_each_address_and_its_result(self):
+        import socket
+
+        class Probe:
+            def __init__(self, family, kind, protocol):
+                self.family = family
+            def __enter__(self):
+                return self
+            def __exit__(self, *exc):
+                return False
+            def settimeout(self, seconds):
+                pass
+            def connect(self, address):
+                if self.family == socket.AF_INET6:
+                    raise OSError(101, "Network is unreachable")
+
+        addresses = [(socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("2a01:4f8::1", 443, 0, 0)),
+                     (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.1", 443))]
+        with patch.object(self.routing.socket, "getaddrinfo", return_value=addresses), \
+                patch.object(self.routing.socket, "socket", Probe), \
+                self.assertLogs("tartu-routing", level="WARNING") as logged:
+            self.routing._log_addresses("https://download.example.invalid/x.pbf")
+        text = "\n".join(logged.output)
+        self.assertIn("AF_INET6 2a01:4f8::1: [Errno 101] Network is unreachable", text)
+        self.assertIn("AF_INET 192.0.2.1: connects", text)
 
     def test_extract_is_reused_until_the_snapshot_bounds_or_bytes_change(self):
         calls = []

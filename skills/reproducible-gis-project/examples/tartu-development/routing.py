@@ -4,14 +4,19 @@ from __future__ import annotations
 
 import datetime
 import hashlib
+import http.client
 import importlib.metadata
 import json
 import logging
 import math
 import os
 import shutil
+import socket
 import subprocess
 import sys
+import time
+import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -37,16 +42,70 @@ def check_dependencies(settings: dict) -> None:
             raise RuntimeError(f"Routing requires {package}=={expected}; found {actual}")
 
 
+# A connection that fails is tried this many times in all, waiting longer each time.
+DOWNLOAD_ATTEMPTS = 4
+DOWNLOAD_WAIT_S = 10
+
+
+def _log_addresses(url: str) -> None:
+    """Log every address the host resolves to, and whether a connection to each opens.
+
+    A failed connection reports only the error of the last address tried, so a
+    host with IPv4 and IPv6 addresses can fail with an IPv6 error that hides
+    why IPv4 failed. This names each address and its own result.
+    """
+    parts = urllib.parse.urlsplit(url)
+    port = parts.port or (443 if parts.scheme == "https" else 80)
+    try:
+        addresses = socket.getaddrinfo(parts.hostname, port, type=socket.SOCK_STREAM)
+    except OSError as error:
+        log.warning("  %s does not resolve: %s", parts.hostname, error)
+        return
+    for family, kind, protocol, _, address in addresses:
+        try:
+            with socket.socket(family, kind, protocol) as probe:
+                probe.settimeout(10)
+                probe.connect(address)
+            log.warning("  %s %s: connects", family.name, address[0])
+        except OSError as error:
+            log.warning("  %s %s: %s", family.name, address[0], error)
+
+
+def _download(url: str, target: Path) -> None:
+    """Write `url` to `target`, retrying a connection that fails or is cut.
+
+    An answer from the server that is an error is never retried: a 404 means
+    the dated extract was deleted, and the run should say so at once. A
+    partial file is never left at `target`.
+    """
+    for attempt in range(1, DOWNLOAD_ATTEMPTS + 1):
+        try:
+            with urllib.request.urlopen(url, timeout=180) as response, target.open("wb") as output:
+                shutil.copyfileobj(response, output)
+            return
+        except urllib.error.HTTPError:
+            raise
+        except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException) as error:
+            target.unlink(missing_ok=True)
+            reason = getattr(error, "reason", error)
+            log.warning("Attempt %d of %d to download %s failed: %s", attempt, DOWNLOAD_ATTEMPTS, url, reason)
+            _log_addresses(url)
+            if attempt == DOWNLOAD_ATTEMPTS:
+                raise
+            time.sleep(DOWNLOAD_WAIT_S * attempt)
+
+
 def fetch_network(root: Path, source: dict) -> dict:
     target = root / source["pin"]["path"]
     expected = source["pin"]["sha256"]
-    if not target.exists():
+    if target.exists():
+        log.info("Using the OSM network already on disk, no download: %s", target.name)
+    else:
         target.parent.mkdir(parents=True, exist_ok=True)
         temporary = target.with_suffix(".download")
         log.info("Downloading pinned OSM network: %s", source["source_url"])
         try:
-            with urllib.request.urlopen(source["source_url"], timeout=180) as response, temporary.open("wb") as output:
-                shutil.copyfileobj(response, output)
+            _download(source["source_url"], temporary)
             if digest(temporary) != expected:
                 raise RuntimeError("OSM snapshot checksum mismatch; refusing a different routing network")
             temporary.replace(target)
