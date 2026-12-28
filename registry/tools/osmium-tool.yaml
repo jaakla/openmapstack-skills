@@ -15,23 +15,35 @@ guidance:
   - skills/open-map-stack/references/processing.md
   - skills/open-map-stack/references/quickstart.md
 upstream:
-  checked: "2026-12-21"
+  checked: "2026-12-28"
   latest_version: "1.19.1"
   latest_release: "2026-04-07"
   last_commit: "2026-12-10"
 review:
-  date: "2026-12-03"
-  version: "1.16.0"
+  date: "2026-12-28"
+  version: "1.19.1"
   tested: >-
-    Smart-strategy bounding-box extract of a 123 MB country PBF, keeping turn
-    restriction relations: 5.5 s at 3.8 GB peak memory, byte-identical to the
-    pyosmium handler extract. Failure of the binary falls back to pyosmium.
+    1.19.1 (libosmium 2.23.1) and 1.16.0 (libosmium 2.17.1), both from
+    conda-forge, on the example's pinned Estonia snapshot (118 MB,
+    estonia-260101.osm.pbf, Tartu bounds): the smart-strategy extract keeping
+    restriction relations took 5.4-5.5 s at 3.8 GB (3.5 GiB) peak memory with
+    either release and wrote the same 955,724 objects (osmium diff finds
+    none different); the raw files differ in bytes, starting with the
+    generator header. After the example's restriction
+    filter, both and the pyosmium handlers (81 s, 325 MiB) wrote byte-identical
+    extracts of 832,543 nodes, 121,356 ways and 173 restrictions. The
+    documented POI tags-filter wrote the same 1,758 objects with both releases.
+    The routing evidence tests pass with each release on PATH. Failure of the
+    binary falls back to pyosmium. The 1.17.0-1.19.1 changelogs list no
+    smart-strategy change; 1.18.0 lets extract handle relation ids beyond
+    32 bits.
   evidence:
     - tests/test_tartu_routing.py
     - examples/tartu-development/routing.py
     - .github/workflows/example.yml
+    - scripts/ci/install-osmium-tool.sh
   traps:
     - The smart strategy pulls in whole relations; filter relation types or the extract grows.
     - Memory use is roughly ten times that of streaming handlers.
-    - Debian/Ubuntu apt packages can trail upstream releases (e.g. 1.16.0 on Ubuntu 24.04/CI and 1.19.0 on newer Ubuntu vs 1.19.1+ upstream).
-  next_review: "2027-06-03"
+    - Debian/Ubuntu packages trail upstream releases (in December 2026 1.16.0 on Ubuntu 24.04, 1.19.0 on 26.04, 1.18.0 on Debian 13 against 1.19.1 upstream); conda-forge carries the current release, and CI installs it from there.
+  next_review: "2027-06-28"
