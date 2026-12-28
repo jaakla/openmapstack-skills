@@ -147,12 +147,14 @@ class ReviewSummaryTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn('"Task": 2', out)
 
-    def test_a_missing_file_is_said_and_passes(self):
+    def test_no_execution_file_means_no_review_and_fails_the_check(self):
+        # The action skips, and its own step passes, when the workflow file differs from
+        # the default branch's; without this a skipped review would show as a green check.
         out = io.StringIO()
         with redirect_stdout(out):
             code = summary_script().main(["/nonexistent/claude-execution-output.json"])
-        self.assertEqual(code, 0)
-        self.assertIn("nothing to summarise", out.getvalue())
+        self.assertEqual(code, 1)
+        self.assertIn("No review ran", out.getvalue())
 
 
 if __name__ == "__main__":

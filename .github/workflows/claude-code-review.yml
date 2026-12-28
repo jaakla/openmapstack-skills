@@ -66,7 +66,10 @@ jobs:
 
       - name: Name the tools, denied tools and models of the review
         # Names only: no tool input and no message text, which the action keeps
-        # out of this public log (show_full_output is off).
+        # out of this public log (show_full_output is off). It fails the check
+        # when no review ran: the action skips, and its own step passes, when
+        # this file differs from the default branch's, as on a pull request
+        # that changes it.
         if: always()
         env:
           # The action writes its messages there; older versions name it only in the log.

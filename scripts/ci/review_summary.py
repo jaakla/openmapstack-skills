@@ -61,9 +61,11 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     path = Path(args[0])
     if not path.is_file():
-        # The review step failed before writing it; its own log says why.
-        print(f"no execution file at {path}: nothing to summarise")
-        return 0
+        # No review ran. The action also skips, and its step still passes, when the
+        # workflow file differs from the default branch's (a pull request that changes
+        # it), so this step is what keeps that from showing as a green review.
+        print(f"No review ran: no execution file at {path}. Read the review step's log for why.")
+        return 1
     try:
         report = summary(messages(path))
     except (OSError, ValueError) as error:
