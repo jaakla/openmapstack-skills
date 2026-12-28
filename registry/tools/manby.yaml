@@ -12,23 +12,30 @@ aliases: [manby]
 guidance:
   - skills/open-map-stack/references/web-delivery.md
 upstream:
-  checked: "2026-12-15"
-  latest_version: "0.2.20"
-  latest_release: "2026-12-13"
-  last_commit: "2026-12-13"
+  checked: "2026-12-28"
+  latest_version: "0.2.22"
+  latest_release: "2026-12-28"
+  last_commit: "2026-12-28"
 review:
-  date: "2026-12-15"
-  version: "0.2.20"
+  date: "2026-12-28"
+  version: "0.2.21"
   tested: >-
     Measured on 0.2.10 (one-off comparison of 2026-11-24, evals/manby.md):
     eleven cases on a regional OSM extract plus 8M synthetic points against
     Tippecanoe 2.82.0 gave about 158,000 tiles byte-identical after
     decompression, the same metadata and exit codes, and were 4.6-22 times
-    faster. That comparison was not repeated for 0.2.20. A parity test runs
-    in CI against pinned releases of both tools; with 0.2.20 it passed
-    against Tippecanoe 2.82.0 (run 49520875751). Separately, a local check on
-    2026-12-15 found that 0.2.20 reprojects a FlatGeobuf point in EPSG:3301
-    from the file's CRS, where 0.2.10 wrote an empty archive.
+    faster. That comparison was not repeated. On 2026-12-28 the parity test
+    passed with 0.2.21 (and with 0.2.20 as control) against Tippecanoe 2.82.0
+    built from the pinned commit. On the Tartu county cadastre (79,327
+    parcels with three attributes, reprojected to WGS84 with GDAL), the documented
+    `-zg --drop-densest-as-needed` build and a z0-14 build gave the same 86
+    and 3,083 decompressed tiles and metadata as Tippecanoe, about 5.7 times
+    faster with 39-48% lower peak memory. 0.2.21 still reprojects an
+    EPSG:3301 FlatGeobuf from its header, the same as with `-s EPSG:3301` and
+    as 0.2.20; that path changed every one of the 86 tiles against the GDAL
+    path. The PyPI wheel 0.2.21 carries the same binary as the release
+    asset. 0.2.22 was tagged on the review date but had no release assets
+    and no PyPI upload when checked, so it was not tested.
   evidence:
     - evals/manby.md
     - tests/test_manby.py
@@ -36,5 +43,6 @@ review:
   traps:
     - Its own reprojection differs from GDAL/PROJ and changes which features dense tiles keep.
     - Before 0.2.11 a FlatGeobuf file in a projected CRS was not reprojected unless the CRS was given; which inputs' CRS is honoured still depends on format and release.
+    - From 0.2.21 --use-attribute-for-id takes 0 as a feature ID and keeps a negative value as an attribute, where Tippecanoe 2.82.0 keeps 0 as an attribute and makes -1 the ID 18446744073709551615.
     - Young project with one main author; Tippecanoe stays the reference and fallback.
-  next_review: "2027-03-15"
+  next_review: "2027-03-28"

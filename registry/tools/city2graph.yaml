@@ -15,13 +15,13 @@ guidance:
   - skills/open-map-stack/references/analytics.md
   - skills/open-map-stack/references/spatial-graphs.md
 upstream:
-  checked: "2026-12-15"
-  latest_version: "1.2.0"
-  latest_release: "2026-11-29"
-  last_commit: "2026-12-09"
+  checked: "2026-12-28"
+  latest_version: "1.2.1"
+  latest_release: "2026-12-24"
+  last_commit: "2026-12-24"
 review:
-  date: "2026-12-15"
-  version: "1.2.0"
+  date: "2026-12-28"
+  version: "1.2.1"
   tested: >-
     Executed the two marked Python examples shipped in spatial-graphs.md against
     synthetic EPSG:3301 inputs with independently known answers: fixed-radius
@@ -29,10 +29,19 @@ review:
     NetworkX degree centrality and nx_to_gdf round-trip preserving source IDs
     and CRS, and directed OD flow conversion preserving asymmetric values
     (10, 3, 5) with negative controls rejecting lost source IDs and swapped
-    opposing flows. Re-run against 1.2.0 on 2026-12-15: the same checks pass,
-    also with DeprecationWarning raised as an error (1.2.0 deprecates imports
-    from city2graph.utils.spatial; the shipped examples import from the
-    package root). The defaults named in the traps are unchanged.
+    opposing flows. Re-run against 1.2.1 on 2026-12-28 (Python 3.12, resolved
+    dependencies identical to the 1.2.0 control run): the same four checks
+    pass, also with DeprecationWarning raised as an error; 1.2.0 passes the
+    same runs. A one-off spot check, not kept as evidence, applied the
+    documented patterns to the NYC TLC pickups and H3 cells of the
+    nyc-private-mobility example: the fixed-radius graph, rook contiguity
+    and a directed OD round trip agreed with brute-force oracles on 1.2.1 and
+    1.2.0 alike. 1.2.1's listed behaviour changes (including TypeError for
+    unknown keyword arguments, a ValueError for negative metapath weights,
+    edge row order, heterogeneous multigraph edge keys, geometry-column
+    metadata as dictionaries, white plot edges and overturemaps>=2.1.2) touch
+    no shipped example or guidance sentence. The defaults named in the traps
+    are unchanged.
   evidence:
     - evals/city2graph.md
     - tests/test_city2graph_examples.py
@@ -41,4 +50,4 @@ review:
     - gdf_to_nx may relabel string source IDs to integer keys while retaining IDs in conversion metadata; convert back with nx_to_gdf rather than joining metric dicts directly to string indices.
     - contiguity_graph edge weights default to centroid distances rather than binary or row-standardized PySAL spatial weights.
     - travel_summary_graph defaults to undirected and aggregates service-weighted averages rather than departure-specific itineraries.
-  next_review: "2027-06-15"
+  next_review: "2027-06-28"

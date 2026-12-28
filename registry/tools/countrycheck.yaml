@@ -12,26 +12,31 @@ modules: [countrycheck]
 guidance:
   - skills/open-map-stack/references/analytics.md
 upstream:
-  checked: "2026-12-21"
-  latest_version: "0.1.1"
-  latest_release: "2026-10-22"
-  last_commit: "2026-09-25"
+  checked: "2026-12-28"
+  latest_version: "0.2.0"
+  latest_release: "2026-12-25"
+  last_commit: "2026-12-25"
   archived: false
 review:
-  date: "2026-12-21"
-  version: "0.1.1"
+  date: "2026-12-28"
+  version: "0.2.0"
   tested: >-
-    Installed standalone countrycheck==0.1.1 in an isolated Python 3.12.14 venv,
-    audited all 256 bundled country entries in the 323 KB countries_L10.tfcs
-    dataset, probed 26 interior, coastal, microstate, disputed-territory,
-    antimeridian, polar, swapped-axis, and invalid-input cases, and measured
-    10k-call latency (~26 us/call) plus batch/polyline behavior.
+    Installed countrycheck==0.2.0 standalone and with the [batch] extra
+    (numpy 2.5.5, t3grid 0.1.1) in isolated Python 3.12.14 venvs, with 0.1.1
+    as control. The bundled countries_L10.tfcs is byte-identical to 0.1.1;
+    only countrycheck/__init__.py changed. Re-ran the guidance calls, 18 real
+    locations, including (Tartu, Tallinn and harbour, nearshore Baltic, Vatican, Monaco,
+    Gibraltar, Lake Peipus, Caspian, Kosovo, ocean, antimeridian, poles)
+    plus a Caspian edge cell, swapped axes and invalid input, a 64,440-point
+    1-degree global sweep against 0.1.1 (46 points differ, all only in the
+    X* iso2 and XCA kind fields), batch and polyline calls with and without
+    the extra, and 10k-call latency (~26 us/call).
   evidence:
     - registry/reviews/landcheck-countrycheck.md
     - tests/test_landcheck_countrycheck.py
   traps:
-    - Takes positional (lon, lat); swapping (lat, lon) silently returns wrong countries or None for coordinates inside [-90, 90] (tracked in jaakla/trifold#29).
-    - Seven of 256 bundled entries use non-ISO X* codes with empty iso2='' (XAD, XCA, XCL, XKO, XNC, XPI, XSP), including Caspian Sea (XCA) returned with kind=='country'; iso2() returns None where check().iso2 returns '' (tracked in jaakla/trifold#28).
+    - Takes positional (lon, lat); swapping (lat, lon) silently returns a confident wrong answer (Tartu swapped resolves to IRN with kind=='country', confidence 1.0). 0.2.0 only documents the order and adds a JavaScript { lon, lat } object form; Python keyword arguments remain the guard (jaakla/trifold#29, closed).
+    - Seven of 256 bundled entries use non-ISO X* codes (XAD, XCA, XCL, XKO, XNC, XPI, XSP). Since 0.2.0 their iso2 is None in check() results and from iso2(), but the raw countries table still holds ''. The Caspian Sea (XCA) is kind=='water' in its interior cells (kind=='country' before 0.2.0), 'border' at its edges, and country()/country_batch() still return 'XCA' (jaakla/trifold#28, closed).
     - Default L10 grid (~7 km triangles) can subsume microstates (e.g. Vatican City returns ITA with kind=='border'); inspect kind=='border' and share/confidence when near borders.
-    - check_polyline / country_polyline fail on standalone PyPI 0.1.1 installs with ModuleNotFoundError for trifold, and country_batch requires the optional [batch] extra (tracked in jaakla/trifold#30).
-  next_review: "2027-06-21"
+    - check_polyline / country_polyline and country_batch need the optional [batch] extra (numpy and t3grid, which installs the trifold module); without it 0.2.0 raises an ImportError naming countrycheck[batch] (0.1.1 raised a bare ModuleNotFoundError). Do not pip install trifold to satisfy it; that PyPI name is an unrelated project (jaakla/trifold#30, closed).
+  next_review: "2027-06-28"
