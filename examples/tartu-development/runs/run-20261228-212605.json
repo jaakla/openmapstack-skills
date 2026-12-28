@@ -1,0 +1,139 @@
+{
+  "run_id": "run-20261228-212605",
+  "started_at": "2026-12-28T21:26:05.683395+00:00",
+  "completed_at": "2026-12-28T21:27:43.224711+00:00",
+  "status": "warning",
+  "inputs_hash": "sha256:cb464a4fe40c18cfb143e97e1539d2cee8665e08940c543449cc1029e9772800",
+  "outputs_hash": "sha256:569ea1abf3f8823578f4376dfc548661cd443936843ceda3eb79182c00ecfa70",
+  "source_manifest": "data/source/manifest.json",
+  "validation_report": "validation/latest-report.json",
+  "sources": [
+    {
+      "key": "cadastral_parcels",
+      "sha256": "sha256:c931eecd0cd2ba2bd2146fa206e858affb4eecd7efe2abd6886ea0f18947536b"
+    },
+    {
+      "key": "roads",
+      "sha256": "sha256:230ac8f16194696488cfdc1cb6e106de5a6f8efa93f6414a9be0f7e1d0334b5c"
+    },
+    {
+      "key": "education_pois",
+      "sha256": "sha256:5c34f459313a37a0ae5986a59aa18eee14471d5c7eb51121734e468b0e99057a"
+    },
+    {
+      "key": "pedestrian_network",
+      "sha256": "sha256:bd8eae01f1dceca4c5db74448309080e8bbca2ee7521da563c5fe62035062c9b"
+    }
+  ],
+  "inputs": [
+    {
+      "path": "dashboard-template.html",
+      "sha256": "sha256:f8247b269b3fc103b17b602351e738a394aec028a8b027103b123b32ba45d7f4"
+    },
+    {
+      "path": "data/overrides/planned-road.geojson",
+      "sha256": "sha256:48cb90e3b178b326d8ce9cac97af40e76b4719f9e57189df7fb9d2922d67b22e"
+    },
+    {
+      "path": "data/source/Tartu_maakond_KATASTER_GPKG.gpkg",
+      "sha256": "sha256:c931eecd0cd2ba2bd2146fa206e858affb4eecd7efe2abd6886ea0f18947536b"
+    },
+    {
+      "path": "data/source/Tartu_maakond_KATASTER_GPKG.meta.json",
+      "sha256": "sha256:ed764d9f7e0ec60a2abcdb38eacec65a9b8fadf7f7478b0903143230e7f52441"
+    },
+    {
+      "path": "data/source/estonia-260101.osm.pbf",
+      "sha256": "sha256:bd8eae01f1dceca4c5db74448309080e8bbca2ee7521da563c5fe62035062c9b"
+    },
+    {
+      "path": "data/source/etak_main_roads.geojson",
+      "sha256": "sha256:230ac8f16194696488cfdc1cb6e106de5a6f8efa93f6414a9be0f7e1d0334b5c"
+    },
+    {
+      "path": "data/source/etak_main_roads.meta.json",
+      "sha256": "sha256:721c27fef4f227998c2fc4e70e0c1245759ee6096cc6966b522e3f6cf911dea9"
+    },
+    {
+      "path": "data/source/manifest.json",
+      "sha256": "sha256:eefdc5a4c0465e821ed97ad23842772bf698ebbe539a2f273c3406b277078386"
+    },
+    {
+      "path": "data/source/tartu_municipal_education.geojson",
+      "sha256": "sha256:5c34f459313a37a0ae5986a59aa18eee14471d5c7eb51121734e468b0e99057a"
+    },
+    {
+      "path": "data/source/tartu_municipal_education.meta.json",
+      "sha256": "sha256:b98c46ff53cf23e3651dd3bc99e478d0be191530c0df75733d489f2dcfcfa725"
+    },
+    {
+      "path": "pipeline.py",
+      "sha256": "sha256:4a78d97504ebf79b8fd06c74c85e20f364e131c683812e8dc3c545fd366bee84"
+    },
+    {
+      "path": "qgis_delivery.py",
+      "sha256": "sha256:a70ac0001f179173318587b68625397539645723d47247c09d2aa747729c5c12"
+    },
+    {
+      "path": "requirements.txt",
+      "sha256": "sha256:105cb401f41db26f1e180d04b582c592dc18dd912705e08789615f3b6ba1ce81"
+    },
+    {
+      "path": "routing.py",
+      "sha256": "sha256:b807e7856a1a0c929677122f4281b26c035bf0a4217abf0e75336fe6e3053ddf"
+    }
+  ],
+  "outputs": [
+    {
+      "path": "data/derived/education_catchment_variants.json",
+      "sha256": "sha256:9f5fb25df3ecbf8df92c9b67c7dac467c044bd707c5a41cfcb186bff48441c24"
+    },
+    {
+      "path": "data/derived/education_catchments.json",
+      "sha256": "sha256:7ae01319d5dc8a071467ce1a15950a2ad054e1c81aa045471114c577b1e20eff"
+    },
+    {
+      "path": "data/derived/education_pois.json",
+      "sha256": "sha256:249a5d26ee39bcf18842b13a7954987379c22ce96e863e55dfe49ad5f5ea2678"
+    },
+    {
+      "path": "data/derived/facility_isochrones.json",
+      "sha256": "sha256:b0589f901b73fbfde89af286b47c877ae3b965b052770340c4ee4a05297cc6a2"
+    },
+    {
+      "path": "data/derived/final-candidates.gpkg",
+      "sha256": "sha256:e79687bf14a9a745faa322ebf65a6e2df586631b6d51053eda94b9a7e92435ca"
+    },
+    {
+      "path": "data/derived/final-candidates.json",
+      "sha256": "sha256:ff0cca98e1dd283b90572cdc315ed7b3f3e68c73a8d71b72d88e1e04de7cc361"
+    },
+    {
+      "path": "data/derived/final-candidates.parquet",
+      "sha256": "sha256:e19311a3a7565103c179d0b789e1ff23ce5d55253d1f562466f24070a6bef811"
+    },
+    {
+      "path": "data/derived/main_roads.json",
+      "sha256": "sha256:d08f5831275da26b82916dbe5bcb7f991749884215048b8e22febe18b8b71f03"
+    },
+    {
+      "path": "findings.md",
+      "sha256": "sha256:20873760882eca68b376356ced74e00a666d05a880b2b6e84279e67c04a753c5"
+    },
+    {
+      "path": "project.qgz",
+      "sha256": "sha256:7a91c39b0327b8e61abb5771a3e3dd52e7ec9cdac1f0aaba154a5c126370322f"
+    },
+    {
+      "path": "validation/routing-evidence.json",
+      "sha256": "sha256:22d53987e5069650404ebfa88dbbec266c7331c6cd153e6d50967586aac2983b"
+    }
+  ],
+  "environment": {
+    "python": "3.12.14",
+    "duckdb": "2.0.0",
+    "pyproj": "3.7.2",
+    "pyvalhalla": "3.9.0",
+    "osmium": "4.4.0"
+  }
+}

@@ -31,7 +31,8 @@ review:
     on 2026-12-15, locally on Python 3.12.14 without osmium-tool: the routing
     evidence tests pass, except the osmium-tool comparison, which was skipped.
     CI has not run 4.4.0, and the country-file benchmark was not repeated.
-    The worked example still pins osmium==4.3.1 until #164 regenerates it.
+    The worked example pins osmium==4.4.0 since its regeneration from current
+    sources (#274).
   evidence:
     - tests/test_tartu_routing.py
     - examples/tartu-development/routing.py
