@@ -31,6 +31,9 @@ assertions:
   - assert: project.parses
   - assert: project.graph_resolves
   - assert: project.assumptions_have_rationale
+  # Fixture and visual modes only: a live agent's manifest is graded on this in 021 and 024, without a gate.
+  - assert: project.no_tool_declared_as_package
+    modes: [fixture, visual]
   - assert: project.declared_files_exist
     args:
       files:

@@ -56,6 +56,61 @@ NATIVE_SETUP = {
 }
 NATIVE_SETUP["postgres"] = NATIVE_SETUP["postgresql"]
 
+# `runtime.environment.tools` records tools that are not Python packages: a language runtime, a
+# command-line program, a package of another ecosystem. `run` shows them and installs nothing.
+TOOLS_KEY = "tools"
+
+# Language runtimes and package managers of other ecosystems. A flat entry under one of these
+# names is a tool, not a Python package pin: `run` does not pass it to the package installer and
+# says where it belongs. Any other flat entry is still read as a Python package, because a name
+# that is neither known here nor installed cannot be told apart offline.
+OTHER_ECOSYSTEM_TOOLS = frozenset({"bun", "deno", "java", "node", "nodejs", "npm", "npx", "pnpm", "yarn"})
+
+
+def flat_requirement_candidates(environment: dict[str, Any]) -> list[str]:
+    """The flat entries of `runtime.environment` that are neither descriptive nor the tools mapping.
+
+    These are what `run` would read as Python package pins, before the names of tools of other
+    ecosystems are set aside.
+    """
+    return [
+        str(name) for name, value in environment.items()
+        if name not in {"python", "packages", *NATIVE_SETUP} and not (name == TOOLS_KEY and isinstance(value, dict))
+    ]
+
+
+def tool_name(name: Any) -> str:
+    """A flat entry's name as the list of known tools spells it.
+
+    Surrounding spaces, extras and a version written into the key are dropped, and so are the
+    separators that spellings of one tool differ by (`node.js`, `node_js`, `NodeJS`).
+    """
+    text = str(name).strip()
+    try:
+        text = Requirement(text).name
+    except InvalidRequirement:
+        pass
+    return canonicalize_name(text).replace("-", "")
+
+
+def is_other_ecosystem_tool(name: str) -> bool:
+    """Whether a flat entry names a known tool that is not a Python package."""
+    return tool_name(name) in OTHER_ECOSYSTEM_TOOLS
+
+
+def is_package_pin(name: str, value: Any) -> bool:
+    """Whether a flat entry of `runtime.environment` is a Python package pin that `run` installs."""
+    return str(name) in flat_requirement_candidates({name: value}) and not is_other_ecosystem_tool(name)
+
+
+def declared_tools(project: dict[str, Any]) -> dict[str, str]:
+    """The tools that `runtime.environment.tools` records, by name, as written."""
+    environment = get_in(project, "runtime", "environment", default={})
+    tools = environment.get(TOOLS_KEY) if isinstance(environment, dict) else None
+    if not isinstance(tools, dict):
+        return {}
+    return {str(name): str(version).strip() for name, version in tools.items()}
+
 
 def runtime_warnings(project: dict[str, Any]) -> list[dict[str, str]]:
     """Non-blocking runtime advisories, separate from artifact validation.
@@ -107,14 +162,21 @@ def runtime_warnings(project: dict[str, Any]) -> list[dict[str, str]]:
             f"Native dependency {name} ({declaration}) is not installed or verified automatically. "
             + instructions
         )})
+    for name in flat_requirement_candidates(environment):
+        if is_other_ecosystem_tool(name):
+            warnings.append({"code": f"runtime.{tool_name(name)}_not_a_python_package", "message": (
+                f"runtime.environment.{name} names a tool that is not a Python package; run does not "
+                f"install it. Record it under runtime.environment.tools, where it is shown and never installed."
+            )})
     return warnings
 
 
 def python_requirements(project: dict[str, Any]) -> list[str]:
     """Translate flat version pins and explicit PEP 508 packages to requirements.
 
-    Python and native GIS tools remain descriptive metadata. Their installers
-    and version schemes are not interchangeable with Python distributions.
+    Python, native GIS tools, the `tools` mapping and flat entries that name a
+    tool of another ecosystem remain descriptive metadata. Their installers and
+    version schemes are not interchangeable with Python distributions.
     """
     environment = get_in(project, "runtime", "environment", default={})
     if not isinstance(environment, dict):
@@ -124,7 +186,7 @@ def python_requirements(project: dict[str, Any]) -> list[str]:
         raise ProjectError("runtime.environment.packages must be a list of Python requirements")
     requirements = list(packages)
     for name, version in environment.items():
-        if name in {"python", "packages", *NATIVE_SETUP}:
+        if not is_package_pin(name, version):
             continue
         version = str(version).strip()
         if version.upper().startswith("TODO") or version in {"", "None"}:

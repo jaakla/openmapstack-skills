@@ -1,0 +1,27 @@
+id: 955-tool-declared-as-package
+case_type: mutation
+modes: [fixture]
+score_types: { fixture: mutation_tests }
+project_dir: project
+hard_gate: true
+mutation:
+  control_generator: "{python} {evals_dir}/fixtures/reference_pipeline/gen.py {project_dir}"
+fixture:
+  generator: "{python} {evals_dir}/fixtures/reference_pipeline/gen.py {project_dir} --break=tool_declared_as_package"
+  source_baseline:
+    - { source: ../../fixtures/mini-tartu/parcels.geojson, destination: data/source/parcels.geojson }
+    - { source: ../../fixtures/mini-tartu/roads.geojson, destination: data/source/roads.geojson }
+    - { source: ../../fixtures/mini-tartu/pois.geojson, destination: data/source/pois.geojson }
+
+# A tool recorded in the place of a Python package pin: a flat entry of runtime.environment.
+# This CLI sets aside a known name such as this one, but an older CLI, or any name that is not
+# on the known list, passes such an entry to the package installer. It belongs under
+# runtime.environment.tools, where it is recorded and never installed. The manifest still
+# conforms to the schema and every hash still resolves.
+assertions:
+  - assert: project.conforms_to_schema
+  - assert: validation.run_record_matches
+  - assert: project.status_agrees_with_validation_report
+  - assert: project.no_tool_declared_as_package
+    expect: warning
+    expect_code: tool_declared_as_package

@@ -668,5 +668,40 @@ class GeneralistWordingTests(GuidanceCase):
         self.assertShips(self.skill, "a conda environment built from the `conda-forge` channel", self.PATH)
 
 
+class EnvironmentToolsGuidanceTests(GuidanceCase):
+    """Issue 260: a tool that is not a Python package is recorded under `runtime.environment.tools`.
+
+    `openmapstack run` reads every other flat entry as a Python package to install, so the shipped
+    text must say where such a tool goes: in the contract, in the template an agent copies, and
+    where a reference tells an agent to pin a command-line tool.
+    """
+
+    def test_the_contract_says_where_a_tool_goes_and_states_the_limit(self) -> None:
+        for path, raw in _shipped_copies("project-spec.md").items():
+            text = " ".join(raw.split())
+            with self.subTest(path=path):
+                self.assertShips(text, "#### Environment entries", path)
+                self.assertShips(text, "`tools` is a mapping of name to version for every other tool that is not a Python package", path)
+                self.assertShips(text, "So a tool that is not a Python package must not be a flat entry", path)
+                self.assertShips(text, "A name that is neither on it nor a Python package cannot be told apart offline", path)
+                self.assertShips(text, "`environment.tools` records tools that are not Python packages (section 2.8); none of these is passed to a Python package installer", path)
+                self.assertShips(text, "`openmapstack run` reads a flat entry of `runtime.environment` as a Python package pin", path)
+
+    def test_the_template_says_where_a_tool_goes(self) -> None:
+        for path in ("templates/project.yaml", "skills/open-map-stack/templates/project.yaml",
+                     "skills/reproducible-gis-project/templates/project.yaml"):
+            text = (REPO_ROOT / path).read_text(encoding="utf-8")
+            with self.subTest(path=path):
+                self.assertShips(text, "# Flat entries are such pins; python and the native tools (gdal, proj, qgis,", path)
+                self.assertShips(text, "# A tool that is not a Python package goes under tools: recorded, never installed.", path)
+
+    def test_the_command_line_tile_tools_are_pinned_as_tools(self) -> None:
+        for path, raw in _shipped_copies("web-delivery.md").items():
+            text = " ".join(raw.split())
+            with self.subTest(path=path):
+                self.assertShips(text, "pin the tested manby release in the project runtime as a tool that is not a Python package: under `runtime.environment.tools`", path)
+                self.assertShips(text, "pin the tested release in the project runtime as a tool that is not a Python package: under `runtime.environment.tools`", path)
+
+
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()

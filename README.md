@@ -465,6 +465,9 @@ openmapstack inspect project.yaml --json
 ```
 
 `run` reads Python dependencies from `runtime.environment` in `project.yaml`.
+Tools that are not Python packages, such as a language runtime or a command-line
+program, are declared under `runtime.environment.tools`; `run` shows them and
+installs nothing for them.
 When the active interpreter already satisfies every declared non-URL requirement,
 `run` reuses it directly; otherwise it installs them into a reusable project
 virtualenv, including when invoked through `uvx`. It warns if the CLI's Python

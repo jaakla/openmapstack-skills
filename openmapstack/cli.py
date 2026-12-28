@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__
-from .environment import plan_python_environment, runtime_warnings
+from .environment import declared_tools, plan_python_environment, runtime_warnings
 from .project import ProjectError, get_in, load_json, load_project, project_path, step_outputs
 from . import delivery
 from .sampling import Sample, SamplingError, declared_sample, resolve_sample, run_mode, run_record_errors
@@ -323,6 +323,17 @@ def _print_verify(result: VerifyResult, *, verbose: bool, fast: bool = False, st
         )
 
 
+def _tool_list(tools: dict[str, str]) -> str:
+    return ", ".join(f"{name} {version}" for name, version in tools.items())
+
+
+def _with_tools(payload: dict[str, Any], tools: dict[str, str]) -> dict[str, Any]:
+    """Every run result names the declared tools that run shows and never installs."""
+    if tools:
+        payload["tools"] = tools
+    return payload
+
+
 def _cmd_run(args: argparse.Namespace) -> int:
     preflight = validate_project(args.project, artifacts=False)
     if not preflight.ok():
@@ -351,6 +362,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
 
     mode = "sampled" if sample is not None else "canonical"
     warnings = runtime_warnings(project)
+    tools = declared_tools(project)
     if not args.json:
         for warning in warnings:
             print(f"WARN  {warning['code']}: {warning['message']}", file=sys.stderr)
@@ -372,12 +384,14 @@ def _cmd_run(args: argparse.Namespace) -> int:
         if python_environment is not None:
             payload["environment"] = python_environment.to_dict()
         if args.json:
-            print(_json(payload))
+            print(_json(_with_tools(payload, tools)))
         else:
             print(f"Preflight: {preflight.status}")
             if python_environment is not None:
                 for setup_command in python_environment.commands:
                     print(f"Would prepare environment: {shlex.join(setup_command)}")
+            if tools:
+                print(f"Tools (recorded, not installed or verified): {_tool_list(tools)}")
             print(f"Would run ({mode}): {display_command}")
         return 0
 
@@ -401,7 +415,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
                     "warnings": warnings,
                 }
                 if args.json:
-                    print(_json(payload))
+                    print(_json(_with_tools(payload, tools)))
                 else:
                     print("Python dependency setup failed; pipeline was not started.", file=sys.stderr)
                     print(setup.stdout + setup.stderr, file=sys.stderr)
@@ -421,6 +435,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
 
     if not args.json:
         print(f"Preflight: {preflight.status}")
+        if tools:
+            print(f"Tools (recorded, not installed or verified): {_tool_list(tools)}")
         print(f"Running ({mode}): {display_command}")
     try:
         completed = subprocess.run(
@@ -433,7 +449,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
         )
     except OSError as exc:
         if args.json:
-            print(_json({"schema": "openmapstack-run-result/v1", "status": "failed", "phase": "execute", "command": command, "error": str(exc), "warnings": warnings}))
+            print(_json(_with_tools({"schema": "openmapstack-run-result/v1", "status": "failed", "phase": "execute", "command": command, "error": str(exc), "warnings": warnings}, tools)))
         else:
             print(f"openmapstack run: could not start pipeline: {exc}", file=sys.stderr)
         return 2
@@ -453,14 +469,14 @@ def _cmd_run(args: argparse.Namespace) -> int:
         if args.json:
             payload["stdout"] = completed.stdout
             payload["stderr"] = completed.stderr
-            print(_json(payload))
+            print(_json(_with_tools(payload, tools)))
         else:
             print(f"Pipeline failed with exit code {completed.returncode}.", file=sys.stderr)
         return 1
 
     if sample is not None:
         assert baseline is not None
-        return _report_sampled_run(args, project_file, command, completed, sample, baseline, preflight, warnings)
+        return _report_sampled_run(args, project_file, command, completed, sample, baseline, preflight, warnings, tools)
 
     validation = validate_project(project_file, artifacts=True)
     payload = {
@@ -474,6 +490,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
         "validation": validation.to_dict(),
         "warnings": warnings,
     }
+    _with_tools(payload, tools)
     if args.json:
         payload["stdout"] = completed.stdout
         payload["stderr"] = completed.stderr
@@ -580,6 +597,7 @@ def _report_sampled_run(
     baseline: _SampledRunBaseline,
     preflight: ValidationResult,
     warnings: list[dict[str, str]],
+    tools: dict[str, str] | None = None,
 ) -> int:
     """Report a sampled run, refusing to let it stand in for the canonical one.
 
@@ -687,6 +705,7 @@ def _report_sampled_run(
         "validation_phase": "preflight",
         "warnings": warnings,
     }
+    _with_tools(payload, tools or {})
     if args.json:
         payload["stdout"] = completed.stdout
         payload["stderr"] = completed.stderr

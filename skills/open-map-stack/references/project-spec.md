@@ -56,7 +56,9 @@ worked example of the shape, not a second field registry to keep in sync by hand
 permits additional properties; objects marked `additionalProperties: false` are
 closed and cannot be extended. Extra keys do not become OpenMapStack features:
 the built-in tools do not execute them or validate their project-specific meaning.
-They must not replace required fields or change the meaning of standard fields.
+Extra keys must not replace required fields or change the meaning of standard
+fields. One object is not free-form in this sense: `openmapstack run` reads a
+flat entry of `runtime.environment` as a Python package pin (section 2.8).
 Prefer namespaced keys for custom metadata to avoid collisions with future fields;
 document their meaning and any consumer in the project README. If custom metadata
 affects analytical results, implement its behavior in the declared pipeline and
@@ -1075,6 +1077,8 @@ runtime:
     duckdb: "1.5.3"
     gdal: "3.9.x"
     proj: "9.4.x"
+    tools:                      # not Python packages: recorded, never installed
+      node: "24"
 
 runs:
   latest:                       # the CANONICAL run; never a sampled one
@@ -1108,6 +1112,41 @@ a benchmark can run *the same pipeline with one knob turned* without editing
 it. When `step`/`field` are given, `openmapstack verify` fails
 `project.parameters_match_steps` if the step's declared value drifts from
 `canonical` — the same honesty rule as `presentation.controls`.
+
+#### Environment entries
+
+`runtime.environment` records the versions that the project needs.
+`openmapstack run` reads its entries in three ways:
+
+- `python`, `gdal`, `proj`, `qgis`, `postgis` and `postgresql` (alias
+  `postgres`) describe external runtimes. `run` never installs them.
+- `tools` is a mapping of name to version for every other tool that is not a
+  Python package: a language runtime, a command-line program, a package of
+  another ecosystem. `run` shows these entries and installs nothing for them,
+  and it does not verify them: the pipeline, its lock files or the prepared
+  runtime provide them.
+- Every other flat entry, and every item of `packages`, is a Python requirement.
+  For a Python pipeline, `run` passes it to the package installer. The one
+  exception is a known tool of another ecosystem (below).
+
+So a tool that is not a Python package must not be a flat entry: `run` would
+ask the installer for a Python package of that name. A flat entry that names a
+known language runtime or package manager of another ecosystem is not passed to
+the installer; `run` gives an advisory, and `verify` warns
+(`project.no_tool_declared_as_package`) and says where it belongs. The list of
+known names is short and fixed. A name that is neither on it nor a Python
+package cannot be told apart offline, so a manifest without this warning is not
+thereby shown to be correct. To install a Python distribution whose name is on
+the list, declare it under `packages`.
+
+`tools` is optional and additive within `openmapstack-project/v1`. A manifest
+without it behaves as before, except that a flat entry under a known name of
+another ecosystem is no longer passed to the installer. A scalar `tools` value
+is a flat package pin, as before. `validate` counts the entries of a `tools`
+mapping as recorded versions and warns on a placeholder among them, as it does
+for flat entries. A CLI that predates the mapping reads it as a requirement:
+`run` of a Python pipeline without an explicit command stops with an
+invalid-requirement error, before installing anything.
 
 #### Sampled runs
 
@@ -1700,7 +1739,9 @@ openmapstack inspect project.yaml
   manifest support. Setup uses `uv` when available, otherwise `venv` and `pip`;
   failures stop execution and report JSON `phase: environment`. The `python`,
   `gdal`, `proj`, `qgis`, `postgis`, and `postgresql` (alias `postgres`) fields
-  describe external runtimes and are not passed to a Python package installer.
+  describe external runtimes, and `environment.tools` records tools that are not
+  Python packages (section 2.8); none of these is passed to a Python package
+  installer. Every other flat entry is, except a known tool of another ecosystem.
   Declare Python bindings explicitly under their distribution names (for example,
   `packages: ["pyproj>=3.7,<4"]`). With no Python dependencies, execution uses
   the CLI interpreter. Projects needing Conda, containers, SQL engines, another
@@ -1714,7 +1755,8 @@ openmapstack inspect project.yaml
   while an exact patch pin or a version constraint is compared as declared. An
   explicit command's Python is not inferred from the CLI interpreter. Native
   requirements receive installation and verification guidance, with availability
-  explicitly unverified. Install GDAL and required drivers/bindings in the actual
+  explicitly unverified. Entries under `tools` are shown as declared (JSON
+  `tools`), with availability unverified. Install GDAL and required drivers/bindings in the actual
   pipeline runtime; a system Python binding is not automatically visible in a
   virtualenv. Install PostGIS on the target PostgreSQL server and enable it in the
   target database; a Python client does not provide the server extension. The

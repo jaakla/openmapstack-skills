@@ -207,6 +207,10 @@ _CHECK_GUIDANCE: dict[str, tuple[str, str]] = {
         "Ensure project.status agrees with validation/latest-report.json.",
         "Propagate the worst check status from validation/latest-report.json into project.status and runs.latest.status inside pipeline.py.",
     ),
+    "project.no_tool_declared_as_package": (
+        "Check that no flat entry of runtime.environment names a known tool of another ecosystem; names that are not on the short known list cannot be told apart offline.",
+        "Move the entry under runtime.environment.tools, where it is recorded and never installed. To install a Python distribution of the same name, declare it under runtime.environment.packages.",
+    ),
     "provenance.every_source_has_provider_and_access": (
         "Check that every source declares provider, access.method, and a retrieval timestamp.",
         "Populate sources.<key>.provider, access.method, and access.retrieved_at (ISO 8601) in project.yaml.",

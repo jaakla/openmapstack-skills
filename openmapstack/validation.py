@@ -637,12 +637,16 @@ class _Validator:
                 )
         self._runtime_parameters()
         environment = get_in(self.project, "runtime", "environment")
+        values: list[Any] = []
+        for name, value in (environment.items() if isinstance(environment, dict) else ()):
+            # A non-empty tools mapping holds versions of its own: count and test those.
+            values.extend(value.values() if name == "tools" and isinstance(value, dict) and value else [value])
         if not isinstance(environment, dict) or not environment:
             self.add("runtime.environment", "warning", "runtime.environment does not pin tool versions", path="runtime.environment")
-        elif any(not _present(value) for value in environment.values()):
+        elif any(not _present(value) for value in values):
             self.add("runtime.environment", "warning", "runtime.environment contains unpinned values", path="runtime.environment")
         else:
-            self.add("runtime.environment", "passed", f"{len(environment)} runtime versions are recorded", path="runtime.environment")
+            self.add("runtime.environment", "passed", f"{len(values)} runtime versions are recorded", path="runtime.environment")
 
     def _warnings(self) -> None:
         warnings = self.project.get("warnings", [])

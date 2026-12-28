@@ -34,7 +34,9 @@ subpath. Build logs are in `work/observable-build.log`.
 
 The generated `project.yaml` declares a local Observable target, analytical
 inputs, an authoritative Observable definition, a bundle inventory, and run
-records. `openmapstack verify` can also exercise delivery evidence and runtime
+records. It records Node and the Framework under `runtime.environment.tools`:
+`npm ci` installs the locked Framework, and `openmapstack run` installs nothing
+for them. `openmapstack verify` can also exercise delivery evidence and runtime
 health when its optional dependencies are installed. Clean reruns use the two
 pinned source snapshots and declared implementation files.
 

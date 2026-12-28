@@ -29,6 +29,7 @@ Usage:
     mutated_source              pipeline rewrites its own copied "immutable" source file
     expired_snapshot           pois source pinned to a backend snapshot whose retention has lapsed
     inline_credentials         roads source embeds a credentialed connection string
+    tool_declared_as_package   runtime.environment pins a language runtime as a flat entry, the place of a Python package pin
     order_dependent            candidate rows carry their input file position (order-dependent output)
     distance_inverted          road-distance predicate inverted (>= instead of <=)
     duplicate_sensitive        duplicated source parcels produce duplicated candidates
@@ -603,6 +604,11 @@ def build(
     if break_mode == "invalid_assumption":
         # Truthy metadata must not masquerade as the required rationale text.
         project["interpretation"]["assumptions"][0]["rationale"] = {"scope": "distance"}
+    if break_mode == "tool_declared_as_package":
+        # A language runtime pinned in the place of a Python package pin. An older CLI, or any
+        # name that is not on the known list, would be passed to the installer. It belongs under
+        # runtime.environment.tools.
+        project["runtime"]["environment"]["node"] = "24"
 
     if break_mode:
         project["warnings"].append({
