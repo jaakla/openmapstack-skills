@@ -1,7 +1,7 @@
 id: rioxarray
 name: rioxarray with xarray
 kind: python-package
-homepage: https://corteva.github.io/rioxarray/
+homepage: https://vylor.github.io/rioxarray/
 license: Apache-2.0
 purpose: Labelled, dask-backed raster arrays (xarray) with CRS, transform, nodata and rasterio I/O attached (rioxarray).
 verdict: recommended
@@ -18,19 +18,22 @@ guidance:
   - skills/open-map-stack/references/processing.md
   - skills/open-map-stack/references/remote-sensing-and-change.md
 upstream:
-  checked: "2026-12-12"
-  latest_version: "0.25.2"
-  latest_release: "2026-12-01"
-  last_commit: "2026-12-08"
+  checked: "2026-12-28"
+  latest_version: "0.25.3"
+  latest_release: "2026-12-22"
+  last_commit: "2026-12-28"
 review:
-  date: "2026-12-12"
-  version: "0.25.2"
+  date: "2026-12-28"
+  version: "0.25.3"
   tested: >-
-    rioxarray 0.25.2 with xarray 2026.12.0 and dask on Python 3.13: CRS and
+    rioxarray 0.25.3 with xarray 2026.12.0 and dask on Python 3.13: CRS and
     transform survive band math on a chunked two-band raster; nodata after
     band math was checked with and without masked=True; rio.reproject was
     checked for laziness; an NDVI COG written after declaring NaN nodata
-    reopens with CRS, nodata, a masked corner and exact values.
+    reopens with CRS, nodata, a masked corner and exact values. On
+    2026-12-28 the same checks and the documented NDVI-to-COG pattern ran on
+    a 512 x 512 Earth Search Sentinel-2 window over Tartu with 0.25.3 and,
+    as control, 0.25.2; first reviewed on 0.25.2 on 2026-12-12.
   evidence:
     - registry/reviews/raster-stack.md
     - tests/test_raster_stack_review.py
@@ -40,4 +43,4 @@ review:
     - rio.reproject computes the dask graph and returns NumPy, whatever the chunks.
     - The .rio accessor exists only after import rioxarray; importing odc.geo does not register it.
     - rioxarray 0.25 requires Python 3.13.
-  next_review: "2027-06-12"
+  next_review: "2027-06-28"

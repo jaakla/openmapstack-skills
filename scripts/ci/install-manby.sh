@@ -6,11 +6,11 @@ if [[ $(uname -s) != Linux || $(uname -m) != x86_64 ]]; then
   exit 1
 fi
 : "${1:?Usage: install-manby.sh /absolute/path/to/manby}"
-version=0.2.20
+version=0.2.21
 # The Tippecanoe release this manby release ports; install-tippecanoe.sh builds it.
 follows=2.82.0
 asset="manby-x86_64-unknown-linux-gnu"
-sha256=9626c6f3142c7a546903e2bb0624a2b122acebe74e464fe7d2a6cf63d0158472
+sha256=5ce16b8bd17f62a3d5a563b6ea253cdbef1087a84834ec92ba26132d9de0fccf
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 curl --fail --location --retry 3 --connect-timeout 20 --max-time 180 \

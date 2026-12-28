@@ -10,7 +10,8 @@ reviewed in `gdal-raster.md`, which lands with the `gdaldem` guidance of #158
 ## What was run
 
 - Python 3.13.15 with `evals/requirements-raster-stack.txt`: rasterio 1.5.2
-  (wheel with GDAL 3.12.2), rioxarray 0.25.2, xarray 2026.12.0, odc-stac 0.5.3,
+  (wheel with GDAL 3.12.2), rioxarray 0.25.2 (0.25.3 since the re-review of
+  2026-12-28 below), xarray 2026.12.0, odc-stac 0.5.3,
   odc-geo 0.5.4, pystac-client 0.9.1, pystac 1.16.1, exactextract 0.3.0,
   planetary-computer 1.0.0, dask 2026.11.0, geopandas 1.2.1. rioxarray 0.25
   needs Python 3.13; the raster-access example lock stays on 0.23.0 for 3.12.
@@ -38,9 +39,10 @@ the source nodata outside the footprint.
 - The wheel bundles its own GDAL (3.12.2 for 1.5.2), which can differ from the
   GDAL command line on the same host.
 
-## rioxarray 0.25.2 + xarray 2026.12.0
+## rioxarray 0.25.3 + xarray 2026.12.0
 
-CRS and transform survive band math. With nodata declared again, `rio.to_raster(driver="COG")`
+Reviewed on 0.25.2; re-reviewed on 0.25.3 on 2026-12-28 for #267. CRS and
+transform survive band math. With nodata declared again, `rio.to_raster(driver="COG")`
 writes a COG with the CRS and NaN nodata.
 
 - Without `masked=True`, a float result of band math keeps the source nodata
@@ -51,6 +53,37 @@ writes a COG with the CRS and NaN nodata.
 - The `.rio` accessor exists only after `import rioxarray`; `import odc.geo.xr`
   does not register it.
 - 0.25 requires Python 3.13.
+
+Re-review of 0.25.3 (2026-12-28, #267). The release notes list five bug fixes
+and nothing breaking: clipping integer data without nodata, Zarr convention
+identification by uuid, the `_FillValue` of `rio.reproject(nodata=...)`,
+`allow_one_dimensional_raster` in `clip_box`, and closing files of a file
+opened as several datasets. `tests/test_raster_stack_review.py` ran with the
+pinned stack and 0.25.3, and with 0.25.2 as control: 28 passed, and the
+exactextract command-line check skipped without its image, on both. The
+documented use ran on both versions on a 512 x 512 window (uint16, nodata 0)
+of B04 and B08 from the Earth Search scene of the live probe, with a 16 x 16
+nodata corner added: an unmasked chunked load, masking 0, scale and offset, the
+guarded normalized difference, `write_nodata(nan)` with `encoded=False` and
+`True`, and `to_raster(driver="COG")`. On both versions the COG reopens with
+layout COG, NaN nodata, EPSG:32635 and the source transform, its NaN mask equals
+a rasterio and NumPy oracle, values differ from it within float32 rounding (below 1e-6),
+and its pixels are identical between the versions. The traps above hold
+on 0.25.3: the index still carries nodata 0 before it is declared again;
+`masked=True` band math has no nodata or encoded nodata, also with
+`keep_attrs=True`; `rio.reproject` of a chunked input returns NumPy, equal to
+a rasterio warp on the same grid; `.rio` appears only after `import rioxarray`;
+uv on Python 3.12 cannot install 0.25.3 and resolves `rioxarray` to 0.23.0.
+
+Two results differ between the versions, both as the notes describe:
+
+- `rio.reproject(..., nodata=65535)` of an unmasked array whose nodata is 0
+  filled the outside with 65535 on both, but 0.25.2 kept nodata 0, so the
+  written file declared 0 and left the fill as valid data. 0.25.3 declares
+  and writes 65535.
+- `rio.clip` of integer data without nodata filled the outside with 0 and no
+  nodata on 0.25.2. 0.25.3 fills it with the dtype's default nodata (65535 for
+  uint16) and declares it.
 
 ## odc-stac 0.5.3 + odc-geo 0.5.4
 
