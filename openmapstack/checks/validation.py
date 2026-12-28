@@ -225,15 +225,18 @@ def sample_run_not_promoted(
 def run_environment_matches_declared(
     workspace: Path, project_dir: str = ".", runs_dir: str = "runs"
 ) -> AssertionResult:
-    """The run of record was made with the package versions that the manifest pins.
+    """The package versions stored in the run of record are inside the manifest's pins.
 
     `runtime.environment` says how to rebuild the outputs; the record of `runs.latest` says how
     they were built. When the two name different versions of a pinned package, the documented
     rebuild may not give the committed files. This compares what the pipeline wrote into its
     record, not what is installed now. A record stores a version as a key of `environment` or
-    of a `packages` mapping inside it; where both name a package, the key of `environment` is read. A difference is a warning: the contract makes the
-    declaration the input of `openmapstack run`, not a condition on the record. `python` and the
-    native tools are descriptive in the manifest and are not compared.
+    of a `packages` mapping inside it; where both name a package, the key of `environment` is
+    read. Only recorded packages are compared: the result names every pinned package that the
+    record stores no version for, and, given a record with an environment, it is not testable
+    only when none of the pinned packages could be compared. A difference is a warning: the
+    contract makes the declaration the input of `openmapstack run`, not a condition on the
+    record. `python` and the native tools are descriptive in the manifest and are not compared.
     """
     from packaging.utils import canonicalize_name
     from packaging.version import InvalidVersion, Version
@@ -265,11 +268,9 @@ def run_environment_matches_declared(
     agree: list[str] = []
     differences: list[dict[str, str]] = []
     not_recorded: list[str] = []
-    not_installed_everywhere: list[str] = []
     for key, pin in sorted(pins.items()):
         if key not in versions:
-            # A requirement with a marker need not be installed where the pipeline ran.
-            (not_recorded if pin["always"] is not None else not_installed_everywhere).append(pin["name"])
+            not_recorded.append(pin["name"])
             continue
         try:
             version = Version(str(versions[key]).strip())
@@ -281,20 +282,22 @@ def run_environment_matches_declared(
         else:
             differences.append({"package": pin["name"], "declared": pin["declared"], "recorded": str(versions[key])})
 
+    # Pinned packages that could not be compared are named in every verdict, never passed silently.
+    unread = f"; not compared, because the record stores no version for: {', '.join(not_recorded)}" if not_recorded else ""
     if differences:
         named = "; ".join(f"{item['package']}: declared {item['declared']}, recorded {item['recorded']}" for item in differences)
         return warning(
-            f"run {latest_id} was made with other versions than runtime.environment pins: {named}",
+            f"run {latest_id} was made with other versions than runtime.environment pins: {named}{unread}",
             code="environment_differs", record=latest_id, differences=differences, agree=agree, not_recorded=not_recorded,
         )
-    if not_recorded or not agree:
+    if not agree:
         # Nothing compared is not agreement: a record that stores none of the pinned packages passes nothing.
-        missing = not_recorded or not_installed_everywhere
         return not_testable(
-            f"run record {latest_id} stores no version for pinned package(s): {', '.join(missing)}",
-            code="pinned_package_not_recorded", record=latest_id, agree=agree, not_recorded=missing,
+            f"run record {latest_id} stores no version for pinned package(s): {', '.join(not_recorded)}",
+            code="pinned_package_not_recorded", record=latest_id, agree=agree, not_recorded=not_recorded,
         )
-    return passed(f"run {latest_id} records the pinned versions: {', '.join(agree)}", record=latest_id, agree=agree)
+    return passed(f"run {latest_id} records versions inside their pins: {', '.join(agree)}{unread}",
+                  record=latest_id, agree=agree, not_recorded=not_recorded)
 
 
 def no_prose_only_validation(

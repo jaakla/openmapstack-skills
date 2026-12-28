@@ -203,7 +203,7 @@ agent adherence, complete rendered parity, turnkey integrations or publication.
 |---|---|---|
 | The run of record stores the package versions that `runtime.environment` pins; a difference is a warning, not a failure | 001, 016 | 999 `run-environment-differs` |
 | The same where the record stores the versions in a `packages` mapping inside `environment` | 037 | 997 `run-environment-differs-nested` |
-| A pinned package that the record does not store, a record without an environment, a declaration without a package pin | unit tests | — |
+| A pinned package that the record does not store is named, not compared; a record that stores none of them, a record without an environment, a declaration without a package pin | unit tests | — |
 
 ## Known gaps (tracked)
 

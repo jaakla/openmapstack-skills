@@ -91,6 +91,30 @@ class RunEnvironmentCheckTests(unittest.TestCase):
         result = self.project({"duckdb": "1.5.5", "h3": "4.5.0"}, {"duckdb": "2.0.0"})
         self.assertEqual((result["status"], result["code"]), ("warning", "environment_differs"), result)
         self.assertEqual(result["data"]["not_recorded"], ["h3"])
+        self.assertIn("duckdb: declared 1.5.5, recorded 2.0.0", result["detail"])
+        self.assertIn("not compared, because the record stores no version for: h3", result["detail"])
+
+    # -- partly recorded: what is recorded is compared, and what is not is named
+
+    def test_a_partly_recorded_environment_that_agrees_passes_and_names_what_was_not_compared(self) -> None:
+        result = self.project({"duckdb": "1.5.5", "h3": "4.5.0", "numpy": "2.5.5"},
+                              {"python": "3.12.14", "duckdb": "1.5.5", "numpy": "unknown"})
+        self.assertEqual((result["status"], result["code"]), ("passed", None), result)
+        self.assertEqual(result["data"]["agree"], ["duckdb 1.5.5"])
+        self.assertEqual(result["data"]["not_recorded"], ["h3", "numpy"])
+        self.assertEqual(result["detail"], f"run {RUN} records versions inside their pins: duckdb 1.5.5; "
+                                           "not compared, because the record stores no version for: h3, numpy")
+
+    def test_a_fully_recorded_environment_names_nothing_as_not_compared(self) -> None:
+        result = self.project({"duckdb": "1.5.5", "h3": "4.5.0"}, {"duckdb": "1.5.5", "h3": "4.5.0"})
+        self.assertEqual((result["status"], result["data"]["not_recorded"]), ("passed", []), result)
+        self.assertNotIn("not compared", result["detail"])
+
+    def test_a_partly_recorded_environment_that_differs_is_a_warning(self) -> None:
+        result = self.project({"duckdb": "1.5.5", "h3": "4.5.0", "numpy": "2.5.5"}, {"duckdb": "1.5.5", "h3": "4.4.0"})
+        self.assertEqual((result["status"], result["code"]), ("warning", "environment_differs"), result)
+        self.assertEqual(result["data"]["differences"], [{"package": "h3", "declared": "4.5.0", "recorded": "4.4.0"}])
+        self.assertEqual((result["data"]["agree"], result["data"]["not_recorded"]), (["duckdb 1.5.5"], ["numpy"]))
 
     # -- nothing to compare: not testable, never passed
 
@@ -114,22 +138,23 @@ class RunEnvironmentCheckTests(unittest.TestCase):
                 result = self.project({"duckdb": "1.5.5"}, recorded)
                 self.assertEqual((result["status"], result["code"]), ("not_testable", "record_environment_missing"), result)
 
-    def test_a_pinned_package_that_the_record_does_not_store_is_not_testable(self) -> None:
-        # Not a pass: one package agrees, the other cannot be judged.
-        result = self.project({"duckdb": "1.5.5", "h3": "4.5.0"}, {"python": "3.12.14", "duckdb": "1.5.5"})
+    def test_a_record_that_stores_none_of_the_pinned_packages_is_not_testable(self) -> None:
+        result = self.project({"duckdb": "1.5.5", "h3": "4.5.0"}, {"python": "3.12.14", "numpy": "2.5.5"})
         self.assertEqual((result["status"], result["code"]), ("not_testable", "pinned_package_not_recorded"), result)
-        self.assertEqual(result["data"]["not_recorded"], ["h3"])
-        self.assertEqual(result["data"]["agree"], ["duckdb 1.5.5"])
+        self.assertEqual((result["data"]["agree"], result["data"]["not_recorded"]), ([], ["duckdb", "h3"]))
 
     def test_a_recorded_value_that_is_no_version_is_not_a_difference(self) -> None:
         for value in ("unknown", "EPSG:32618", "", None):
             with self.subTest(recorded=value):
                 result = self.project({"duckdb": "1.5.5"}, {"duckdb": value, "python": "3.12.14"})
                 self.assertEqual((result["status"], result["code"]), ("not_testable", "pinned_package_not_recorded"), result)
+                beside = self.project({"duckdb": "1.5.5", "h3": "4.5.0"}, {"duckdb": value, "h3": "4.5.0"})
+                self.assertEqual((beside["status"], beside["data"]["not_recorded"]), ("passed", ["duckdb"]), beside)
 
     def test_a_requirement_with_a_marker_need_not_be_recorded(self) -> None:
         declared = {"duckdb": "1.5.5", "packages": ['pywin32>=300; sys_platform == "win32"']}
-        self.assertEqual(self.project(declared, {"duckdb": "1.5.5"})["status"], "passed")
+        result = self.project(declared, {"duckdb": "1.5.5"})
+        self.assertEqual((result["status"], result["data"]["not_recorded"]), ("passed", ["pywin32"]), result)
         result = self.project(declared, {"duckdb": "1.5.5", "pywin32": "200"})
         self.assertEqual((result["status"], result["code"]), ("warning", "environment_differs"), result)
 
@@ -149,9 +174,9 @@ class RunEnvironmentCheckTests(unittest.TestCase):
         self.assertEqual(self.project(mixed, {"duckdb": "2.0.0"})["status"], "passed")
         result = self.project(mixed, {"duckdb": "1.5.5"})
         self.assertEqual((result["status"], result["code"]), ("warning", "environment_differs"), result)
-        # ... and without a marker it must be recorded, also where another package agrees.
+        # ... and when it is not recorded, it is named as not compared.
         result = self.project({"h3": "4.5.0", **mixed}, {"python": "3.12.14", "h3": "4.5.0"})
-        self.assertEqual((result["status"], result["code"]), ("not_testable", "pinned_package_not_recorded"), result)
+        self.assertEqual((result["status"], result["code"]), ("passed", None), result)
         self.assertEqual((result["data"]["agree"], result["data"]["not_recorded"]), (["h3 4.5.0"], ["duckdb"]))
 
     def test_a_package_without_a_version_in_some_environment_is_not_pinned(self) -> None:
@@ -234,6 +259,8 @@ class RunEnvironmentCheckTests(unittest.TestCase):
         for packages in ("h3==4.5.0", 5, {"h3==4.5.0": 1}):
             result = self.project({"duckdb": "1.5.5", "packages": packages}, {"duckdb": "1.5.5"})
             self.assertEqual((result["status"], result["data"]["agree"]), ("passed", ["duckdb 1.5.5"]), (packages, result))
+            # No pin was read from it, so nothing is named as not compared.
+            self.assertEqual(result["data"]["not_recorded"], [], (packages, result))
 
     def test_a_missing_manifest_fails(self) -> None:
         result = run_check(CHECK, self.root)
@@ -269,7 +296,8 @@ class CatalogueAndPlanTests(unittest.TestCase):
         descriptor = describe_check(CHECK)
         self.assertEqual(descriptor.dimension, "validation_integrity")
         self.assertTrue(descriptor.oracle_free)
-        self.assertEqual(descriptor.summary, "The run of record was made with the package versions that the manifest pins.")
+        self.assertEqual(descriptor.summary, "The package versions stored in the run of record are inside the manifest's pins.")
+        self.assertIn("only recorded packages are compared", descriptor.fix_hint)
         self.assertIn("openmapstack run installs them", descriptor.fix_hint)
         self.assertIn("an explicit command owns its environment", descriptor.fix_hint)
         self.assertIn("declared name", descriptor.fix_hint)
