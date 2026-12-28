@@ -4,6 +4,7 @@ from __future__ import annotations
 import io
 import json
 import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -111,6 +112,17 @@ class DescriptiveNamesInAnyCaseTests(unittest.TestCase):
                                      ("passed", ["duckdb 1.5.5"], []), result)
                     # Nor is it a tool in the wrong place: it is descriptive.
                     self.assertEqual(run_check("project.no_tool_declared_as_package", root)["status"], "passed")
+
+
+class QgisProcessImportsTests(unittest.TestCase):
+    def test_the_modules_a_qgis_process_loads_do_not_import_packaging_requirements(self):
+        # In the QGIS 3.44 container, a Python process that has imported packaging.requirements
+        # crashes at exit (code 139) after its tests pass. The terrain example's QGIS job imports
+        # these modules; keep the requirement parser out of them, imported where it is used.
+        code = ("import sys, openmapstack.validation, openmapstack.checks.qgis; "
+                "print(sorted(name for name in sys.modules if name.startswith('packaging.requirements')))")
+        result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+        self.assertEqual(result.stdout.strip(), "[]", result.stderr)
 
 
 class ToolsEntryShapeTests(unittest.TestCase):

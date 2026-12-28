@@ -16,7 +16,6 @@ from .checks import presentation as presentation_checks
 from .checks import raster as raster_checks
 from . import delivery
 from .declarations import override_evidence_valid, present as _present
-from .environment import is_tools_mapping
 from .integrity import (
     canonical_file_set_hash,
     declared_input_paths,
@@ -638,6 +637,11 @@ class _Validator:
                 )
         self._runtime_parameters()
         environment = get_in(self.project, "runtime", "environment")
+        # Imported here, not at module level: the environment module loads
+        # packaging.requirements, which makes a QGIS Python process crash at exit
+        # (docs/maintainers/debugging.md).
+        from .environment import is_tools_mapping
+
         values: list[Any] = []
         for name, value in (environment.items() if isinstance(environment, dict) else ()):
             # A non-empty tools mapping holds versions of its own: count and test those.

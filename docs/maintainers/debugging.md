@@ -181,6 +181,12 @@ deterministic by construction — `write_qgis_project` pins the zip entry to a
 1980 timestamp and fixed permissions — but a currency failure with *no*
 accompanying digest drift in the run record is the signature to suspect.
 
+## `packaging.requirements` crashes a QGIS Python process at exit
+
+In the `qgis/qgis:3.44-trixie` image used by `.github/workflows/terrain-example.yml`, a Python process that has imported `packaging.requirements` exits with code 139 (a segmentation fault) after `unittest` has printed `OK`. Other `packaging` modules and the standard-library imports of `openmapstack/environment.py` did not trigger it. The job reads green tests and a red step.
+
+Keep that import out of the modules a QGIS process loads (`openmapstack.validation`, `openmapstack.checks.qgis`); import `openmapstack.environment` inside the function that needs it. `tests/test_environment_names.py` holds this. To reproduce: build `examples/terrain-slope` with its `pipeline.py`, then run the job's `docker run … python3 -m unittest` command on the tree.
+
 ## Generated benchmark artifacts are evidence, not source
 
 Retained live/visual evidence belongs under `evals/results/<run-id>/...` and CI artifacts. Do not treat generated result JSON, screenshots, event streams, or temporary projects as canonical repository state unless a fixture intentionally owns them.
