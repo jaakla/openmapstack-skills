@@ -152,6 +152,67 @@ class RoutingEvidenceTests(unittest.TestCase):
                     self.routing.fetch_network(root, source)
             self.assertEqual(opened.call_count, self.routing.DOWNLOAD_ATTEMPTS)
 
+    def _serve(self, answers):
+        """A real local HTTP server: each request takes the next (body, announced length) pair.
+
+        A body shorter than its announced length is sent and the connection closed, as a
+        cut download looks to the client: a clean, short read with no error.
+        """
+        import http.server
+        import threading
+
+        served = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                body, announced = answers[min(len(served), len(answers) - 1)]
+                served.append(self.path)
+                self.send_response(200)
+                self.send_header("Content-Length", str(announced))
+                self.end_headers()
+                self.wfile.write(body)
+                self.wfile.flush()
+                self.close_connection = True
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return f"http://127.0.0.1:{server.server_address[1]}/snapshot.osm.pbf", served
+
+    def test_a_cut_download_from_a_real_server_is_retried_then_succeeds(self):
+        content = bytes(range(256)) * 12_000  # 3,072,000 bytes
+        url, served = self._serve([(content[:1_000_000], len(content))] * 2 + [(content, len(content))])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = {**self._download_source(root, content), "source_url": url}
+            with patch.object(self.routing.time, "sleep") as slept, patch.object(self.routing, "_log_addresses"), \
+                    self.assertLogs("tartu-routing", level="WARNING") as logged:
+                record = self.routing.fetch_network(root, source)
+            self.assertEqual(record["sha256"], source["pin"]["sha256"])
+            self.assertEqual(len(served), 3)
+            self.assertEqual(slept.call_count, 2)
+            self.assertIn("closed after 1000000 of 3072000 bytes", "\n".join(logged.output))
+            self.assertFalse(list(root.glob("*.download")))
+
+    def test_a_complete_file_with_the_wrong_hash_from_a_real_server_fails_at_once(self):
+        content, changed = b"network snapshot" * 1000, b"another snapshot" * 1000
+        url, served = self._serve([(changed, len(changed))])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = {**self._download_source(root, content), "source_url": url}
+            with patch.object(self.routing.time, "sleep") as slept:
+                with self.assertRaisesRegex(RuntimeError, "checksum mismatch"):
+                    self.routing.fetch_network(root, source)
+            self.assertEqual((len(served), slept.call_count), (1, 0))
+            self.assertFalse((root / "network.osm.pbf").exists())
+            self.assertFalse(list(root.glob("*.download")))
+
     def test_the_address_report_names_each_address_and_its_result(self):
         import socket
 

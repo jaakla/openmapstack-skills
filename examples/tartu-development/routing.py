@@ -74,14 +74,23 @@ def _log_addresses(url: str) -> None:
 def _download(url: str, target: Path) -> None:
     """Write `url` to `target`, retrying a connection that fails or is cut.
 
-    An answer from the server that is an error is never retried: a 404 means
-    the dated extract was deleted, and the run should say so at once. A
-    partial file is never left at `target`.
+    A connection that closes early reads as a clean, short body, so the bytes
+    received are compared with the announced Content-Length and a shortfall is
+    retried like a failed connection. An answer from the server that is an
+    error is never retried: a 404 means the dated extract was deleted, and the
+    run should say so at once. A partial file is never left at `target`.
     """
     for attempt in range(1, DOWNLOAD_ATTEMPTS + 1):
         try:
             with urllib.request.urlopen(url, timeout=180) as response, target.open("wb") as output:
-                shutil.copyfileobj(response, output)
+                headers = getattr(response, "headers", None)
+                announced = headers.get("Content-Length") if headers is not None else None
+                received = 0
+                while chunk := response.read(1024 * 1024):
+                    output.write(chunk)
+                    received += len(chunk)
+            if announced is not None and received != int(announced):
+                raise ConnectionError(f"the connection closed after {received} of {announced} bytes")
             return
         except urllib.error.HTTPError:
             raise

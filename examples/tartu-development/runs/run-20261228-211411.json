@@ -1,10 +1,10 @@
 {
-  "run_id": "run-20261228-180938",
-  "started_at": "2026-12-28T18:09:38.704876+00:00",
-  "completed_at": "2026-12-28T18:11:42.844023+00:00",
+  "run_id": "run-20261228-211411",
+  "started_at": "2026-12-28T21:14:11.541322+00:00",
+  "completed_at": "2026-12-28T21:14:33.802002+00:00",
   "status": "warning",
-  "inputs_hash": "sha256:99f8b70ef8949a6e91db24cd9cd03be363ea86b29d55a28ca2c33253dd8ba023",
-  "outputs_hash": "sha256:a35e2a71abc191c3e4e7bd03079712672504996a3d21bac4a5f65ad0b3f392df",
+  "inputs_hash": "sha256:d2e6447dba8d73a27b5a4f6b00b142c4415fa12cec608116a97df3794433dff8",
+  "outputs_hash": "sha256:113298b971809cb6c1885134f831a680cd8d8e33f44d5d91ee19b39f84d12d9e",
   "source_manifest": "data/source/manifest.json",
   "validation_report": "validation/latest-report.json",
   "sources": [
@@ -80,7 +80,7 @@
     },
     {
       "path": "routing.py",
-      "sha256": "sha256:f3ce94a6fa34468e26f978e7b7642ab32e2557ff89cf92f90c3f379c3db4bc11"
+      "sha256": "sha256:b807e7856a1a0c929677122f4281b26c035bf0a4217abf0e75336fe6e3053ddf"
     }
   ],
   "outputs": [
@@ -118,15 +118,15 @@
     },
     {
       "path": "findings.md",
-      "sha256": "sha256:b51244d0b253ad744024b42fd0835d2a225509a21a07e6611bc296285a7df6ab"
+      "sha256": "sha256:54e40e22d98baf974eb96277b825c6e9ec9f5cdb5e6b1a25419f288c4971e173"
     },
     {
       "path": "project.qgz",
-      "sha256": "sha256:a52b1a8473c8e78c41b32ba22d49df0d167fb093db20a2b75fbd48625be79cf7"
+      "sha256": "sha256:15bf459b24c3c1a4e05664653342a6201d7a33f5cc3b0ff0948c08a729be3454"
     },
     {
       "path": "validation/routing-evidence.json",
-      "sha256": "sha256:6e2b13ab9ad9010ad34e79fe3d29f87c5783b7552bd5e6663ffb5e586e11d787"
+      "sha256": "sha256:0b8a0f418b9822e5f99b8fd7182890ddd7463d8b41d638a2f20e974220d54689"
     }
   ],
   "environment": {
