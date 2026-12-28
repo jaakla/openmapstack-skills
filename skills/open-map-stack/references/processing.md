@@ -272,7 +272,7 @@ read headers; it must not be confused with loading the pixel array.
 For a small raster that fits the stated memory budget, `.rio.reproject()` is an
 explicit eager operation. Opening it with `chunks=` does not make that warp
 Dask-backed. For actual Dask reprojection, use a verified odc-geo or pyresample
-path; [rioxarray documents this boundary](https://corteva.github.io/rioxarray/stable/rioxarray.html#rioxarray.raster_array.RasterArray.reproject).
+path; [rioxarray documents this boundary](https://vylor.github.io/rioxarray/stable/rioxarray.html#rioxarray.raster_array.RasterArray.reproject).
 Retain GDAL/rasterio for mature conversion, warping and writing rather than
 assuming a new reader supplies all three.
 
