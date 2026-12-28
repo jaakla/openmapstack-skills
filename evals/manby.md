@@ -89,3 +89,28 @@ macOS or Windows, or inputs larger than RAM. Speed and memory figures are not
 guarantees; the guidance therefore asks for measurement on the actual workload.
 The project was three weeks old with one main author when evaluated, so
 Tippecanoe remains the reference and fallback.
+
+## Re-check of 0.2.21
+
+On 2026-12-28, `tests/test_manby.py` passed with manby 0.2.21 and, as a control,
+0.2.20 against Tippecanoe 2.82.0 built from the pinned commit. The real-data
+check used the Tartu county cadastre that the worked example downloads: 79,327
+parcels reprojected to WGS84 with GDAL and written as FlatGeobuf with three
+attributes (`tunnus`, `siht1`, `pindala`); the counts and timings below depend
+on that selection. The guidance's
+`-zg --drop-densest-as-needed` command gave the same 86 decompressed tiles and
+metadata from both tools. A z0–14 build that also coalesced and excluded an
+attribute gave the same 3,083 tiles. manby took about 2.7 s against 15–16 s for
+Tippecanoe and peaked at 158–179 MB against 294–304 MB, on one 8-core host.
+
+An EPSG:3301 FlatGeobuf point was still placed in Tartu's tiles without `-s`.
+For the cadastre in EPSG:3301, manby's reprojection gave the same tiles with or
+without `-s EPSG:3301` and in both releases. All 86 tiles differed from the GDAL
+path, and the number of features dropped at zoom 6 changed from 58,328 to 58,356.
+
+0.2.21 changed `--use-attribute-for-id`: it takes an attribute value of 0 as the
+feature ID and keeps a negative value as an attribute. Tippecanoe 2.82.0 and
+manby 0.2.20 keep 0 as an attribute and turn -1 into the ID
+18446744073709551615. Tiles of such data no longer match. The release also adds
+`--tile-grid`, an option only manby has. The binary in the PyPI wheel 0.2.21 is
+byte-identical to the release asset.
