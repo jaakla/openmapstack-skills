@@ -46,7 +46,7 @@ appearance, remote I/O efficiency, distributed completeness or performance.
 
 The `tylertoo-integration` job in `.github/workflows/evals.yml` runs on every PR
 and push to main. It installs Python dependencies from
-`evals/requirements-tylertoo.txt`, downloads upstream v0.8.0 using
+`evals/requirements-tylertoo.txt`, downloads the upstream release pinned in
 `scripts/ci/install-tylertoo.sh`, verifies the pinned SHA-256 and reported version,
 and exports `OMS_TYLERTOO` through `GITHUB_ENV` before executing both real-tool tests.
 The test step fails if that variable is missing.

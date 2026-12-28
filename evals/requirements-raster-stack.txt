@@ -1,6 +1,7 @@
 # Raster stack registry review runtime (#159). Python 3.13: rioxarray 0.25 requires it.
 # Resolved and tested 2026-12-12 for tests/test_raster_stack_review.py and
-# evals/raster_stack_live_probe.py; not a core dependency.
+# evals/raster_stack_live_probe.py; rioxarray 0.25.3 re-tested 2026-12-28 (#267);
+# not a core dependency.
 affine==3.0.1
 annotated-types==0.8.0
 attrs==26.1.0
@@ -59,7 +60,7 @@ pytz==2026.6
 pyyaml==6.0.4
 rasterio==1.5.2
 requests==2.34.2
-rioxarray==0.25.2
+rioxarray==0.25.3
 shapely==2.2.0
 toolz==1.2.0
 typing-extensions==4.16.0
