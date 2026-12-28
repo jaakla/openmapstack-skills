@@ -167,7 +167,8 @@ def finalize_run(report: dict, started_at: str, completed_at: str) -> None:
         "inputs_hash": report["inputs_hash"],
         "outputs_hash": report["outputs_hash"],
         "validation_report": "validation/latest-report.json",
-        # Record the versions that actually ran; add every tool the pipeline uses.
+        # Record the versions that actually ran: every package that runtime.environment pins,
+        # under its declared name, and any other tool the pipeline uses.
         "environment": {"python": platform.python_version(), "duckdb": duckdb.__version__},
         "inputs": _inventory(inputs),
         "outputs": _inventory(outputs),

@@ -251,6 +251,10 @@ _CHECK_GUIDANCE: dict[str, tuple[str, str]] = {
         "Check that validation/latest-report.json, runs/<id>.json, and project.yaml hashes match the files on disk.",
         "Write derived outputs, views, findings, and delivery evidence first, then hash inputs/outputs and update runs/<id>.json, validation/latest-report.json, and project.yaml inside pipeline.py (see templates/pipeline.py).",
     ),
+    "validation.run_environment_matches_declared": (
+        "Compare the package versions stored in the run record of runs.latest with the pins in runtime.environment; pinned packages that the record does not store are named, not compared.",
+        "Rerun the pipeline with the pinned versions (for a Python pipeline without runtime.implementation.command, openmapstack run installs them; an explicit command owns its environment), or change runtime.environment to the versions the run used; in the run record's environment, store every pinned package under its declared name with the version that ran, as a key of environment or of a packages mapping inside it: only recorded packages are compared.",
+    ),
     "geodata.geometry_all_valid": (
         "Read the produced geodata file with DuckDB Spatial and verify ST_IsValid for every geometry.",
         "Repair invalid geometries (e.g., ST_MakeValid) in pipeline.py before exporting the output file.",

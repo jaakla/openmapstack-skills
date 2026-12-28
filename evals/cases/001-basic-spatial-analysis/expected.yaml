@@ -76,6 +76,9 @@ assertions:
   - assert: validation.required_all_present
   - assert: validation.no_implicit_pass
   - assert: validation.run_record_matches
+  # Fixture and visual modes only: the difference is a warning by contract, not a gate on a live agent's project.
+  - assert: validation.run_environment_matches_declared
+    modes: [fixture, visual]
   - assert: validation.report_evidence_recomputes
     args:
       evidence:
