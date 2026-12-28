@@ -1184,6 +1184,17 @@ the real file. Inputs MUST include every file under `data/source/` and
 every declared runtime dependency. Outputs MUST include every declared
 `outputs.*.path`; presentation artifacts may also participate.
 
+The record also stores an `environment` mapping with the versions that ran.
+Store each Python package that `runtime.environment` pins under its declared
+name, as a key of `environment` or of a `packages` mapping inside it. `verify`
+compares the two (`validation.run_environment_matches_declared`) and warns when
+the record names a version outside a pin: the documented rebuild may then not
+give the recorded outputs. Only the packages that the record stores are
+compared, so record every package that the manifest pins. The result names the
+pinned packages that the record stores no version for; when it stores none of
+them, nothing is compared and the check is not testable. `python` and the
+native tools are descriptive and are not compared.
+
 The canonical pipeline writes the run record and updates `runs.latest` and
 `project.status` in `project.yaml` itself, as `templates/pipeline.py` does.
 Never patch them by hand: a clean rerun writes a new timestamped record, so a

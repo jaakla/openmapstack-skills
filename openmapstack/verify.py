@@ -45,6 +45,7 @@ from .checks import raster as raster_checks
 from .checks import rerun as rerun_checks
 from .checks import tables as table_checks
 from .checks import validation as validation_checks
+from .environment import declared_package_pins
 from .expectations import evaluate_expectation
 from .project import get_in, load_project
 from .rerun import perform_clean_rerun
@@ -289,6 +290,10 @@ def verify_project(
         ("sample_run_not_promoted", validation_checks.sample_run_not_promoted),
     ):
         _run(runs, f"validation.{name}", fn, root)
+    # Only a manifest that pins a package version has something to compare with the record.
+    if declared_package_pins(manifest):
+        _run(runs, "validation.run_environment_matches_declared",
+             validation_checks.run_environment_matches_declared, root)
 
     # -- project-specific answers: execute only when independently attested
     expectations = (manifest.get("validation") or {}).get("expectations", [])

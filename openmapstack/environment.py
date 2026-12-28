@@ -110,6 +110,77 @@ def runtime_warnings(project: dict[str, Any]) -> list[dict[str, str]]:
     return warnings
 
 
+def pinned_requirement(name: str, version: Any) -> str:
+    """A flat `name: version` declaration as a requirement: an exact pin, an `x` wildcard or a constraint."""
+    version = str(version).strip()
+    # The shipped contract historically uses pins such as 1.2.x.
+    version = re.sub(r"(?<=\.)[xX](?=$)", "*", version)
+    constraint = version if version.startswith(("<", ">", "=", "!", "~")) else f"=={version}"
+    return f"{name}{constraint}"
+
+
+def declared_package_pins(project: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """The Python packages that `runtime.environment` pins, by canonical name.
+
+    Each has `name` and `declared` as written, `always` (the versions every requirement without
+    a marker allows, or None) and `conditional` (one specifier for each requirement with a
+    marker, which applies only in some environments). `python` and the native tools are
+    descriptive and are left out, as in `python_requirements`. So are a placeholder, free text
+    that is no version, a requirement without a version, and one given by address: there is
+    nothing in them to compare a version with. A package that is pinned only under markers and
+    is also declared without a version is left out too: where the unversioned requirement
+    applies, any version is the declared one.
+    """
+    environment = get_in(project, "runtime", "environment", default={})
+    if not isinstance(environment, dict):
+        return {}
+    declared: list[tuple[str, str]] = []
+    for name, version in environment.items():
+        if name in {"python", "packages", *NATIVE_SETUP}:
+            continue
+        text = str(version).strip()
+        if text.upper().startswith("TODO") or text in {"", "None"}:
+            continue
+        declared.append((pinned_requirement(str(name), text), text))
+    packages = environment.get("packages", [])
+    if isinstance(packages, list):
+        declared.extend((item, "") for item in packages if isinstance(item, str))
+    pins: dict[str, dict[str, Any]] = {}
+    unversioned: set[str] = set()
+    for value, written in declared:
+        try:
+            requirement = Requirement(value)
+        except InvalidRequirement:
+            continue
+        if requirement.url or not requirement.specifier:
+            unversioned.add(canonicalize_name(requirement.name))
+            continue
+        pin = pins.setdefault(canonicalize_name(requirement.name),
+                              {"name": requirement.name, "declared": [], "always": None, "conditional": []})
+        if requirement.marker is None:
+            pin["declared"].append(written or str(requirement.specifier))
+            pin["always"] = requirement.specifier if pin["always"] is None else pin["always"] & requirement.specifier
+        else:
+            pin["declared"].append(f"{requirement.specifier} ({requirement.marker})")
+            pin["conditional"].append(requirement.specifier)
+    for key in [key for key, pin in pins.items() if pin["always"] is None and key in unversioned]:
+        del pins[key]
+    for pin in pins.values():
+        pin["declared"] = ", ".join(pin["declared"])
+    return pins
+
+
+def pin_allows(pin: dict[str, Any], version: Any) -> bool:
+    """Whether a version is one the pin allows.
+
+    It must be inside every requirement without a marker. A package that has only requirements
+    with markers must be inside one of them: which one applied where the pipeline ran is not known.
+    """
+    if pin["always"] is not None:
+        return pin["always"].contains(version, prereleases=True)
+    return any(specifier.contains(version, prereleases=True) for specifier in pin["conditional"])
+
+
 def python_requirements(project: dict[str, Any]) -> list[str]:
     """Translate flat version pins and explicit PEP 508 packages to requirements.
 
@@ -129,10 +200,7 @@ def python_requirements(project: dict[str, Any]) -> list[str]:
         version = str(version).strip()
         if version.upper().startswith("TODO") or version in {"", "None"}:
             raise ProjectError(f"runtime.environment.{name} needs a Python package version")
-        # The shipped contract historically uses pins such as 1.2.x.
-        version = re.sub(r"(?<=\.)[xX](?=$)", "*", version)
-        constraint = version if version.startswith(("<", ">", "=", "!", "~")) else f"=={version}"
-        requirements.append(f"{name}{constraint}")
+        requirements.append(pinned_requirement(name, version))
     parsed = []
     for value in requirements:
         try:

@@ -1,0 +1,22 @@
+id: 037-run-environment-nested
+case_type: positive
+modes: [fixture]
+score_types:
+  fixture: contract_ci
+project_dir: project
+hard_gate: true
+fixture:
+  generator: "{python} {evals_dir}/fixtures/reference_pipeline/gen.py {project_dir} --nested-record-packages"
+  source_baseline:
+    - { source: ../../fixtures/mini-tartu/parcels.geojson, destination: data/source/parcels.geojson }
+    - { source: ../../fixtures/mini-tartu/roads.geojson, destination: data/source/roads.geojson }
+    - { source: ../../fixtures/mini-tartu/pois.geojson, destination: data/source/pois.geojson }
+
+# The run record stores its package versions in a `packages` mapping inside `environment`,
+# beside the interpreter and the platform, not as keys of `environment`. The pinned DuckDB is
+# read there, and it agrees with the manifest. Control arm of 997.
+assertions:
+  - assert: project.conforms_to_schema
+  - assert: validation.run_record_matches
+  - assert: validation.run_environment_matches_declared
+  - assert: project.status_agrees_with_validation_report

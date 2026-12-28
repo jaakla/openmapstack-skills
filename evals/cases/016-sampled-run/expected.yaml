@@ -21,5 +21,7 @@ assertions:
   - assert: project.conforms_to_schema
   - assert: validation.sample_run_not_promoted
   - assert: validation.run_record_matches
+  # The sampled record beside it stores another DuckDB version; it is not the record of reference.
+  - assert: validation.run_environment_matches_declared
   - assert: validation.required_all_present
   - assert: project.status_agrees_with_validation_report
