@@ -35,21 +35,22 @@ CHECK = "project.no_tool_declared_as_package"
 # What `openmapstack run` hands to the package installer for every committed manifest, as
 # measured on main before this change. A row may change only with a stated reason; the one
 # that does is the Observable example, whose Node tools moved under `tools`.
+# The Tartu rows moved to osmium==4.4.0 when the example was rebuilt from current sources (#274).
 INSTALL_LISTS = {
     "examples/delivery-profiles/project.yaml": [],
     "examples/established-stack/project.yaml": ["PyYAML<7,>=6", "duckdb==1.5.6"],
     "examples/nyc-private-mobility/project.yaml": ["PyYAML<7,>=6", "duckdb==1.5.5", "h3==4.5.0"],
     "examples/observable-cities/project.yaml": [],  # on main: PyYAML, node==24, observable_framework==1.13.4
-    "examples/tartu-development/project.yaml": ["PyYAML<7,>=6", "duckdb==2.0.0", "osmium==4.3.1", "pyvalhalla==3.9.0"],
+    "examples/tartu-development/project.yaml": ["PyYAML<7,>=6", "duckdb==2.0.0", "osmium==4.4.0", "pyvalhalla==3.9.0"],
     "examples/terrain-slope/project.yaml": [],
     "skills/open-map-stack/examples/delivery-profiles/project.yaml": [],
     "skills/open-map-stack/examples/established-stack/project.yaml": ["PyYAML<7,>=6", "duckdb==1.5.6"],
     "skills/open-map-stack/examples/tartu-development/project.yaml":
-        ["PyYAML<7,>=6", "duckdb==2.0.0", "osmium==4.3.1", "pyvalhalla==3.9.0"],
+        ["PyYAML<7,>=6", "duckdb==2.0.0", "osmium==4.4.0", "pyvalhalla==3.9.0"],
     "skills/reproducible-gis-project/examples/delivery-profiles/project.yaml": [],
     "skills/reproducible-gis-project/examples/established-stack/project.yaml": ["PyYAML<7,>=6", "duckdb==1.5.6"],
     "skills/reproducible-gis-project/examples/tartu-development/project.yaml":
-        ["PyYAML<7,>=6", "duckdb==2.0.0", "osmium==4.3.1", "pyvalhalla==3.9.0"],
+        ["PyYAML<7,>=6", "duckdb==2.0.0", "osmium==4.4.0", "pyvalhalla==3.9.0"],
     "templates/project.yaml": "runtime.environment.duckdb needs a Python package version",
     "skills/open-map-stack/templates/project.yaml": "runtime.environment.duckdb needs a Python package version",
     "skills/reproducible-gis-project/templates/project.yaml": "runtime.environment.duckdb needs a Python package version",

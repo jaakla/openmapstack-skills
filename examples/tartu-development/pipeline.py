@@ -98,8 +98,8 @@ def _round_geometry(geom: dict, ndigits: int = 6) -> dict:
     and smaller than the rounding itself, so it is dropped: a collapsed hole
     goes, and a collapsed exterior takes its polygon with it. Every other ring
     is kept unchanged. Rounding can also produce other invalid shapes, such as
-    a hole that touches its exterior. Those are not repaired here; validate's
-    geodata.geometry_all_valid check reports them.
+    a hole that touches its exterior. Those are not repaired here; the
+    geodata.geometry_all_valid check that `openmapstack verify` runs reports them.
     """
     scale = 10 ** ndigits
 
