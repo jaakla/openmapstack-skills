@@ -357,7 +357,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
         if args.json:
             print(_json({"schema": "openmapstack-run-result/v1", "status": "failed", "phase": "preflight", "error": str(exc)}))
         else:
-            print(f"openmapstack run: {exc}", file=sys.stderr)
+            print(f"openmapstack run: {_shown(exc)}", file=sys.stderr)
         return 2
 
     mode = "sampled" if sample is not None else "canonical"

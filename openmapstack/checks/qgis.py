@@ -231,10 +231,13 @@ def _qgis_application() -> Any:
     interpreter (observed as a native ``free(): invalid pointer`` abort).
     The eval runner may call this assertion many times across cases in one
     process, so the application is created once per process and kept alive
-    rather than torn down after each call.
+    rather than torn down after each call. It is shut down once, at interpreter
+    exit: left to the interpreter's own teardown, the process can crash after
+    its work is done (exit code 139 in the QGIS container).
     """
     global _QGIS_APPLICATION
     if _QGIS_APPLICATION is None:
+        import atexit
         import os
 
         from qgis.core import QgsApplication  # type: ignore
@@ -243,7 +246,20 @@ def _qgis_application() -> Any:
         app = QgsApplication([], False)
         app.initQgis()
         _QGIS_APPLICATION = app
+        atexit.register(_exit_qgis_application)
     return _QGIS_APPLICATION
+
+
+def _exit_qgis_application() -> None:
+    """Shut the process-wide QgsApplication down, once, when the interpreter exits."""
+    global _QGIS_APPLICATION
+    app, _QGIS_APPLICATION = _QGIS_APPLICATION, None
+    if app is None:
+        return
+    from qgis.core import QgsProject  # type: ignore
+
+    QgsProject.instance().clear()
+    app.exitQgis()
 
 
 def _clear_project(project: Any) -> None:

@@ -181,11 +181,15 @@ deterministic by construction — `write_qgis_project` pins the zip entry to a
 1980 timestamp and fixed permissions — but a currency failure with *no*
 accompanying digest drift in the run record is the signature to suspect.
 
-## `packaging.requirements` crashes a QGIS Python process at exit
+## A QGIS Python process can crash at exit after its work is done
 
-In the `qgis/qgis:3.44-trixie` image used by `.github/workflows/terrain-example.yml`, a Python process that has imported `packaging.requirements` exits with code 139 (a segmentation fault) after `unittest` has printed `OK`. Other `packaging` modules and the standard-library imports of `openmapstack/environment.py` did not trigger it. The job reads green tests and a red step.
+In the `qgis/qgis:3.44-trixie` image used by `.github/workflows/terrain-example.yml` and `qgis-layer-tree.yml`, a test process could print `OK` and then exit with code 139 (a segmentation fault). The job then shows green tests and a red step.
 
-Keep that import out of the modules a QGIS process loads (`openmapstack.validation`, `openmapstack.checks.qgis`); import `openmapstack.environment` inside the function that needs it. `tests/test_environment_names.py` holds this. To reproduce: build `examples/terrain-slope` with its `pipeline.py`, then run the job's `docker run … python3 -m unittest` command on the tree.
+- **Fragile:** on one commit (the first of #262) it crashed in about 22 of 23 runs. Small changes moved it: moving one import, or running with `-X faulthandler`, made it disappear without removing the cause. A change that makes it vanish is not shown to be the fix.
+- **The cause:** the process-wide `QgsApplication` from `_qgis_application()` (`openmapstack/checks/qgis.py`) was never shut down, and was left to the interpreter's teardown.
+- **The fix:** `_qgis_application()` registers one `atexit` function that clears `QgsProject.instance()` and calls `exitQgis()`. It runs once per process, so the warning about repeated init/exit cycles does not apply.
+
+To measure it: build `examples/terrain-slope` with its `pipeline.py`, then run the job's `docker run … python3 -m unittest -v …` command repeatedly on the tree. Count exit codes; one run proves nothing.
 
 ## Generated benchmark artifacts are evidence, not source
 

@@ -149,6 +149,13 @@ def runtime_warnings(project: dict[str, Any]) -> list[dict[str, str]]:
     implementation = get_in(project, "runtime", "implementation", default={})
     pythons = descriptive_entries(environment, "python")
     requested = pythons[0][1] if pythons else None
+    if len(pythons) > 1:
+        # Every spelling is named, so that no declaration is dropped without a word.
+        written = ", ".join(f"{name.strip()}: {str(value).strip()}" for name, value in pythons)
+        warnings.append({"code": "runtime.python_declared_more_than_once", "message": (
+            f"runtime.environment declares Python more than once ({written}); compared: "
+            f"{pythons[0][0].strip()}. Keep one entry."
+        )})
     uses_cli_python = implementation.get("command") is None and Path(
         implementation.get("pipeline", "")
     ).suffix.lower() == ".py"

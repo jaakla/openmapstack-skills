@@ -56,6 +56,15 @@ class DescriptiveNamesInAnyCaseTests(unittest.TestCase):
                 codes = [item["code"] for item in runtime_warnings(project)]
                 self.assertEqual(codes, [f"runtime.{key}_unverified"])
 
+    def test_two_spellings_of_python_are_both_named(self):
+        codes = {item["code"]: item["message"] for item in runtime_warnings(environment_project(python="3.13", Python="3.11"))}
+        self.assertIn("runtime.python_declared_more_than_once", codes)
+        self.assertIn("python: 3.13, Python: 3.11", codes["runtime.python_declared_more_than_once"])
+        self.assertIn("compared: python", codes["runtime.python_declared_more_than_once"])
+        # One spelling alone gives no such advisory.
+        self.assertNotIn("runtime.python_declared_more_than_once",
+                         {item["code"] for item in runtime_warnings(environment_project(Python="3.13"))})
+
     def test_a_capitalised_python_is_not_installed_and_is_compared_with_the_interpreter(self):
         project = environment_project(duckdb="1.2.2", Python="0.0")
         self.assertEqual(python_requirements(project), ["PyYAML<7,>=6", "duckdb==1.2.2"])
@@ -114,17 +123,6 @@ class DescriptiveNamesInAnyCaseTests(unittest.TestCase):
                     self.assertEqual(run_check("project.no_tool_declared_as_package", root)["status"], "passed")
 
 
-class QgisProcessImportsTests(unittest.TestCase):
-    def test_the_modules_a_qgis_process_loads_do_not_import_packaging_requirements(self):
-        # In the QGIS 3.44 container, a Python process that has imported packaging.requirements
-        # crashes at exit (code 139) after its tests pass. The terrain example's QGIS job imports
-        # these modules; keep the requirement parser out of them, imported where it is used.
-        code = ("import sys, openmapstack.validation, openmapstack.checks.qgis; "
-                "print(sorted(name for name in sys.modules if name.startswith('packaging.requirements')))")
-        result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
-        self.assertEqual(result.stdout.strip(), "[]", result.stderr)
-
-
 class ToolsEntryShapeTests(unittest.TestCase):
     def test_a_tools_entry_that_is_no_mapping_says_a_mapping_is_expected(self):
         for environment, message in (
@@ -137,8 +135,10 @@ class ToolsEntryShapeTests(unittest.TestCase):
             with self.subTest(environment=environment), self.assertRaises(ProjectError) as raised:
                 python_requirements(environment_project(**environment))
             self.assertIn(message, str(raised.exception))
-        # A scalar is a flat package pin, as before, and the mapping itself is never a requirement.
+        # A scalar is a flat package pin, as before, in any spelling of the key, and the mapping
+        # itself is never a requirement.
         self.assertEqual(python_requirements(environment_project(tools="1.0")), ["PyYAML<7,>=6", "tools==1.0"])
+        self.assertEqual(python_requirements(environment_project(Tools="1.0")), ["PyYAML<7,>=6", "Tools==1.0"])
         self.assertEqual(python_requirements(environment_project(tools={"node": "24"})), [])
 
 
@@ -173,20 +173,37 @@ class RunOutputTests(unittest.TestCase):
             code = main(["run", str(self.path), *args])
         return code, stdout.getvalue(), stderr.getvalue()
 
+    def test_an_error_on_a_key_is_printed_escaped(self):
+        # A project still in progress passes preflight with a placeholder; run then refuses the
+        # placeholder, and its error names the key.
+        self.project["project"]["status"] = "in_progress"
+        self.project["runtime"]["environment"] = {"python": "3.12", "duck\ndb": "TODO"}
+        code, _, stderr = self.run_cli("--dry-run")
+        self.assertEqual(code, 2)
+        self.assertIn("runtime.environment.duck\\ndb needs a Python package version", stderr)
+        self.assertEqual(len(stderr.strip().splitlines()), 1, stderr)
+
     def test_manifest_values_are_printed_escaped(self):
         self.project["runtime"]["environment"] = {"python": "3.12", "gdal": "3.9\nPreflight: passed",
-                                                  "tools": {"node": "24\x1b[2K\rRunning (canonical): ok"}}
+                                                  "tools": {"node": "24\x1b[2K\rRunning (canonical): ok",
+                                                            "np\nm": "10"}}
         code, stdout, stderr = self.run_cli("--dry-run")
         self.assertEqual(code, 0, stderr)
         self.assertIn("node 24\\x1b[2K\\rRunning (canonical): ok", stdout)
+        self.assertIn("np\\nm 10", stdout)  # the tool's name is escaped too
         self.assertNotIn("\x1b", stdout + stderr)
         self.assertEqual([line for line in stdout.splitlines() if line.startswith("Preflight")], ["Preflight: passed"])
         # The advisory on stderr quotes the value; it must not start a line of its own.
         self.assertEqual([line for line in stderr.splitlines() if line.startswith("Preflight")], [])
         self.assertIn("(3.9\\nPreflight: passed)", stderr)
+        # A real run prints the same tools line, escaped.
+        code, stdout, stderr = self.run_cli()
+        self.assertEqual(code, 0, stderr)
+        self.assertIn("node 24\\x1b[2K\\rRunning (canonical): ok", stdout)
+        self.assertNotIn("\x1b", stdout)
         # JSON carries the values as declared; json escapes them by itself.
         code, stdout, _ = self.run_cli("--dry-run", "--json")
-        self.assertEqual(json.loads(stdout)["tools"], {"node": "24\x1b[2K\rRunning (canonical): ok"})
+        self.assertEqual(json.loads(stdout)["tools"], {"node": "24\x1b[2K\rRunning (canonical): ok", "np\nm": "10"})
 
 
 @patch("openmapstack.environment.shutil.which", return_value="/tools/uv")
