@@ -13,6 +13,10 @@ name: Worked example (full validation)
 # artifact-currency check at the end is advisory on a pull request and a hard
 # failure on the schedule -- live sources drift on their own timetable, which
 # is a fact about the world rather than a defect in someone's branch.
+#
+# A red scheduled run opens an issue, or comments on the open one, and the
+# next green scheduled run closes it (scripts/ci/scheduled_run_issue.py), so a
+# weekly failure cannot stay unseen.
 
 on:
   schedule:
@@ -23,7 +27,13 @@ on:
       - "examples/tartu-development/**"
       - "openmapstack/**"
       - "tests/test_tartu_routing.py"
+      - "scripts/ci/compare_qgis_project.py"
+      - "scripts/ci/scheduled_run_issue.py"
       - ".github/workflows/example.yml"
+
+permissions:
+  contents: read
+  issues: write
 
 jobs:
   worked-example:
@@ -76,7 +86,10 @@ jobs:
       - name: The committed QGIS project must be the one the pipeline writes
         # project.qgz is generated deterministically and is committed, so a
         # regenerated copy that differs means the repository ships a QGIS
-        # project its own pipeline no longer produces. Its legend carries
+        # project its own pipeline no longer produces. The credits header in
+        # project.qgs carries the run's completion time, which is new on every
+        # run, so the comparison reads the project inside the archive and leaves
+        # only that time out. Its legend carries
         # facility counts, so an upstream change to Tartu's education data
         # will trip this too -- also correctly: the committed example has then
         # stopped describing the current sources and wants regenerating.
@@ -94,15 +107,25 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
         run: |
-          git diff --exit-code -- examples/tartu-development/project.qgz || {
+          git show HEAD:examples/tartu-development/project.qgz > "$RUNNER_TEMP/committed-project.qgz"
+          python scripts/ci/compare_qgis_project.py "$RUNNER_TEMP/committed-project.qgz" \
+              examples/tartu-development/project.qgz || {
             if [ "$EVENT_NAME" = "pull_request" ]; then level=warning; else level=error; fi
             echo "::${level}::The committed project.qgz differs from the one pipeline.py"\
-                 "just produced. Re-run examples/tartu-development/pipeline.py and"\
-                 "commit the regenerated project.qgz (and its run record). On a pull"\
-                 "request this is advisory: upstream Tartu data moves on its own."
-            git diff --stat -- examples/tartu-development/project.qgz
+                 "just produced, beyond the analysis time. Re-run"\
+                 "examples/tartu-development/pipeline.py and commit the regenerated"\
+                 "project.qgz (and its run record). On a pull request this is advisory:"\
+                 "upstream Tartu data moves on its own."
             exit 1
           }
+
+      - name: Track a red scheduled run in an issue
+        if: always() && github.event_name == 'schedule'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          JOB_STATUS: ${{ job.status }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python scripts/ci/scheduled_run_issue.py --job worked-example --status "$JOB_STATUS" --run-url "$RUN_URL"
 
       - name: Upload the regenerated run record
         if: always()
