@@ -28,7 +28,9 @@ NATIVE_SETUP = {
         "osgeo bindings also need a compatible libgdal and must be available to "
         "the pipeline interpreter; system Python bindings are not automatically "
         "visible inside uvx or the project virtualenv. Use runtime.implementation.command "
-        "to run an already prepared GIS environment. See https://gdal.org/en/stable/download.html"
+        "to run an already prepared GIS environment. A flat gdal entry, in any case, describes "
+        "the native library; to have run install the Python bindings, declare their distribution "
+        "under environment.packages. See https://gdal.org/en/stable/download.html"
     ),
     "proj": (
         "Install PROJ and its required data/grids through your system package manager "
@@ -67,6 +69,27 @@ TOOLS_KEY = "tools"
 OTHER_ECOSYSTEM_TOOLS = frozenset({"bun", "deno", "java", "node", "nodejs", "npm", "npx", "pnpm", "yarn"})
 
 
+def descriptive_name(name: Any) -> str | None:
+    """`python` or a native tool's key, for a flat entry written in any case or with spaces around it.
+
+    These entries describe an external runtime; `run` never installs them. Their usual written
+    names are capitalised (`Python`, `QGIS`, `PostGIS`), so the spelling must not decide.
+    """
+    key = str(name).strip().casefold()
+    return key if key in {"python", *NATIVE_SETUP} else None
+
+
+def descriptive_entries(environment: dict[str, Any], key: str) -> list[tuple[str, Any]]:
+    """The entries of `environment` that spell the descriptive `key`, exact spelling first."""
+    entries = [(str(name), value) for name, value in environment.items() if descriptive_name(name) == key]
+    return sorted(entries, key=lambda entry: entry[0] != key)
+
+
+def is_tools_mapping(name: Any, value: Any) -> bool:
+    """Whether an entry is the `tools` mapping, which records tools and is never installed."""
+    return name == TOOLS_KEY and isinstance(value, dict)
+
+
 def flat_requirement_candidates(environment: dict[str, Any]) -> list[str]:
     """The flat entries of `runtime.environment` that are neither descriptive nor the tools mapping.
 
@@ -75,7 +98,7 @@ def flat_requirement_candidates(environment: dict[str, Any]) -> list[str]:
     """
     return [
         str(name) for name, value in environment.items()
-        if name not in {"python", "packages", *NATIVE_SETUP} and not (name == TOOLS_KEY and isinstance(value, dict))
+        if descriptive_name(name) is None and name != "packages" and not is_tools_mapping(name, value)
     ]
 
 
@@ -124,7 +147,15 @@ def runtime_warnings(project: dict[str, Any]) -> list[dict[str, str]]:
         return []
     warnings = []
     implementation = get_in(project, "runtime", "implementation", default={})
-    requested = environment.get("python")
+    pythons = descriptive_entries(environment, "python")
+    requested = pythons[0][1] if pythons else None
+    if len(pythons) > 1:
+        # Every spelling is named, so that no declaration is dropped without a word.
+        written = ", ".join(f"{name.strip()}: {str(value).strip()}" for name, value in pythons)
+        warnings.append({"code": "runtime.python_declared_more_than_once", "message": (
+            f"runtime.environment declares Python more than once ({written}); compared: "
+            f"{pythons[0][0].strip()}. Keep one entry."
+        )})
     uses_cli_python = implementation.get("command") is None and Path(
         implementation.get("pipeline", "")
     ).suffix.lower() == ".py"
@@ -151,13 +182,19 @@ def runtime_warnings(project: dict[str, Any]) -> list[dict[str, str]]:
                     "or use runtime.implementation.command to select your prepared runtime."
                 )})
     for name, instructions in NATIVE_SETUP.items():
-        if name not in environment:
-            continue
-        declaration = str(environment[name]).strip()
-        if name == "gdal" and declaration.casefold() == "duckdb spatial extension":
+        entries = [
+            (written, str(value).strip()) for written, value in descriptive_entries(environment, name)
             # Bundled GDAL is not a request for a system libgdal installation.
             # The canonical pipeline remains responsible for loading spatial.
+            if not (name == "gdal" and str(value).strip().casefold() == "duckdb spatial extension")
+        ]
+        if not entries:
             continue
+        if len(entries) == 1 and entries[0][0] == name:
+            declaration = entries[0][1]
+        else:
+            # Every spelling is named, so that no declaration is dropped without a word.
+            declaration = ", ".join(f"{written.strip()}: {value}" for written, value in entries)
         warnings.append({"code": f"runtime.{name}_unverified", "message": (
             f"Native dependency {name} ({declaration}) is not installed or verified automatically. "
             + instructions
@@ -260,6 +297,16 @@ def python_requirements(project: dict[str, Any]) -> list[str]:
         raise ProjectError("runtime.environment.packages must be a list of Python requirements")
     requirements = list(packages)
     for name, version in environment.items():
+        if str(name).strip().casefold() == TOOLS_KEY and not is_tools_mapping(name, version):
+            example = "such as tools: {node: '24'}"
+            if name != TOOLS_KEY and isinstance(version, (dict, list)):
+                raise ProjectError(f"runtime.environment key {name!r}: write it as `tools`, which holds a mapping "
+                                   f"of tool name to version, {example}")
+            if isinstance(version, list):
+                raise ProjectError(f"runtime.environment.tools holds a mapping of tool name to version, {example}, not a list")
+            if version is None:
+                raise ProjectError(f"runtime.environment.tools is empty: give a mapping of tool name to version, "
+                                   f"{example}, or remove the key")
         if not is_package_pin(name, version):
             continue
         version = str(version).strip()

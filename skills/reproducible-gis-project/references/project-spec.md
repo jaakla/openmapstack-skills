@@ -1119,7 +1119,9 @@ it. When `step`/`field` are given, `openmapstack verify` fails
 `openmapstack run` reads its entries in three ways:
 
 - `python`, `gdal`, `proj`, `qgis`, `postgis` and `postgresql` (alias
-  `postgres`) describe external runtimes. `run` never installs them.
+  `postgres`) describe external runtimes, in any case (`Python`, `QGIS`,
+  `PostGIS`). `run` never installs them. A flat `gdal` entry is the native
+  library; declare the Python bindings under `packages` to have them installed.
 - `tools` is a mapping of name to version for every other tool that is not a
   Python package: a language runtime, a command-line program, a package of
   another ecosystem. `run` shows these entries and installs nothing for them,
@@ -1140,8 +1142,10 @@ thereby shown to be correct. To install a Python distribution whose name is on
 the list, declare it under `packages`.
 
 `tools` is optional and additive within `openmapstack-project/v1`. A manifest
-without it behaves as before, except that a flat entry under a known name of
-another ecosystem is no longer passed to the installer. A scalar `tools` value
+without it behaves as before, except that two kinds of flat entry are no longer
+passed to the installer: one under a known name of another ecosystem, and one
+that writes `python` or a native tool in another case or with spaces around it
+(`GDAL`, `QGIS`). A scalar `tools` value
 is a flat package pin, as before. `validate` counts the entries of a `tools`
 mapping as recorded versions and warns on a placeholder among them, as it does
 for flat entries. A CLI that predates the mapping reads it as a requirement:
@@ -1751,10 +1755,10 @@ openmapstack inspect project.yaml
   of PEP 508 requirements (including extras and markers). PyYAML is included for
   manifest support. Setup uses `uv` when available, otherwise `venv` and `pip`;
   failures stop execution and report JSON `phase: environment`. The `python`,
-  `gdal`, `proj`, `qgis`, `postgis`, and `postgresql` (alias `postgres`) fields
-  describe external runtimes, and `environment.tools` records tools that are not
-  Python packages (section 2.8); none of these is passed to a Python package
-  installer. Every other flat entry is, except a known tool of another ecosystem.
+  `gdal`, `proj`, `qgis`, `postgis`, and `postgresql` (alias `postgres`)
+  fields, in any case, describe external runtimes, and `environment.tools`
+  records tools that are not Python packages (section 2.8); none of these is
+  passed to a Python package installer. Every other flat entry is, except a known tool of another ecosystem.
   Declare Python bindings explicitly under their distribution names (for example,
   `packages: ["pyproj>=3.7,<4"]`). With no Python dependencies, execution uses
   the CLI interpreter. Projects needing Conda, containers, SQL engines, another

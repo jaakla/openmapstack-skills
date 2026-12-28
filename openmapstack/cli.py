@@ -324,7 +324,7 @@ def _print_verify(result: VerifyResult, *, verbose: bool, fast: bool = False, st
 
 
 def _tool_list(tools: dict[str, str]) -> str:
-    return ", ".join(f"{name} {version}" for name, version in tools.items())
+    return ", ".join(f"{_shown(name)} {_shown(version)}" for name, version in tools.items())
 
 
 def _with_tools(payload: dict[str, Any], tools: dict[str, str]) -> dict[str, Any]:
@@ -357,7 +357,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
         if args.json:
             print(_json({"schema": "openmapstack-run-result/v1", "status": "failed", "phase": "preflight", "error": str(exc)}))
         else:
-            print(f"openmapstack run: {exc}", file=sys.stderr)
+            print(f"openmapstack run: {_shown(exc)}", file=sys.stderr)
         return 2
 
     mode = "sampled" if sample is not None else "canonical"
@@ -365,7 +365,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
     tools = declared_tools(project)
     if not args.json:
         for warning in warnings:
-            print(f"WARN  {warning['code']}: {warning['message']}", file=sys.stderr)
+            print(f"WARN  {_shown(warning['code'])}: {_shown(warning['message'])}", file=sys.stderr)
     display_command = shlex.join(command)
     if args.dry_run:
         payload = {
@@ -1106,14 +1106,21 @@ def _print_inspection(summary: dict[str, Any], validation: ValidationResult, *, 
     _print_validation(validation, verbose=show_checks)
 
 
-def _shown(value: object) -> str:
-    """Source text for a terminal line: control characters are escaped, the rest kept.
+# Characters that move or reorder what a terminal shows: control characters, the line and
+# paragraph separators, and the bidirectional embedding, override and isolate controls.
+_HIDDEN_LAYOUT = {"\u2028", "\u2029", *map(chr, range(0x202A, 0x202F)), *map(chr, range(0x2066, 0x206A))}
 
-    Names, notes and provider fields come from the source. A newline or terminal
-    escape in one must not start a line of its own that reads like our output.
+
+def _shown(value: object) -> str:
+    """Manifest or source text for a terminal line: control characters are escaped, the rest kept.
+
+    Names, notes, provider fields and runtime versions come from files the CLI reads. A newline,
+    a terminal escape or a bidirectional override in one must not start a line of its own, or
+    reorder one, that reads like our output. Joiners and no-break spaces stay, so emoji and
+    words in any script stay readable.
     """
     return "".join(
-        ch if unicodedata.category(ch) != "Cc" else ch.encode("unicode_escape").decode("ascii")
+        ch.encode("unicode_escape").decode("ascii") if unicodedata.category(ch) == "Cc" or ch in _HIDDEN_LAYOUT else ch
         for ch in str(value)
     )
 

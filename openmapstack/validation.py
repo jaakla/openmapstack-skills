@@ -16,6 +16,7 @@ from .checks import presentation as presentation_checks
 from .checks import raster as raster_checks
 from . import delivery
 from .declarations import override_evidence_valid, present as _present
+from .environment import is_tools_mapping
 from .integrity import (
     canonical_file_set_hash,
     declared_input_paths,
@@ -640,7 +641,7 @@ class _Validator:
         values: list[Any] = []
         for name, value in (environment.items() if isinstance(environment, dict) else ()):
             # A non-empty tools mapping holds versions of its own: count and test those.
-            values.extend(value.values() if name == "tools" and isinstance(value, dict) and value else [value])
+            values.extend(value.values() if is_tools_mapping(name, value) and value else [value])
         if not isinstance(environment, dict) or not environment:
             self.add("runtime.environment", "warning", "runtime.environment does not pin tool versions", path="runtime.environment")
         elif any(not _present(value) for value in values):
