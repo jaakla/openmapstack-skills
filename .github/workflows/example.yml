@@ -7,12 +7,20 @@ name: Worked example (full validation)
 # `openmapstack verify`, which is the only thing that compares project.qgz
 # against what the manifest claims.
 #
-# It reaches three external services (Maa- ja Ruumiamet S3, the ETAK WFS, and
-# Tartu's ArcGIS Feature Services), so it is deliberately not on every PR:
-# an outage upstream must not redden unrelated work. For the same reason the
-# artifact-currency check at the end is advisory on a pull request and a hard
-# failure on the schedule -- live sources drift on their own timetable, which
-# is a fact about the world rather than a defect in someone's branch.
+# It reaches four external services (Maa- ja Ruumiamet S3, the ETAK WFS,
+# Tartu's ArcGIS Feature Services, and Geofabrik for the pinned OSM extract),
+# so it is deliberately not on every PR: an outage upstream must not redden
+# unrelated work. For the same reason the artifact-currency check at the end is
+# advisory on a pull request and a hard failure on the schedule -- live sources
+# drift on their own timetable, which is a fact about the world rather than a
+# defect in someone's branch.
+#
+# The OSM extract is pinned by its hash. Pull requests and manual runs reuse a
+# copy cached under that hash and download only when the cache has none, so a
+# new pin never reuses an old file. The weekly run never restores the cache: it
+# downloads the extract, so a dated extract that Geofabrik has deleted fails
+# that run within a week, and it saves the cache for the branches. The pipeline
+# retries a failed connection, not an error answer such as a 404.
 #
 # A scheduled run that ends in anything but success -- failed, cancelled,
 # timed out, skipped -- opens an issue, or comments on the open one, and the
@@ -66,9 +74,38 @@ jobs:
           command -v osmium
           python -m unittest -v tests.test_tartu_routing.RoutingEvidenceTests
 
+      - name: Read the OSM extract's pinned hash
+        id: osm-pin
+        run: |
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import yaml
+          pin = yaml.safe_load(open("examples/tartu-development/project.yaml"))["sources"]["pedestrian_network"]["pin"]
+          print("sha256=" + pin["sha256"].removeprefix("sha256:"))
+          print("path=examples/tartu-development/" + pin["path"])
+          PY
+
+      - name: Reuse the OSM extract that matches the pin
+        # Keyed on the pinned hash; the pipeline still checks the bytes. Not on
+        # the schedule, which downloads to notice a deleted extract.
+        id: osm-cache
+        if: github.event_name != 'schedule'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.osm-pin.outputs.path }}
+          key: tartu-osm-${{ steps.osm-pin.outputs.sha256 }}
+
       - name: Regenerate the example from its real sources
         working-directory: examples/tartu-development
         run: python pipeline.py
+
+      - name: Keep the downloaded OSM extract for later runs
+        # A pull request can restore only what main or its own branch saved,
+        # so the scheduled run on main saves it. A key that exists is kept.
+        if: steps.osm-cache.outputs.cache-hit != 'true' && hashFiles(steps.osm-pin.outputs.path) != ''
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.osm-pin.outputs.path }}
+          key: tartu-osm-${{ steps.osm-pin.outputs.sha256 }}
 
       - name: Validate every artifact, not just the manifest
         run: openmapstack validate examples/tartu-development/project.yaml
