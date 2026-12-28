@@ -14,9 +14,11 @@ name: Worked example (full validation)
 # failure on the schedule -- live sources drift on their own timetable, which
 # is a fact about the world rather than a defect in someone's branch.
 #
-# A red scheduled run opens an issue, or comments on the open one, and the
+# A scheduled run that ends in anything but success -- failed, cancelled,
+# timed out, skipped -- opens an issue, or comments on the open one, and the
 # next green scheduled run closes it (scripts/ci/scheduled_run_issue.py), so a
-# weekly failure cannot stay unseen.
+# weekly failure cannot stay unseen. That is a separate job: only it may write
+# issues, and it installs and runs nothing but that standard-library script.
 
 on:
   schedule:
@@ -34,7 +36,6 @@ on:
 
 permissions:
   contents: read
-  issues: write
 
 jobs:
   worked-example:
@@ -123,14 +124,6 @@ jobs:
             exit 1
           }
 
-      - name: Track a red scheduled run in an issue
-        if: always() && github.event_name == 'schedule'
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          JOB_STATUS: ${{ job.status }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: python scripts/ci/scheduled_run_issue.py --job worked-example --status "$JOB_STATUS" --run-url "$RUN_URL"
-
       - name: Upload the regenerated run record
         if: always()
         uses: actions/upload-artifact@v4
@@ -139,3 +132,29 @@ jobs:
           path: |
             examples/tartu-development/runs/
             examples/tartu-development/validation/latest-report.json
+
+  track-scheduled-run:
+    # Runs after the job above whatever it ended in. GitHub cancels a job at
+    # its time limit, so a hung run arrives here as `cancelled`, not success,
+    # and is reported like a failure. It checks out only the script,
+    # without keeping the token in the checkout, and uses the runner's Python.
+    needs: worked-example
+    if: always() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci/scheduled_run_issue.py
+          sparse-checkout-cone-mode: false
+
+      - name: Track a scheduled run that did not succeed in an issue
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.worked-example.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 scripts/ci/scheduled_run_issue.py --job worked-example --status "$RESULT" --run-url "$RUN_URL"

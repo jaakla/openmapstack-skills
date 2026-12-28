@@ -120,17 +120,18 @@ class ScheduledRunIssueTests(unittest.TestCase):
     def report(self, github, status):
         return tracker.report(github, "owner/repo", "worked-example", status, self.RUN)
 
-    def tracked(self, number=164):
-        return {"number": number, "body": f"text\n{tracker.marker('worked-example')}\nmore"}
+    def tracked(self, number=164, author="github-actions[bot]"):
+        return {"number": number, "user": {"login": author}, "body": f"text\n{tracker.marker('worked-example')}\nmore"}
 
     def test_a_failure_opens_an_issue_with_the_marker_and_the_run(self):
-        github = FakeGitHub([{"number": 5, "body": "other"}])
+        github = FakeGitHub([{"number": 5, "user": {"login": "github-actions[bot]"}, "body": "other"}])
         self.assertEqual(self.report(github, "failure"), "worked-example: opened #300")
         method, path, body = github.calls[-1]
         self.assertEqual((method, path), ("POST", "/issues"))
         self.assertIn(tracker.marker("worked-example"), body["body"])
         self.assertIn(self.RUN, body["body"])
         self.assertEqual(body["title"], "Scheduled worked-example run is failing")
+        self.assertIn("ended `failure`", body["body"])
 
     def test_a_further_failure_comments_on_the_open_issue(self):
         github = FakeGitHub([self.tracked()])
@@ -145,23 +146,41 @@ class ScheduledRunIssueTests(unittest.TestCase):
                          [("POST", "/issues/164/comments"), ("PATCH", "/issues/164")])
         self.assertEqual(github.calls[-1][2]["state"], "closed")
 
-    def test_a_pass_without_an_issue_and_a_cancelled_run_write_nothing(self):
+    def test_a_pass_without_an_issue_writes_nothing(self):
         github = FakeGitHub([])
         self.assertEqual(self.report(github, "success"), "worked-example: passed, no open issue")
         self.assertEqual([call[0] for call in github.calls], ["GET"])
-        github = FakeGitHub([self.tracked()])
-        self.assertEqual(self.report(github, "cancelled"), "worked-example: run cancelled, nothing written")
-        self.assertEqual(github.calls, [])
+
+    def test_every_result_but_success_is_reported_and_named(self):
+        # A job stopped at its time limit is cancelled by GitHub, so it arrives as `cancelled`;
+        # a skipped job, an empty value and a result GitHub may add later are reported too.
+        for status, named in (("cancelled", "cancelled"), ("skipped", "skipped"), ("timed_out", "timed_out"),
+                              ("", "unknown")):
+            with self.subTest(status=status):
+                github = FakeGitHub([])
+                self.assertEqual(self.report(github, status), "worked-example: opened #300")
+                self.assertIn(f"ended `{named}`", github.calls[-1][2]["body"])
+                github = FakeGitHub([self.tracked()])
+                self.assertEqual(self.report(github, status), "worked-example: commented on #164")
+                self.assertIn(f"Ended `{named}` again", github.calls[-1][2]["body"])
+
+    def test_only_an_issue_opened_by_the_workflow_counts(self):
+        # Somebody else's issue that quotes the marker is neither commented on nor closed.
+        github = FakeGitHub([self.tracked(number=8, author="someone")])
+        self.assertEqual(self.report(github, "success"), "worked-example: passed, no open issue")
+        self.assertEqual(self.report(github, "failure"), "worked-example: opened #300")
+        self.assertNotIn("/issues/8", " ".join(call[1] for call in github.calls))
 
     def test_a_pull_request_with_the_marker_is_not_the_issue_and_pages_are_read(self):
-        prs = [{"number": n, "body": tracker.marker("worked-example"), "pull_request": {}} for n in range(100)]
+        prs = [{"number": n, "user": {"login": "github-actions[bot]"}, "body": tracker.marker("worked-example"),
+                "pull_request": {}} for n in range(100)]
         github = FakeGitHub(prs + [self.tracked(7)])
         self.assertEqual(self.report(github, "failure"), "worked-example: commented on #7")
         self.assertEqual([call[1] for call in github.calls if call[0] == "GET"],
                          ["/issues?state=open&per_page=100&page=1", "/issues?state=open&per_page=100&page=2"])
 
     def test_another_jobs_marker_does_not_count(self):
-        github = FakeGitHub([{"number": 9, "body": tracker.marker("terrain-example")}])
+        github = FakeGitHub([{"number": 9, "user": {"login": "github-actions[bot]"}, "body": tracker.marker("terrain-example")}])
         self.assertEqual(self.report(github, "failure"), "worked-example: opened #300")
 
     def test_an_api_failure_exits_1_and_says_so(self):
@@ -172,6 +191,34 @@ class ScheduledRunIssueTests(unittest.TestCase):
             code = tracker.main(["--job", "worked-example", "--status", "failure", "--run-url", self.RUN], request=github)
         self.assertEqual(code, 1)
         self.assertIn("could not write the scheduled-run issue", err.getvalue())
+
+
+class WorkflowPermissionsTests(unittest.TestCase):
+    """Only the tracking job may write issues, and it runs nothing but the issue script."""
+
+    def setUp(self):
+        import yaml
+
+        self.workflow = yaml.safe_load((ROOT / ".github/workflows/example.yml").read_text(encoding="utf-8"))
+
+    def test_the_workflow_and_the_main_job_cannot_write_issues(self):
+        self.assertEqual(self.workflow["permissions"], {"contents": "read"})
+        self.assertNotIn("permissions", self.workflow["jobs"]["worked-example"])
+
+    def test_the_tracking_job_runs_after_any_result_on_the_schedule_only_and_installs_nothing(self):
+        job = self.workflow["jobs"]["track-scheduled-run"]
+        self.assertEqual(job["needs"], "worked-example")
+        self.assertEqual(job["if"], "always() && github.event_name == 'schedule'")
+        self.assertEqual(job["permissions"], {"contents": "read", "issues": "write"})
+        checkout, track = job["steps"]
+        self.assertTrue(checkout["uses"].startswith("actions/checkout@"))
+        self.assertIs(checkout["with"]["persist-credentials"], False)
+        self.assertEqual(checkout["with"]["sparse-checkout"], "scripts/ci/scheduled_run_issue.py")
+        self.assertEqual(len(job["steps"]), 2)
+        self.assertNotIn("uses", track)
+        self.assertTrue(track["run"].startswith("python3 scripts/ci/scheduled_run_issue.py --job worked-example"))
+        self.assertEqual(track["env"]["RESULT"], "${{ needs.worked-example.result }}")
+        self.assertNotIn("pip", track["run"])
 
 
 if __name__ == "__main__":
