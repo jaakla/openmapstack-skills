@@ -21,6 +21,12 @@ name: Worked example (full validation)
 # downloads the extract, so a dated extract that Geofabrik has deleted fails
 # that run within a week, and it saves the cache for the branches. The pipeline
 # retries a failed connection, not an error answer such as a 404.
+#
+# A scheduled run that ends in anything but success -- failed, cancelled,
+# timed out, skipped -- opens an issue, or comments on the open one, and the
+# next green scheduled run closes it (scripts/ci/scheduled_run_issue.py), so a
+# weekly failure cannot stay unseen. That is a separate job: only it may write
+# issues, and it installs and runs nothing but that standard-library script.
 
 on:
   schedule:
@@ -31,7 +37,13 @@ on:
       - "examples/tartu-development/**"
       - "openmapstack/**"
       - "tests/test_tartu_routing.py"
+      - "scripts/ci/install-osmium-tool.sh"
+      - "scripts/ci/compare_qgis_project.py"
+      - "scripts/ci/scheduled_run_issue.py"
       - ".github/workflows/example.yml"
+
+permissions:
+  contents: read
 
 jobs:
   worked-example:
@@ -49,8 +61,11 @@ jobs:
           pip install ".[geo]"
           pip install -r examples/tartu-development/requirements.txt
 
-      - name: Install the optional fast network extractor
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends osmium-tool
+      - name: Install the reviewed release of the optional fast network extractor
+        # Not apt: Ubuntu's osmium-tool package trails the reviewed release.
+        run: |
+          bash scripts/ci/install-osmium-tool.sh "${RUNNER_TEMP}/osmium-tool/bin/osmium"
+          echo "${RUNNER_TEMP}/osmium-tool/bin" >> "$GITHUB_PATH"
 
       - name: Both network extractors must write the same objects
         # The only job with both extractors installed; ordinary unit discovery
@@ -113,7 +128,10 @@ jobs:
       - name: The committed QGIS project must be the one the pipeline writes
         # project.qgz is generated deterministically and is committed, so a
         # regenerated copy that differs means the repository ships a QGIS
-        # project its own pipeline no longer produces. Its legend carries
+        # project its own pipeline no longer produces. The credits header in
+        # project.qgs carries the run's completion time, which is new on every
+        # run, so the comparison reads the project inside the archive and leaves
+        # only that time out. Its legend carries
         # facility counts, so an upstream change to Tartu's education data
         # will trip this too -- also correctly: the committed example has then
         # stopped describing the current sources and wants regenerating.
@@ -131,13 +149,15 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
         run: |
-          git diff --exit-code -- examples/tartu-development/project.qgz || {
+          git show HEAD:examples/tartu-development/project.qgz > "$RUNNER_TEMP/committed-project.qgz"
+          python scripts/ci/compare_qgis_project.py "$RUNNER_TEMP/committed-project.qgz" \
+              examples/tartu-development/project.qgz || {
             if [ "$EVENT_NAME" = "pull_request" ]; then level=warning; else level=error; fi
             echo "::${level}::The committed project.qgz differs from the one pipeline.py"\
-                 "just produced. Re-run examples/tartu-development/pipeline.py and"\
-                 "commit the regenerated project.qgz (and its run record). On a pull"\
-                 "request this is advisory: upstream Tartu data moves on its own."
-            git diff --stat -- examples/tartu-development/project.qgz
+                 "just produced, beyond the analysis time. Re-run"\
+                 "examples/tartu-development/pipeline.py and commit the regenerated"\
+                 "project.qgz (and its run record). On a pull request this is advisory:"\
+                 "upstream Tartu data moves on its own."
             exit 1
           }
 
@@ -149,3 +169,29 @@ jobs:
           path: |
             examples/tartu-development/runs/
             examples/tartu-development/validation/latest-report.json
+
+  track-scheduled-run:
+    # Runs after the job above whatever it ended in. GitHub cancels a job at
+    # its time limit, so a hung run arrives here as `cancelled`, not success,
+    # and is reported like a failure. It checks out only the script,
+    # without keeping the token in the checkout, and uses the runner's Python.
+    needs: worked-example
+    if: always() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci/scheduled_run_issue.py
+          sparse-checkout-cone-mode: false
+
+      - name: Track a scheduled run that did not succeed in an issue
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.worked-example.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 scripts/ci/scheduled_run_issue.py --job worked-example --status "$RESULT" --run-url "$RUN_URL"
