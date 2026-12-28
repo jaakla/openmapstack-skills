@@ -6,7 +6,7 @@ project:
     walking distance to city-owned kindergarten and school), and land-use criteria in Tartu, and show
     them on an interactive map with education POIs and catchment areas.
   created_at: 2026-08-25 08:15:03+03:00
-  updated_at: '2026-12-28T21:14:33.802002+00:00'
+  updated_at: '2026-12-28T21:27:43.224711+00:00'
   status: warning
   aoi:
     bbox:
@@ -54,23 +54,23 @@ sources:
     portal_page: https://geoportaal.maaruum.ee/eng/spatial-data/cadastral-data-p310.html
     access:
       method: http(s) bulk download
-      downloaded_at: '2026-12-03T06:51:04.347807+00:00'
-      retrieved_at: '2026-12-03T06:51:04.347807+00:00'
+      downloaded_at: '2026-12-28T21:26:06.336379+00:00'
+      retrieved_at: '2026-12-28T21:26:06.336379+00:00'
       file:
         archive_name: Tartu_maakond_KATASTER_GPKG.zip
         extracted_file: Tartu_maakond_KATASTER_GPKG.gpkg
         table_name: Tartu maakond
         format: GeoPackage (GPKG/SQLite)
-        size_bytes: 55894016
-        row_count: 79313
+        size_bytes: 55922688
+        row_count: 79327
         column_count: 32
       request_spec: 'Direct county GPKG zip download from Maa- ja Ruumiamet S3 storage: https://s3.pilw.io/rp-kemit-kataster/ANDMED/Tartu_maakond_KATASTER_GPKG.zip
         extracted to data/source/Tartu_maakond_KATASTER_GPKG.gpkg containing layer ''Tartu maakond'' (EPSG:3301;
         the parcel count of this snapshot is row_count above).'
     version:
-      published_at: '2026-12-02'
-      identifier: Tartu_maakond_KATASTER_GPKG (daily snapshot 2026-12-02)
-      etag: 0272717b03fb8b23aceee2e7b302d694-4
+      published_at: '2026-12-28'
+      identifier: Tartu_maakond_KATASTER_GPKG (daily snapshot 2026-12-28)
+      etag: 951cc8ba8c407db6daf78c5b90346ecf-4
     selection:
       municipality: Tartu linn
       filter: pindala >= 20000 AND siht1 IN ('MAATULUNDUSMAA', 'TOOTMISMAA', 'ARIMAA')
@@ -130,13 +130,13 @@ sources:
     portal_page: https://geoportaal.maaruum.ee/est/ruumiandmed/eesti-topograafia-andmekogu/laadi-etak-andmed-alla-p609.html
     access:
       method: WFS 2.0.0 (GetFeature)
-      downloaded_at: '2026-12-03T06:51:05.892420+00:00'
-      retrieved_at: '2026-12-03T06:51:05.892420+00:00'
+      downloaded_at: '2026-12-28T21:26:16.673354+00:00'
+      retrieved_at: '2026-12-28T21:26:16.673354+00:00'
       file:
         name: etak_main_roads.geojson
         layer_name: etak:e_501_tee_j
         format: GeoJSON (FeatureCollection, EPSG:3301)
-        row_count: 1448
+        row_count: 1454
         column_count: 10
       request_spec: Paginated WFS GetFeature requests on etak:e_501_tee_j using CQL_FILTER=BBOX(shape,640000,6455000,685000,6500000,'EPSG:3301')
         AND tyyp_tekst IN ('Põhimaantee','Tugimaantee'), count=1000 and startIndex advanced until numberReturned
@@ -152,8 +152,8 @@ sources:
       - 6500000
       filter: tyyp_tekst IN ('Põhimaantee', 'Tugimaantee')
       completeness:
-        matched: 1448
-        returned: 1448
+        matched: 1454
+        returned: 1454
         page_size: 1000
         pages: 2
     license:
@@ -188,8 +188,8 @@ sources:
     portal_page: https://geohub.tartulv.ee/
     access:
       method: ArcGIS REST FeatureServer / GeoJSON
-      downloaded_at: '2026-12-03T06:51:08.041149+00:00'
-      retrieved_at: '2026-12-03T06:51:08.041149+00:00'
+      downloaded_at: '2026-12-28T21:26:17.126560+00:00'
+      retrieved_at: '2026-12-28T21:26:17.126560+00:00'
       file:
         name: tartu_municipal_education.geojson
         table_name: education_pois
@@ -243,8 +243,8 @@ sources:
     portal_page: https://download.geofabrik.de/europe/estonia.html
     access:
       method: http(s) bulk download
-      retrieved_at: '2026-12-15T14:03:21.056046+00:00'
-      downloaded_at: '2026-12-15T14:03:21.056046+00:00'
+      retrieved_at: '2026-12-28T21:26:21.154394+00:00'
+      downloaded_at: '2026-12-28T21:26:21.154394+00:00'
     version:
       identifier: estonia-260101.osm.pbf
       published_at: '2026-01-02'
@@ -303,7 +303,7 @@ processing:
   routing:
     versions:
       pyvalhalla: 3.9.0
-      osmium: 4.3.1
+      osmium: 4.4.0
     bounds:
     - 26.3
     - 58.2
@@ -862,17 +862,17 @@ runtime:
     proj: pyproj 3.7.2
     qgis: 3.44.3 Docker opt-in; deterministic XML builder by default
     pyvalhalla: 3.9.0
-    osmium: 4.3.1
+    osmium: 4.4.0
 runs:
   latest:
-    id: run-20261228-211411
-    started_at: '2026-12-28T21:14:11.541322+00:00'
-    completed_at: '2026-12-28T21:14:33.802002+00:00'
+    id: run-20261228-212605
+    started_at: '2026-12-28T21:26:05.683395+00:00'
+    completed_at: '2026-12-28T21:27:43.224711+00:00'
     status: warning
-    inputs_hash: sha256:d2e6447dba8d73a27b5a4f6b00b142c4415fa12cec608116a97df3794433dff8
-    outputs_hash: sha256:113298b971809cb6c1885134f831a680cd8d8e33f44d5d91ee19b39f84d12d9e
+    inputs_hash: sha256:cb464a4fe40c18cfb143e97e1539d2cee8665e08940c543449cc1029e9772800
+    outputs_hash: sha256:569ea1abf3f8823578f4376dfc548661cd443936843ceda3eb79182c00ecfa70
     record:
-      path: runs/run-20261228-211411.json
+      path: runs/run-20261228-212605.json
     validation_report:
       path: validation/latest-report.json
 findings:
