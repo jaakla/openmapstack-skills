@@ -124,6 +124,19 @@ class EnvironmentToolsTests(unittest.TestCase):
                 project = self.project(python="3.12", tools=tools)
                 self.assertEqual(project_schema_errors(project), [])
 
+    @patch("openmapstack.environment.shutil.which", return_value="/tools/uv")
+    def test_a_listed_name_declared_under_packages_is_still_installed(self, _which):
+        # The list is a list of tools, not of names that no Python distribution uses: a project
+        # that wants a distribution of such a name declares it under packages, and run installs it.
+        for name in sorted(OTHER_ECOSYSTEM_TOOLS):
+            with self.subTest(name=name):
+                project = self.project(python="3.12", packages=[f"{name}==1.0"])
+                self.assertEqual(python_requirements(project), ["PyYAML<7,>=6", f"{name}==1.0"])
+                plan = plan_python_environment(Path("/project/project.yaml"), project)
+                self.assertIsNotNone(plan)
+                self.assertIn(f"{name}==1.0", plan.commands[-1])
+                self.assertNotIn(f"runtime.{name}_not_a_python_package", {item["code"] for item in runtime_warnings(project)})
+
     def test_a_name_that_is_not_known_is_still_read_as_a_package(self):
         # The stated limit: such a name cannot be told apart from a Python package offline.
         self.assertEqual(python_requirements(self.project(observable_framework="1.13.4")),

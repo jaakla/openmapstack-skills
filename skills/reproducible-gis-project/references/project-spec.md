@@ -1231,8 +1231,10 @@ the record names a version outside a pin: the documented rebuild may then not
 give the recorded outputs. Only the packages that the record stores are
 compared, so record every package that the manifest pins. The result names the
 pinned packages that the record stores no version for; when it stores none of
-them, nothing is compared and the check is not testable. `python` and the
-native tools are descriptive and are not compared.
+them, nothing is compared and the check is not testable. Entries that `run`
+never installs are not compared: `python`, the native tools, the `tools`
+mapping and a flat entry that names a known tool of another ecosystem (see
+"Environment entries" above).
 
 The canonical pipeline writes the run record and updates `runs.latest` and
 `project.status` in `project.yaml` itself, as `templates/pipeline.py` does.

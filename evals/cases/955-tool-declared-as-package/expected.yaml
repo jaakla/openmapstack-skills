@@ -22,6 +22,8 @@ assertions:
   - assert: project.conforms_to_schema
   - assert: validation.run_record_matches
   - assert: project.status_agrees_with_validation_report
+  # The record stores another Node release; a flat tool is no pinned package, so this still passes.
+  - assert: validation.run_environment_matches_declared
   - assert: project.no_tool_declared_as_package
     expect: warning
     expect_code: tool_declared_as_package

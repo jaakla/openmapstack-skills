@@ -185,8 +185,9 @@ def declared_package_pins(project: dict[str, Any]) -> dict[str, dict[str, Any]]:
 
     Each has `name` and `declared` as written, `always` (the versions every requirement without
     a marker allows, or None) and `conditional` (one specifier for each requirement with a
-    marker, which applies only in some environments). `python` and the native tools are
-    descriptive and are left out, as in `python_requirements`. So are a placeholder, free text
+    marker, which applies only in some environments). What `run` does not install is left out,
+    as in `python_requirements`: `python`, the native tools, the `tools` mapping and a flat
+    entry that names a tool of another ecosystem. So are a placeholder, free text
     that is no version, a requirement without a version, and one given by address: there is
     nothing in them to compare a version with. A package that is pinned only under markers and
     is also declared without a version is left out too: where the unversioned requirement
@@ -197,7 +198,7 @@ def declared_package_pins(project: dict[str, Any]) -> dict[str, dict[str, Any]]:
         return {}
     declared: list[tuple[str, str]] = []
     for name, version in environment.items():
-        if name in {"python", "packages", *NATIVE_SETUP}:
+        if not is_package_pin(name, version):
             continue
         text = str(version).strip()
         if text.upper().startswith("TODO") or text in {"", "None"}:

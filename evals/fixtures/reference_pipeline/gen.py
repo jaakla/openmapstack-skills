@@ -733,6 +733,10 @@ def build(
         # disagree, as when a pipeline is run by hand with another version than the pinned one.
         # 0.0.1 is no release, so it differs from the installed DuckDB on every CI leg.
         run_record["environment"]["duckdb"] = "0.0.1"
+    if break_mode == "tool_declared_as_package":
+        # Pipelines record the Node release that ran, and it is not the declared major. The
+        # run-record check must not judge it: run never installs a tool of another ecosystem.
+        run_record["environment"]["node"] = "v22.0.0"
     if nested_record_packages:
         # The other shape in which pipelines store what ran: the package versions in a mapping of
         # their own, beside the interpreter and the platform.
