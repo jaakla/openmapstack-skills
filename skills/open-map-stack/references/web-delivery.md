@@ -187,9 +187,11 @@ manby release.
 * Read the current [options](https://birkskyum.github.io/manby/reference/options/)
   and [differences](https://birkskyum.github.io/manby/reference/differences/)
   pages. `manby --version` names the Tippecanoe release it follows; pin the
-  tested manby release in the project runtime as a tool that is not a Python
-  package: under `runtime.environment.tools`, not as a flat entry, which
-  `openmapstack run` reads as a Python package.
+  tested manby release in the project runtime. manby is published as a Python
+  distribution: to have `openmapstack run` install it, pin that distribution
+  under `runtime.environment.packages`; if the pipeline uses a separately
+  installed binary, record it under `runtime.environment.tools`, which is
+  recorded and never installed.
 * To migrate a tuned pipeline, keep every option and build both tools on a
   representative subset. Compare decompressed tiles and tileset metadata, not
   archive checksums: compression differs, so the archive bytes can differ while
@@ -238,8 +240,11 @@ and, when needed, [remote-read](https://geoparquet-io.github.io/tylertoo/guides/
 or [scaling](https://geoparquet-io.github.io/tylertoo/guides/scaling/) guidance.
 Verify supported input CRS, geometry encodings, flags and limitations against
 `tylertoo --version` and subcommand help; pin the tested release in the project
-runtime as a tool that is not a Python package: under `runtime.environment.tools`.
-Explicitly reproject unsupported input CRS; never relabel coordinates.
+runtime. tylertoo is published as a Python distribution: to have
+`openmapstack run` install it, pin that distribution under
+`runtime.environment.packages`; if the pipeline uses a separately installed
+binary, record it under `runtime.environment.tools`, which is recorded and never
+installed. Explicitly reproject unsupported input CRS; never relabel coordinates.
 
 Illustrative local commands (choose zooms and names for the actual dataset):
 

@@ -165,8 +165,10 @@ def runtime_warnings(project: dict[str, Any]) -> list[dict[str, str]]:
     for name in flat_requirement_candidates(environment):
         if is_other_ecosystem_tool(name):
             warnings.append({"code": f"runtime.{tool_name(name)}_not_a_python_package", "message": (
-                f"runtime.environment.{name} names a tool that is not a Python package; run does not "
-                f"install it. Record it under runtime.environment.tools, where it is shown and never installed."
+                f"A flat entry runtime.environment.{name} is read as the {tool_name(name)} tool of another "
+                f"ecosystem, and run does not install it. Record the tool under runtime.environment.tools, "
+                f"where it is shown and never installed; to install a Python distribution of this name, "
+                f"declare it under runtime.environment.packages."
             )})
     return warnings
 

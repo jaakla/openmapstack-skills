@@ -695,12 +695,18 @@ class EnvironmentToolsGuidanceTests(GuidanceCase):
                 self.assertShips(text, "# Flat entries are such pins; python and the native tools (gdal, proj, qgis,", path)
                 self.assertShips(text, "# A tool that is not a Python package goes under tools: recorded, never installed.", path)
 
-    def test_the_command_line_tile_tools_are_pinned_as_tools(self) -> None:
+    def test_the_command_line_tile_tools_are_pinned_either_way(self) -> None:
+        # Both tools are published as Python distributions: `packages` has run install them, and
+        # `tools` records a separately installed binary. Calling them "not a Python package"
+        # would take a working install away.
         for path, raw in _shipped_copies("web-delivery.md").items():
             text = " ".join(raw.split())
             with self.subTest(path=path):
-                self.assertShips(text, "pin the tested manby release in the project runtime as a tool that is not a Python package: under `runtime.environment.tools`", path)
-                self.assertShips(text, "pin the tested release in the project runtime as a tool that is not a Python package: under `runtime.environment.tools`", path)
+                for tool in ("manby", "tylertoo"):
+                    self.assertShips(text, f"{tool} is published as a Python distribution: to have `openmapstack run` install it, "
+                                           "pin that distribution under `runtime.environment.packages`; if the pipeline uses a "
+                                           "separately installed binary, record it under `runtime.environment.tools`", path)
+                self.assertRetracted(text, "as a tool that is not a Python package: under `runtime.environment.tools`", path)
 
 
 if __name__ == "__main__":  # pragma: no cover

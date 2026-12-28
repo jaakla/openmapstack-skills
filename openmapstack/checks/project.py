@@ -306,9 +306,9 @@ def no_tool_declared_as_package(workspace: Path, project_dir: str = ".") -> Asse
     entries = [name for name in flat_requirement_candidates(environment) if is_other_ecosystem_tool(name)]
     if entries:
         return warning(
-            "runtime.environment declares a tool that is not a Python package as a flat entry, which "
-            f"`openmapstack run` would otherwise read as a package to install: {', '.join(entries)}; "
-            "record it under runtime.environment.tools",
+            f"runtime.environment has a flat entry that is read as a tool of another ecosystem: {', '.join(entries)}. "
+            "Record the tool under runtime.environment.tools, where it is recorded and never installed; "
+            "to install a Python distribution of this name, declare it under runtime.environment.packages",
             code="tool_declared_as_package", entries=entries,
         )
     return passed("no flat entry of runtime.environment names a known tool of another ecosystem "

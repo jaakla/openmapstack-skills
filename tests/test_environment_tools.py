@@ -102,6 +102,8 @@ class EnvironmentToolsTests(unittest.TestCase):
         self.assertIn("runtime.npm_not_a_python_package", advisories)
         self.assertIn("runtime.environment.NPM", advisories["runtime.npm_not_a_python_package"])
         self.assertIn("runtime.environment.tools", advisories["runtime.node_not_a_python_package"])
+        # A listed name can also be a real distribution: the message names the one-line way to install it.
+        self.assertIn("declare it under runtime.environment.packages", advisories["runtime.node_not_a_python_package"])
         # Declared under packages, the same name is a Python requirement: that is how to install one.
         self.assertIn("node==1.0", python_requirements(self.project(packages=["node==1.0"])))
 
@@ -305,6 +307,7 @@ class NoToolDeclaredAsPackageCheckTests(unittest.TestCase):
         self.assertEqual((result["status"], result["code"]), ("warning", "tool_declared_as_package"), result)
         self.assertEqual(sorted(result["data"]["entries"]), ["NodeJS", "node", "node.js", "npx"])
         self.assertIn("runtime.environment.tools", result["detail"])
+        self.assertIn("declare it under runtime.environment.packages", result["detail"])
 
     def test_every_known_name_is_found(self):
         for name in sorted(OTHER_ECOSYSTEM_TOOLS):
