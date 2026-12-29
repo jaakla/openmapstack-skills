@@ -147,6 +147,37 @@ class RasterioReview(TempDirCase):
             self.assertEqual(src.read(1, masked=True).mask.sum(), 64)
         self.assertFalse(Path(f"{masked}.msk").exists(), "mask must be internal")
 
+    def test_large_int64_nodata_is_rounded_or_cut_to_its_leading_digit_on_write(self):
+        """rasterio 1.5.2 sets NoData through GDAL's double API, also on a 64-bit integer band.
+
+        A NoData beyond 2^53 is rounded to the nearest double, so the file can declare a
+        neighbouring valid code, and a masked read hides that code instead. Once the double
+        reaches 1e17, only its leading digit is written (-2**63 as -9): the NoData cells are
+        read as data, and every valid cell holding that digit is hidden. Values a double holds
+        exactly below 1e17 are written as they are.
+        `gdal_translate -a_nodata` writes -2**63 and 2**60 exactly.
+        """
+        import rasterio
+
+        # NoData written -> (NoData the file declares, valid code beside it, cells a masked read hides)
+        written = {
+            -(2**63): (-9.0, -9, [(0, 1)]), -(2**63) + 1: (-9.0, 5, []), 2**60: (1.0, 1, [(0, 1)]),
+            -(10**17): (-1.0, 5, []), 99999999999999999: (1.0, 1, [(0, 1)]),  # its double is 1e17
+            2**53 + 5: (float(2**53 + 4), 2**53 + 4, [(0, 1)]),  # rounds onto the valid code beside it
+            30000000000000001: (3e16, 30000000000000000, [(0, 1)]),
+            -(10**16): (-1e16, 5, [(0, 0)]), -(2**53) - 2: (float(-(2**53) - 2), 5, [(0, 0)]),
+            -9999: (-9999.0, 5, [(0, 0)]),
+        }
+        for nodata, (declared, neighbour, hidden) in written.items():
+            with self.subTest(nodata=nodata):
+                data = self.np.array([[nodata, neighbour], [6, 7]], dtype="int64")
+                path = write_raster(self.tmp / f"int64_{nodata}.tif".replace("-", "m"), data,
+                                    crs="EPSG:3301", nodata=nodata)
+                with rasterio.open(path) as src:
+                    self.assertEqual(src.nodata, declared)
+                    mask = src.read(1, masked=True).mask
+                self.assertEqual([tuple(int(i) for i in cell) for cell in self.np.argwhere(mask)], hidden)
+
     def test_cog_write_round_trips_and_refuses_in_place_update(self):
         import rasterio
 

@@ -476,6 +476,47 @@ class RerunRasterTests(unittest.TestCase):
         self.assertEqual(result.data.get("code"), "output_semantically_changed")
         self.assertEqual(result.data["evidence"]["dem.tif"]["property"], "transform")
 
+    def test_non_finite_transform_fails_with_strict_json_evidence(self) -> None:
+        # #195: a NaN or infinite transform fails, and its evidence must stay valid JSON.
+        data = self._int16_grid()
+        nan_origin = Affine(10.0, 0.0, float("nan"), 0.0, -10.0, 6470000.0)
+        inf_origin = Affine(10.0, 0.0, float("inf"), 0.0, -10.0, 6470000.0)
+        for label, left, right, expected in (
+            ("nan_both", nan_origin, nan_origin, (["NaN"], ["NaN"])),
+            ("inf_vs_finite", inf_origin, self.base_transform, (["Infinity"], [660000.0])),
+        ):
+            with self.subTest(case=label):
+                name = f"{label}.tif"
+                self._write_tif(self.original / name, data, transform=left)
+                self._write_tif(self.rerun / name, data, transform=right, compress="DEFLATE")
+                result = self._check(name)
+                self.assertEqual(result.status, "failed", result.detail)
+                evidence = result.data["evidence"][name]
+                self.assertEqual(evidence["property"], "transform")
+                self.assertEqual((evidence["original"][2:3], evidence["rerun"][2:3]), expected)
+                json.dumps(result.data["evidence"], allow_nan=False)
+
+    def test_complex_pixels_with_nan_pass_across_recompression_and_a_changed_part_fails(self) -> None:
+        # #195: complex64 pixels compare their real and imaginary parts, NaN equal to NaN.
+        data = (np.arange(64, dtype="float32") + 1j * np.arange(64, dtype="float32")).astype("complex64")
+        data = data.reshape((1, 8, 8))
+        data[0, 1, 1] = complex(float("nan"), 2.0)
+        data[0, 2, 2] = complex(float("nan"), float("nan"))
+        left = self._write_tif(self.original / "radar.tif", data, nodata=None)
+        right = self._write_tif(self.rerun / "radar.tif", data, nodata=None, compress="DEFLATE")
+        self.assertNotEqual(left.read_bytes(), right.read_bytes())
+        result = self._check("radar.tif")
+        self.assertEqual(result.status, "passed", result.detail)
+
+        changed = data.copy()
+        changed[0, 3, 3] = complex(changed[0, 3, 3].real, changed[0, 3, 3].imag + 1)  # imaginary part only
+        changed[0, 1, 1] = complex(float("nan"), 3.0)  # finite part next to a NaN part
+        self._write_tif(self.rerun / "radar.tif", changed, nodata=None, compress="DEFLATE")
+        result = self._check("radar.tif")
+        self.assertEqual(result.status, "failed", result.detail)
+        self.assertEqual(result.data["evidence"]["radar.tif"],
+                         {"property": "pixels", "band": 1, "differing_pixels": 2})
+
     def test_different_crs_fails_with_crs_property(self) -> None:
         data = self._int16_grid()
         for other_crs in ("EPSG:32635", None):

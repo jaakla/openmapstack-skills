@@ -16,6 +16,7 @@ from pathlib import Path
 import re
 import tempfile
 import unittest
+import warnings
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -829,6 +830,99 @@ class RasterTotalsSnippetTests(unittest.TestCase):
         expected_none = {0: float(quad_rows[0] + quad_rows[1]), 1: float(quad_rows[0]), 2: float(quad_rows[1])}
         assert_class_areas_match_oracle(computed_none, expected_none, rtol=1e-12, share_atol=1e-12)
 
+    def test_large_64_bit_class_codes_stay_distinct_in_the_masked_integer_array(self):
+        """#198: the shipped snippet keeps int64 codes above 2^53 apart; float64 and GDAL's warper merge them."""
+        import numpy as np
+        from rasterio.transform import from_origin
+        from rasterio.warp import Resampling, reproject
+
+        codes = np.ma.masked_array(
+            np.array([[2**53 + 1, 2**53 + 2, 7], [2**53 + 3, 2**53 + 4, 7]], dtype="int64"),
+            mask=[[False, False, True], [False, False, False]],
+        )
+        transform = from_origin(4_000_000.0, 3_000_000.0, 10.0, 10.0)
+        expected = {2**53 + 1: 100.0, 2**53 + 2: 100.0, 2**53 + 3: 100.0, 2**53 + 4: 100.0, 7: 100.0}
+
+        # Guidance regression: the shipped snippet, given the masked integer array.
+        ns = load_class_area_snippet()
+        self.assertEqual(ns["class_area_m2"](codes, transform, "EPSG:3035", equal_area=True), expected)
+
+        # rasterio reports an int64 file's NoData as a float. A file whose NoData is 2^53 + 5 (on no
+        # valid cell) reports 2^53 + 4, a valid code here; compared in float64 it drops valid
+        # codes, so the snippet refuses it.
+        float_nodata = float(2**53 + 5)
+        self.assertEqual(float_nodata, 2**53 + 4)
+        with self.assertRaisesRegex(ValueError, "pass nodata=None and use the mask"):
+            ns["class_area_m2"](codes, transform, "EPSG:3035", float_nodata, equal_area=True)
+        self.assertEqual(ns["class_area_m2"](codes, transform, "EPSG:3035", 7.0, equal_area=True),
+                         {c: a for c, a in expected.items() if c != 7})
+        # An exact integer NoData, Python or NumPy, is compared exactly: only that code goes.
+        without = {c: a for c, a in expected.items() if c != 2**53 + 4}
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")  # no overflow warning for -2**63
+            for exact in (2**53 + 4, np.int64(2**53 + 4)):
+                with self.subTest(nodata=repr(exact)):
+                    self.assertEqual(ns["class_area_m2"](codes, transform, "EPSG:3035", exact, equal_area=True), without)
+            for absent in (2**53 + 5, np.int64(2**53 + 5), -(2**63), np.int64(-(2**63))):
+                with self.subTest(nodata=repr(absent)):
+                    self.assertEqual(ns["class_area_m2"](codes, transform, "EPSG:3035", absent, equal_area=True), expected)
+            # NumPy compares integer types exactly, also uint64 codes above 2^63 against an int64 NoData.
+            unsigned = np.ma.masked_array(np.array([[2**63 + 1, 2**63 - 1]], dtype="uint64"))
+            for nodata in (2**63 - 1, np.int64(2**63 - 1)):
+                with self.subTest(nodata=repr(nodata), dtype="uint64"):
+                    self.assertEqual(ns["class_area_m2"](unsigned, transform, "EPSG:3035", nodata, equal_area=True),
+                                     {2**63 + 1: 100.0})
+            # A float class array keeps the float comparison: a NumPy integer NoData next to a
+            # code above 2^24 does not remove that code.
+            float_codes = np.ma.masked_array(np.array([[16777216.0, 3.0]], dtype="float32"))
+            self.assertEqual(ns["class_area_m2"](float_codes, transform, "EPSG:3035", np.int64(16777217),
+                                                 equal_area=True), {16777216: 100.0, 3: 100.0})
+        block = python_block(CLASS_AREA_SECTION)
+        branch = ('    if data.dtype.kind in "iu" and isinstance(nodata, (int, np.integer)):\n'
+                  "        valid &= data != nodata  # integers compare exactly, also 64-bit codes\n"
+                  "    elif nodata is not None and not np.isnan(nodata):\n")
+        self.assertEqual(block.count(branch), 1)
+        no_branch = {"__name__": "class_area_float_only"}
+        exec(block.replace(branch, "    if nodata is not None and not np.isnan(nodata):\n"), no_branch)
+        with self.assertRaisesRegex(ValueError, "pass nodata=None"):  # the mutation refuses an exact integer
+            no_branch["class_area_m2"](codes, transform, "EPSG:3035", 2**53 + 5, equal_area=True)
+        any_dtype = {"__name__": "class_area_integer_branch_for_floats"}
+        exec(block.replace(branch, branch.replace('data.dtype.kind in "iu" and isinstance', "isinstance")
+                           .replace("data != nodata  #", "data != int(nodata)  #")), any_dtype)
+        self.assertEqual(any_dtype["class_area_m2"](float_codes, transform, "EPSG:3035", np.int64(16777217),
+                                                    equal_area=True), {3: 100.0})  # the mutation drops the code
+        guard = ('        if data.dtype.kind in "iu" and abs(nodata) >= 2**53:\n'
+                 '            raise ValueError("float nodata cannot hold 64-bit codes exactly: pass nodata=None and use the mask")\n')
+        self.assertEqual(block.count(guard), 1)
+        unguarded = {"__name__": "class_area_unguarded"}
+        exec(block.replace(guard, ""), unguarded)
+        dropped = unguarded["class_area_m2"](codes, transform, "EPSG:3035", float_nodata, equal_area=True)
+        self.assertNotIn(2**53 + 4, dropped, "the float64 comparison kept the valid code it rounds onto")
+        self.assertNotIn(2**53 + 3, dropped, "the float64 comparison kept a valid code that rounds onto it")
+
+        # Mutation: the snippet converts the array to float64 for NaN, and the codes merge.
+        old = "data = np.ma.getdata(classes)"
+        self.assertEqual(block.count(old), 1)
+        mutated = {"__name__": "class_area_float64"}
+        exec(block.replace(old, 'data = np.ma.filled(classes.astype("float64"), np.nan)'), mutated)
+        merged = mutated["class_area_m2"](codes, transform, "EPSG:3035", equal_area=True)
+        self.assertNotEqual(merged, expected)
+        self.assertLess(len(merged), len(expected))
+
+        # Library demonstrations: float64 merges codes above 2^53, and GDAL's warper,
+        # nearest or mode, rounds codes of magnitude 2^52 or more but not smaller ones.
+        self.assertEqual(len(np.unique(codes.data[:, :2].astype("float64"))), 3)
+        self.assertEqual(len(np.unique((-codes.data[:, :2]).astype("float64"))), 3)
+        grid = from_origin(4_000_000.0, 3_000_000.0, 10.0, 10.0)
+        for base, should_change in ((2**52, True), (-(2**52) - 4, True), (2**51, False)):
+            src = np.array([[base + 0, base + 1], [base + 2, base + 3]], dtype="int64")
+            for resampling in (Resampling.nearest, Resampling.mode):
+                dst = np.zeros_like(src)
+                reproject(src, dst, src_transform=grid, src_crs="EPSG:3035", dst_transform=grid,
+                          dst_crs="EPSG:3035", resampling=resampling)
+                with self.subTest(base=base, resampling=resampling.name):
+                    self.assertEqual(bool((dst != src).any()), should_change, dst.tolist())
+
     def test_class_area_rejects_unconfirmed_projected_crs_and_rotated_geographic_grid(self):
         import numpy as np
         from rasterio.transform import Affine, from_origin
@@ -1046,7 +1140,8 @@ class TotalsSnippetStructureTests(unittest.TestCase):
         # Overview flag warning inside Regridding counts prose.
         self.assertIn("gdalwarp -ovr NONE -ot Float64 -dstnodata nan -r sum", prose)
         self.assertIn("-ovr NONE", prose)
-        # Material difference stop-and-explain warning.
+        # Compare and report the totals, then stop and explain a material difference.
+        self.assertIn("Compare the `float64` valid total before and after, report the difference", prose)
         self.assertIn("do not use the result until any material difference is explained", prose)
         # Qualified conservation claim: cross-CRS and geographic same-CRS caveats.
         self.assertNotIn("exact on axis-aligned grids in the same CRS", prose)
@@ -1054,6 +1149,9 @@ class TotalsSnippetStructureTests(unittest.TestCase):
         self.assertIn("across CRSs", prose)
         self.assertIn("geographic CRS", prose)
         self.assertIn("degrees, not ground area", prose)
+        self.assertIn("A masked read hides only what the file itself marks invalid: a sentinel the file does not declare, or"
+                      " one its own mask marks as valid, is summed as data while `diff` stays 0, so check the file's"
+                      " NoData against the source's documentation", prose)
         self.assertIn("rasterio can ignore an alpha band", prose)
         self.assertIn("set cells invalid in any mask to `NaN`, and continue with the snippet", prose)
         self.assertIn("`gdalwarp` ignores an internal mask when a nodata value is also set", prose)
@@ -1070,6 +1168,10 @@ class TotalsSnippetStructureTests(unittest.TestCase):
         self.assertIn("no valid cells", code)
         self.assertIn("Resampling.sum", code)
         self.assertIn('dtype="float64"', code)
+        for total in ('src_total = float(np.nansum(src_counts, dtype="float64"))',
+                      'dst_total = float(np.nansum(dst_counts, dtype="float64"))',
+                      "diff = dst_total - src_total"):
+            self.assertIn(total, code)
 
     def _assert_class_area_section_contract(self, text):
         counts_at, _ = located_block(COUNTS_SECTION, text)
@@ -1083,6 +1185,17 @@ class TotalsSnippetStructureTests(unittest.TestCase):
         self.assertRegex(prose, r"`near` or `mode`.*-ovr NONE.*keeps the codes valid.*changes the class areas")
         self.assertIn("`-dstnodata` with an unused code that fits the output data type (widen it with `-ot` if none is free) so cells hidden by an internal mask do not become class 0", prose)
         self.assertIn("ignoring an internal mask or alpha band counts invalid cells as area", prose)
+        self.assertIn("Keep 64-bit class codes in the masked integer array and pass `nodata=None`, so the mask alone"
+                      " marks NoData", prose)
+        self.assertIn("converting them to `float64` for `NaN` merges codes of magnitude above 2^53", prose)
+        self.assertIn("rasterio reports a file's NoData as a float that cannot hold such a code exactly", prose)
+        self.assertIn("GDAL's warper (`gdalwarp -r near` or `mode`, rasterio `reproject`) rounds codes of magnitude 2^52"
+                      " or more, so remap such codes to small integers before you regrid them", prose)
+        self.assertIn("float nodata cannot hold 64-bit codes exactly", area_code)
+        self.assertIn('if data.dtype.kind in "iu" and isinstance(nodata, (int, np.integer)):\n        valid &= data != nodata',
+                      area_code)
+        self.assertIn("The geographic branch assumes the WGS84 ellipsoid: on a sphere its areas are off by up to about 1%",
+                      prose)
 
         self.assertNotIn("regrid_classes", area_code)
         self.assertIn("equal_area=False", area_code)
@@ -1120,7 +1233,18 @@ class TotalsSnippetStructureTests(unittest.TestCase):
                 processing.replace(cat_old, "| Categorical (land cover classes, masks) | `near` or `mode` |", 1),
             )
 
-        # 3. Remove the warning about material differences or cross-CRS losses.
+        # 3. Remove the instruction to compare and report the totals, from the prose or the snippet.
+        for rule, replacement in (
+            ("Compare the `float64` valid total before and after, report the difference, and ", ""),
+            (", report the difference", ""),
+            ("diff = dst_total - src_total", ""),
+            ('dst_total = float(np.nansum(dst_counts, dtype="float64"))', ""),
+        ):
+            self.assertEqual(processing.count(rule), 1)
+            with self.subTest(rule=rule), self.assertRaises(AssertionError):
+                self._assert_counts_section_contract(processing.replace(rule, replacement))
+
+        # Remove the warning about material differences or cross-CRS losses.
         diff_warn = "do not use the result until any material difference is explained"
         self.assertEqual(processing.count(diff_warn), 1)
         with self.assertRaises(AssertionError):
@@ -1145,7 +1269,34 @@ class TotalsSnippetStructureTests(unittest.TestCase):
         with self.assertRaises(AssertionError):
             self._assert_counts_section_contract(processing.replace("only for rate outputs", "as an alternative"))
 
-        # 5. Drop -ovr NONE from the Class area prose.
+        # 5. Drop the large-class-code rule, or one of its two traps, from the Class area prose.
+        for rule in (
+            " " + processing[processing.index("Keep 64-bit class codes"):].split("\n", 1)[0],
+            " and pass `nodata=None`, so the mask alone marks NoData",
+            "converting them to `float64` for `NaN` merges codes of magnitude above 2^53, ",
+            "rasterio reports a file's NoData as a float that cannot hold such a code exactly, and ",
+            ", so remap such codes to small integers before you regrid them",
+        ):
+            self.assertEqual(processing.count(rule), 1)
+            with self.subTest(rule=rule), self.assertRaises(AssertionError):
+                self._assert_class_area_section_contract(processing.replace(rule, ""))
+
+        # Drop either accepted limit warning (#198), or its consequence.
+        for rule, check in (
+            (" A masked read hides only what the file itself marks invalid: a sentinel the file does not declare, or one its"
+             " own mask marks as valid, is summed as data while `diff` stays 0, so check the file's NoData against the"
+             " source's documentation.", self._assert_counts_section_contract),
+            (", or one its own mask marks as valid", self._assert_counts_section_contract),
+            (", so check the file's NoData against the source's documentation", self._assert_counts_section_contract),
+            (" The geographic branch assumes the WGS84 ellipsoid: on a sphere its areas are off by up to about 1%.",
+             self._assert_class_area_section_contract),
+            (": on a sphere its areas are off by up to about 1%", self._assert_class_area_section_contract),
+        ):
+            self.assertEqual(processing.count(rule), 1)
+            with self.subTest(rule=rule), self.assertRaises(AssertionError):
+                check(processing.replace(rule, ""))
+
+        # Drop -ovr NONE from the Class area prose.
         with self.assertRaises(AssertionError):
             self._assert_class_area_section_contract(
                 processing.replace("pass `-ovr NONE` to `gdalwarp` so it skips averaged overviews, and ", ""),

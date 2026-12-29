@@ -1714,7 +1714,8 @@ rerun full artifact validation, and compare normalized semantic outputs and
 validation evidence. Declared GeoTIFF (`.tif`/`.tiff`) outputs are compared on
 rerun by pixels, validity masks, and georeferencing, reading whole bands into
 memory, and need the `raster` extra (`openmapstack[raster]`, needs Python 3.12
-or newer) when files are not byte-identical. A missing
+or newer) when files are not byte-identical, or when a `.msk` or `.aux.xml`
+sidecar file sits next to either file. A missing
 dependency must fail explicitly; undeclared access back into an eval harness or
 conversation is not reproducibility.
 

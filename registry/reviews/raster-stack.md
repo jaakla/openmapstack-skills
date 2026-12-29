@@ -18,7 +18,7 @@ reviewed in `gdal-raster.md`, which lands with the `gdaldem` guidance of #158
 - The exactextract 0.3.0 command line in `isciences/exactextract:v0.3.0`
   (digest `sha256:23200dfcfe4c9d34bfd9a7ca197b7a32db85ba3274fc0407bdebd0e1cad8e206`);
   the PyPI wheel has no command line.
-- `tests/test_raster_stack_review.py` (29 checks) runs offline on synthetic rasters,
+- `tests/test_raster_stack_review.py` (30 checks) runs offline on synthetic rasters,
   local STAC items and loopback fakes of a STAC API and of the Planetary
   Computer token and blob endpoints. The workflow
   `.github/workflows/raster-stack-review.yml` runs it.
@@ -38,6 +38,18 @@ the source nodata outside the footprint.
   instead of updating it.
 - The wheel bundles its own GDAL (3.12.2 for 1.5.2), which can differ from the
   GDAL command line on the same host.
+- Checked on 2026-12-29 for #198: rasterio 1.5.2 sets a band's NoData through
+  GDAL's double API, also on an `int64` or `uint64` band. A NoData beyond 2^53
+  is rounded to the nearest double: `nodata=2**53 + 5` is declared as
+  2^53 + 4, so a masked read hides the valid code 2^53 + 4 and counts the
+  NoData cells as data. Once that double reaches 1e17, only its leading digit
+  is written: `nodata=-2**63` is declared as -9, `2**60` and
+  99999999999999999 as 1. A masked read then counts the NoData cells as data
+  and hides every valid cell holding that digit, such as class 1. Values a double
+  holds exactly below 1e17 (-1e16, `-2**53 - 2`, -9999) are written correctly;
+  `gdal_translate -a_nodata` writes -2**63 and 2**60 exactly. Reading a file
+  that declares an exact `int64` NoData beyond 2^53, `src.nodata` is a float
+  and reports it rounded, while the mask uses the file's exact value.
 
 ## rioxarray 0.25.3 + xarray 2026.12.0
 
