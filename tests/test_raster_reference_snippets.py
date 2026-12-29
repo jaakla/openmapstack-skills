@@ -110,7 +110,8 @@ CATALOGS = {
     ),
     # Hypothetical: a catalog that declares another scale and another offset. A
     # scale or an offset written into the snippet instead of read from the item
-    # gets it wrong; every real catalog above declares 0.0001 and -0.1 or 0.
+    # gets it wrong. Every real catalog above that declares coefficients declares
+    # 0.0001 and -0.1 or 0; Planetary Computer declares none.
     "a catalog declaring another scale and offset": (
         dict(declared="raster:bands", scale=2e-5, offset=-0.05, pixels=(2e-5, -0.05),
              properties={"s2:processing_baseline": "05.00"}),
@@ -121,7 +122,10 @@ CATALOGS = {
 BASELINE_04 = (2022, 1, 25)
 WITH_OFFSET, WITHOUT_OFFSET = "earth-search sentinel-2-c1-l2a", "earth-search sentinel-2-l2a"
 # Masking uint16 digital numbers gives float32, as odc.stac.load's output does in
-# practice: compare to float32 precision. The smallest effect a mutation has is 0.05.
+# practice: compare to float32 precision. The smallest effect a mutation has is a few
+# 1e-9 (scaling before shifting, at reflectance 0: about 7e-9 with the real catalogs'
+# encoding, 4e-9 with the other one tested), well below it, so the tests that
+# catch that mutation compare exactly.
 F32 = 1e-6
 
 
@@ -210,6 +214,11 @@ def fake_load(time_unit, calls):
 
 
 WRITE = 'ndvi_max.rio.to_raster("ndvi_max.tif", driver="COG")'
+BAND_NODATA = ('clear[band] = clear[band].rio.write_nodata(float("nan"), encoded=False)'
+               '.assign_attrs(nodata=float("nan"))')
+NAN_NODATA = object()  # the file must declare NaN as NoData
+ODC_NODATA = '.assign_attrs(nodata=float("nan"))'
+INDEX_NODATA = 'ndvi_max = ndvi_max.rio.write_nodata(float("nan"), encoded=False)'
 SECTIONS = (REFLECTANCE, MASKING, INDICES, REDUCTIONS)
 
 
@@ -422,7 +431,7 @@ class Sentinel2ReflectanceSnippetTests(unittest.TestCase):
 
         when = dt.datetime(2023, 7, 30, 9, 30, tzinfo=dt.timezone.utc)
         old_order = ("(valid + offset / scale) * scale", "valid * scale + offset")
-        moved, with_offset = set(), set()
+        items, with_offset = {}, set()
         for catalog, encodings in CATALOGS.items():
             for era, encoding in zip(("before 2022", "from 2022"), encodings):
                 surface = {band: np.full((3, 3), SURFACE.get(band, 0.30)) for band in BANDS}
@@ -430,22 +439,30 @@ class Sentinel2ReflectanceSnippetTests(unittest.TestCase):
                 if encoding["pixels"][1] < 0:  # without an offset, DN 0 is NoData: no zero
                     with_offset.add((catalog, era))
                     surface["red"][0, 0] = 0.0
-                item = synthetic_item(f"{catalog} {era}", when, encoding, surface, np.full((3, 3), 4))
-                for order, replace in (("shipped", None), ("scale, then shift", {MASKING: old_order})):
-                    result = run_snippets([item], sections=(REFLECTANCE, MASKING, INDICES),
-                                          replace=replace)
-                    red = result["clean"].red.compute().values[0]
-                    ndvi = result["ndvi"].compute().values[0]
-                    try:
-                        np.testing.assert_allclose(ndvi[0, 1], 0.2, rtol=1e-5,
-                                                   err_msg="a sum of exactly MIN_BAND_SUM is kept")
-                        if (catalog, era) in with_offset:
-                            self.assertEqual(float(red[0, 0]), 0.0, "reflectance 0 stays exactly 0")
-                            self.assertEqual(float(ndvi[0, 0]), 1.0, "and is not masked as negative")
-                    except AssertionError:
-                        if order == "shipped":
-                            raise
-                        moved.add((catalog, era))
+                items[catalog, era] = synthetic_item(f"{catalog} {era}", when, encoding, surface,
+                                                     np.full((3, 3), 4))
+
+        def check(key, replace=None):
+            result = run_snippets([items[key]], sections=(REFLECTANCE, MASKING, INDICES), replace=replace)
+            red = result["clean"].red.compute().values[0]
+            ndvi = result["ndvi"].compute().values[0]
+            np.testing.assert_allclose(ndvi[0, 1], 0.2, rtol=1e-5,
+                                       err_msg="a sum of exactly MIN_BAND_SUM is kept")
+            if key in with_offset:
+                self.assertEqual(float(red[0, 0]), 0.0, "reflectance 0 stays exactly 0")
+                self.assertEqual(float(ndvi[0, 0]), 1.0, "and is not masked as negative")
+
+        # The shipped order in every encoding first, so a change there fails on the numbers.
+        for key in items:
+            with self.subTest(order="shipped", catalog=key[0], era=key[1]):
+                check(key)
+        moved = set()
+        for key in items:
+            try:
+                check(key, {MASKING: old_order})
+            except AssertionError as error:
+                self.assertNotIn("drifted", str(error))
+                moved.add(key)
         self.assertEqual(moved, with_offset, "scaling first fails exactly where pixels hold an offset")
 
     def test_same_surface_gives_the_same_ndvi_before_and_after_the_offset_change(self):
@@ -557,8 +574,10 @@ class AnalyticsIndexSnippetTests(unittest.TestCase):
         surface["nir"][0, 0] = SURFACE["red"]  # NDVI exactly 0
         item = synthetic_item("zero", dt.datetime(2023, 7, 30, 9, 30, tzinfo=dt.timezone.utc),
                               CATALOGS[WITH_OFFSET][1], surface, np.full((3, 3), 4))
-        drop = ('ndvi_max = ndvi_max.rio.write_nodata(float("nan"), encoded=False)', "")
-        for name, replace in (("shipped", None), ("without write_nodata", {INDICES: drop})):
+        import xarray as xr
+
+        drop_both = {INDICES: (INDEX_NODATA, ""), MASKING: (BAND_NODATA, "")}
+        for name, replace in (("shipped", None), ("without either write_nodata", drop_both)):
             with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
                 cwd = os.getcwd()
                 os.chdir(tmp)
@@ -576,6 +595,19 @@ class AnalyticsIndexSnippetTests(unittest.TestCase):
                 else:
                     self.assertEqual(nodata, 0.0, "the bands' nodata=0 reaches the file")
                     self.assertTrue(bool(read.mask[0, 0]))
+        # Where reductions drop attributes (keep_attrs=False), only the line before the write
+        # gives the index its NaN NoData; without it ndvi_max has none.
+        with xr.set_options(keep_attrs=False):
+            for name, replace, has_nan in (("shipped", None, True),
+                                           ("without the index write_nodata", {INDICES: (INDEX_NODATA, "")}, False)):
+                with self.subTest(name, keep_attrs=False):
+                    ndvi_max = run_snippets([item], sections=(REFLECTANCE, MASKING, INDICES),
+                                            replace=replace)["ndvi_max"]
+                    nodata = ndvi_max.rio.nodata
+                    if has_nan:
+                        self.assertTrue(nodata is not None and math.isnan(nodata), nodata)
+                    else:
+                        self.assertIsNone(nodata)
 
     def test_a_missing_scene_class_is_not_clear(self):
         import numpy as np
@@ -616,6 +648,59 @@ class AnalyticsTimeSeriesSnippetTests(unittest.TestCase):
                 with self.assertRaises(AssertionError):
                     assert_reflectance(result["clean"], truth)
                     assert_reductions(result, truth)
+
+    def test_written_median_keeps_a_true_zero_and_masks_a_cloudy_pixel(self):
+        """#197: after conversion 0 is a reflectance and masked pixels are NaN, so the bands'
+        NoData must be NaN. With the digital numbers' 0, a written median masks the zero and
+        reads the cloudy pixel back as valid."""
+        import datetime as dt
+        import math
+        import tempfile
+        import numpy as np
+        import rasterio
+
+        items = []
+        for day in (10, 20, 30):
+            surface = {band: np.full((3, 3), SURFACE.get(band, 0.30)) for band in BANDS}
+            surface["red"][0, 0] = 0.0  # a true zero, clear in every scene
+            scl = np.full((3, 3), 4)
+            scl[1, 1] = 9  # cloudy in every scene
+            items.append(synthetic_item(f"day {day}", dt.datetime(2023, 7, day, 9, 30, tzinfo=dt.timezone.utc),
+                                        CATALOGS[WITH_OFFSET][1], surface, scl))
+        import odc.geo.xr  # noqa: F401  registers .odc, the writer that comes with odc-stac
+
+        def write_rio(red, path):
+            red.rio.to_raster(path)
+
+        def write_odc(red, path):
+            red.odc.write_cog(path, overwrite=True)
+
+        # (mutation, writer, the NoData the file must declare)
+        cases = (
+            ("shipped", None, write_rio, NAN_NODATA),
+            ("shipped", None, write_odc, NAN_NODATA),
+            ("without the bands' NaN NoData", {MASKING: (BAND_NODATA, "")}, write_rio, 0.0),
+            ("without the bands' NaN NoData", {MASKING: (BAND_NODATA, "")}, write_odc, 0.0),
+            # rioxarray follows "_FillValue"; odc-geo follows the loader's stale "nodata" first.
+            ("without the odc-geo attribute", {MASKING: (ODC_NODATA, "")}, write_rio, NAN_NODATA),
+            ("without the odc-geo attribute", {MASKING: (ODC_NODATA, "")}, write_odc, 0.0),
+        )
+        for name, replace, write, expected in cases:
+            with self.subTest(name, writer=write.__name__), tempfile.TemporaryDirectory() as tmp:
+                median = run_snippets(items, replace=replace)["median"]
+                path = os.path.join(tmp, "median_red.tif")
+                write(median.red.rio.write_crs("EPSG:3301"), path)
+                with rasterio.open(path) as src:
+                    nodata, read = src.nodata, src.read(1, masked=True)
+                if expected is NAN_NODATA:
+                    self.assertTrue(nodata is not None and math.isnan(nodata), nodata)
+                    self.assertFalse(bool(read.mask[0, 0]), "the true zero read back as NoData")
+                    self.assertEqual(float(read[0, 0]), 0.0)
+                    self.assertTrue(bool(read.mask[1, 1]), "the cloudy pixel read back as valid")
+                else:
+                    self.assertEqual(nodata, 0.0)
+                    self.assertTrue(bool(read.mask[0, 0]))
+                    self.assertFalse(bool(read.mask[1, 1]))
 
     def test_a_trend_needs_three_clear_observations(self):
         import numpy as np
