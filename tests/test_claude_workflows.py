@@ -103,6 +103,28 @@ class ReviewOnRequestTests(unittest.TestCase):
         header = (WORKFLOWS / "claude-code-review.yml").read_text(encoding="utf-8")
         self.assertIn("remove the label\n# and add it again", header)
 
+    def test_subagents_run_in_the_foreground(self):
+        # Test run 2 on #278: a background subagent was cut off when the main agent ended its turn.
+        settings = json.loads(self.inputs["settings"])
+        self.assertEqual(settings, {"env": {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"}})
+
+    def test_a_one_shot_review_is_not_offered_scheduling_background_or_write_tools(self):
+        args = self.inputs["claude_args"]
+        self.assertEqual(args.count("--disallowedTools"), 1)
+        disallowed = set(args.split("--disallowedTools", 1)[1].split('"')[1].split(","))
+        ruled = {"ScheduleWakeup", "Monitor", "CronCreate", "CronDelete", "CronList", "RemoteTrigger", "Workflow",
+                 "PushNotification", "SendMessage"}
+        self.assertLessEqual(ruled, disallowed)
+        needed = {"Task", "Agent", "Bash", "Read", "Skill", "ToolSearch", "mcp__github_inline_comment__create_inline_comment"}
+        self.assertFalse(disallowed & needed)
+        # Every tool test run 2 was offered is either kept or disallowed.
+        offered_in_run_2 = {"Bash", "CronCreate", "CronDelete", "CronList", "DesignSync", "Edit", "EnterWorktree",
+                            "ExitWorktree", "ListAgents", "Monitor", "NotebookEdit", "PushNotification", "Read",
+                            "RemoteTrigger", "ReportFindings", "ScheduleWakeup", "SendMessage", "Skill", "Task",
+                            "TaskStop", "ToolSearch", "WebFetch", "WebSearch", "Workflow", "Write",
+                            "mcp__github_inline_comment__create_inline_comment"}
+        self.assertEqual(offered_in_run_2 - needed, disallowed)
+
     def test_the_workflow_token_only_reads(self):
         self.assertEqual(self.job["permissions"],
                          {"contents": "read", "pull-requests": "read", "issues": "read", "id-token": "write"})
