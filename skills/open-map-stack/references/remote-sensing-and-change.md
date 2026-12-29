@@ -80,11 +80,15 @@ also needs Landsat or a denser revisit.
 
 Mask with the Scene Classification Layer (SCL) of the L2A product and with
 each band's own NoData (digital number 0, which a clear SCL class does not
-rule out), then convert the remaining pixels to reflectance. Load the items
-that share coefficients together, all on one explicit grid, so that each load
-converts with one scale and offset:
+rule out), then convert the remaining pixels to reflectance. After the
+conversion, 0 is a valid reflectance and masked pixels are NaN, so make NaN the
+bands' NoData: a file written with the digital numbers' NoData 0 masks true
+zeros and reads cloudy pixels back as valid. Load the items that share
+coefficients together, all on one explicit grid, so that each load converts
+with one scale and offset:
 
 ```python
+import rioxarray  # registers .rio, used to set NoData below
 import xarray as xr
 
 BANDS = ["green", "red", "nir", "swir16"]  # Earth Search keys for B03, B04, B08, B11
@@ -109,6 +113,10 @@ for coefficients, group in groups.items():
         # at offset -0.1 into -7e-9, not 0, and the guards below then treat the same
         # surface differently with and without an offset.
         clear[band] = (valid + offset / scale) * scale
+        # 0 is a reflectance now and masked pixels are NaN: NaN, not 0, is the NoData.
+        # The loader set "nodata" to 0, and odc-geo reads it before rioxarray's "_FillValue":
+        # set both.
+        clear[band] = clear[band].rio.write_nodata(float("nan"), encoded=False).assign_attrs(nodata=float("nan"))
     scenes.append(clear)
 clean = xr.concat(scenes, dim="time").sortby("time")  # masked reflectance
 ```
@@ -164,7 +172,8 @@ ndmi = normalized_difference(clean.nir, clean.swir16)     # vegetation moisture 
 ndbi = normalized_difference(clean.swir16, clean.nir)     # built-up
 
 ndvi_max = ndvi.max(dim="time")
-# The bands' NoData attribute (0) travels to ndvi_max, but 0 is a valid index value.
+# Set NaN as NoData where the file is written: 0 is a valid index value, and whether
+# a reduction keeps the bands' NoData attribute depends on xarray's keep_attrs.
 ndvi_max = ndvi_max.rio.write_nodata(float("nan"), encoded=False)
 ndvi_max.rio.to_raster("ndvi_max.tif", driver="COG")
 ```
