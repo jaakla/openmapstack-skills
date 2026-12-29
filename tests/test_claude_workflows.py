@@ -104,7 +104,8 @@ class ReviewOnRequestTests(unittest.TestCase):
         self.assertIn("remove the label\n# and add it again", header)
 
     def test_subagents_run_in_the_foreground(self):
-        # Test run 2 on #278: a background subagent was cut off when the main agent ended its turn.
+        # Test run 2 on #278, without it: the main agent launched one agent, called ScheduleWakeup and ended
+        # its turn, and nothing after step 1 ran. Run 3, with it, ran the command as written.
         settings = json.loads(self.inputs["settings"])
         self.assertEqual(settings, {"env": {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"}})
 
@@ -240,6 +241,28 @@ class ReviewSummaryTests(unittest.TestCase):
     def test_a_run_without_subagents_fails(self):
         out = self.assert_fails("subagents_launched", subagent="Read")
         self.assertNotIn("posted_to_pull_request failed", out)
+
+    def test_a_refused_bash_call_names_its_program_and_nothing_after_it(self):
+        items = self.execution()
+        denials = items[-1]["permission_denials"]
+        for command in ("git log --format=%H " + self.SECRET, "  git status", "cat " + self.SECRET,
+                        "/usr/bin/" + self.SECRET.split()[0], "TOKEN=" + self.SECRET + " curl x",
+                        "a" * 21 + " x", "", None):
+            denials.append({"tool_name": "Bash", "tool_use_id": "d", "tool_input": {"command": command}})
+        denials.append({"tool_name": "Bash", "tool_use_id": "e", "tool_input": self.SECRET})
+        code, out = self.run_script(json.dumps(items))
+        self.assertEqual(code, 0, out)
+        self.assertIn('refused_bash_programs: {"cat": 1, "git": 2, "other": 6}', out)
+        for word in (self.SECRET, "--format", "status", "log", "TOKEN", "/usr/bin", "a" * 21):
+            self.assertNotIn(word, out)
+
+    def test_program_name_takes_a_plain_first_word_only(self):
+        name = summary_script().program_name
+        self.assertEqual(name("gh pr view 1"), "gh")
+        self.assertEqual(name("python3.12 -c x"), "python3.12")
+        self.assertEqual(name("a" * 20), "a" * 20)
+        for command in ("a" * 21, "./run.sh", "~/x", "$(id)", "x;y", "FOO=1 git", "", "   ", None, 5):
+            self.assertEqual(name(command), "other", command)
 
     def test_a_run_that_posted_nothing_fails(self):
         self.assert_fails("posted_to_pull_request", post={"id": "v1", "name": "Bash", "input": {"command": "gh pr view 1"}})

@@ -6,12 +6,13 @@ Usage: review_summary.py EXECUTION_FILE
 EXECUTION_FILE is the `execution_file` output of anthropics/claude-code-action: the
 run's messages as JSON (an array, or one object per line). This prints the names of
 the tools the session was offered (from its init message), the tools the model called
-and how often, the names of any denied tools, the models in `modelUsage`, and the
-run's turns, duration and reported cost. It never prints a
+and how often, the names of any denied tools, the program name of each refused `Bash`
+call, the models in `modelUsage`, and the run's turns, duration and reported cost. It never prints a
 tool input or any message text: those stay out of a public log, which is why the
 action's `show_full_output` is off. It reads two tool inputs, the command of a
-`Bash` call and the `confirmed` flag of an inline comment, only to tell whether that
-call posted to the pull request.
+`Bash` call and the `confirmed` flag of an inline comment, to tell whether that call
+posted to the pull request. Of a refused `Bash` command it prints only the first word,
+and only when that is a plain program name (see `program_name`).
 
 It exits 1, naming each condition that failed, unless all of these hold:
 
@@ -32,6 +33,7 @@ from __future__ import annotations
 
 import collections
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -39,6 +41,15 @@ from typing import Any
 SUBAGENT_TOOLS = {"Task", "Agent"}
 INLINE_COMMENT_TOOL = "mcp__github_inline_comment__create_inline_comment"
 BODY_FLAGS = {"--body", "-b", "--body-file", "-F"}
+PLAIN_PROGRAM = re.compile(r"[A-Za-z0-9._-]{1,20}")
+
+
+def program_name(command: Any) -> str:
+    """The first word of a command if it is a plain program name, else "other"; never more."""
+    words = command.split() if isinstance(command, str) else []
+    if words and PLAIN_PROGRAM.fullmatch(words[0]):
+        return words[0]
+    return "other"
 
 
 def messages(path: Path) -> list[dict[str, Any]]:
@@ -96,6 +107,9 @@ def summary(items: list[dict[str, Any]]) -> dict[str, Any]:
     result = next((item for item in reversed(items) if item.get("type") == "result"), {})
     denials = [d for d in result.get("permission_denials") or [] if isinstance(d, dict)]
     denied = collections.Counter(str(d.get("tool_name")) for d in denials)
+    refused_programs = collections.Counter(program_name((d.get("tool_input") or {}).get("command"))
+                                           if isinstance(d.get("tool_input"), dict) else "other"
+                                           for d in denials if d.get("tool_name") == "Bash")
     denied_ids = {str(d.get("tool_use_id")) for d in denials}
     posted = [i for i in posting_ids if i not in denied_ids and i not in failed_ids]
     usage = result.get("modelUsage")
@@ -111,6 +125,7 @@ def summary(items: list[dict[str, Any]]) -> dict[str, Any]:
         "subagent_tool_offered": None if offered is None else bool(SUBAGENT_TOOLS & set(offered)),
         "tools_called": dict(sorted(called.items())),
         "tools_denied": dict(sorted(denied.items())),
+        "refused_bash_programs": dict(sorted(refused_programs.items())),
         "models": models,
         "turns": result.get("num_turns"),
         "duration_ms": result.get("duration_ms"),

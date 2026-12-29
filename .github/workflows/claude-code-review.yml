@@ -8,8 +8,9 @@ name: Claude Code Review
 # when Claude has commented on it before. The check passes only when the review
 # succeeded, could launch its agents and posted its result to the pull request;
 # a closed or draft pull request is not reviewed, and the check then fails and
-# says so.
-# (Owner's ruling of 2026-12-29, #211.)
+# says so. A request costs about $0.56 of reported cost for a small pull
+# request: test run 3 on #278 used Haiku, Sonnet and Opus, nine agents and
+# 50 seconds. (Owner's ruling of 2026-12-29, #211.)
 
 on:
   pull_request:
@@ -71,11 +72,12 @@ jobs:
           # App; never '*', which on a public repository lets any App start a
           # run with a prompt it controls. The action ignores a "[bot]" suffix.
           allowed_bots: 'trigonaut-agentic-team'
-          # Subagents start in the background by default, and the action stops
-          # reading at the first result, so a background agent was cut off when
-          # the main agent ended its turn (test run 2 on #278, #211). With this
-          # setting Claude waits for each subagent. The action writes it into
-          # the runner's user settings.
+          # With this setting Claude waits for each subagent; by default they
+          # start in the background. The action writes it into the runner's
+          # user settings. In test run 2 on #278 (#211), without it, the main
+          # agent launched one agent, called ScheduleWakeup and ended its turn
+          # after 3.6 s, and nothing after step 1 ran. With it and the shorter
+          # tool list below, run 3 ran the command as written.
           settings: '{"env": {"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1"}}'
           # The command's own allowed-tools, plus the subagent tool: the
           # command launches its review agents as subagents. Disallowed: the
