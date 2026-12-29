@@ -156,7 +156,7 @@ diff = dst_total - src_total
 
 #### Class area
 
-Compute class area on the native grid after loading with the validity mask (`read(1, masked=True)`, or turning invalid cells into `NaN`): counting pixels gives wrong areas and shares in a geographic CRS or any non-equal-area projection, and ignoring an internal mask or alpha band counts invalid cells as area (see the mask rule under [regridding counts](#regridding-counts)). Resampling classes with `near` or `mode` (pass `-ovr NONE` to `gdalwarp` so it skips averaged overviews, and `-dstnodata` with an unused code that fits the output data type (widen it with `-ot` if none is free) so cells hidden by an internal mask do not become class 0) keeps the codes valid but changes the class areas.
+Compute class area on the native grid after loading with the validity mask (`read(1, masked=True)`, or turning invalid cells into `NaN`): counting pixels gives wrong areas and shares in a geographic CRS or any non-equal-area projection, and ignoring an internal mask or alpha band counts invalid cells as area (see the mask rule under [regridding counts](#regridding-counts)). Resampling classes with `near` or `mode` (pass `-ovr NONE` to `gdalwarp` so it skips averaged overviews, and `-dstnodata` with an unused code that fits the output data type (widen it with `-ot` if none is free) so cells hidden by an internal mask do not become class 0) keeps the codes valid but changes the class areas. Keep 64-bit class codes in the masked integer array and pass `nodata=None`, so the mask alone marks NoData: converting them to `float64` for `NaN` merges codes of magnitude above 2^53, rasterio reports a file's NoData as a float that cannot hold such a code exactly, and GDAL's warper (`gdalwarp -r near` or `mode`, rasterio `reproject`) rounds codes of magnitude 2^52 or more, so remap such codes to small integers before you regrid them.
 
 ```python
 import numpy as np
@@ -179,6 +179,8 @@ def class_area_m2(classes, transform, crs, nodata=None, *, equal_area=False):
     data = np.ma.getdata(classes)
     valid = ~np.ma.getmaskarray(classes) & np.isfinite(data)
     if nodata is not None and not np.isnan(nodata):
+        if data.dtype.kind in "iu" and abs(nodata) >= 2**53:
+            raise ValueError("float nodata cannot hold 64-bit codes exactly: pass nodata=None and use the mask")
         valid &= data != nodata
     vals = np.unique(data[valid])
     if vals.dtype.kind == "f" and np.any(vals != np.floor(vals)):

@@ -477,8 +477,8 @@ def _compare_rasters(original: Path, rerun: Path, rasterio: Any, np: Any) -> dic
         if left.transform != right.transform:
             return {
                 "property": "transform",
-                "original": list(left.transform)[:6],
-                "rerun": list(right.transform)[:6],
+                "original": _json_values(tuple(left.transform)[:6]),
+                "rerun": _json_values(tuple(right.transform)[:6]),
             }
         if left.width != right.width:
             return {"property": "width", "original": left.width, "rerun": right.width}
@@ -521,7 +521,21 @@ def _compare_rasters(original: Path, rerun: Path, rasterio: Any, np: Any) -> dic
             valid = left_mask != 0
             left_valid = left_pixels[valid]
             right_valid = right_pixels[valid]
-            if np.issubdtype(left_pixels.dtype, np.floating):
+            if np.issubdtype(left_pixels.dtype, np.complexfloating):
+                # Real and imaginary parts separately: NaN equals NaN, finite values exactly.
+                diff_mask = np.zeros(left_valid.shape, dtype=bool)
+                for part in (np.real, np.imag):
+                    left_part, right_part = part(left_valid), part(right_valid)
+                    diff_mask |= (left_part != right_part) & ~(
+                        np.isnan(left_part) & np.isnan(right_part)
+                    )
+                if diff_mask.any():
+                    return {
+                        "property": "pixels",
+                        "band": band,
+                        "differing_pixels": int(np.count_nonzero(diff_mask)),
+                    }
+            elif np.issubdtype(left_pixels.dtype, np.floating):
                 if not np.array_equal(left_valid, right_valid, equal_nan=True):
                     diff_mask = (left_valid != right_valid) & ~(
                         np.isnan(left_valid) & np.isnan(right_valid)
