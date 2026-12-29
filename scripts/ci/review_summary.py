@@ -5,8 +5,9 @@ Usage: review_summary.py EXECUTION_FILE
 
 EXECUTION_FILE is the `execution_file` output of anthropics/claude-code-action: the
 run's messages as JSON (an array, or one object per line). This prints the names of
-the tools the model called and how often, the names of any denied tools, the models
-in `modelUsage`, and the run's turns, duration and reported cost. It never prints a
+the tools the session was offered (from its init message), the tools the model called
+and how often, the names of any denied tools, the models in `modelUsage`, and the
+run's turns, duration and reported cost. It never prints a
 tool input or any message text: those stay out of a public log, which is why the
 action's `show_full_output` is off. It reads two tool inputs, the command of a
 `Bash` call and the `confirmed` flag of an inline comment, only to tell whether that
@@ -16,6 +17,8 @@ It exits 1, naming each condition that failed, unless all of these hold:
 
 - the run ended with a `result` of subtype `success` that is not an error;
 - it called the subagent tool, so the command's agents could run;
+- an Opus model is in `modelUsage`: the command's bug agents run on Opus, so a run
+  without one did not run the command as written;
 - the main agent posted: an inline comment with `confirmed: true`, or a
   `gh pr comment` command with a body, that was not denied and did not return an
   error. The action only buffers an inline comment without `confirmed: true`, and
@@ -76,6 +79,9 @@ def _posts(block: dict[str, Any]) -> bool:
 
 
 def summary(items: list[dict[str, Any]]) -> dict[str, Any]:
+    init = next((item for item in items if item.get("type") == "system" and item.get("subtype") == "init"), {})
+    offered = init.get("tools")
+    offered = sorted(str(name) for name in offered) if isinstance(offered, list) else None
     called: collections.Counter[str] = collections.Counter()
     posting_ids: list[str] = []
     for item in items:
@@ -92,15 +98,20 @@ def summary(items: list[dict[str, Any]]) -> dict[str, Any]:
     denied = collections.Counter(str(d.get("tool_name")) for d in denials)
     denied_ids = {str(d.get("tool_use_id")) for d in denials}
     posted = [i for i in posting_ids if i not in denied_ids and i not in failed_ids]
+    usage = result.get("modelUsage")
+    models = sorted(str(model) for model in usage) if isinstance(usage, dict) else []
     checks = {
         "run_succeeded": result.get("subtype") == "success" and not result.get("is_error"),
         "subagents_launched": any(called[name] for name in SUBAGENT_TOOLS),
+        "opus_model_used": any("opus" in str(model).lower() for model in models),
         "posted_to_pull_request": bool(posted),
     }
     return {
+        "tools_offered": offered,
+        "subagent_tool_offered": None if offered is None else bool(SUBAGENT_TOOLS & set(offered)),
         "tools_called": dict(sorted(called.items())),
         "tools_denied": dict(sorted(denied.items())),
-        "models": sorted((result.get("modelUsage") or {}).keys()),
+        "models": models,
         "turns": result.get("num_turns"),
         "duration_ms": result.get("duration_ms"),
         "reported_cost_usd": result.get("total_cost_usd"),
@@ -129,11 +140,13 @@ def main(argv: list[str] | None = None) -> int:
     for key, value in report.items():
         print(f"{key}: {json.dumps(value)}")
     failed = [name for name, ok in report["checks"].items() if not ok]
+    if not report["checks"]["opus_model_used"]:
+        print("No Opus model was used, so the command's bug agents did not run.")
     if failed:
         print("No complete review: " + ", ".join(f"{name} failed" for name in failed)
               + ". A closed or draft pull request also stops the review command.")
         return 1
-    print("The review ran, launched subagents and posted to the pull request.")
+    print("The review ran, launched subagents, used Opus and posted to the pull request.")
     return 0
 
 
