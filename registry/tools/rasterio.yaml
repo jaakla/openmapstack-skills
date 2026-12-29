@@ -41,6 +41,14 @@ review:
     integer destinations drift by rounding partial overlaps, and omitting
     src_nodata, ignoring band scales/offsets, or reading a mask-only GeoTIFF
     without masked=True corrupts totals.
+    On 2026-12-29 (#198), int64 GeoTIFFs written with nodata -2**63, -2**63+1,
+    2**60, -1e17, 99999999999999999, 2**53+5, 30000000000000001, -1e16,
+    -2**53-2 and -9999 were reopened: 2**53+5 and 30000000000000001 were
+    declared as the nearest double, a valid code beside them, which the mask
+    then hid; values whose double reaches 1e17 were declared as its leading
+    digit, so the NoData cells read as data and a valid cell holding that
+    digit was hidden; the rest round-tripped, and gdal_translate
+    -a_nodata wrote -2**63 and 2**60 exactly.
   evidence:
     - registry/reviews/raster-stack.md
     - tests/test_raster_stack_review.py
@@ -51,4 +59,5 @@ review:
     - The wheel bundles its own GDAL, which can differ from the GDAL command line on the same host.
     - Resampling.sum works only in warp operations (reproject, WarpedVRT), not DatasetReader.read() or build_overviews().
     - Resampling.sum is not guaranteed exact; totals can drop across CRSs (even on padded grids), on aligned geographic same-CRS grids (GDAL drops half-pixels on coinciding geographic cell edges, e.g. 9,984 vs 10,000 in EPSG:4326), or by small slivers on unpadded projected edges. Always check the float64 total difference, load with read(1, masked=True) to honour internal validity masks, apply band scales/offsets after masking (read() does not unscale), and use a float64 destination and explicit src_nodata/dst_nodata as safeguards.
+    - Rasterio 1.5.2 writes a 64-bit integer NoData through GDAL's double API. Beyond 2^53 it is rounded to the nearest double, so the file can declare a neighbouring valid code (nodata=2**53+5 is declared as 2**53+4) and the mask hides that code; once the double reaches 1e17 only its leading digit is written (nodata=-2**63 is declared as -9), so the NoData cells read as data and every valid cell holding that digit is masked. Check the written NoData with gdalinfo, or set it with gdal_translate -a_nodata. src.nodata is a float and reports an int64 NoData beyond 2^53 rounded; read(masked=True) uses the exact value.
   next_review: "2027-06-12"
