@@ -1,31 +1,35 @@
 name: Claude Code Review
 
+# A full review runs only when somebody asks for it: add the `claude-review`
+# label to the pull request. Nothing runs on a push, so a pull request without
+# the label has no `claude-review` result at all, rather than a green check for
+# a review that did not happen. To ask again after new pushes, remove the label
+# and add it again; each request reviews the pull request as it is then, even
+# when Claude has commented on it before. The check passes only when the review
+# succeeded, could launch its agents and posted its result to the pull request;
+# a closed or draft pull request is not reviewed, and the check then fails and
+# says so.
+# (Owner's ruling of 2026-12-29, #211.)
+
 on:
   pull_request:
-    types: [opened, synchronize, ready_for_review, reopened]
-    # Optional: Only run on specific file changes
-    # paths:
-    #   - "src/**/*.ts"
-    #   - "src/**/*.tsx"
-    #   - "src/**/*.js"
-    #   - "src/**/*.jsx"
+    types: [labeled]
 
 jobs:
   claude-review:
-    # A `pull_request` workflow gets no repository secrets for a PR from a
-    # fork or from Dependabot, so CLAUDE_CODE_OAUTH_TOKEN below would be empty
-    # and the action would fail to authenticate. This repository is public, so
-    # without this guard every external contributor would see a red review
-    # check that says nothing about their change.
-    if: github.event.pull_request.head.repo.full_name == github.repository
-
-    # Optional: Filter by PR author
-    # if: |
-    #   github.event.pull_request.user.login == 'external-contributor' ||
-    #   github.event.pull_request.user.login == 'new-developer' ||
-    #   github.event.pull_request.author_association == 'FIRST_TIME_CONTRIBUTOR'
+    # Only the request label starts a review. A `pull_request` workflow gets no
+    # repository secrets for a PR from a fork or from Dependabot, so
+    # CLAUDE_CODE_OAUTH_TOKEN below would be empty and the action would fail to
+    # authenticate. This repository is public, so without the same-repository
+    # guard every external contributor who got the label would see a red check
+    # that says nothing about their change.
+    if: >-
+      github.event.label.name == 'claude-review' &&
+      github.event.pull_request.head.repo.full_name == github.repository
 
     runs-on: ubuntu-latest
+    # Posting goes through the action's own GitHub App token (id-token); the
+    # workflow token only reads.
     permissions:
       contents: read
       pull-requests: read
@@ -45,13 +49,38 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           plugin_marketplaces: 'https://github.com/anthropics/claude-code.git'
           plugins: 'code-review@claude-code-plugins'
-          prompt: '/code-review:code-review --comment ${{ github.repository }}/pull/${{ github.event.pull_request.number }}'
+          # The command runs as written. Its first step also stops when Claude
+          # has already commented, for an automated pull request and for a
+          # trivial change; those stops are for a review nobody asked for, and
+          # this one was asked for with the label. Most pull requests here are
+          # opened by an App. Closed and draft pull requests still stop it.
+          prompt: >-
+            /code-review:code-review --comment ${{ github.repository }}/pull/${{ github.event.pull_request.number }}
+            This review was requested with the claude-review label. A request is a request: in step 1,
+            do not stop because Claude has already commented on this pull request, because the pull request
+            was opened by an App or is otherwise automated, or because the change looks trivial or obviously
+            correct; review it as it is now. Stop in step 1 only if the pull request is closed or a draft.
           # The team's GitHub App opens most pull requests, and the action
           # refuses any non-User actor that is not listed here. Name that one
           # App; never '*', which on a public repository lets any App start a
           # run with a prompt it controls. The action ignores a "[bot]" suffix.
           allowed_bots: 'trigonaut-agentic-team'
-          claude_args: '--allowedTools "mcp__github_inline_comment__create_inline_comment"'
+          # The command's own allowed-tools, plus the subagent tool: the
+          # command launches its review agents as subagents.
+          claude_args: >-
+            --allowedTools "Bash(gh issue view:*),Bash(gh search:*),Bash(gh issue list:*),Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr list:*),mcp__github_inline_comment__create_inline_comment,Task,Agent"
           # See https://github.com/anthropics/claude-code-action/blob/main/docs/usage.md
           # or https://code.claude.com/docs/en/cli-reference for available options
 
+      - name: Check that the review ran, and name its tools and models
+        # Names only: no tool input and no message text, which the action keeps
+        # out of this public log (show_full_output is off). It fails the check
+        # unless the run succeeded, launched subagents and posted to the pull
+        # request. The action itself skips, and its own step passes, when this
+        # file differs from the default branch's, and the command can stop at
+        # its first step without posting; neither may show as a green review.
+        if: always()
+        env:
+          # The action writes its messages there; older versions name it only in the log.
+          EXECUTION_FILE: ${{ steps.claude-review.outputs.execution_file || format('{0}/claude-execution-output.json', runner.temp) }}
+        run: python3 scripts/ci/review_summary.py "$EXECUTION_FILE"
