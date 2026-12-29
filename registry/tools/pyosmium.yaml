@@ -30,9 +30,11 @@ review:
     3.7 GB, so it was not adopted. Re-run against 4.4.0
     on 2026-12-15, locally on Python 3.12.14 without osmium-tool: the routing
     evidence tests pass, except the osmium-tool comparison, which was skipped.
-    CI has not run 4.4.0, and the country-file benchmark was not repeated.
-    The worked example pins osmium==4.4.0 since its regeneration from current
-    sources (#274).
+    In CI, the worked-example job of pull request 275 (run 52397503952,
+    2026-12-28) installed osmium 4.4.0 and osmium-tool 1.19.1 and ran
+    test_osmium_tool_and_handlers_extract_the_same_objects, which passed.
+    The country-file benchmark was not repeated. The worked example pins
+    osmium==4.4.0 since its regeneration from current sources (#274).
   evidence:
     - tests/test_tartu_routing.py
     - examples/tartu-development/routing.py
