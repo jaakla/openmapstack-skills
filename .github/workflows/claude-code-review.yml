@@ -54,12 +54,18 @@ jobs:
           # trivial change; those stops are for a review nobody asked for, and
           # this one was asked for with the label. Most pull requests here are
           # opened by an App. Closed and draft pull requests still stop it.
+          # Test run 1 on #278 (#211): the main agent, on the action's default
+          # Sonnet, did the whole command itself and launched no agent, so the
+          # prompt says to launch them. Naming a larger model for the main
+          # conversation is the fallback; it would raise every review's cost.
           prompt: >-
             /code-review:code-review --comment ${{ github.repository }}/pull/${{ github.event.pull_request.number }}
             This review was requested with the claude-review label. A request is a request: in step 1,
             do not stop because Claude has already commented on this pull request, because the pull request
             was opened by an App or is otherwise automated, or because the change looks trivial or obviously
             correct; review it as it is now. Stop in step 1 only if the pull request is closed or a draft.
+            Carry out the command's steps as written: launch every agent that a step names with the subagent
+            tool and with the model that step names, and do not do an agent's work in the main conversation.
           # The team's GitHub App opens most pull requests, and the action
           # refuses any non-User actor that is not listed here. Name that one
           # App; never '*', which on a public repository lets any App start a
@@ -75,8 +81,9 @@ jobs:
       - name: Check that the review ran, and name its tools and models
         # Names only: no tool input and no message text, which the action keeps
         # out of this public log (show_full_output is off). It fails the check
-        # unless the run succeeded, launched subagents and posted to the pull
-        # request. The action itself skips, and its own step passes, when this
+        # unless the run succeeded, launched subagents, used an Opus model (the
+        # command's bug agents) and posted to the pull request. It also names
+        # the tools the session was offered. The action itself skips, and its own step passes, when this
         # file differs from the default branch's, and the command can stop at
         # its first step without posting; neither may show as a green review.
         if: always()

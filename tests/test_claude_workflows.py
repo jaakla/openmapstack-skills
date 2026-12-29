@@ -92,6 +92,14 @@ class ReviewOnRequestTests(unittest.TestCase):
         self.assertIn("because the pull request was opened by an App or is otherwise automated", prompt)
         self.assertIn("or because the change looks trivial or obviously correct", prompt)
         self.assertIn("Stop in step 1 only if the pull request is closed or a draft.", prompt)
+
+    def test_the_prompt_says_to_launch_the_named_agents(self):
+        # Test run 1 on #278: the main agent did the whole command itself.
+        prompt = " ".join(self.inputs["prompt"].split())
+        self.assertIn("launch every agent that a step names with the subagent tool and with the model that step names",
+                      prompt)
+        self.assertIn("do not do an agent's work in the main conversation", prompt)
+        self.assertNotIn("--model", self.inputs["claude_args"])
         header = (WORKFLOWS / "claude-code-review.yml").read_text(encoding="utf-8")
         self.assertIn("remove the label\n# and add it again", header)
 
@@ -122,7 +130,8 @@ class ReviewSummaryTests(unittest.TestCase):
         """A complete review; each argument takes one condition away."""
         post = post or {"id": "p1", "name": self.INLINE, "input": {"body": self.SECRET, "confirmed": True}}
         return [
-            {"type": "system", "subtype": "init", "model": "claude-sonnet-5-5"},
+            {"type": "system", "subtype": "init", "model": "claude-sonnet-5-5", "cwd": self.SECRET,
+             "tools": ["Bash", "ToolSearch", "Agent", self.INLINE]},
             {"type": "assistant", "message": {"content": [
                 {"type": "text", "text": self.SECRET},
                 {"type": "tool_use", "id": "t1", "name": subagent, "input": {"prompt": self.SECRET}},
@@ -151,7 +160,9 @@ class ReviewSummaryTests(unittest.TestCase):
         code, out = self.run_script(json.dumps(self.execution()))
         self.assertEqual(code, 0, out)
         self.assertIn(f'tools_called: {{"Agent": 2, "Bash": 1, "{self.INLINE}": 1}}', out)
-        self.assertIn("The review ran, launched subagents and posted to the pull request.", out)
+        self.assertIn("The review ran, launched subagents, used Opus and posted to the pull request.", out)
+        self.assertIn(f'tools_offered: ["Agent", "Bash", "ToolSearch", "{self.INLINE}"]', out)
+        self.assertIn("subagent_tool_offered: true", out)
         self.assertIn('tools_denied: {"WebFetch": 1}', out)
         self.assertIn('models: ["claude-opus-5-5", "claude-sonnet-5-5"]', out)
         self.assertIn("reported_cost_usd: 0.91", out)
@@ -185,6 +196,24 @@ class ReviewSummaryTests(unittest.TestCase):
         code, out = self.run_script(json.dumps(self.execution()[:-1]))
         self.assertEqual(code, 1)
         self.assertIn("run_succeeded failed", out)
+
+    def test_a_run_without_an_opus_model_fails_and_says_so(self):
+        items = self.execution()
+        items[-1]["modelUsage"] = {"claude-sonnet-5-5": {"inputTokens": 2}}
+        code, out = self.run_script(json.dumps(items))
+        self.assertEqual(code, 1, out)
+        self.assertIn("No Opus model was used, so the command's bug agents did not run.", out)
+        self.assertIn("No complete review: opus_model_used failed.", out)
+
+    def test_the_offered_tools_say_whether_the_subagent_tool_was_there(self):
+        items = self.execution()
+        items[0]["tools"] = ["Bash", "ToolSearch"]
+        code, out = self.run_script(json.dumps(items))
+        self.assertIn("subagent_tool_offered: false", out)
+        del items[0]["tools"]
+        code, out = self.run_script(json.dumps(items))
+        self.assertIn("tools_offered: null", out)
+        self.assertIn("subagent_tool_offered: null", out)
 
     def test_a_run_without_subagents_fails(self):
         out = self.assert_fails("subagents_launched", subagent="Read")
@@ -220,7 +249,8 @@ class ReviewSummaryTests(unittest.TestCase):
                 {"type": "tool_use", "id": "s1", "name": self.INLINE, "input": {"body": self.SECRET, "confirmed": True}}]}},
             {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "a1", "content": self.SECRET}]}},
             {"type": "assistant", "message": {"content": [{"type": "text", "text": self.SECRET}]}},
-            {"type": "result", "subtype": "success", "is_error": False, "num_turns": 3},
+            {"type": "result", "subtype": "success", "is_error": False, "num_turns": 3,
+             "modelUsage": {"claude-haiku-5-5": {}, "claude-opus-5-5": {}}},
         ]
         code, out = self.run_script(json.dumps(stopped))
         self.assertEqual(code, 1)
@@ -233,7 +263,7 @@ class ReviewSummaryTests(unittest.TestCase):
                    {"type": "result", "subtype": "success", "is_error": False, "num_turns": 2}]
         code, out = self.run_script(json.dumps(stopped))
         self.assertEqual(code, 1)
-        self.assertIn("subagents_launched failed, posted_to_pull_request failed", out)
+        self.assertIn("subagents_launched failed, opus_model_used failed, posted_to_pull_request failed", out)
 
     def test_no_execution_file_means_no_review_and_fails_the_check(self):
         # The action skips, and its own step passes, when the workflow file differs from
