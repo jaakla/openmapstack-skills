@@ -1,0 +1,282 @@
+# Reviewed exceptions for the dependency advisory scan (scripts/security/dependencies.py).
+#
+# Each entry accepts named advisories (rules: advisory ids one by one, no patterns) for one package
+# in one SOURCE manifest; findings in generated copies follow their source. Every entry has a reason
+# and an expiry date at most six months ahead. The scan reads this file against today's date: an
+# expired entry fails it (the failure says this is a maintainer's task, not the contributor's)
+# until it is renewed with a fresh reason or removed. baseline: true marks the triage of the advisories that existed when
+# the check was introduced (2026-12-30); they are reported with disposition baseline, not excepted.
+#
+# On a pull request the scan applies this file as it is on the base commit: an entry added or
+# changed in the same pull request is listed as proposed and does not hide a finding. Land an
+# exception in its own reviewed pull request first. An entry that expired on the base commit fails
+# every pull request that keeps it; the pull request that renews it (a new date; the reviewer
+# checks that the reason is still true) or removes it is not failed for the expiry. Entries
+# within 30 days of expiry are a warning in the result and the job summary, and open the weekly
+# issue.
+schema: openmapstack-security-exceptions/v1
+check: dependencies
+exceptions:
+  - id: dep-baseline-pyarrow
+    path: evals/requirements-tylertoo.txt
+    package: pyarrow
+    rules:
+      - GHSA-9v8h-qqgm-4m35  # CRITICAL
+    baseline: true
+    reason: >-
+      Baseline of 2026-12-30. Eval-only tooling of the tylertoo checks in CI, not installed by users; a fixed release is published. Reported, not gated; bump the pin in a follow-up.
+    expires: 2027-06-30
+  - id: dep-baseline-established-stack-cross-spawn
+    path: examples/established-stack/observable/package-lock.json
+    package: cross-spawn
+    rules:
+      - GHSA-ghv9-86vm-4v8m  # CRITICAL
+      - GHSA-m6qr-m48x-3xhh  # HIGH
+      - GHSA-w3gc-668g-rf8f  # HIGH
+    baseline: true
+    reason: >-
+      Baseline of 2026-12-30. A transitive build-time dependency of the Observable Framework 1.13.4 CLI, which builds the example's static site; it is installed by npm ci and is not part of the built page. Fix by refreshing the lockfile or moving to a Framework release with fixed versions, at the source (the skill copies follow from scripts/sync_skill_assets.py).
+    expires: 2027-03-31
+  - id: dep-baseline-established-stack-esbuild
+    path: examples/established-stack/observable/package-lock.json
+    package: esbuild
+    rules:
+      - GHSA-g7r4-m6w7-qqqr  # LOW
+    baseline: true
+    reason: >-
+      Baseline of 2026-12-30. A transitive build-time dependency of the Observable Framework 1.13.4 CLI, which builds the example's static site; it is installed by npm ci and is not part of the built page. Fix by refreshing the lockfile or moving to a Framework release with fixed versions, at the source (the skill copies follow from scripts/sync_skill_assets.py).
+    expires: 2027-06-30
+  - id: dep-baseline-established-stack-glob
+    path: examples/established-stack/observable/package-lock.json
+    package: glob
+    rules:
+      - GHSA-3g3m-2fjr-6pw4  # MEDIUM
+    baseline: true
+    reason: >-
+      Baseline of 2026-12-30. A transitive build-time dependency of the Observable Framework 1.13.4 CLI, which builds the example's static site; it is installed by npm ci and is not part of the built page. Fix by refreshing the lockfile or moving to a Framework release with fixed versions, at the source (the skill copies follow from scripts/sync_skill_assets.py).
+    expires: 2027-06-30
+  - id: dep-baseline-established-stack-markdown-it
+    path: examples/established-stack/observable/package-lock.json
+    package: markdown-it
+    rules:
+      - GHSA-gfr2-rv44-r23c  # HIGH
+      - GHSA-vfgh-jcmw-g37q  # LOW
+    baseline: true
+    reason: >-
+      Baseline of 2026-12-30. A transitive build-time dependency of the Observable Framework 1.13.4 CLI, which builds the example's static site; it is installed by npm ci and is not part of the built page. Fix by refreshing the lockfile or moving to a Framework release with fixed versions, at the source (the skill copies follow from scripts/sync_skill_assets.py).
+    expires: 2027-03-31
+  - id: dep-baseline-established-stack-minimatch
+    path: examples/established-stack/observable/package-lock.json
+    package: minimatch
+    rules:
+      - GHSA-c859-jr93-m5j4  # MEDIUM
+      - GHSA-g3hv-75wg-m249  # MEDIUM
+    baseline: true
+    reason: >-
+      Baseline of 2026-12-30. A transitive build-time dependency of the Observable Framework 1.13.4 CLI, which builds the example's static site; it is installed by npm ci and is not part of the built page. Fix by refreshing the lockfile or moving to a Framework release with fixed versions, at the source (the skill copies follow from scripts/sync_skill_assets.py).
+    expires: 2027-06-30
+  - id: dep-baseline-established-stack-parse5
+    path: examples/established-stack/observable/package-lock.json
+    package: parse5
+    rules:
+      - GHSA-wp8c-jm64-5g84  # HIGH
+    baseline: true
+    reason: >-
+      Baseline of 2026-12-30. A transitive build-time dependency of the Observable Framework 1.13.4 CLI, which builds the example's static site; it is installed by npm ci and is not part of the built page. Fix by refreshing the lockfile or moving to a Framework release with fixed versions, at the source (the skill copies follow from scripts/sync_skill_assets.py).
+    expires: 2027-03-31
+  - id: dep-baseline-established-stack-semver
+    path: examples/established-stack/observable/package-lock.json
+    package: semver
+    rules:
+      - GHSA-rfgr-cjwv-66j6  # MEDIUM
+    baseline: true
+    reason: >-
+      Baseline of 2026-12-30. A transitive build-time dependency of the Observable Framework 1.13.4 CLI, which builds the example's static site; it is installed by npm ci and is not part of the built page. Fix by refreshing the lockfile or moving to a Framework release with fixed versions, at the source (the skill copies follow from scripts/sync_skill_assets.py).
+    expires: 2027-06-30
+  - id: dep-baseline-established-stack-tar
+    path: examples/established-stack/observable/package-lock.json
+    package: tar
+    rules:
+      - GHSA-25mm-r35j-6hgm  # HIGH
+      - GHSA-2h56-6pjq-xv8m  # LOW
+      - GHSA-343g-5v7x-x325  # HIGH
+      - GHSA-3wwj-8j6r-q339  # HIGH
+      - GHSA-4pf9-5fpx-xmr6  # HIGH
+      - GHSA-5mp5-f8vr-fwgg  # MEDIUM
+      - GHSA-5qxq-cgm8-6j7r  # HIGH
+      - GHSA-5vw7-xqq4-x9hg  # MEDIUM
+      - GHSA-6wwr-g865-f46r  # HIGH
+      - GHSA-72fp-85cc-g945  # HIGH
+      - GHSA-7c32-79xj-j3jp  # HIGH
+      - GHSA-8282-h5g3-523j  # MEDIUM
+      - GHSA-844h-fxvq-x544  # MEDIUM
+      - GHSA-9239-v992-p74f  # HIGH
+      - GHSA-98v3-7xjr-fg83  # HIGH
+      - GHSA-9hmx-4f52-v64x  # HIGH
+      - GHSA-9pfw-68pj-348w  # LOW
+      - GHSA-ffhw-4r4q-5cwv  # HIGH
+      - GHSA-fv35-hr65-fh5c  # MEDIUM
+      - GHSA-gvrf-jx37-rjv5  # HIGH
+      - GHSA-hjrx-998g-jwmr  # LOW
+      - GHSA-hqgx-p3r3-2cfg  # HIGH
+      - GHSA-jmj2-9c5q-vw73  # HIGH
+      - GHSA-mhqm-9wj8-w7r4  # HIGH
+      - GHSA-mpg7-vg3p-wc3m  # HIGH
+      - GHSA-p4w4-63wp-74wq  # MEDIUM
+      - GHSA-p96f-8xj2-g85p  # MEDIUM
+      - GHSA-ph3c-p786-j4rp  # HIGH
+      - GHSA-q375-c72j-q2hj  # LOW
+      - GHSA-qm2x-gh7j-rqqf  # MEDIUM
+      - GHSA-qv2w-fc3h-pm27  # HIGH
+      - GHSA-rgjp-p5j7-w36x  # HIGH
+      - GHSA-wpwg-r92p-fjjh  # HIGH
+      - GHSA-xm6h-2993-3ch9  # HIGH
+    baseline: true
+    reason: >-
+      Baseline of 2026-12-30. A transitive build-time dependency of the Observable Framework 1.13.4 CLI, which builds the example's static site; it is installed by npm ci and is not part of the built page. Fix by refreshing the lockfile or moving to a Framework release with fixed versions, at the source (the skill copies follow from scripts/sync_skill_assets.py).
+    expires: 2027-03-31
+  - id: dep-baseline-established-stack-ws
+    path: examples/established-stack/observable/package-lock.json
+    package: ws
+    rules:
+      - GHSA-37g9-w4hg-h9qr  # HIGH
+    baseline: true
+    reason: >-
+      Baseline of 2026-12-30. A transitive build-time dependency of the Observable Framework 1.13.4 CLI, which builds the example's static site; it is installed by npm ci and is not part of the built page. Fix by refreshing the lockfile or moving to a Framework release with fixed versions, at the source (the skill copies follow from scripts/sync_skill_assets.py).
+    expires: 2027-03-31
+  - id: dep-baseline-requests
+    path: examples/nyc-private-mobility/requirements-fixture.txt
+    package: requests
+    rules:
+      - GHSA-gc5v-m9x4-r6x2  # MEDIUM
+    baseline: true
+    reason: >-
+      Baseline of 2026-12-30. Medium severity, local attack vector; the pin is used to rebuild the NYC seed fixture. Bump to a fixed release in a follow-up.
+    expires: 2027-06-30
+  - id: dep-baseline-observable-cities-cross-spawn
+    path: examples/observable-cities/observable/package-lock.json
+    package: cross-spawn
+    rules:
+      - GHSA-ghv9-86vm-4v8m  # CRITICAL
+      - GHSA-m6qr-m48x-3xhh  # HIGH
+      - GHSA-w3gc-668g-rf8f  # HIGH
+    baseline: true
+    reason: >-
+      Baseline of 2026-12-30. A transitive build-time dependency of the Observable Framework 1.13.4 CLI, which builds the example's static site; it is installed by npm ci and is not part of the built page. Fix by refreshing the lockfile or moving to a Framework release with fixed versions, at the source (the skill copies follow from scripts/sync_skill_assets.py).
+    expires: 2027-03-31
+  - id: dep-baseline-observable-cities-esbuild
+    path: examples/observable-cities/observable/package-lock.json
+    package: esbuild
+    rules:
+      - GHSA-g7r4-m6w7-qqqr  # LOW
+    baseline: true
+    reason: >-
+      Baseline of 2026-12-30. A transitive build-time dependency of the Observable Framework 1.13.4 CLI, which builds the example's static site; it is installed by npm ci and is not part of the built page. Fix by refreshing the lockfile or moving to a Framework release with fixed versions, at the source (the skill copies follow from scripts/sync_skill_assets.py).
+    expires: 2027-06-30
+  - id: dep-baseline-observable-cities-glob
+    path: examples/observable-cities/observable/package-lock.json
+    package: glob
+    rules:
+      - GHSA-3g3m-2fjr-6pw4  # MEDIUM
+    baseline: true
+    reason: >-
+      Baseline of 2026-12-30. A transitive build-time dependency of the Observable Framework 1.13.4 CLI, which builds the example's static site; it is installed by npm ci and is not part of the built page. Fix by refreshing the lockfile or moving to a Framework release with fixed versions, at the source (the skill copies follow from scripts/sync_skill_assets.py).
+    expires: 2027-06-30
+  - id: dep-baseline-observable-cities-markdown-it
+    path: examples/observable-cities/observable/package-lock.json
+    package: markdown-it
+    rules:
+      - GHSA-gfr2-rv44-r23c  # HIGH
+      - GHSA-vfgh-jcmw-g37q  # LOW
+    baseline: true
+    reason: >-
+      Baseline of 2026-12-30. A transitive build-time dependency of the Observable Framework 1.13.4 CLI, which builds the example's static site; it is installed by npm ci and is not part of the built page. Fix by refreshing the lockfile or moving to a Framework release with fixed versions, at the source (the skill copies follow from scripts/sync_skill_assets.py).
+    expires: 2027-03-31
+  - id: dep-baseline-observable-cities-minimatch
+    path: examples/observable-cities/observable/package-lock.json
+    package: minimatch
+    rules:
+      - GHSA-c859-jr93-m5j4  # MEDIUM
+      - GHSA-g3hv-75wg-m249  # MEDIUM
+    baseline: true
+    reason: >-
+      Baseline of 2026-12-30. A transitive build-time dependency of the Observable Framework 1.13.4 CLI, which builds the example's static site; it is installed by npm ci and is not part of the built page. Fix by refreshing the lockfile or moving to a Framework release with fixed versions, at the source (the skill copies follow from scripts/sync_skill_assets.py).
+    expires: 2027-06-30
+  - id: dep-baseline-observable-cities-parse5
+    path: examples/observable-cities/observable/package-lock.json
+    package: parse5
+    rules:
+      - GHSA-wp8c-jm64-5g84  # HIGH
+    baseline: true
+    reason: >-
+      Baseline of 2026-12-30. A transitive build-time dependency of the Observable Framework 1.13.4 CLI, which builds the example's static site; it is installed by npm ci and is not part of the built page. Fix by refreshing the lockfile or moving to a Framework release with fixed versions, at the source (the skill copies follow from scripts/sync_skill_assets.py).
+    expires: 2027-03-31
+  - id: dep-baseline-observable-cities-semver
+    path: examples/observable-cities/observable/package-lock.json
+    package: semver
+    rules:
+      - GHSA-rfgr-cjwv-66j6  # MEDIUM
+    baseline: true
+    reason: >-
+      Baseline of 2026-12-30. A transitive build-time dependency of the Observable Framework 1.13.4 CLI, which builds the example's static site; it is installed by npm ci and is not part of the built page. Fix by refreshing the lockfile or moving to a Framework release with fixed versions, at the source (the skill copies follow from scripts/sync_skill_assets.py).
+    expires: 2027-06-30
+  - id: dep-baseline-observable-cities-tar
+    path: examples/observable-cities/observable/package-lock.json
+    package: tar
+    rules:
+      - GHSA-25mm-r35j-6hgm  # HIGH
+      - GHSA-2h56-6pjq-xv8m  # LOW
+      - GHSA-343g-5v7x-x325  # HIGH
+      - GHSA-3wwj-8j6r-q339  # HIGH
+      - GHSA-4pf9-5fpx-xmr6  # HIGH
+      - GHSA-5mp5-f8vr-fwgg  # MEDIUM
+      - GHSA-5qxq-cgm8-6j7r  # HIGH
+      - GHSA-5vw7-xqq4-x9hg  # MEDIUM
+      - GHSA-6wwr-g865-f46r  # HIGH
+      - GHSA-72fp-85cc-g945  # HIGH
+      - GHSA-7c32-79xj-j3jp  # HIGH
+      - GHSA-8282-h5g3-523j  # MEDIUM
+      - GHSA-844h-fxvq-x544  # MEDIUM
+      - GHSA-9239-v992-p74f  # HIGH
+      - GHSA-98v3-7xjr-fg83  # HIGH
+      - GHSA-9hmx-4f52-v64x  # HIGH
+      - GHSA-9pfw-68pj-348w  # LOW
+      - GHSA-ffhw-4r4q-5cwv  # HIGH
+      - GHSA-fv35-hr65-fh5c  # MEDIUM
+      - GHSA-gvrf-jx37-rjv5  # HIGH
+      - GHSA-hjrx-998g-jwmr  # LOW
+      - GHSA-hqgx-p3r3-2cfg  # HIGH
+      - GHSA-jmj2-9c5q-vw73  # HIGH
+      - GHSA-mhqm-9wj8-w7r4  # HIGH
+      - GHSA-mpg7-vg3p-wc3m  # HIGH
+      - GHSA-p4w4-63wp-74wq  # MEDIUM
+      - GHSA-p96f-8xj2-g85p  # MEDIUM
+      - GHSA-ph3c-p786-j4rp  # HIGH
+      - GHSA-q375-c72j-q2hj  # LOW
+      - GHSA-qm2x-gh7j-rqqf  # MEDIUM
+      - GHSA-qv2w-fc3h-pm27  # HIGH
+      - GHSA-rgjp-p5j7-w36x  # HIGH
+      - GHSA-wpwg-r92p-fjjh  # HIGH
+      - GHSA-xm6h-2993-3ch9  # HIGH
+    baseline: true
+    reason: >-
+      Baseline of 2026-12-30. A transitive build-time dependency of the Observable Framework 1.13.4 CLI, which builds the example's static site; it is installed by npm ci and is not part of the built page. Fix by refreshing the lockfile or moving to a Framework release with fixed versions, at the source (the skill copies follow from scripts/sync_skill_assets.py).
+    expires: 2027-03-31
+  - id: dep-baseline-observable-cities-ws
+    path: examples/observable-cities/observable/package-lock.json
+    package: ws
+    rules:
+      - GHSA-37g9-w4hg-h9qr  # HIGH
+    baseline: true
+    reason: >-
+      Baseline of 2026-12-30. A transitive build-time dependency of the Observable Framework 1.13.4 CLI, which builds the example's static site; it is installed by npm ci and is not part of the built page. Fix by refreshing the lockfile or moving to a Framework release with fixed versions, at the source (the skill copies follow from scripts/sync_skill_assets.py).
+    expires: 2027-03-31
+  - id: dep-baseline-certifi
+    path: examples/raster-access/requirements.txt
+    package: certifi
+    rules:
+      - GHSA-6q48-6c7w-9gw2  # CRITICAL
+    baseline: true
+    reason: >-
+      Baseline of 2026-12-30. The raster-access example pins an older certifi; a fixed release is published. Bump the pin at the source in a follow-up (the skill copies follow from scripts/sync_skill_assets.py); until then accepted for three months.
+    expires: 2027-03-31

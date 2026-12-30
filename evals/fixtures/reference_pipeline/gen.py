@@ -30,6 +30,7 @@ Usage:
     expired_snapshot           pois source pinned to a backend snapshot whose retention has lapsed
     inline_credentials         roads source embeds a credentialed connection string
     tool_declared_as_package   runtime.environment pins a language runtime as a flat entry, the place of a Python package pin
+    layer_names_source         a map layer's source names a `sources` key, not an output or override layer
     order_dependent            candidate rows carry their input file position (order-dependent output)
     distance_inverted          road-distance predicate inverted (>= instead of <=)
     duplicate_sensitive        duplicated source parcels produce duplicated candidates
@@ -611,6 +612,12 @@ def build(
         # name that is not on the known list, would be passed to the installer. It belongs under
         # runtime.environment.tools.
         project["runtime"]["environment"]["node"] = "24"
+    if break_mode == "layer_names_source":
+        # The map layer names the immutable POI source instead of the output the
+        # pipeline wrote from it. Only the manifest changes; the QGIS document and
+        # the dashboard still read the derived file.
+        layers = project["presentation"]["map"]["layers"]
+        next(layer for layer in layers if layer["source"] == "education_pois")["source"] = "pois"
 
     if break_mode:
         project["warnings"].append({

@@ -38,7 +38,8 @@ A demo is changed in its own repository, not here. It adds one line, with its id
 The script draws a small card at the top centre of the page, over the page's content. It is
 about 400 px wide and 80 px high, 12 px below the top edge, so at a width of 1280 px it leaves
 more than 420 px free at each end of a header. It does not move the page's content; it covers
-what lies under it.
+what lies under it. A demo whose header holds its own controls can put the card below the header
+with `data-top` (see the table below).
 
 The card has a teal panel with a map pin at its left edge, and says only:
 
@@ -62,10 +63,10 @@ than half a second, or appears without movement when the visitor's system asks f
 motion. The listeners for use are passive, read nothing from the event, send nothing, and are
 removed at the first use.
 
-**Minimising.** The cross on the card collapses it to a small teal tab at the top edge, about
-110 px wide and 26 px high, with a sparkle and the text "Your area". A click on the tab brings
-the card back. The script keeps the choice for that visitor on that demo in one `localStorage`
-entry, `omsBuildMinimised:<id>`, on the demo's site, and removes it when the card is restored. A
+**Minimising.** The cross on the card collapses it to a small teal tab at the top edge (or at
+the `data-top` distance), about 110 px wide and 26 px high, with a sparkle and the text "Your
+area". A click on the tab brings the card back. The script keeps the choice for that visitor on
+that demo in one `localStorage` entry, `omsBuildMinimised:<id>`, on the demo's site, and removes it when the card is restored. A
 visitor who minimised the card gets the tab at once on the next visit, without the wait and
 without the slide. A visitor who hid the earlier banner for good (`omsBuildDismissed:<id>`) gets
 the tab too.
@@ -78,19 +79,32 @@ A demo with a Content-Security-Policy must allow the homepage's origin in `scrip
 `connect-src`. The script's styles are a constructed style sheet, which a `style-src` policy
 does not block in Chromium, the only browser tested. Where a policy blocks them, as it does in a
 browser too old for constructed style sheets, the script draws nothing rather than an unstyled
-card.
+card. The same check removes the card, or the tab, when the banner's own style sheet does not
+give it `position: fixed` and a `top` within half a pixel of its distance from the top. It reads
+that style, not where the card is drawn: a page that moves the card through `<html>`, with a
+`transform` or `will-change` there, keeps the banner where the page puts it.
 
 | Attribute | Value | Effect |
 |---|---|---|
 | `data-demo` | an id from the table above | Required. A missing or unknown id draws nothing. |
 | `data-delay` | seconds, default `6` | The shortest time after the script ran before use of the page brings the card. |
 | `data-fallback-delay` | seconds, default `30` | The time the page must be visible before the card appears without any use. |
+| `data-top` | whole pixels from `0` to `240` | The distance of the card and of the minimised tab below the top edge of the window; they do not scroll with the page. Without it the card is 12 px below the top edge and the tab is at the top edge. |
 | `data-analytics` | `off` | The script sends no events. |
 
-A delay that is not a number from 0 up gives the default. `data-position` is no longer read: the
-full-width bar and the corner button are gone, and a demo that still sends
-`data-position="corner"` gets the same top-centre card. The attribute can be removed from the
-demo's script line.
+A delay that is not a number from 0 up gives the default.
+
+A demo whose header holds its main controls sets `data-top` to a distance just below the header,
+for example `data-top="96"`: the card and the tab then sit 96 px below the top edge, still
+centred, and the header's controls stay free. The tab keeps its shape, flat at the top, so it
+hangs from the lower edge of the header. Keep the value near the header's height: the card is
+about 80 px high, and a larger distance can put it below the bottom of a short window. A value
+that is not a whole number from 0 to 240, such as `96px`, `9.5`, `-1` or `500`, gives the
+places above, without an error. There are no named positions.
+
+`data-position` is no longer read: the full-width bar and the corner button are gone, and a demo
+that still sends `data-position="corner"` gets the same top-centre card. The attribute can be
+removed from the demo's script line.
 
 ![The card at the top centre of a full-screen map](images/build-banner-card.png)
 

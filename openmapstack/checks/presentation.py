@@ -91,7 +91,10 @@ SEMANTIC_ROLES = {
 
 
 def layers_reference_outputs(workspace: Path, project_dir: str = ".") -> AssertionResult:
-    """Static presentation lineage; no QGIS/browser runtime is required."""
+    """Check from the manifest alone that every map layer's source names an output (with or without a format suffix) or override geometry.
+
+    Static presentation lineage; no QGIS or browser runtime is required.
+    """
     proj = load_project_yaml(workspace, project_dir)
     if proj is None:
         return failed("project.yaml missing", code="manifest_missing")
@@ -104,7 +107,10 @@ def layers_reference_outputs(workspace: Path, project_dir: str = ".") -> Asserti
         if not isinstance(layer, dict):
             errors.append("layer must be a mapping")
         elif not _is_client_local(layer) and not _acceptable_files(resolved, layer.get("source")):
-            errors.append(f"layer source {layer.get('source')!r} names no output or override geometry")
+            errors.append(
+                f"layer source {layer.get('source')!r} names no output or override geometry; "
+                "point it at an `outputs` key written by the pipeline"
+            )
     if errors:
         return failed("; ".join(errors), code="presentation_source_unresolved")
     return passed("all persistent presentation layers resolve to outputs or override geometry")

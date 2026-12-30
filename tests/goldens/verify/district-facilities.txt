@@ -23,9 +23,10 @@ PASS geodata.geometry_all_valid [data/derived/district-counts.geojson]: data/der
 N/A  geodata.dataset_crs_is [data/derived/district-counts.geojson]: output 'district_counts' declares no EPSG code in its format string, so its real CRS cannot be cross-checked
 WARN credits.declaration_valid: legacy v1 project has neither author nor generated_with; add both before new delivery
 WARN credits.rendered_matches: legacy v1 project has neither author nor generated_with; add both before new delivery
+FAIL presentation.layers_reference_outputs: layer source 'facilities' names no output or override geometry; point it at an `outputs` key written by the pipeline
 PASS presentation.layers_use_semantic_roles: all 2 layers declare a semantic_role
 PASS presentation.controls_match_pipeline: 0 filter control(s) and 0 scenario control(s) consistent
 PASS presentation.edit_targets_reference_real_sources: no edit targets declared (vacuously true)
 PASS rerun.no_chat_dependency: canonical project dependencies contain no chat/transcript references
-WARNING: $PROJECT/project.yaml (25 passed, 3 warnings, 1 not testable, 0 failed; 28/29 applicable checks executed)
+FAILED: $PROJECT/project.yaml (25 passed, 3 warnings, 1 not testable, 1 failed; 29/30 applicable checks executed)
   NOTE  some checks could not run here; install openmapstack[geo] for geodata checks, openmapstack[visual] plus `python -m playwright install chromium` for browser checks, QGIS for the .qgz checks

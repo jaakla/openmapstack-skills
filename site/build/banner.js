@@ -1,7 +1,7 @@
 /* "Build this for my area": a call to action and a prompt dialog for OpenMapStack demos.
  *
  * On a demo:  <script src="https://jaakla.github.io/openmapstack-skills/build/banner.js" data-demo="<id>" defer></script>
- *             Options: data-delay and data-fallback-delay (seconds), data-analytics="off".
+ *             Options: data-delay and data-fallback-delay (seconds), data-top (px), data-analytics="off".
  *
  * The prompts come from prompts.json next to this file. An unknown or missing id draws nothing.
  * Everything drawn lives in a shadow root. The script defines no globals, sets no cookies and
@@ -18,8 +18,8 @@
   const NAMES = 'Claude Code · Codex · Cursor · + more';
   // The icons: our own drawings, as path data. A path that starts with a space is a stroke.
   const SPARK = ['0 0 24 24', 'M10 3c.5 4.3 2.2 6 6.5 6.5C12.2 10 10.5 11.7 10 16c-.5-4.3-2.2-6-6.5-6.5C7.8 9 9.5 7.3 10 3z',
-    'M18 13.5c.25 2.1 1.150 3 3.250 3.250-2.1.25-3 1.150-3.250 3.250-.25-2.1-1.150-3-3.250-3.250 2.1-.25 3-1.150 3.250-3.250z',
-    'M18.5 2.5c.15 1.3.7 1.850 2 2-1.3.15-1.850.7-2 2-.15-1.3-.7-1.850-2-2 1.3-.15 1.850-.7 2-2z'];
+    'M18 13.5c.25 2.1 1.15 3 3.25 3.25-2.1.25-3 1.15-3.25 3.25-.25-2.1-1.15-3-3.25-3.25 2.1-.25 3-1.15 3.25-3.25z',
+    'M18.5 2.5c.15 1.3.7 1.85 2 2-1.3.15-1.85.7-2 2-.15-1.3-.7-1.85-2-2 1.3-.15 1.85-.7 2-2z'];
   const PIN = ['0 0 20 20', ' M10 18s6-5.4 6-10A6 6 0 0 0 4 8c0 4.6 6 10 6 10z', 'M10 5.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4z'];
   const NO_CARD = ['0 0 22 20', ' M4 4.5h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM2 8.5h18M4 18L18 2'];
   const ARROW = ['0 0 16 16', ' M3 8h9M8.5 4.5L12 8l-3.5 3.5'];
@@ -33,8 +33,7 @@
   const CAPTURE = 'https://eu.i.posthog.com/i/v0/e/';
   const SCHEMA = 'openmapstack-build-prompts/v1';
 
-  // An entry the form can draw. prompts.json is checked by the tests; this keeps a bad
-  // deployment from throwing on a demo's page.
+  // An entry the form can draw: a bad deployment must not throw on a demo's page.
   const text = (value) => typeof value === 'string';
   const optional = (object, keys) => keys.every((key) => !(key in object) || text(object[key]));
   function usable(demo) {
@@ -108,12 +107,16 @@
     const number = typeof value === 'string' && value.trim() ? Number(value) : NaN;
     return (Number.isFinite(number) && number >= 0 ? number : standard) * 1000;
   }
+  // data-top, the card's and the tab's distance from the top: whole pixels from 0 to 240.
+  // Anything else gives null, their default places.
+  const pixels = (value) => (/^\s*\d+\s*$/.test(value) && +value <= 240 ? +value : null);
   // -- end of the pure functions
 
   const script = document.currentScript;
   if (!script?.src) return;
   const here = new URL('.', script.src);
   const home = new URL('../', here);
+  const offset = pixels(script.dataset.top);
 
   function load() {
     return fetch(new URL('prompts.json', here), { credentials: 'omit', referrerPolicy: 'no-referrer' })
@@ -165,7 +168,7 @@ svg { width: 1em; height: 1em; flex: none; fill: currentColor; }
   font-size: 14px; padding: 5px; flex: none; }
 .dismiss:hover { opacity: 1; background: rgba(127, 127, 127, 0.18); }
 .card, .tab { position: fixed; z-index: 2147483000; left: 0; right: 0; margin: 0 auto; width: fit-content; }
-.card { top: 12px; display: flex; max-width: calc(100vw - 24px); background: #fff; border-radius: 12px;
+.card { top: ${offset ?? 12}px; display: flex; max-width: calc(100vw - 24px); background: #fff; border-radius: 12px;
   box-shadow: 0 8px 26px rgba(22, 33, 31, 0.22), 0 0 0 1px rgba(22, 33, 31, 0.08); }
 .card.enter { animation: oms-in 420ms cubic-bezier(0.2, 0.9, 0.25, 1.15); }
 @keyframes oms-in { from { opacity: 0; transform: translateY(-28px); } }
@@ -179,7 +182,7 @@ svg { width: 1em; height: 1em; flex: none; fill: currentColor; }
 .free { display: inline-flex; align-items: center; gap: 5px; color: #0b5d63; font-weight: 600; font-size: 13px; line-height: 1; }
 .free svg { font-size: 17px; }
 .agents { margin: 0; color: #5b6b67; font-weight: 500; font-size: 12.5px; line-height: 1.2; letter-spacing: 0.01em; }
-.tab { top: 0; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; border: 0; border-radius: 0 0 10px 10px;
+.tab { top: ${offset ?? 0}px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; border: 0; border-radius: 0 0 10px 10px;
   background: #0b5d63; color: #fff; font-weight: 600; font-size: 12.5px; line-height: 1; padding: 5px 13px 6px 10px;
   box-shadow: 0 3px 10px rgba(22, 33, 31, 0.25); white-space: nowrap; }
 .tab:hover { background: #073b40; }
@@ -258,11 +261,10 @@ summary { cursor: pointer; padding: 7px 11px; color: #5b6b67; font-size: 13.5px;
       // Where the browser has no plaintext-only, the handlers below keep the part plain.
       try { node.contentEditable = 'plaintext-only'; } catch { /* an older browser */ }
       if (node.contentEditable !== 'plaintext-only') node.contentEditable = 'true';
-      // An emptied part with a default takes the default at once: it shows as the placeholder
-      // while the part has the focus, and as its text afterwards. Nothing moves when focus leaves.
-      // A value is one line of at most LIMIT characters: white space runs become one space.
-      // Text that would not fit is refused before it is inserted (beforeinput, below). What gets
-      // past that is cut here, but never during a composition: its text is cut when it ends.
+      // An emptied part with a default takes the default at once: the placeholder while focused,
+      // its text afterwards. A value is one line of at most LIMIT characters, white space runs as
+      // one space. Text that would not fit is refused (beforeinput, below); what gets past is cut
+      // here, but never during a composition: its text is cut when it ends.
       const selection = () => node.getRootNode().getSelection?.() ?? getSelection();
       const read = (event) => {
         const typed = node.textContent.replace(/\s+/g, ' ');
@@ -376,9 +378,8 @@ summary { cursor: pointer; padding: 7px 11px; color: #5b6b67; font-size: 13.5px;
       element('div', { class: 'end' }, copy, status, element('span', { class: 'meta' }, PASTE), needs)], first: fields[0] };
   }
 
-  // A constructed style sheet applies on a page whose Content-Security-Policy blocks inline
-  // styles; a <style> element is the fallback for browsers without one. The banner checks that
-  // its styles applied before it stays on the page.
+  // A constructed style sheet applies under a Content-Security-Policy that blocks inline styles;
+  // a <style> element is the fallback. mount() checks that the styles applied.
   function shadow(host) {
     const root = host.attachShadow({ mode: 'open' });
     const css = HOST + STYLE;
@@ -398,7 +399,7 @@ summary { cursor: pointer; padding: 7px 11px; color: #5b6b67; font-size: 13.5px;
   }
 
   // On a demo: nothing to do, and nothing fetched, without an id, on a phone, when the script
-  // already drew a banner, or without a <dialog>. A phone gets no banner.
+  // already drew a banner, or without a <dialog>.
   const id = script.dataset.demo;
   const drawn = () => document.querySelector('openmapstack-build') !== null;
   const phone = () => { try { return matchMedia('(max-width: 639px)').matches; } catch { return false; } };
@@ -406,8 +407,7 @@ summary { cursor: pointer; padding: 7px 11px; color: #5b6b67; font-size: 13.5px;
   const started = performance.now();
   const delay = milliseconds(script.dataset.delay, 6);
   const fallback = milliseconds(script.dataset.fallbackDelay, 30);
-  // The visitor minimised the card: one localStorage entry per demo. The entry of the earlier
-  // banner, which hid it for good, counts as minimised too.
+  // A minimised card: one localStorage entry per demo. The earlier banner's entry counts too.
   const keys = [`omsBuildMinimised:${id}`, `omsBuildDismissed:${id}`];
   const minimised = () => { try { return keys.some((key) => localStorage.getItem(key) === '1'); } catch { return false; } };
   const remember = (small) => {
@@ -428,8 +428,7 @@ summary { cursor: pointer; padding: 7px 11px; color: #5b6b67; font-size: 13.5px;
 
   // The card waits for interest: the visitor used the page and `delay` has passed since the
   // script ran, or the page was visible for `fallback`. A minimised banner shows its tab at once.
-  // The listeners are passive, read nothing from the event, send nothing and are removed at the
-  // first use.
+  // Its listeners are passive, read nothing from the event, send nothing, and go at first use.
   const waited = !minimised();
   let stop = () => {};
   const interest = !waited ? Promise.resolve() : new Promise((resolve) => {
@@ -507,8 +506,8 @@ summary { cursor: pointer; padding: 7px 11px; color: #5b6b67; font-size: 13.5px;
     });
     close.addEventListener('click', () => dialog.close());
     dialog.addEventListener('close', () => open.focus());
-    // A click on the backdrop closes the dialog, but only when the press started there too: a
-    // text selection dragged out of a field and released on the backdrop keeps it open.
+    // A click on the backdrop closes the dialog only if the press started there too: a text
+    // selection dragged out of a field onto the backdrop keeps it open.
     const onBackdrop = (event) => {
       const box = dialog.getBoundingClientRect();
       return event.target === dialog && (event.clientX < box.left || event.clientX >= box.right
@@ -527,15 +526,15 @@ summary { cursor: pointer; padding: 7px 11px; color: #5b6b67; font-size: 13.5px;
     }
     dialog.addEventListener('keydown', (event) => {
       if (event.key !== 'Tab') return;
-      // Every stop in the dialog, in order: Tab from the last comes round to the first, and
-      // Shift+Tab from the first to the last. Between them the browser moves the focus itself.
+      // Tab from the last stop comes round to the first, and Shift+Tab from the first to the
+      // last. Between them the browser moves the focus.
       const focusable = Array.from(dialog.querySelectorAll('button, input, textarea, a[href], summary, .chip'))
         .filter((item) => item.getClientRects().length);
       const index = focusable.indexOf(root.activeElement);
       const next = event.shiftKey ? (index === 0 ? focusable.length - 1 : -1) : (index === focusable.length - 1 ? 0 : -1);
       if (next >= 0) { event.preventDefault(); focusable[next].focus(); }
     });
-    // The card, or the small tab at the top edge that the cross leaves in its place.
+    // The card, or the small tab the cross leaves in its place.
     const show = (small, animate) => {
       card.hidden = small;
       tab.hidden = !small;
@@ -551,8 +550,10 @@ summary { cursor: pointer; padding: 7px 11px; color: #5b6b67; font-size: 13.5px;
       show(small, animate);
       // On <html>, not <body>: a transform or margin on the page's body would move a fixed card.
       document.documentElement.append(host);
-      // Styles the page blocked: draw nothing rather than an unstyled button in the page.
-      if (getComputedStyle(small ? tab : card).position !== 'fixed') unmount();
+      // Styles the page blocked or changed: draw nothing rather than a button out of place.
+      // Half a pixel: Firefox rounds top under a zoom. A top that is no number (auto) fails.
+      const { position, top } = getComputedStyle(small ? tab : card);
+      if (position !== 'fixed' || !(Math.abs(parseFloat(top) - (offset ?? (small ? 0 : 12))) <= .5)) unmount();
     };
     interest.then(() => {
       const small = minimised();

@@ -104,6 +104,8 @@ assertions:
   # every layer is valid.
   - assert: qgis.layer_ids_survive_load
   - assert: qgis.groups_match_manifest
+  # Every map layer names an output or override layer, checked without PyQGIS (#67).
+  - assert: presentation.layers_reference_outputs
   # A non-QGIS unit-test interpreter records this explicitly as not_testable;
   # the scheduled QGIS integration environment is expected to make it pass.
   - assert: qgis.runtime_load

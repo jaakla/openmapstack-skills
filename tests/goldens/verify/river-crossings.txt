@@ -23,10 +23,11 @@ PASS geodata.geometry_all_valid [data/derived/crossing-trails.geojson]: data/der
 PASS geodata.dataset_crs_is [data/derived/crossing-trails.geojson]: data/derived/crossing-trails.geojson actual CRS metadata is EPSG:3301
 WARN credits.declaration_valid: legacy v1 project has neither author nor generated_with; add both before new delivery
 WARN credits.rendered_matches: legacy v1 project has neither author nor generated_with; add both before new delivery
+PASS presentation.layers_reference_outputs: all persistent presentation layers resolve to outputs or override geometry
 PASS presentation.layers_use_semantic_roles: all 1 layers declare a semantic_role
 PASS presentation.controls_match_pipeline: 0 filter control(s) and 0 scenario control(s) consistent
 PASS presentation.edit_targets_reference_real_sources: no edit targets declared (vacuously true)
 PASS metamorphic.declarations_valid: 1 metamorphic relation(s) are well-formed
 PASS metamorphic.trail-order: trail-order: input_permutation_invariance holds across 1 output(s)
 PASS rerun.no_chat_dependency: canonical project dependencies contain no chat/transcript references
-WARNING: $PROJECT/project.yaml (29 passed, 2 warnings, 0 not testable, 0 failed; 31/31 applicable checks executed)
+WARNING: $PROJECT/project.yaml (30 passed, 2 warnings, 0 not testable, 0 failed; 32/32 applicable checks executed)
