@@ -453,6 +453,42 @@ class StringsTests(unittest.TestCase):
         self.assertIsNone(why)
         self.assertTrue(any(self.MARKER.encode() in run for run in runs))
 
+    def generated(self, name: str, kind: str) -> Path:
+        """A table whose row is long enough to be read through SQLite, with a generated column that joins the
+        marker from two literals: the joined value is in the file only when the column is STORED."""
+        import sqlite3
+        path = Path(self.tmp.name) / name
+        head, tail = self.MARKER[:12], self.MARKER[12:]
+        with contextlib.closing(sqlite3.connect(path)) as db:
+            db.execute(f"CREATE TABLE t (note TEXT, g TEXT GENERATED ALWAYS AS ('{head}' || '{tail}') {kind})")
+            db.execute("INSERT INTO t (note) VALUES (?)", ("x" * 5000,))
+            db.commit()
+        return path
+
+    def test_a_virtual_generated_column_is_not_evaluated(self):
+        path = self.generated("virtual.sqlite", "VIRTUAL")
+        runs, why = scanner.sqlite_value_strings(path)
+        self.assertIsNone(why)
+        self.assertTrue(any(b"x" * 5000 in run for run in runs))  # the row was read, its stored column only
+        self.assertFalse(any(self.MARKER.encode() in run for run in runs))
+        # Its expression's literals are in the schema text, among the file's strings.
+        strings = b"\n".join(scanner.printable_strings(path))
+        self.assertIn(self.MARKER[:12].encode(), strings)
+        self.assertIn(self.MARKER[12:].encode(), strings)
+
+    def test_mutation_reading_every_column_evaluates_the_expression(self):
+        path = self.generated("virtual.sqlite", "VIRTUAL")
+        with unittest.mock.patch.object(scanner, "stored_columns", lambda db, table: "*"):
+            runs, why = scanner.sqlite_value_strings(path)
+        self.assertIsNone(why)
+        self.assertTrue(any(self.MARKER.encode() in run for run in runs))
+
+    def test_a_stored_generated_column_is_read_as_stored(self):
+        path = self.generated("stored.sqlite", "STORED")
+        runs, why = scanner.sqlite_value_strings(path)
+        self.assertIsNone(why)
+        self.assertTrue(any(self.MARKER.encode() in run for run in runs))
+
     def test_sqlite_rows_that_stay_on_their_page_are_not_read_twice(self):
         path = build_geopackage(Path(self.tmp.name) / "short.gpkg", note=self.MARKER)
         self.assertEqual(scanner.sqlite_value_strings(path), ([], None))
@@ -1502,6 +1538,19 @@ class FixtureTests(NeedsGitleaks):
         with unittest.mock.patch.object(scanner, "sqlite_value_strings", lambda path: ([], None)):
             mutated, _ = run_scan(payloads=[("p", self.dir / "payload")], policy=policy())
         self.assertEqual(mutated["verdict"], "passed", mutated["reason"])
+
+    def test_a_token_in_a_generated_column_s_expression_is_found_in_the_schema_text(self):
+        # The reader does not evaluate a virtual generated column; a literal in its expression is still read.
+        import sqlite3
+        (self.dir / "payload").mkdir(parents=True, exist_ok=True)
+        with contextlib.closing(sqlite3.connect(self.dir / "payload/gen.sqlite")) as db:
+            db.execute(f"CREATE TABLE t (note TEXT, g TEXT GENERATED ALWAYS AS ('{self.token}') VIRTUAL)")
+            db.execute("INSERT INTO t (note) VALUES (?)", ("x" * 5000,))
+            db.commit()
+        result, log = run_scan(payloads=[("p", self.dir / "payload")], policy=policy(), out=self.dir / "r.json")
+        self.assertEqual(result["verdict"], "failed", result["reason"])
+        self.assertEqual(new_findings(result), [("p/gen.sqlite", "github-pat")])
+        self.assertNoValue(log)
 
     def test_a_geopackage_with_a_compressed_blob_is_listed_as_not_read_in_full(self):
         # The review's case (F2 a, b): a zip or gzip in a BLOB column is data the strings do not show.

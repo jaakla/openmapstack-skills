@@ -382,6 +382,19 @@ def printable_strings(path: Path, ascii_runs: bool = True) -> list[bytes]:
         return string_runs(data, ascii_runs)
 
 
+def stored_columns(db, table: str) -> str:
+    """The columns of a SQLite table whose values are in the file, quoted for a SELECT.
+
+    A virtual generated column (table_xinfo hidden 2) is computed from the file's schema each
+    time a row is read: the reader must not evaluate what the scanned change wrote. A literal
+    in its expression is in the schema text, which the file's strings hold anyway. A stored
+    generated column (hidden 3) was computed when the row was written and is read as stored.
+    """
+    names = [str(row[1], "utf-8", "surrogateescape") if isinstance(row[1], bytes) else row[1]
+             for row in db.execute("SELECT * FROM pragma_table_xinfo(?)", (table,)) if row[6] != 2]
+    return ", ".join('"' + name.replace('"', '""') + '"' for name in names) or "NULL"
+
+
 def sqlite_value_strings(path: Path) -> tuple[list[bytes], str | None]:
     """The printable strings of the text and blob values of a SQLite file's rows that may continue on another page.
 
@@ -394,8 +407,9 @@ def sqlite_value_strings(path: Path) -> tuple[list[bytes], str | None]:
     with the most reserved bytes), counted with every value at its largest size.
 
     The file is opened read-only and immutable (nothing is written beside it),
-    with trusted_schema off and the defensive flag, so no function its schema
-    names runs; only tables are read, not views or virtual tables. Returns
+    with trusted_schema off and the defensive flag. Only stored values are read:
+    tables, not views or virtual tables, and of each table its stored columns
+    (stored_columns), so no expression the file's schema holds is evaluated. Returns
     (strings, None), or ([], why) when SQLite cannot read the file.
     """
     import sqlite3
@@ -415,7 +429,7 @@ def sqlite_value_strings(path: Path) -> tuple[list[bytes], str | None]:
             db.text_factory = bytes
             for name in tables:
                 quoted = '"' + name.replace('"', '""') + '"'
-                for row in db.execute(f"SELECT * FROM {quoted}"):
+                for row in db.execute(f"SELECT {stored_columns(db, name)} FROM {quoted}"):
                     # Text and blobs both come back as bytes; text counts at its UTF-16 size where the file is UTF-16.
                     size = 9 + 17 * len(row) + wide * sum(len(value) for value in row if isinstance(value, bytes))
                     if size > keeps:

@@ -55,9 +55,12 @@ strings, as `strings(1)` gives them: runs of at least 8 ASCII characters, and
 the same in UTF-16 (either byte order), one run per line, through one more
 gitleaks run with the same rules. For a SQLite file it adds the text and blob
 values of each row long enough to continue on another page, read through
-SQLite (read-only, immutable, no function of the file's schema runs): a value
-that continues there is split in the file by a 4-byte page number, which the
-strings would not join (long metadata XML in a GeoPackage, for one). A finding
+SQLite (read-only and immutable; only tables, not views or virtual tables): a
+value that continues there is split in the file by a 4-byte page number, which
+the strings would not join (long metadata XML in a GeoPackage, for one). Only
+stored values are read, so the reader evaluates no expression of the file's
+schema: a virtual generated column is skipped, and a literal in its expression
+is found anyway in the schema text, which is among the file's strings. A finding
 there is reported at the file's path, and the log gives the string's number
 instead of a line (`string N`); `secrets.py fingerprints` prints the same
 fingerprint for it, so an exception binds it as it binds a line. A file gitleaks
