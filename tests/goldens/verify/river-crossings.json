@@ -140,6 +140,11 @@
       "status": "warning"
     },
     {
+      "check": "presentation.layers_reference_outputs",
+      "message": "all persistent presentation layers resolve to outputs or override geometry",
+      "status": "passed"
+    },
+    {
       "check": "presentation.layers_use_semantic_roles",
       "message": "all 1 layers declare a semantic_role",
       "status": "passed"
@@ -187,12 +192,12 @@
   "counts": {
     "failed": 0,
     "not_testable": 0,
-    "passed": 29,
+    "passed": 30,
     "warning": 2
   },
   "coverage": {
-    "applicable": 31,
-    "executed": 31,
+    "applicable": 32,
+    "executed": 32,
     "execution_rate": 1.0,
     "not_testable": 0
   },
