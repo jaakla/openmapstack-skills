@@ -825,6 +825,24 @@ class ScanTests(unittest.TestCase):
         self.assertEqual(result["verdict"], "failed")
         self.assertEqual([(f["line"], f["disposition"]) for f in result["findings"]], [(3, "baseline"), (5, "new")])
 
+    def test_an_entry_s_path_comes_from_the_base_not_from_the_change(self):
+        # A fingerprint holds no path, so the reviewed line copied into another file has the same one.
+        # The change moves the reviewed call into scripts/other.py and widens the entry's path to
+        # cover it, with the same fingerprint and nothing else: only the base's path makes it new.
+        base, _, prints = self.base_with_b310_entry("2027-03-01")
+        self.set_exceptions(exception_entry("helper-b310", "scripts/*.py", "bandit:B310", prints))
+        self.commit({"scripts/helper.py": "import x\n", "scripts/other.py": HELPER},
+                    "move the reviewed call into another file and widen the entry's path")
+        tools = self.tools(bandit=[bandit_item("scripts/other.py", 3, "B310")])
+        self.assertEqual(self.fingerprints(tools, "scripts/other.py", "bandit:B310"), prints)
+        result = self.scan(tools, base_ref=base)
+        self.assertEqual(result["verdict"], "failed", result["reason"])
+        self.assertEqual([(f["path"], f["disposition"]) for f in result["findings"]], [("scripts/other.py", "new")])
+        self.assertEqual(result["exceptions"]["changed_ids"], ["helper-b310"])
+        # What the base's path protects against: read from the change's copy (as after the merge),
+        # the widened path covers the moved call.
+        self.assertEqual(self.scan(tools)["verdict"], "passed")
+
     def test_a_change_that_removes_an_entry_whose_finding_remains_fails(self):
         base, tools, _ = self.base_with_b310_entry("2027-03-01")
         self.set_exceptions()

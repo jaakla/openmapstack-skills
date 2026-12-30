@@ -162,5 +162,16 @@ effect.
 - A fingerprint binds what the tool reports. zizmor does not follow a step output back to the step
   that writes it, so an edit to that step leaves an expansion of the output in `run:` as it was
   reviewed (the two `cloud-canary.yml` `template-injection` entries, which expire first, F1).
+- A Python fingerprint holds the flagged lines and Bandit's rating, not the function they are in.
+  An accepted `urlopen` line still passes after it moves, unchanged, into a new function that
+  opens any request it is given: Bandit rates it as before, so the fingerprint is the same. Only
+  the reviewer of that change sees that what reaches the line changed.
+- An entry is not bound to a guard that its reason rests on elsewhere in the file. The
+  `claude-dangerous-triggers` entry is accepted because the job runs only when the text mentions
+  @claude; that is the job's `if:`, which no fingerprint covers, so a change that removes the
+  `if:` still passes. The entry's reason says that the guard is part of what was reviewed, so a
+  change to it needs the same review as a new finding. Its other condition, the job's read-only
+  `permissions:`, is not bound either. Removing the block is a new `excessive-permissions`
+  finding, but turning a read grant into write passes.
 - Bandit and zizmor are pattern and structure analysers. Neither follows data across functions
   or files the way CodeQL does.

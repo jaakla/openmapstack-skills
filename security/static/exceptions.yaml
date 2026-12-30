@@ -95,7 +95,7 @@ exceptions:
       - "734cfd9e5ff80d28a86275e8c83fae8684ac79d5788b556cde06ec6b27d3f05d"
     kind: baseline
     reason: >-
-      The Claude Code workflow is started by issue_comment by design; the job runs only when the text mentions @claude and its token is read-only except id-token: write. Kept by design; owner to re-review. (F3)
+      The Claude Code workflow is started by issue_comment by design; the job runs only when the text mentions @claude and its token is read-only except id-token: write. The job's if: (the @claude guard) and its permissions: block are part of what was reviewed. The fingerprint binds the trigger only, so a change that edits or removes the if:, or that changes a grant in permissions: (read to write), still passes this check and needs the same review (Limits in docs/maintainers/security-static.md). Kept by design; owner to re-review. (F3)
     expires: 2027-03-31
   - id: claude-excessive-permissions
     path: .github/workflows/claude.yml
