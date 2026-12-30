@@ -39,6 +39,7 @@ import dataclasses
 import datetime as dt
 import fnmatch
 import hashlib
+import io
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -47,6 +48,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tokenize
 import unicodedata
 import zipfile
 
@@ -71,6 +73,10 @@ REQUIRED_ANALYZERS = ("static_analyzer", "behavioral_analyzer")
 EXCEPTIONS_FILE = "security/skills/exceptions.yaml"
 FIXTURES = "tests/fixtures/security/skills"
 GATE_SEVERITIES = ("CRITICAL", "HIGH")
+# A gated finding at this severity in a Python file (a name ending in `.py`) is bound to the whole
+# function it is in (flagged_text). A HIGH finding, and any finding in another file, is bound to its
+# line (in Python its statement).
+FUNCTION_BOUND_SEVERITY = "CRITICAL"
 SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO")
 # Part of a bundle that is not, or not all, read as text: an archive or a binary file. The
 # scanner extracts only some archive types, stops after 500 members or 50 MB and reports
@@ -747,8 +753,37 @@ FINGERPRINT_DOMAIN = b"openmapstack-skills-finding/v1\0"
 
 def normalised(text: bytes) -> bytes:
     """Whitespace normalised: trailing blanks and blank lines dropped, the whole stripped, so that
-    indentation of a single line, a blank line or a line ending does not change a fingerprint."""
+    indentation of a single line, a blank line or a line ending does not change a fingerprint. A
+    line that flagged_text marks with a NUL (Python: its line break is inside a string literal)
+    is neither blank nor ends in a blank, so it is kept as it is."""
     return b"\n".join(line.rstrip() for line in text.split(b"\n") if line.strip()).strip()
+
+
+# The tokens that open and close an f-string (Python 3.12) or a t-string (3.14) over several tokens;
+# before 3.12 an f-string is one STRING token over the same characters.
+STRING_OPENS = tuple(getattr(tokenize, name) for name in ("FSTRING_START", "TSTRING_START")
+                     if hasattr(tokenize, name))
+STRING_CLOSES = tuple(getattr(tokenize, name) for name in ("FSTRING_END", "TSTRING_END")
+                      if hasattr(tokenize, name))
+
+
+def literal_lines(source: str) -> set[int] | None:
+    """The lines of Python source whose line break is inside a string literal (a triple-quoted
+    string, a backslash-newline in a quoted one, an f-string over several lines): there a blank
+    line or a trailing blank is part of the value. None when `tokenize` cannot read the source."""
+    lines: set[int] = set()
+    opened: list[int] = []
+    try:
+        for token in tokenize.generate_tokens(io.StringIO(source).readline):
+            if token.type == tokenize.STRING:
+                lines.update(range(token.start[0], token.end[0]))
+            elif token.type in STRING_OPENS:
+                opened.append(token.start[0])
+            elif token.type in STRING_CLOSES and opened:
+                lines.update(range(opened.pop(), token.end[0]))
+    except (tokenize.TokenError, SyntaxError):
+        return None
+    return lines
 
 
 def statement_span(source: str, line: int) -> tuple[int, int] | None:
@@ -773,6 +808,20 @@ def statement_span(source: str, line: int) -> tuple[int, int] | None:
     return best.lineno, best.end_lineno or best.lineno
 
 
+def function_span(tree: ast.AST, line: int) -> tuple[int, int] | None:
+    """The lines of the innermost function or method (def or async def) that contains `line`, from its
+    first decorator to its last line, or None when `line` is at module level or in a class body at
+    module level outside a method. A line in a class body inside a function gets that function."""
+    best = None
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            first = min([node.lineno] + [decorator.lineno for decorator in node.decorator_list])
+            last = node.end_lineno or node.lineno
+            if first <= line <= last and (best is None or (first, -last) > best):
+                best = (first, -last)
+    return (best[0], -best[1]) if best else None
+
+
 # Line breaks other than LF and CRLF: a lone CR, VT, FF, the file/group/record separators, NEL and
 # U+2028/U+2029. Python's `ast` counts a lone CR as a line, str.splitlines (the check's own rules)
 # counts all of them, and the scanner counts by LF in some rules and by `ast` in others. In a file
@@ -780,10 +829,22 @@ def statement_span(source: str, line: int) -> tuple[int, int] | None:
 OTHER_LINE_BREAK = re.compile(rb"\r(?!\n)|[\x0b\x0c\x1c-\x1e]|\xc2\x85|\xe2\x80[\xa8\xa9]")
 
 
-def flagged_text(name: str, data: bytes, line: object) -> bytes | None:
-    """What a finding points at: its line (in Python, the whole statement), or the whole file when it
-    names no line; None when the line is not in the file or is blank, or when the file has a line
-    break other than LF or CRLF (OTHER_LINE_BREAK), so that its lines are not numbered one way."""
+def flagged_text(name: str, data: bytes, line: object, severity: str = "") -> bytes | None:
+    """What a finding points at: its line (in a Python file, one whose name ends in `.py`, the whole
+    statement), or the whole file when it names no line; None when the line is not in the file or is
+    blank, or when the file has a line break other than LF or CRLF (OTHER_LINE_BREAK), so that its
+    lines are not numbered one way.
+
+    A CRITICAL finding in a Python file points at the whole function or method it is in
+    (function_span: the innermost def, decorators included), so a change in that function is new,
+    while a change elsewhere in the file is not; at module level, or in a class body at module
+    level, at its statement. If the file is not UTF-8 Python that `ast` parses, a CRITICAL finding
+    points at the whole file.
+
+    In Python, a line whose line break is inside a string literal (literal_lines) ends with a NUL
+    (with no CR before it, as Python reads CRLF there as LF), so that normalised() keeps its
+    trailing blanks and keeps it when blank: they are part of the value. Python source that `ast`
+    parses has no NUL. If `tokenize` cannot read the file, every line is marked so."""
     if line is None:
         return data
     if OTHER_LINE_BREAK.search(data):
@@ -794,11 +855,25 @@ def flagged_text(name: str, data: bytes, line: object) -> bytes | None:
     first = last = line
     if name.endswith(".py"):
         try:
-            span = statement_span(data.decode("utf-8"), line)
-        except UnicodeDecodeError:
-            span = None
+            source = data.decode("utf-8")
+            tree = ast.parse(source)
+        except (UnicodeDecodeError, SyntaxError, ValueError):
+            source = tree = None
+        span = None
+        if severity == FUNCTION_BOUND_SEVERITY:
+            if not lines[line - 1].strip():
+                return None
+            if tree is None:
+                return data
+            span = function_span(tree, line)
+        if span is None and source is not None:
+            span = statement_span(source, line)
         if span:
             first, last = span
+        if source is not None:
+            literal = literal_lines(source)
+            lines = [text.removesuffix(b"\r") + b"\0" if literal is None or number in literal else text
+                     for number, text in enumerate(lines, 1)]
     text = b"\n".join(lines[first - 1:last])
     return text if text.strip() else None
 
@@ -824,7 +899,8 @@ def add_fingerprints(directory: Path, findings: list[dict]) -> list[dict]:
             finding["fingerprint"] = None
             continue
         finding["fingerprint"] = fingerprint(finding["rule"], finding["severity"],
-                                             flagged_text(path.name, target.read_bytes(), finding["line"]))
+                                             flagged_text(path.name, target.read_bytes(), finding["line"],
+                                                          finding["severity"]))
     return findings
 
 
@@ -1046,11 +1122,12 @@ def assemble(scans: list[tuple[Bundle, list[dict]]], sources: dict[str, str]) ->
 def apply_exceptions(records: list[dict], exceptions: list[Exception_]) -> list[str]:
     """Set the disposition of each source record; return notes on exceptions that did not cover.
 
-    A finding at HIGH or CRITICAL is covered only on the line it was reviewed for: its fingerprint must
-    be one the entry lists, and each listed fingerprint covers one finding (an entry with fingerprints
-    names one file; parse_exceptions refuses them on a glob). So a changed flagged line,
-    or one more copy of it, is new, while an edit elsewhere in the file is not. A finding below the gate
-    needs no binding. More findings than `count` make the whole group new.
+    A finding at HIGH or CRITICAL is covered only on the line it was reviewed for (a CRITICAL one in
+    Python: the function it is in; flagged_text): its fingerprint must be one the entry lists, and
+    each listed fingerprint covers one finding (an entry with fingerprints names one file;
+    parse_exceptions refuses them on a glob). So a changed flagged line (or function), or one more
+    copy of it, is new, while an edit elsewhere in the file is not. A finding below the gate needs
+    no binding. More findings than `count` make the whole group new.
     """
     notes = []
     groups: dict[tuple[str, str], list[dict]] = {}
@@ -1080,9 +1157,13 @@ def apply_exceptions(records: list[dict], exceptions: list[Exception_]) -> list[
                                  "is new")
                     continue
                 if mark not in reviewed:
+                    scope = (" (a CRITICAL finding in a Python file is bound to the whole function it is in, "
+                             "so a change in that function is new, apart from whitespace the fingerprint "
+                             "normalises outside string literals)"
+                             if record["severity"] == FUNCTION_BOUND_SEVERITY and path.endswith(".py") else "")
                     notes.append(
                         f"exception {match.id} covers {rule} in {path}, but not this {record['severity']} "
-                        f"finding at {where}: it is not a reviewed line (fingerprint {mark}), so it is "
+                        f"finding at {where}: it is not a reviewed line{scope} (fingerprint {mark}), so it is "
                         f"new. Route: a maintainer reviews it and adds the fingerprint to the entry's "
                         f"fingerprints in a pull request of its own; once that is merged, bring this pull "
                         f"request up to date with main and the check passes ({NOTE})")

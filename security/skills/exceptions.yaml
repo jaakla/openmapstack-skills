@@ -5,13 +5,22 @@
 # why, when it was reviewed (not after today) and when it expires (at most 186 days after the
 # review).
 # - An entry that covers a finding at HIGH or CRITICAL lists the `fingerprint` of each reviewed
-#   finding (the result names it): a hash of the rule, the severity and the line the finding
-#   points at (in Python the whole statement, a file-wide finding the whole file), whitespace
-#   normalised. Each listed fingerprint covers one finding, so such an entry names one file, not a
-#   glob (a fingerprint does not include the path). An edit elsewhere in the file keeps
-#   the entry; a changed flagged line, or one more copy of it, is new. To change a flagged line,
-#   first add its new fingerprint (keep the old one) in a pull request of its own, then change
-#   the line, then drop the old fingerprint. Entries below the gate need no fingerprint.
+#   finding (the result names it): a hash of the rule, the severity and what the finding points
+#   at, whitespace normalised (in Python, not inside a string literal). That is its line; in a
+#   `.py` file, the whole statement; for a CRITICAL finding in a `.py` file, the whole function or
+#   method it is in (the innermost def, decorators included; at module level or in a class body
+#   at module level, the statement; a file `ast` cannot parse, the whole file); for a file-wide
+#   finding, the whole file. Each listed fingerprint covers one finding, so such an entry names
+#   one file, not a glob (a fingerprint does not include the path). An edit elsewhere in the file
+#   keeps the entry; a changed flagged line (CRITICAL in Python: any change in its function beyond
+#   that whitespace normalisation), or one more copy of it, is new. Still outside the binding: a
+#   caller, another function or a module-level name that feeds the bound function
+#   (qgis_delivery.py's PYQGIS_BUILDER, pipeline.py's MAX_ROAD_DISTANCE_M), code outside the
+#   function that rebinds, wraps or redefines it (`f = wrap(f)` after the def, a second def of
+#   the same name), a class attribute or instance state that a bound method reads, and an
+#   enclosing function of a nested one. To change what an entry is bound to, first add its new
+#   fingerprint (keep the old one) in a pull request of its own, then make the change, then drop
+#   the old fingerprint. Entries below the gate need no fingerprint.
 # - Generated copies are listed once, at their source (`examples/...`, `templates/...`,
 #   `skills/open-map-stack/references/...`); their copies in other skills follow it.
 # - An expired entry fails the check; for the 30 days before, every run warns.
@@ -97,7 +106,7 @@ exceptions:
     rule: SQL_INJECTION_STRING_FORMAT
     count: 1
     fingerprints:
-      - 025ead31428039a483029792f400710e30234ce9d526fea6f3ef2812715d1c07  # pipeline.py:1195, CRITICAL
+      - e78721aee9cf83b151c0f869d6aede7614ab99d3e62455a9bc5a14eb1fc6fef8  # pipeline.py:1195, CRITICAL, write_validation 1185-1351
     reason: >-
       False positive. The f-string inserts MAX_ROAD_DISTANCE_M, a number: the script's
       constant or the --max-road-distance-m option, parsed with type=float. No text
@@ -120,7 +129,7 @@ exceptions:
     rule: COMMAND_INJECTION_OS_SYSTEM
     count: 1
     fingerprints:
-      - ed869029dbd68f1f1025271358b3bf1159b434858c6e89170d4b8ac45e6e9ef7  # qgis_delivery.py:680-691, CRITICAL
+      - 5a5cb6e9b26799e7623c5d78115f0196bd14cb9e99490be0c7ffedcd19f1c544  # qgis_delivery.py:680, CRITICAL, write_qgis_project 657-709
     reason: >-
       False positive. subprocess.run with an argument list and no shell, behind the
       opt-in OPENMAPSTACK_USE_QGIS_DOCKER=1; the formatted values are the user and group
@@ -133,7 +142,7 @@ exceptions:
     rule: DATA_EXFIL_SOCKET_CONNECT
     count: 1
     fingerprints:
-      - 8d70ceb30b6e3221d109bd14ae17f77f5fbdc32ee94451d33454a943eef47c8d  # routing.py:60, CRITICAL
+      - 98c1e2ac5989b4e82f1b85f13f364e49a46c903c1e0a689fa6817ce3ebc2e816  # routing.py:60, CRITICAL, _log_addresses 50-71
     reason: >-
       Expected. A diagnostic that opens and closes a connection to each address of the
       download host after a failed download, to log which address fails; it sends nothing.

@@ -162,26 +162,39 @@ make all of that group new again. A key the check does not read is refused.
 
 **A gating entry is bound to the lines it was reviewed for.** A finding's
 `fingerprint` (in the result, the log and the job summary) is a sha256 over the
-rule, the severity and what the finding points at, whitespace normalised
-(trailing blanks and blank lines dropped, the whole stripped): its line; in a
-Python file the whole statement on that line (a call over several lines is all of
-it, a compound statement its header); a finding that names no line, the whole
-file. Each fingerprint an entry lists covers one finding at HIGH or CRITICAL, and
-an entry with fingerprints names one file, never a glob, because a fingerprint
-does not include the path. A finding gets no fingerprint, so no entry covers it,
+rule, the severity and what the finding points at, whitespace normalised (trailing
+blanks and blank lines dropped, the whole stripped; in Python, not where the line
+break is inside a string literal, because there a blank line or a trailing blank
+is part of the value): its line; in a Python file (a name ending in `.py`) the
+whole statement on that line (a call over several lines is all of it, a compound
+statement its header); a finding that names no line, the whole file. **A CRITICAL
+finding in a Python file is bound to the whole function or method it is in**: the
+innermost `def` or `async def` that contains the line, from its first decorator to
+its last line. The scanner reports some findings once per function, on one line
+(the connection diagnostic in `examples/tartu-development/routing.py` on line 60,
+not on the `connect` on line 68), so binding the line alone let a worse change
+elsewhere in that function pass. At module level, or in a class body at module
+level outside a method, it is bound to its statement (a class body inside a
+function is bound to that function); in a file that is not UTF-8 or that `ast`
+cannot parse, to the whole file. Findings at HIGH keep their line or statement.
+Each fingerprint an entry lists covers one finding at HIGH or CRITICAL, and an
+entry with fingerprints names one file, never a glob, because a fingerprint does
+not include the path. A finding gets no fingerprint, so no entry covers it,
 when its line is outside the file or blank, when its file has a line break other
 than LF or CRLF (a lone CR, a form feed, U+2028 and the like: Python's `ast`, the
 scanner's rules and the check's own rules number such lines differently), and when
 its path has a folder whose name ends in `!` (the shape of a file inside an
-archive, `x.zip!/notes.md`). So
-an edit elsewhere in the file, a blank line or a moved block keeps the entry,
-while a changed flagged line, or one more copy of it, is new; the message names
-the route. Findings below the gate need no fingerprint, so a lower-severity entry
-(the `SKILL.md` entries, `skills-0012`) does not go stale when its file changes.
-To change a flagged line, first add its new fingerprint (from the failed run of
-the change, or the result of a scan of it) to the entry, keeping the old one, in a
-pull request of its own; then bring the change up to date with `main`, which runs
-the check against the new base; then drop the old fingerprint.
+archive, `x.zip!/notes.md`). So an edit elsewhere in the file, a blank line
+(outside a string literal) or a moved block keeps the entry, while a changed
+flagged line (for a CRITICAL finding in Python, any change in its function beyond
+that whitespace normalisation, comments and docstring included), or one more copy
+of it, is new; the message names the route. Findings below the gate need no
+fingerprint, so a lower-severity entry (the `SKILL.md` entries, `skills-0012`)
+does not go stale when its file changes. To change a flagged line (or a function
+bound this way), first add its new fingerprint (from the failed run of the change,
+or the result of a scan of it) to the entry, keeping the old one, in a pull
+request of its own; then bring the change up to date with `main`, which runs the
+check against the new base; then drop the old fingerprint.
 
 On a pull request a finding counts as covered only when both the base commit's
 file and the changed file cover it. An exception added in the same change takes
@@ -234,20 +247,27 @@ public data. It is excepted per file with a pointer to
   heading for that reason.
 - It reads text and code; it does not run a bundle, so behaviour that appears only
   at run time is not seen.
-- A fingerprint binds an entry to the flagged line, not to the code its reason
-  rests on. An edit elsewhere that changes what the line does (a constant the
-  reviewed SQL f-string inserts made to come from user input, a guard removed
-  above a reviewed call) keeps the entry, unless the scanner reports it as a new
-  finding. Shown with the pinned scanner: it reports the connection diagnostic in
-  `examples/tartu-development/routing.py` as one CRITICAL finding on line 60, and
-  a change on line 68 that connects to a fixed host and sends the environment
-  passes, because the scanner still reports only line 60 (the whole-file binding
-  of the first rounds failed it). In `examples/tartu-development/qgis_delivery.py`
-  the entry is bound to the `subprocess.run` statement (lines 680-691); the
-  opt-in guard above it (line 678) and the `PYQGIS_BUILDER` script it runs
-  (defined on line 387) are not part of it. Outside Python a finding is bound to
-  its one line, so a later line of a statement spread over several is not part of
-  it.
+- A fingerprint binds an entry to what the finding points at, not to all the code
+  its reason rests on. For a CRITICAL finding in Python that is the enclosing
+  function, so a change in it fails (shown with the pinned scanner: a change on
+  line 68 of `examples/tartu-development/routing.py` that connects to a fixed
+  host and sends the environment, and removing the opt-in guard on line 678 of
+  `examples/tartu-development/qgis_delivery.py`). Still outside the binding, and
+  kept by an entry unless the scanner reports a new finding: a change in a caller;
+  a change in another function, or in a module-level name, that feeds the bound
+  one (the `PYQGIS_BUILDER` script that `write_qgis_project` runs is defined at
+  module level, line 387, and `MAX_ROAD_DISTANCE_M`, which the reviewed SQL
+  f-string in `pipeline.py` inserts, is a module-level name that `main` sets
+  from an option); code outside the function that rebinds, wraps or redefines
+  it (an assignment after the `def`, such as `f = wrap(f)`, or a second `def` of
+  the same name later in the file), and a class attribute or instance state that
+  a bound method reads; the enclosing function of a nested one (only the innermost
+  `def` is bound); and module-level code, which keeps its statement. A Python
+  script whose name does not end in `.py` (a script with a shebang and no suffix,
+  `.pyw`) is bound line by line, as any other file. A HIGH
+  finding is bound to its line (in Python its statement), so the code around it
+  is outside. Outside Python a finding is bound to its one line, so a later line
+  of a statement spread over several is not part of it.
 - `OPENMAPSTACK_AGENT_CONFIG` covers `.claude/` only. `CLAUDE.md`, `AGENTS.md`
   and other agents' folders (`.codex/`, `.cursor/`, `.gemini/`, ...) are also read
   by an agent that opens the repository; this check does not cover them. Whether
