@@ -1,0 +1,15 @@
+{
+  "description": "Clean fixture: one source requirements file and three generated copies of it, pinning a package version with no published advisory. scripts/security/dependencies.py selftest writes the files at run time; nothing here is installed or executed.",
+  "audience": "shipped",
+  "manifests": {
+    "examples/demo/requirements.txt": [{"name": "six", "version": "1.17.0"}]
+  },
+  "copies": {
+    "examples/demo/requirements.txt": [
+      "skills/one/examples/demo/requirements.txt",
+      "skills/two/examples/demo/requirements.txt",
+      "skills/three/examples/demo/requirements.txt"
+    ]
+  },
+  "expect": {"verdict": "passed", "scanned_paths": 4, "source": "examples/demo/requirements.txt", "rules": []}
+}

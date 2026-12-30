@@ -88,6 +88,7 @@ of `AGENTS.md`. `X.Y.Z` is the new version, `P` the previous one and `vP` its ta
      - `plugin.yml` runs `validate-manifests` and `skills-cli-install`, which installs all skills and one skill with the pinned `skills` CLI;
      - `raster-examples.yml` runs `raster-integration`, because the bump touches `pyproject.toml`;
      - `pages.yml` runs the homepage `build`, because the bump touches `site/index.html`.
+     - `security-dependencies.yml` runs the dependency advisory `scan`. If its weekly issue is open, name it in the notes.
    - Local check: `python evals/run.py --mode fixture`.
    - Evidence: the run links in the notes.
 7. **Release notes.** Write two files:

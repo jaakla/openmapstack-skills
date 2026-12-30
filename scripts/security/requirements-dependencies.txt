@@ -1,0 +1,22 @@
+# What scripts/security/dependencies.py imports in the scan job: PyYAML and packaging to read
+# the inventory and the manifests, and the base dependencies of openmapstack (jsonschema and its
+# dependencies), whose runtime.environment translation the scan reuses without installing the
+# package. Every distribution is pinned by version and wheel hash; the job installs with
+# --require-hashes --only-binary :all: --no-deps into its own venv. This file is itself in the
+# dependency inventory (eval-only tooling).
+attrs==26.1.0 \
+    --hash=sha256:c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309
+jsonschema==4.26.0 \
+    --hash=sha256:d489f15263b8d200f8387e64b4c3a75f06629559fb73deb8fdfb525f2dab50ce
+jsonschema-specifications==2025.9.1 \
+    --hash=sha256:98802fee3a11ee76ecaca44429fda8a41bff98b00a0f2838151b113f210cc6fe
+packaging==26.4 \
+    --hash=sha256:81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2
+pyyaml==6.0.5 \
+    --hash=sha256:16aa9de7f6e3f71936a4bd131b00fe968a35c5964ae7a2af6395c69686860426
+referencing==0.37.0 \
+    --hash=sha256:381329a9f99628c9069361716891d34ad94af76e461dcb0335825aecc7692231
+rpds-py==2026.12.2 \
+    --hash=sha256:766949b55603920e450a9f38025af80cedd35d0af0237162067d929efa82aa9f
+typing-extensions==4.16.0 \
+    --hash=sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8

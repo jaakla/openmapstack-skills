@@ -1,0 +1,108 @@
+name: Security / dependency advisories
+
+# Checks every dependency manifest listed in security/dependencies/inventory.yaml against the
+# OSV advisory database with a pinned osv-scanner (scripts/security/dependencies.py; maintainer
+# notes in docs/maintainers/security-dependencies.md). The scanner reads the manifests and
+# lockfiles only: nothing they name is installed, built or run, and transitive resolution is off.
+#
+# On a pull request a new advisory of high, critical or unknown severity, with a published fix,
+# in a shipped manifest that the pull request changes (or a source or copy of it) fails the job.
+# Eval-only tooling is reported, not gated. Exceptions are read from the base commit, and the
+# inventory is compared with it, so a pull request cannot accept its own advisory or drop a
+# shipped manifest from the inventory. The job runs the pull request's own copy of this file and
+# of the script, so only a required check outside this repository (planned separately) or
+# branch protection can make it binding.
+#
+# Weekly and by hand it scans everything; the scheduled run (and a by-hand run with track_issue
+# ticked) opens or updates one issue when there is anything to look at, and closes it when there
+# is nothing (scheduled_run_issue.py helpers). Only that tracking job may write issues; it
+# installs and runs nothing but the standard-library script.
+#
+# Both fixtures run first on every run: the clean one must pass and the flagged one must fail at
+# its source with its copies marked, so a scanner that stops detecting fails the job.
+
+on:
+  pull_request:
+  schedule:
+    - cron: "41 4 * * 1"
+  workflow_dispatch:
+    inputs:
+      track_issue:
+        description: "Also open, update or close the weekly advisory issue, as the scheduled run does"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The merge commit and its first parent, the base the pull request is compared with.
+          fetch-depth: 2
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install the pinned scanner and the script's hash-pinned dependencies
+        run: |
+          bash scripts/ci/install-osv-scanner.sh "${RUNNER_TEMP}/bin/osv-scanner"
+          python -m venv "${RUNNER_TEMP}/venv"
+          "${RUNNER_TEMP}/venv/bin/python" -m pip install --disable-pip-version-check --no-deps \
+            --only-binary :all: --require-hashes -r scripts/security/requirements-dependencies.txt
+
+      - name: Fixtures (clean passes; flagged fails once, at its source)
+        run: '"${RUNNER_TEMP}/venv/bin/python" scripts/security/dependencies.py selftest --osv "${RUNNER_TEMP}/bin/osv-scanner"'
+
+      - name: Scan the inventoried manifests
+        env:
+          EVENT: ${{ github.event_name }}
+        run: '"${RUNNER_TEMP}/venv/bin/python" scripts/security/dependencies.py scan --event "$EVENT" --osv "${RUNNER_TEMP}/bin/osv-scanner" --out security-result.json'
+
+      - name: Keep the result for a later gate
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: security-dependencies-result
+          path: security-result.json
+          if-no-files-found: warn
+          retention-days: 30
+
+  track-weekly-scan:
+    # Runs after the scan whatever it ended in: on the schedule, and on a by-hand run with
+    # track_issue ticked (to exercise the issue logic before the first scheduled run).
+    needs: scan
+    if: always() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.track_issue))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci/scheduled_run_issue.py
+            scripts/security/dependencies.py
+          sparse-checkout-cone-mode: false
+
+      - name: Fetch the scan result
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: security-dependencies-result
+          path: scan-result
+
+      - name: Open, update or close the weekly advisory issue
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.scan.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 scripts/security/dependencies.py issue --result scan-result/security-result.json --status "$RESULT" --run-url "$RUN_URL"

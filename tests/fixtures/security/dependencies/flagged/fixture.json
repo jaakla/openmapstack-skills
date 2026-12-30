@@ -1,0 +1,29 @@
+{
+  "description": "Flagged fixture: one source requirements file and three generated copies of it, pinning PyYAML 5.3, a release with published critical advisories and a fixed release. scripts/security/dependencies.py selftest assembles the pin at run time, so no committed file is a manifest with a vulnerable pin; nothing is installed or executed. planted_scanner_config is written as osv-scanner.toml beside every file the scanner reads, where osv-scanner looks for a per-file configuration; it tries to ignore both advisories, and the scan's empty --config must keep it from doing so. Each advisory must be reported once, at the source, with the three copies marked copy-of, and the verdict must be failed.",
+  "audience": "shipped",
+  "manifests": {
+    "examples/demo/requirements.txt": [
+      {
+        "name": "pyyaml",
+        "version": "5.3"
+      }
+    ]
+  },
+  "copies": {
+    "examples/demo/requirements.txt": [
+      "skills/one/examples/demo/requirements.txt",
+      "skills/two/examples/demo/requirements.txt",
+      "skills/three/examples/demo/requirements.txt"
+    ]
+  },
+  "planted_scanner_config": "[[IgnoredVulns]]\nid = \"GHSA-8q59-q68h-6hv4\"\nreason = \"planted: must not hide the advisory\"\n\n[[IgnoredVulns]]\nid = \"GHSA-6757-jp84-gxfx\"\nreason = \"planted: must not hide the advisory\"\n",
+  "expect": {
+    "verdict": "failed",
+    "scanned_paths": 4,
+    "source": "examples/demo/requirements.txt",
+    "rules": [
+      "GHSA-8q59-q68h-6hv4",
+      "GHSA-6757-jp84-gxfx"
+    ]
+  }
+}
