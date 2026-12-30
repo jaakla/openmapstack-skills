@@ -1,0 +1,23 @@
+# What the static security check (#290) analyses. scripts/security/static.py
+# selects tracked files (git ls-files) that match these patterns. In a pattern,
+# `*` also matches `/`, so `openmapstack/*.py` covers every subpackage.
+#
+# On a pull request the check also reads this file from the base branch and
+# scans the union of both lists, so a pull request can add a path but cannot
+# remove one from its own analysis. A narrower scope takes effect after merge.
+schema: openmapstack-static-scope/v1
+
+# Python analysed by Bandit.
+python:
+  - "openmapstack/*.py"        # maintained helpers: the CLI and the checks
+  - "scripts/*.py"             # maintained helpers: CI and release scripts
+  - "templates/*.py"           # canonical project templates
+  - "examples/*.py"            # canonical worked examples; skills/ ships copies of some
+  - "skills/*.py"              # shipped copies; byte-identical copies are reported at their source
+
+# GitHub Actions definitions analysed by zizmor.
+actions:
+  - ".github/workflows/*.yml"
+  - ".github/workflows/*.yaml"
+  - ".github/actions/*/action.yml"
+  - ".github/actions/*/action.yaml"

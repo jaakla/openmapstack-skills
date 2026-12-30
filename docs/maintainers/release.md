@@ -105,6 +105,7 @@ of `AGENTS.md`. `X.Y.Z` is the new version, `P` the previous one and `vP` its ta
 
    The release body is the short form; the full notes stay in `docs/`. Nobody else tags or publishes.
 9. **`publish.yml`.** Publishing the release starts it. It refuses a tag that differs from `pyproject.toml`, then builds, checks and uploads to PyPI with attestations.
+   - Secret scan: the build job scans the wheel and sdist; the publish job refuses unless that scan passed for this commit and these exact files ([security-secrets.md](security-secrets.md)). Fix the cause; never bypass the refusal. A warning that an exception expires within 30 days means: review it before then; from the day after it expires, the publish is refused.
    - Command: `gh run list --workflow publish.yml -L 1`, then `gh run watch <id>`.
    - Evidence: the run link.
    - The tag also starts `security-skills.yml`. Its result must pass and name the same four bundle digests as the release pull request's run; a different digest means the tag ships a bundle that was not scanned before the merge. To check a zip built from the tag: `python scripts/security/skills.py verify --result security-result.json --bundle <skill>.zip`.

@@ -149,11 +149,21 @@ manifests:
     audience: eval-only
     pins: exact
     note: "The hash-pinned tooling of this dependency scan in CI."
+  - path: security/secrets/requirements.txt
+    kind: requirements
+    audience: shipped
+    pins: exact
+    note: "The hash-pinned Python dependency of the secret scan in CI; outside scripts/, so it gates as shipped."
   - path: security/skills/requirements.txt
     kind: requirements
     audience: shipped
     pins: exact
     note: "The hash-pinned skill scanner of the skill bundle scan in CI; outside scripts/, so it gates as shipped."
+  - path: security/static/requirements.txt
+    kind: requirements
+    audience: shipped
+    pins: exact
+    note: "The hash-pinned tools of the static security check in CI; outside scripts/, so it gates as shipped."
   - path: skills/open-map-stack/examples/delivery-profiles/project.yaml
     kind: project-runtime-environment
     copy_of: examples/delivery-profiles/project.yaml
