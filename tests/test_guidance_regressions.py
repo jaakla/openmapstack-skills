@@ -709,5 +709,354 @@ class EnvironmentToolsGuidanceTests(GuidanceCase):
                 self.assertRetracted(text, "as a tool that is not a Python package: under `runtime.environment.tools`", path)
 
 
+def _flat(text: str) -> str:
+    """Collapse line wrapping, so a pinned rule still matches after the text is re-wrapped."""
+    return " ".join(text.split())
+
+
+def _yaml_example(text: str, heading: str) -> dict:
+    """The first ```yaml block after ``heading``, parsed."""
+    import yaml
+
+    section = text[text.index(heading):]
+    match = re.search(r"```yaml\n(.*?)```", section, re.S)
+    assert match, f"no yaml example after {heading!r}"
+    return yaml.safe_load(match.group(1))
+
+
+def _unknown_keys(instance: object, schema: dict, defs: dict, where: str) -> list[str]:
+    """Keys of ``instance`` that the schema node does not name, at every depth.
+
+    The output, source and panel objects of the packaged schema allow extra
+    properties, so JSON Schema alone would accept a misspelt field.
+    """
+    while "$ref" in schema:
+        schema = defs[schema["$ref"].rsplit("/", 1)[-1]]
+    found: list[str] = []
+    if isinstance(instance, dict):
+        properties = schema.get("properties")
+        additional = schema.get("additionalProperties")
+        for key, value in instance.items():
+            if properties is not None and key in properties:
+                found += _unknown_keys(value, properties[key], defs, f"{where}.{key}")
+            elif properties is None and isinstance(additional, dict):
+                found += _unknown_keys(value, additional, defs, f"{where}.{key}")
+            elif properties is not None:
+                found.append(f"{where}.{key}")
+    elif isinstance(instance, list) and isinstance(schema.get("items"), dict):
+        for index, item in enumerate(instance):
+            found += _unknown_keys(item, schema["items"], defs, f"{where}[{index}]")
+    return found
+
+
+class MethodologySpecAndParityTests(GuidanceCase):
+    """Workstream A checks are opt-in via manifest metadata, so project-spec.md and
+    every owning domain reference must document them — otherwise live agents never
+    emit the declarations and `openmapstack verify` never plans the checks.
+
+    The pins below hold rules, numbers and copyable examples, not only headings:
+    the examples must pass the packaged schema with no field it does not name,
+    and the names the text lists must be the names the checks recognise.
+    """
+
+    SCIENCE = "#### Scientific methodology and unit declarations"
+    EO = "#### Earth-observation scene metadata (`sources.<k>.observation`)"
+    SERIES = "#### Multi-panel and multi-date map series (`presentation.map.series`)"
+    # Fields every output needs besides the schema's own (`validate` checks them, not the schema).
+    OUTPUT_FIELDS = ("path", "format", "generated_by")
+
+    def test_project_spec_documents_all_methodology_unit_and_series_fields(self) -> None:
+        required_snippets = (
+            self.EO,
+            "processing_baseline:",
+            "methodology.eo_scenes_comparable",
+            "eo_baseline_mismatch",
+            self.SCIENCE,
+            "vertical_datum:",
+            "methodology.<output>.vertical_datum_recorded",
+            "analysis_type: local_spatial_stats",
+            "methodology.<output>.local_stats_multiplicity_corrected",
+            "analysis_type: interpolation",
+            "uncertainty_output:",
+            "methodology.<output>.interpolation_uncertainty_paired",
+            "analysis_type: trajectory_aggregate",
+            "disclosure_control:",
+            "methodology.<output>.privacy_k_anonymity",
+            "check_metric_units: true",
+            "geodata.<output>.metric_column_units_explicit",
+            self.SERIES,
+            "presentation.map_series_shared_breaks",
+        )
+        for path, text in _shipped_copies("project-spec.md").items():
+            with self.subTest(path=path):
+                for needle in required_snippets:
+                    self.assertShips(text, needle, path)
+
+    def test_manifest_examples_use_only_schema_fields(self) -> None:
+        """A misspelt field in a copied example would silently switch its check off."""
+        from openmapstack.schema import load_packaged_schema, validation_errors
+
+        schema = load_packaged_schema("project-v1.schema.json")
+        defs, props = schema["$defs"], schema["properties"]
+        output_schema = dict(props["outputs"]["additionalProperties"])
+        output_schema["properties"] = {
+            **output_schema["properties"], **{name: {"type": "string"} for name in self.OUTPUT_FIELDS}}
+        series_schema = props["presentation"]["properties"]["map"]["properties"]["series"]
+        for path, text in _shipped_copies("project-spec.md").items():
+            examples = (
+                ("sources", _yaml_example(text, self.EO)["sources"], props["sources"]),
+                ("outputs", _yaml_example(text, self.SCIENCE)["outputs"],
+                 {**props["outputs"], "additionalProperties": output_schema}),
+                ("presentation.map.series", _yaml_example(text, self.SERIES)["presentation"]["map"]["series"],
+                 series_schema),
+            )
+            for where, instance, node in examples:
+                with self.subTest(path=path, example=where):
+                    self.assertEqual(validation_errors(instance, {"$defs": defs, **node}), [], path)
+                    self.assertEqual(_unknown_keys(instance, node, defs, where), [], path)
+
+    def test_outputs_example_validates_when_copied(self) -> None:
+        """B4: every raster declares its grid, and the uncertainty output it names exists."""
+        from openmapstack.checks.raster import declaration_errors
+
+        for path, text in _shipped_copies("project-spec.md").items():
+            outputs = _yaml_example(text, self.SCIENCE)["outputs"]
+            with self.subTest(path=path):
+                # Proven with `validate --preflight`; a full `validate` also needs the files and a run record.
+                self.assertShips(_flat(text), "The example passes `openmapstack validate --preflight` as written", path)
+                for key, output in outputs.items():
+                    for field in self.OUTPUT_FIELDS:
+                        self.assertTrue(output.get(field), f"{path}: outputs.{key}.{field} is missing")
+                    self.assertEqual(declaration_errors(key, output), [], path)
+                    if "uncertainty_output" in output:
+                        self.assertIn(output["uncertainty_output"], outputs, f"{path}: {key} names an undeclared output")
+                self.assertEqual(outputs["kriging_pred"]["uncertainty_output"], "kriging_sd", path)
+                self.assertEqual(outputs["kriging_sd"]["raster"], outputs["kriging_pred"]["raster"], path)
+
+    def test_vertical_datum_example_pairs_eh2000_with_its_geoid(self) -> None:
+        """EST-GEOID2017 converts to EH2000 (EPSG:9663), not Baltic 1977 height (EPSG:5705)."""
+        for path, text in _shipped_copies("project-spec.md").items():
+            with self.subTest(path=path):
+                datum = _yaml_example(text, self.SCIENCE)["outputs"]["dtm"]["vertical_datum"]
+                self.assertEqual((datum["crs"], datum["geoid_model"]), ("EPSG:3301+9663", "EST-GEOID2017"), path)
+                self.assertShips(text, '{"compound_crs": "EPSG:3301+9663", "geoid_model": "EST-GEOID2017"}', path)
+                self.assertRetracted(text, "EPSG:3301+5705", path)
+
+    def test_privacy_threshold_is_five_in_text_example_and_check_default(self) -> None:
+        import inspect
+
+        from openmapstack.checks.methodology import privacy_k_anonymity
+
+        self.assertEqual(inspect.signature(privacy_k_anonymity).parameters["min_k"].default, 5)
+        for path, text in _shipped_copies("project-spec.md").items():
+            with self.subTest(path=path):
+                flat = _flat(text)
+                self.assertShips(flat, "It enforces `min_k >= 5` (`disclosure_threshold_too_low`); `min_k` defaults to 5", path)
+                self.assertShips(flat, "# minimum distinct objects per published cell (>= 5)", path)
+                # `disclosure_control` is a block, not an `analysis_type` value (the schema enum has no such value).
+                self.assertShips(flat, "`analysis_type: trajectory_aggregate` or a `disclosure_control:` block", path)
+                control = _yaml_example(text, self.SCIENCE)["outputs"]["od_flows"]["disclosure_control"]
+                self.assertEqual(control["min_k"], 5, path)
+
+    def test_unstated_conditions_are_written_out_and_match_the_checks(self) -> None:
+        import inspect
+
+        from openmapstack.checks import geodata, methodology
+
+        self.assertEqual(inspect.signature(methodology.local_stats_multiplicity_corrected).parameters["alpha"].default, 0.05)
+        name_lists = (
+            methodology._ADJ_P_CANDIDATES,
+            methodology._RAW_P_CANDIDATES,
+            methodology._CLUSTER_CANDIDATES,
+            methodology._UNCERTAINTY_COL_CANDIDATES,
+            methodology._CELL_KEY_CANDIDATES,
+            methodology._IDENTIFIER_COLUMNS,
+            geodata._AMBIGUOUS_METRIC_NAMES,
+        )
+        for path, text in _shipped_copies("project-spec.md").items():
+            flat = _flat(text)
+            with self.subTest(path=path):
+                for names in name_lists:
+                    for name in names:
+                        self.assertShips(flat, f"`{name}`", path)
+                self.assertShips(flat, "The significance threshold is fixed at 0.05", path)
+                self.assertShips(flat, "`harmonized: true` switches off **both** the sensor and the baseline checks", path)
+                self.assertShips(flat, "scenes inside one source (a time series behind a single source key) are never compared", path)
+                self.assertShips(flat, "`not_testable` when a GeoTIFF header must be read without rasterio installed", path)
+                self.assertShips(flat, "when a LAS or LAZ header must be read without `pdal` (`pdal_unavailable`)", path)
+                # A PROJJSON compound CRS from PROJ has no top-level id, so the JSON object form is the one to write.
+                self.assertShips(flat, "Write the sidecar as a JSON object with `vertical_crs`, `compound_crs` or `crs`", path)
+                self.assertShips(flat, "top-level `id`, so it fails as `vertical_datum_mismatch`", path)
+                # Only the first recognised cluster column is read, in the check's order.
+                self.assertShips(flat, "Only the first one found is read", path)
+                clusters = flat[flat.index("The recognised cluster columns are, in the order they are looked for,"):]
+                clusters = clusters[:clusters.index("(case ignored)")]
+                self.assertEqual(re.findall(r"`([^`]+)`", clusters), list(methodology._CLUSTER_CANDIDATES), path)
+                self.assertShips(flat, "`openmapstack verify --fast` skips four of these checks", path)
+                # The levels the text calls recognised are the check's, and the HLS names it calls unrecognised are not.
+                levels = flat[flat.index("The recognised levels, case ignored, are"):]
+                levels = levels[:levels.index("(SAR)")]
+                named = re.findall(r"`([^`]+)`", levels)
+                self.assertEqual(sorted({level.lower() for level in named}), sorted(methodology._PROCESSING_FAMILIES), path)
+                for level in ("L30", "S30", "L2SR"):
+                    self.assertNotIn(level.lower(), methodology._PROCESSING_FAMILIES, level)
+
+    @staticmethod
+    def _eo_verdict(first: dict, second: dict) -> tuple[str, list[str]]:
+        """Status and break codes of methodology.eo_scenes_comparable for two declared scenes."""
+        import tempfile
+
+        import yaml
+
+        from openmapstack.checks.methodology import eo_scenes_comparable
+
+        with tempfile.TemporaryDirectory() as tmp:
+            sources = {"first": {"observation": first}, "second": {"observation": second}}
+            (Path(tmp) / "project.yaml").write_text(yaml.safe_dump({"sources": sources}), encoding="utf-8")
+            result = eo_scenes_comparable(Path(tmp))
+        return result.status, sorted(item["code"] for item in result.data.get("breaks", ()))
+
+    SUMMER = {"sensor": "landsat-8", "processing_level": "SR", "acquired_at": "2021-07-15"}
+    # Two Sentinel-2 surface-reflectance scenes in one season, either side of Baseline 04.00 (2022-01-25).
+    S2_BEFORE = {"sensor": "sentinel-2", "processing_level": "SR", "acquired_at": "2021-07-15"}
+    S2_AFTER = {**S2_BEFORE, "acquired_at": "2022-07-15"}
+
+    def test_an_opt_out_holds_only_when_both_scenes_declare_it(self) -> None:
+        for path, text in _shipped_copies("project-spec.md").items():
+            with self.subTest(path=path):
+                self.assertShips(_flat(text), "Each opt-out holds only when both scenes of a pair declare it.", path)
+        winter = {**self.SUMMER, "acquired_at": "2021-01-15"}
+        other_sensor = {**self.SUMMER, "sensor": "sentinel-2"}
+        for flag, first, other, code in (
+            ("allow_cross_season", self.SUMMER, winter, "eo_season_mismatch"),
+            ("allow_cross_sensor", self.SUMMER, other_sensor, "eo_sensor_mismatch"),
+            ("harmonized", self.SUMMER, other_sensor, "eo_sensor_mismatch"),
+            ("offset_handled", self.S2_BEFORE, self.S2_AFTER, "eo_baseline_mismatch"),
+            ("harmonized", self.S2_BEFORE, self.S2_AFTER, "eo_baseline_mismatch"),
+        ):
+            with self.subTest(flag=flag, code=code):
+                self.assertEqual(self._eo_verdict({**first, flag: True}, other), ("failed", [code]))
+                self.assertEqual(self._eo_verdict(first, {**other, flag: True}), ("failed", [code]))
+                self.assertEqual(self._eo_verdict({**first, flag: True}, {**other, flag: True}), ("passed", []))
+
+    def test_allow_cross_season_switches_off_only_the_season_check(self) -> None:
+        for path, text in _shipped_copies("project-spec.md").items():
+            with self.subTest(path=path):
+                self.assertShips(_flat(text), "`allow_cross_season: true` switches off the season check;", path)
+        both = {**self.SUMMER, "allow_cross_season": True}
+        winter = {**both, "acquired_at": "2021-01-15"}
+        self.assertEqual(self._eo_verdict(both, winter), ("passed", []))
+        self.assertEqual(self._eo_verdict(both, {**winter, "sensor": "sentinel-2"}), ("failed", ["eo_sensor_mismatch"]))
+        self.assertEqual(self._eo_verdict(both, {**winter, "processing_level": "TOA"}), ("failed", ["eo_level_mismatch"]))
+        # Nor the Sentinel-2 baseline check: July 2021 against February 2022 (another season) crosses 04.00.
+        s2_both = {**self.S2_BEFORE, "allow_cross_season": True}
+        self.assertEqual(
+            self._eo_verdict(s2_both, {**s2_both, "acquired_at": "2022-02-15"}), ("failed", ["eo_baseline_mismatch"])
+        )
+
+    def test_hls_is_declared_with_a_recognised_surface_reflectance_level(self) -> None:
+        from openmapstack.checks import methodology
+
+        for path, text in _shipped_copies("project-spec.md").items():
+            flat = _flat(text)
+            with self.subTest(path=path):
+                self.assertShips(flat, "the HLS product names `L30` and `S30`, is unrecognised and makes the check `not_testable`", path)
+                level = re.search(r"declare an HLS scene as `([^`]+)`", flat)
+                self.assertIsNotNone(level, path)
+                self.assertEqual(methodology._processing_family(level.group(1)), "surface", path)
+                landsat = {**self.SUMMER, "processing_level": level.group(1), "harmonized": True}
+                sentinel = {**landsat, "sensor": "sentinel-2"}
+                self.assertEqual(self._eo_verdict(landsat, sentinel), ("passed", []), path)
+        product = {**self.SUMMER, "processing_level": "L30", "harmonized": True}
+        self.assertEqual(self._eo_verdict(product, {**product, "processing_level": "S30"}), ("not_testable", []))
+
+    def test_ml_rules_ship_as_rules(self) -> None:
+        rules = (
+            # Normalization and preprocessing are fitted on training data only.
+            "compute per-band normalization statistics on the **training split only**",
+            "fit every scaler, encoder, imputer and out-of-fold target encoding inside the train folds only",
+            # The leakage audit.
+            "**Leakage audit, overlap:** verify zero spatial overlap between train and test chips or polygons",
+            "keep the overlap inside one split, never across the train/validation/test boundary",
+            "**Split by group, not at random:** split by geographic block, scene or region (`GroupKFold` / `StratifiedGroupKFold`)",
+            # Paired comparison, not uplift against fold spread, and its criterion.
+            "score both models on the same folds and seeds and take the difference (model − baseline) in each fold",
+            'If those differences do not consistently favor one model (their CI includes zero, or the sign changes), '
+            'report "no clear difference"',
+            "Do not compare the mean uplift with the fold-to-fold spread",
+            # Training logs are not run records.
+            "write them under `runs/training/<experiment-id>/`, never as JSON directly in `runs/`",
+        )
+        retracted = (
+            "if the uplift does not exceed fold/seed spread",
+            "logged to `runs/`",
+        )
+        for path, text in _shipped_copies("spatial-statistics-and-ml.md").items():
+            flat = _flat(text)
+            with self.subTest(path=path):
+                for rule in rules:
+                    self.assertShips(flat, rule, path)
+                for old in retracted:
+                    self.assertRetracted(flat, old, path)
+                self.assertIsNone(
+                    re.search(r"normali[sz]ation statistics[^.]*\b((whole|full|entire|complete) (data ?set|stack|archive)"
+                              r"|all (the )?(chips|data|splits|scenes|images|tiles|samples))", flat, re.I),
+                    f"{path}: normalization statistics must come from the training split only",
+                )
+
+    def test_earth_engine_section_ships_only_with_a_registry_entry(self) -> None:
+        # The section left PR 285 for issue #294: it may ship again only once registry/tools/
+        # holds a reviewed Earth Engine entry, found by its id, name or aliases (not its filename).
+        import yaml
+
+        def names(entry: dict) -> set[str]:
+            return {str(n).lower() for n in (entry.get("id"), entry.get("name"), *(entry.get("aliases") or ())) if n}
+
+        reviewed = any(
+            name == "gee" or "earth engine" in name or "earthengine" in name
+            for file in sorted((REPO_ROOT / "registry/tools").glob("*.yaml"))
+            for name in names(yaml.safe_load(file.read_text(encoding="utf-8")) or {})
+        )
+        if reviewed:
+            return
+        for path, text in _shipped_copies("remote-sensing-and-change.md").items():
+            with self.subTest(path=path):
+                self.assertRetracted(text, "Earth Engine vs local STAC/COG processing", path)
+                self.assertRetracted(text, "Google Earth Engine (GEE)", path)
+
+    def test_domain_references_link_their_manifest_checks(self) -> None:
+        checks = {
+            "remote-sensing-and-change.md": (
+                "sources.<k>.observation",
+                "methodology.eo_scenes_comparable",
+                "presentation.map.series",
+            ),
+            "spatial-statistics-and-ml.md": (
+                "analysis_type: local_spatial_stats",
+                "local_stats_multiplicity_corrected",
+                "analysis_type: interpolation",
+                "uncertainty_output:",
+            ),
+            "terrain-and-point-clouds.md": (
+                "outputs.<k>.vertical_datum",
+                "vertical_datum_recorded",
+            ),
+            "analytics.md": (
+                "analysis_type: trajectory_aggregate",
+                "disclosure_control",
+                "privacy_k_anonymity",
+            ),
+            "web-delivery.md": (
+                "presentation.map.series",
+                "presentation.map_series_shared_breaks",
+            ),
+        }
+        for filename, needles in checks.items():
+            for path, text in _shipped_copies(filename).items():
+                with self.subTest(path=path):
+                    for needle in needles:
+                        self.assertShips(text, needle, path)
+
+
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()

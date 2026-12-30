@@ -1,0 +1,32 @@
+id: 939-map-layer-names-source
+case_type: mutation
+modes: [fixture]
+score_types: { fixture: mutation_tests }
+project_dir: project
+hard_gate: true
+mutation:
+  control_generator: "{python} {evals_dir}/fixtures/reference_pipeline/gen.py {project_dir}"
+fixture:
+  generator: "{python} {evals_dir}/fixtures/reference_pipeline/gen.py {project_dir} --break=layer_names_source"
+  source_baseline:
+    - { source: ../../fixtures/mini-tartu/parcels.geojson, destination: data/source/parcels.geojson }
+    - { source: ../../fixtures/mini-tartu/roads.geojson, destination: data/source/roads.geojson }
+    - { source: ../../fixtures/mini-tartu/pois.geojson, destination: data/source/pois.geojson }
+
+# A map layer names the immutable POI source `pois`, not the output the pipeline
+# wrote from it, in a project without `delivery`. This is the shape of material
+# 001 at 9ef5c45 (#67): it passed `validate` and `verify --rerun`, and only
+# `qgis.layers_match_manifest` under PyQGIS caught it. This case proves the
+# checker rejects that shape; the eval runner calls the check directly, so that
+# `validate` and `verify` plan it without `delivery` is proved by
+# tests/test_map_layer_sources.py. Only the manifest changes: the QGIS document
+# and the dashboard still read the derived file.
+assertions:
+  - assert: project.conforms_to_schema
+  - assert: validation.run_record_matches
+  - assert: qgis.static_valid
+  - assert: qgis.datasources_portable
+  - assert: presentation.layers_use_semantic_roles
+  - assert: presentation.layers_reference_outputs
+    expect: failed
+    expect_code: presentation_source_unresolved

@@ -493,7 +493,9 @@ class _Validator:
             self.add("presentation.declaration", "failed", "; ".join(([f"missing {missing}"] if missing else []) + layer_errors), path="presentation")
         else:
             self.add("presentation.declaration", "passed", f"semantic presentation declares {len(layers)} layers", path="presentation")
-        if "delivery" in self.project:
+        if "delivery" in self.project or (isinstance(layers, list) and layers):
+            # Without `delivery` the map layers still resolve statically; the
+            # rule no longer waits for PyQGIS (#67).
             result = presentation_checks.layers_reference_outputs(self.root)
             self.add("presentation.layers_reference_outputs", result.status, result.detail, **result.data)
 
