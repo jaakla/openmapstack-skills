@@ -471,6 +471,11 @@ def _json_strings(value: Any):
             yield from _json_strings(item)
 
 
+# Prefix of the detail when the reader a header needs is not installed: a missing
+# capability, reported as not_testable rather than as a missing datum (#291).
+_READER_UNAVAILABLE = "reader unavailable: "
+
+
 def _inspect_binary_vertical_crs(target: Path) -> tuple[dict[str, Any] | None, str]:
     """Read the CRS metadata a GeoTIFF or LAS/LAZ header embeds; None means it could not be read."""
     suffix = target.suffix.lower()
@@ -478,7 +483,7 @@ def _inspect_binary_vertical_crs(target: Path) -> tuple[dict[str, Any] | None, s
         try:
             import rasterio  # type: ignore[import-not-found]
         except Exception:  # noqa: BLE001
-            return None, "rasterio unavailable"
+            return None, _READER_UNAVAILABLE + "rasterio"
         try:
             with rasterio.open(target) as src:
                 wkt = src.crs.to_wkt() if src.crs else ""
@@ -496,7 +501,7 @@ def _inspect_binary_vertical_crs(target: Path) -> tuple[dict[str, Any] | None, s
                 check=False,
             )
         except OSError:
-            return None, "pdal unavailable"
+            return None, _READER_UNAVAILABLE + "pdal"
         if proc.returncode != 0:
             return None, f"pdal info failed: {proc.stderr.strip()}"
         try:
@@ -583,6 +588,13 @@ def vertical_datum_recorded(
         )
 
     metadata, detail = _inspect_binary_vertical_crs(target)
+    if metadata is None and detail.startswith(_READER_UNAVAILABLE):
+        reader = detail[len(_READER_UNAVAILABLE):]
+        return not_testable(
+            f"output {output!r} has no machine-readable vertical-datum sidecar and {reader} is not installed to read "
+            f"its {target.suffix} header",
+            code=f"{reader}_unavailable",
+        )
     if metadata is None:
         return failed(
             f"output {output!r} has no machine-readable vertical-datum sidecar and binary header could not be inspected ({detail})",
@@ -929,6 +941,9 @@ def interpolation_uncertainty_paired(
     )
 
 
+MIN_K_FLOOR = 5
+
+
 def privacy_k_anonymity(
     workspace: Path,
     path: str,
@@ -938,8 +953,15 @@ def privacy_k_anonymity(
     project_dir: str = ".",
 ) -> AssertionResult:
     """Verify an aggregated trajectory/person-level output obeys k-anonymity and drops raw IDs."""
-    if not isinstance(min_k, int) or min_k < 2:
-        return failed(f"min_k must be an integer >= 2 (got {min_k!r})", code="disclosure_threshold_too_low")
+    # The schema still accepts 2 to 4 so that existing manifests conform; the check refuses them (#291).
+    if isinstance(min_k, bool) or not isinstance(min_k, int) or min_k < MIN_K_FLOOR:
+        return failed(
+            f"min_k must be an integer of at least {MIN_K_FLOOR}, the floor this check enforces (got {min_k!r}); "
+            f"raise it and suppress or coarsen the cells below it",
+            code="disclosure_threshold_too_low",
+            min_k=min_k,
+            min_k_floor=MIN_K_FLOOR,
+        )
     target = project_root(workspace, project_dir) / path
     if not target.is_file():
         return failed(f"{path} does not exist", code="file_missing")

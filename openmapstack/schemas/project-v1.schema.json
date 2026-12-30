@@ -620,7 +620,7 @@
           "disclosure_control": {
             "type": "object",
             "properties": {
-              "min_k": {"type": "integer", "minimum": 2},
+              "min_k": {"type": "integer", "minimum": 2, "description": "Smallest published cell size. The schema accepts 2 so that existing manifests still conform; the methodology.privacy_k_anonymity check refuses a value below 5."},
               "count_column": {"$ref": "#/$defs/fieldIdentifier"},
               "endpoints_truncated": {"type": "boolean"}
             }
