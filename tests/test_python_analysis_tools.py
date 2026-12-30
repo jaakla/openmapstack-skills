@@ -14,13 +14,16 @@ the shipped watershed recipe with a pinned, checksummed program.
 """
 from __future__ import annotations
 
+import contextlib
 import inspect
 import json
+import os
 from decimal import Decimal
 from pathlib import Path
 import re
 import tempfile
 import unittest
+from unittest import mock
 import warnings
 
 try:
@@ -123,6 +126,20 @@ class SpatialStatsTests(unittest.TestCase):
         self.assertEqual(w_q.islands, [25])
         self.assertEqual(KNN.from_dataframe(gdf, k=4).islands, [])
 
+    def test_moran_row_standardises_the_weights_it_is_given(self) -> None:
+        # Moran and Moran_Local default to transformation="r" and set it on the weights
+        # object passed in, so the caller's weights are row-standardised afterwards.
+        grid = grid_with_island().iloc[:25].copy()
+        for statistic in (Moran, Moran_Local):
+            with self.subTest(statistic=statistic.__name__):
+                self.assertEqual(inspect.signature(statistic).parameters["transformation"].default, "r")
+                w = Queen.from_dataframe(grid, use_index=True)
+                self.assertEqual(w.transform, "O")
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore", RuntimeWarning)
+                    statistic(grid["val"], w, permutations=0)
+                self.assertEqual(w.transform, "R")
+
     def test_local_moran_p_values_are_unadjusted(self) -> None:
         grid = grid_with_island().iloc[:25].copy()
         w_g = Queen.from_dataframe(grid, use_index=True)
@@ -160,7 +177,24 @@ class LonboardTests(unittest.TestCase):
         self.assertTrue("basemaps.cartocdn.com" in html, "to_html() names no hosted CARTO basemap")
 
 
-@unittest.skipUnless(overpy is not None, "overpy not installed")
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+class _Stop(Exception):
+    """Raised by a stand-in for the network, so nothing is ever sent."""
+
+
+@contextlib.contextmanager
+def _chdir(path):
+    before = os.getcwd()
+    os.chdir(path)
+    try:
+        yield
+    finally:
+        os.chdir(before)
+
+
+@unittest.skipUnless(overpy is not None and requests is not None, "overpy and requests required")
 class OverpyTests(unittest.TestCase):
     def test_parse_json_decimal_coords_and_missing_nodes_trap(self) -> None:
         api = overpy.Overpass()
@@ -182,6 +216,95 @@ class OverpyTests(unittest.TestCase):
         self.assertIn("max_retry_count", inspect.signature(overpy.Overpass).parameters)
         self.assertEqual(overpy.Overpass().max_retry_count, 0)
         self.assertEqual(overpy.Overpass(max_retry_count=3).max_retry_count, 3)
+
+    def test_query_has_no_user_agent_option_of_its_own(self) -> None:
+        # query() hands urlopen a bare URL string, so urllib's default User-Agent goes out,
+        # and the constructor has no header option. A request is caught, never sent.
+        self.assertFalse({"headers", "user_agent"} & set(inspect.signature(overpy.Overpass).parameters))
+        sent = []
+
+        def fake_urlopen(url, data=None, *args, **kwargs):
+            sent.append(url)
+            raise _Stop
+
+        with mock.patch.object(overpy, "urlopen", fake_urlopen), self.assertRaises(_Stop):
+            overpy.Overpass().query("node(1);out;")
+        self.assertEqual(len(sent), 1)
+        self.assertIsInstance(sent[0], str)
+
+    def test_only_a_process_wide_urllib_opener_changes_its_user_agent(self) -> None:
+        # The shipped text says overpy has no option of its own, not that nothing can change
+        # it: an installed urllib opener's headers reach query(). Handlers stop before sending.
+        import urllib.request
+
+        seen = {}
+
+        class Capture(urllib.request.HTTPHandler, urllib.request.HTTPSHandler):
+            def http_open(self, req):
+                seen.update(req.header_items())
+                raise _Stop
+
+            https_open = http_open
+
+        opener = urllib.request.build_opener(Capture)
+        opener.addheaders = [("User-Agent", "your-app/1.0 (+https://example.org/your-app)")]
+        saved = urllib.request._opener
+        urllib.request.install_opener(opener)
+        try:
+            with self.assertRaises(_Stop):
+                overpy.Overpass().query("node(1);out;")
+        finally:
+            urllib.request.install_opener(saved)
+        self.assertEqual(seen.get("User-agent"), "your-app/1.0 (+https://example.org/your-app)")
+
+    def test_resolve_missing_is_off_by_default_and_only_true_asks_the_server(self) -> None:
+        self.assertIs(inspect.signature(overpy.Way.get_nodes).parameters["resolve_missing"].default, False)
+        payload = json.dumps({"version": 0.6, "elements": [{"type": "way", "id": 10, "nodes": [999]}]})
+        sent = []
+
+        def fake_urlopen(url, data=None, *args, **kwargs):
+            sent.append(data)
+            raise _Stop
+
+        with mock.patch.object(overpy, "urlopen", fake_urlopen):
+            way = overpy.Overpass().parse_json(payload).ways[0]
+            with self.assertRaises(overpy.exception.DataIncomplete):
+                way.get_nodes()
+            self.assertEqual(sent, [])
+            with self.assertRaises(_Stop):
+                way.get_nodes(resolve_missing=True)
+        self.assertEqual(len(sent), 1)
+
+    def test_the_shipped_overpass_block_never_caches_a_failed_answer(self) -> None:
+        # data-sources.md "Overpass via Python", run with requests.post replaced. Overpass can
+        # report a query timeout as HTTP 200 with a remark: nothing may be saved then.
+        text = (REPO_ROOT / "skills/open-map-stack/references/data-sources.md").read_text(encoding="utf-8")
+        block = re.search(r"### Overpass via Python\n\n```python\n(.*?)```", text, re.S).group(1)
+        remark = {"version": 0.6, "elements": [], "remark": "runtime error: Query timed out in \"query\" at line 3 after 61 seconds."}
+        good = {"version": 0.6, "elements": [{"type": "node", "id": 1, "lat": 58.38, "lon": 26.72, "tags": {"amenity": "cafe"}}]}
+        sent = []
+
+        def run(body: dict) -> dict:
+            def fake_post(url, **kwargs):
+                sent.append(kwargs.get("headers"))
+                return mock.Mock(content=json.dumps(body).encode(), raise_for_status=lambda: None)
+
+            namespace: dict = {}
+            with mock.patch("requests.post", fake_post):
+                exec(compile(block, "data-sources.md", "exec"), namespace)
+            return namespace
+
+        with tempfile.TemporaryDirectory() as tmp, _chdir(tmp):
+            with self.assertRaises(overpy.exception.OverpassRuntimeError):
+                run(remark)
+            self.assertFalse(Path("overpass-cafes.json").exists(), "a failed answer was cached")
+            first = run(good)
+            self.assertTrue(Path("overpass-cafes.json").exists())
+            self.assertEqual(len(first["result"].nodes), 1)
+            again = run(remark)  # a rerun reads the saved file and asks nothing
+            self.assertEqual(again["sha256"], first["sha256"])
+        self.assertEqual(len(sent), 2)
+        self.assertTrue(all(h and h.get("User-Agent") for h in sent), sent)
 
 
 @unittest.skipUnless(cx is not None and np is not None, "contextily and numpy required")

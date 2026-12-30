@@ -31,11 +31,13 @@ review:
     without distutils, another could not import its build backend). The pins
     are consistent on Python 3.11: 1.4.2 resolves cleanly (numpy 1.24.4,
     matplotlib 3.10.9, osmnx 1.9.3, uv pip compile on 2026-12-30). Not run on
-    3.11.
+    3.11. osmnx<2.0,>=1.9.3 alone resolves on Python 3.12 (osmnx 1.9.4 with
+    numpy 1.26.4, uv pip compile on 2026-12-30), so the OSMnx ceiling is not
+    what blocks 3.12.
   evidence:
     - registry/reviews/gis-analysis-and-viz-tools.md
   traps:
-    - Requires numpy below 1.25, which cannot be installed on Python 3.12 or later (no wheel, and the source build fails); on 3.12 the resolve already fails, because its required opencv-python>=4.11 needs numpy>=1.26 there. prettymaps 1.4.2 installs only on Python 3.11; it also holds OSMnx below 2.0.
+    - Requires numpy below 1.25, which cannot be installed on Python 3.12 or later (no wheel, and the source build fails); on 3.12 the resolve already fails, because its required opencv-python>=4.11 needs numpy>=1.26 there. prettymaps 1.4.2 resolves only on Python 3.11 (resolved, not installed, in this review). It also holds OSMnx below 2.0, but that is not the cause; osmnx<2.0 alone resolves on 3.12 (osmnx 1.9.4, numpy 1.26.4).
     - Pulls a heavy unrelated dependency tree (streamlit, opencv-python, vsketch, ipykernel) for static plotting.
     - License discrepancy between upstream repository (AGPL-3.0) and PyPI metadata (MIT License).
   next_review: "2027-06-30"

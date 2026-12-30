@@ -22,6 +22,8 @@ on:
       - 'registry/tools/numpy.yaml'
       - 'registry/tools/requests.yaml'
       - 'tests/test_python_analysis_tools.py'
+      # OverpyTests runs the shipped Overpass block from this file.
+      - 'skills/open-map-stack/references/data-sources.md'
       - 'evals/requirements-python-analysis.txt'
       - '.github/workflows/python-analysis-tools.yml'
   workflow_dispatch:

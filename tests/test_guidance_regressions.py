@@ -1160,5 +1160,369 @@ class RequestsExampleTests(unittest.TestCase):
         self.assertGreaterEqual(calls, 3, "the shipped requests examples were not found")
 
 
+# A public OSM host, or a client whose default endpoints are public (overpy, OSMnx, geopy). A
+# self-hosted instance on another host is not a public service and is not checked.
+OSM_HOST = re.compile(r"overpass-api\.de|overpass\.[a-z0-9-]+\.[a-z]+|openstreetmap\.[a-z]{2,}\b", re.I)
+OSM_SERVICE = re.compile(OSM_HOST.pattern + r"|\b(overpy|osmnx|geopy)\b", re.I)
+# Client names that do not identify the application: HTTP libraries, the defaults of OSMnx and
+# geopy, command-line tools, and browser strings.
+NOT_AN_APPLICATION = re.compile(
+    r"^\s*(python-requests|python-urllib|python-httpx|httpx|aiohttp|urllib3|osmnx python package|geopy"
+    r"|mozilla/|curl/|wget/)", re.I)
+# OSMnx functions that call Nominatim or Overpass; the *_from_xml and *_from_gdfs readers do not.
+OSMNX_NETWORK = re.compile(r"^(graph_from_(?!xml$|gdfs$)|features_from_(?!xml$)|geocode)")
+HTTP_CLIENT_MODULES = {"requests", "httpx"}
+HTTP_CLIENT_CALLS = HTTP_VERBS | {"stream", "send"}
+SESSION_TYPES = {"requests.Session", "requests.session", "requests.sessions.Session",
+                 "httpx.Client", "httpx.AsyncClient", "aiohttp.ClientSession"}
+GEOPY_NOMINATIM = {"geopy.Nominatim", "geopy.geocoders.Nominatim", "geopy.geocoders.nominatim.Nominatim"}
+# Calls that only handle a URL as text. QGIS (Qgs*) fetches with its own client name.
+URL_AS_TEXT = {"print", "str", "len", "format", "replace", "join", "split", "strip", "encode",
+               "startswith", "endswith", "append", "info", "debug", "warning", "error"}
+
+
+def osm_client_calls(code: str):
+    """[(line, call, problem or None)] for each call in a Python block or file that can reach a
+    public OpenStreetMap service.
+
+    Only code that names a public OSM host (overpass-api.de, an overpass.* host, openstreetmap.*
+    and its tile and Nominatim hosts) or uses overpy, osmnx or geopy is checked. Import aliases
+    and from-imports are resolved. The check fails closed: a client it cannot read is a problem.
+    - A requests/httpx call, or a call on a requests/httpx/aiohttp session or client, passes
+      headers= with a User-Agent that names the application, or the session was made with one,
+      or had one set before the call.
+    - urlopen gets a urllib Request with such a User-Agent (headers= or add_header() before it).
+    - overpy's query() is refused: overpy has no User-Agent option of its own. In code that uses
+      overpy, a query() on an object this check cannot resolve is refused too.
+    - An OSMnx network call needs settings.http_user_agent set to such a value before it.
+    - geopy's Nominatim needs user_agent= with such a value.
+    - Any other call given a public OSM URL is refused, except text handling and QGIS.
+    A User-Agent must be a string this check can read (a literal, a name bound once to one, or
+    an f-string with a literal start) and must not start with a library, tool or browser name."""
+    import ast
+
+    if not OSM_SERVICE.search(code):
+        return []
+    tree = ast.parse(code)
+    imported, values = {}, {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                imported[alias.asname or alias.name.split(".")[0]] = alias.name if alias.asname else alias.name.split(".")[0]
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            for alias in node.names:
+                imported[alias.asname or alias.name] = f"{node.module}.{alias.name}"
+        elif isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr)) and node.value is not None:
+            for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
+                if isinstance(target, ast.Name):
+                    values.setdefault(target.id, []).append(node.value)
+                elif isinstance(target, (ast.Tuple, ast.List, ast.Starred)):
+                    for name in ast.walk(target):
+                        if isinstance(name, ast.Name):
+                            values.setdefault(name.id, []).append(None)
+        elif isinstance(node, (ast.With, ast.AsyncWith)):
+            for item in node.items:
+                if isinstance(item.optional_vars, ast.Name):
+                    values.setdefault(item.optional_vars.id, []).append(item.context_expr)
+        elif isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension)):
+            for name in ast.walk(node.target):
+                if isinstance(name, ast.Name):
+                    values.setdefault(name.id, []).append(None)
+        elif isinstance(node, ast.arg):
+            values.setdefault(node.arg, []).append(None)
+
+    def value_of(name):
+        # The value of a name bound exactly once to an expression; otherwise unknown.
+        bound = values.get(name, [])
+        return bound[0] if len(bound) == 1 else None
+
+    def qual(node, depth=0):
+        # Dotted name with imports resolved; a name bound to a call reads as "callee()".
+        if node is None or depth > 8:
+            return None
+        if isinstance(node, ast.Name):
+            if node.id in imported:
+                return imported[node.id]
+            return qual(value_of(node.id), depth + 1)
+        if isinstance(node, ast.Attribute):
+            base = qual(node.value, depth + 1)
+            return f"{base}.{node.attr}" if base else None
+        if isinstance(node, ast.Call):
+            callee = qual(node.func, depth + 1)
+            return f"{callee}()" if callee else None
+        if isinstance(node, ast.Await):
+            return qual(node.value, depth + 1)
+        return None
+
+    def bound_call(node, depth=0):
+        if isinstance(node, ast.Name) and depth < 8:
+            return bound_call(value_of(node.id), depth + 1)
+        if isinstance(node, ast.Await):
+            return bound_call(node.value, depth + 1)
+        return node if isinstance(node, ast.Call) else None
+
+    def text_of(node, depth=0):
+        # The literal text a User-Agent starts with, or None when it is not readable.
+        if isinstance(node, ast.Name) and depth < 8:
+            return text_of(value_of(node.id), depth + 1)
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return node.value
+        if isinstance(node, ast.JoinedStr):
+            prefix = ""
+            for part in node.values:
+                if not isinstance(part, ast.Constant):
+                    break
+                prefix += str(part.value)
+            return prefix
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            return text_of(node.left, depth + 1)
+        return None
+
+    def agent_problem(node):
+        text = text_of(node)
+        if text is None:
+            return "the User-Agent is not a string this check can read"
+        if not text.strip() or NOT_AN_APPLICATION.match(text):
+            return f"User-Agent {text!r} does not name the application"
+        return None
+
+    def headers_problem(node):
+        if node is None:
+            return "no headers= with a User-Agent"
+        if isinstance(node, ast.Name):
+            node = value_of(node.id)
+        if not isinstance(node, ast.Dict):
+            return "headers= is not a dict this check can read"
+        for key, value in zip(node.keys, node.values):
+            if isinstance(key, ast.Constant) and str(key.value).lower() == "user-agent":
+                return agent_problem(value)
+        return "headers= without a User-Agent"
+
+    def keyword(call, name, position=None):
+        found = next((k.value for k in call.keywords if k.arg == name), None)
+        if found is None and position is not None and len(call.args) > position:
+            found = call.args[position]
+        return found
+
+    def is_user_agent(node):
+        return isinstance(node, ast.Constant) and str(node.value).lower() == "user-agent"
+
+    def set_before(name, line, attribute, method):
+        # name.<attribute>["User-Agent"] = v, name.<attribute> = {...}, or name.<method>("User-Agent", v)
+        # / name.headers.update({...}) on an earlier line, with v naming the application.
+        for node in ast.walk(tree):
+            if getattr(node, "lineno", line) >= line:
+                continue
+            if isinstance(node, ast.Assign):
+                for target in node.targets:
+                    if (isinstance(target, ast.Subscript) and isinstance(target.value, ast.Attribute)
+                            and target.value.attr == attribute and isinstance(target.value.value, ast.Name)
+                            and target.value.value.id == name and is_user_agent(target.slice)
+                            and agent_problem(node.value) is None):
+                        return True
+                    if (isinstance(target, ast.Attribute) and target.attr == attribute
+                            and isinstance(target.value, ast.Name) and target.value.id == name
+                            and headers_problem(node.value) is None):
+                        return True
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                owner = node.func.value
+                if (node.func.attr == method and isinstance(owner, ast.Name) and owner.id == name
+                        and len(node.args) == 2 and is_user_agent(node.args[0]) and agent_problem(node.args[1]) is None):
+                    return True
+                if (node.func.attr == "update" and isinstance(owner, ast.Attribute) and owner.attr == attribute
+                        and isinstance(owner.value, ast.Name) and owner.value.id == name
+                        and node.args and headers_problem(node.args[0]) is None):
+                    return True
+        return False
+
+    def mentions_osm(node, depth=0):
+        for sub in ast.walk(node):
+            if isinstance(sub, ast.Constant) and isinstance(sub.value, str) and OSM_HOST.search(sub.value):
+                return True
+            if (isinstance(sub, ast.Attribute) and sub.attr in ("default_url", "url")
+                    and (qual(sub.value) or "").startswith("overpy")):
+                return True
+            if isinstance(sub, ast.Name) and depth < 8:
+                # A name is followed when it is bound to a URL expression: a string, an f-string,
+                # a concatenation, an attribute, or a string method on one. The result of another
+                # call (a response) and a URL kept in a data structure passed on as data (the QGIS
+                # layer specs) are not.
+                bound = value_of(sub.id)
+                if is_url_expression(bound) and mentions_osm(bound, depth + 1):
+                    return True
+        return False
+
+    def is_url_expression(node):
+        if isinstance(node, ast.Call):
+            return isinstance(node.func, ast.Attribute) and node.func.attr in URL_AS_TEXT
+        return isinstance(node, (ast.Constant, ast.JoinedStr, ast.BinOp, ast.Attribute, ast.Name))
+
+    osmnx_agent_lines = [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Assign)
+                         and any(qual(t) == "osmnx.settings.http_user_agent" for t in n.targets)
+                         and agent_problem(n.value) is None]
+    uses_overpy = any(name.split(".")[0] == "overpy" for name in imported.values())
+    found = []
+    for node in sorted((n for n in ast.walk(tree) if isinstance(n, ast.Call)), key=lambda n: (n.lineno, n.col_offset)):
+        func = node.func
+        name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
+        called = qual(func)
+        receiver = func.value if isinstance(func, ast.Attribute) else None
+        owner = qual(receiver) if receiver is not None else None
+        label = called or ast.get_source_segment(code, func) or str(name)
+        if called and called.rsplit(".", 1)[0] in HTTP_CLIENT_MODULES and name in HTTP_CLIENT_CALLS:
+            problem = headers_problem(keyword(node, "headers"))
+        elif owner and owner.endswith("()") and owner[:-2] in SESSION_TYPES and name in HTTP_CLIENT_CALLS:
+            made = bound_call(receiver)
+            if (headers_problem(keyword(node, "headers")) is None
+                    or (made is not None and headers_problem(keyword(made, "headers")) is None)
+                    or (isinstance(receiver, ast.Name) and set_before(receiver.id, node.lineno, "headers", None))):
+                problem = None
+            else:
+                problem = headers_problem(keyword(node, "headers")) + " (nor on the session or client)"
+        elif called in SESSION_TYPES:
+            if not mentions_osm(node):
+                continue  # a session made here and used below is checked at each call
+            problem = headers_problem(keyword(node, "headers"))
+        elif called == "urllib.request.urlopen":
+            target = node.args[0] if node.args else keyword(node, "url")
+            made = bound_call(target) if target is not None else None
+            if made is None or qual(made.func) != "urllib.request.Request":
+                problem = "urlopen without a Request carrying a User-Agent"
+            elif (headers_problem(keyword(made, "headers", 2)) is None
+                  or (isinstance(target, ast.Name) and set_before(target.id, node.lineno, "headers", "add_header"))):
+                problem = None
+            else:
+                problem = "urlopen with a Request without a User-Agent naming the application"
+        elif name == "query" and receiver is not None and uses_overpy and (owner is None or owner.startswith("overpy")):
+            problem = ("overpy query() sends urllib's default User-Agent; fetch with your own client and parse_json()"
+                       if owner else "query() on an object this check cannot tell apart from overpy.Overpass")
+        elif called and called.startswith("osmnx.") and OSMNX_NETWORK.match(name or ""):
+            problem = (None if any(line < node.lineno for line in osmnx_agent_lines)
+                       else "no osmnx settings.http_user_agent naming the application set before this call")
+        elif called in GEOPY_NOMINATIM:
+            agent = keyword(node, "user_agent")
+            problem = "no user_agent= naming the application" if agent is None else agent_problem(agent)
+        elif any(mentions_osm(arg) for arg in [*node.args, *(k.value for k in node.keywords)]):
+            if (name in URL_AS_TEXT or (name or "").startswith("Qgs") or called == "urllib.request.Request"
+                    or (called or "").startswith("urllib.parse.")):
+                continue  # text handling, QGIS, or a Request that urlopen is checked with
+            problem = "gets a public OpenStreetMap URL through a client this check cannot read"
+        else:
+            continue
+        found.append((node.lineno, label, problem))
+    return found
+
+
+def osm_client_identity_problems(code: str):
+    """(line, problem) for each call that osm_client_calls() does not accept."""
+    for line, label, problem in osm_client_calls(code):
+        if problem:
+            yield line, f"{label}: {problem}"
+
+
+class OsmClientIdentityTests(unittest.TestCase):
+    """The public OpenStreetMap services (Overpass, Nominatim, the tile servers) expect a
+    User-Agent that names the application; overpass-api.de answered python-requests' default
+    with HTTP 406 on 2026-12-30 (registry/tools/overpy.yaml). Every shipped Python snippet or
+    file that reaches one of them sends an identifying User-Agent.
+
+    Limits: the check reads one block or file at a time and follows names bound once. A client
+    that it cannot resolve fails when it is given a public OSM URL or, in code that uses overpy,
+    when it calls query(); a URL that reaches a client through a data structure, a function
+    argument or another module is not followed."""
+
+    PLACEHOLDER = "your-app/1.0 (+https://example.org/your-app)"
+    OVERPASS = "https://overpass-api.de/api/interpreter"
+    NOMINATIM = "https://nominatim.openstreetmap.org/search"
+
+    def _shipped_python(self):
+        fence = re.compile(r"```python\n(.*?)```", re.S)
+        for path in sorted(SKILLS_ROOT.glob("*/SKILL.md")) + sorted(SKILLS_ROOT.glob("*/references/*.md")):
+            for index, block in enumerate(fence.findall(path.read_text(encoding="utf-8"))):
+                yield f"{path.relative_to(REPO_ROOT)} block {index}", block
+        for path in sorted(SKILLS_ROOT.rglob("*.py")):
+            yield str(path.relative_to(REPO_ROOT)), path.read_text(encoding="utf-8")
+
+    def test_every_shipped_osm_call_names_the_application(self) -> None:
+        reached = []
+        for where, code in self._shipped_python():
+            calls = osm_client_calls(code)
+            reached += [f"{where}: {label}" for _, label, _ in calls]
+            with self.subTest(where=where):
+                self.assertEqual(list(osm_client_identity_problems(code)), [], where)
+        # data-sources.md ships in three skills (one requests.post each); analytics.md in one (osmnx).
+        self.assertGreaterEqual(len(reached), 4, f"the shipped OSM examples were not found: {reached}")
+
+    def test_the_guard_refuses_each_unidentified_client(self) -> None:
+        o, n, ua = self.OVERPASS, self.NOMINATIM, self.PLACEHOLDER
+        bad = {
+            "requests default": f'import requests\nr = requests.post("{o}", data=q, timeout=60)\n',
+            "library name": f'import requests\nr = requests.get("{n}", headers={{"User-Agent": "python-requests/2.34"}}, timeout=9)\n',
+            "browser string": f'import requests\nr = requests.get("{n}", headers={{"User-Agent": "Mozilla/5.0"}}, timeout=9)\n',
+            "empty via a name": f'import requests\nUA = ""\nr = requests.post("{o}", headers={{"User-Agent": UA}})\n',
+            "library f-string": f'import requests\nr = requests.post("{o}", headers={{"User-Agent": f"python-requests/{{requests.__version__}}"}})\n',
+            "library default call": f'import requests\nr = requests.post("{o}", headers={{"User-Agent": requests.utils.default_user_agent()}})\n',
+            "headers from dict()": f'import requests\nrequests.post("{o}", headers=dict(UA="x"))\n',
+            "headers from an attribute": f'import requests\nrequests.post("{o}", headers=cfg.headers)\n',
+            "import alias": f'import requests as rq\nr = rq.post("{o}", data=q)\n',
+            "from-import": f'from requests import post\nr = post("{o}", data=q)\n',
+            "requests.request": f'import requests\nr = requests.request("POST", "{o}", data=q)\n',
+            "requests Session": f'import requests\ns = requests.Session()\nr = s.post("{o}", data=q)\n',
+            "session as context": f'import requests\nwith requests.Session() as s:\n    s.get("{n}")\n',
+            "session header after the call": (f'import requests\ns = requests.Session()\ns.get("{n}")\n'
+                                              f's.headers["User-Agent"] = "{ua}"\n'),
+            "httpx Client": f'import httpx\nc = httpx.Client()\nc.get("{n}")\n',
+            "httpx base_url": f'import httpx\nc = httpx.Client(base_url="{n}")\n',
+            "tile server": 'import requests\nrequests.get("https://tile.openstreetmap.org/1/1/1.png")\n',
+            "another Overpass host": 'import requests\nrequests.post("https://overpass.kumi.systems/api/interpreter", data=q)\n',
+            "another openstreetmap domain": 'import requests\nrequests.get("https://nominatim.openstreetmap.ch/search")\n',
+            "urlopen": f'from urllib.request import urlopen\nurlopen("{o}", q)\n',
+            "urlopen beside an unrelated Request": (f'import urllib.request as u\nreq = u.Request("https://example.org", headers={{"User-Agent": "{ua}"}})\n'
+                                                    f'u.urlopen("{o}", q)\n'),
+            "unknown client": f'import overpy\nclient = make_client()\nclient.get("{n}")\n',
+            "overpy query": "import overpy\nresult = overpy.Overpass().query(q)\n",
+            "overpy through a name": "import overpy\napi = overpy.Overpass()\nr = api.query(q)\n",
+            "overpy from-import": "from overpy import Overpass\nr = Overpass().query(q)\n",
+            "overpy alias": "import overpy as op\nr = op.Overpass().query(q)\n",
+            "overpy query on an unknown object": "import overpy\nr = get_api().query(q)\n",
+            "osmnx default": 'import osmnx as ox\nG = ox.graph_from_place("Tartu", network_type="walk")\n',
+            "osmnx from-import": 'from osmnx import graph_from_place\nG = graph_from_place("Tartu")\n',
+            "osmnx submodule": 'import osmnx as ox\nG = ox.graph.graph_from_place("Tartu")\n',
+            "osmnx geocode_to_gdf": 'import osmnx as ox\ng = ox.geocode_to_gdf("Tartu")\n',
+            "osmnx agent after the call": f'import osmnx as ox\nG = ox.graph_from_place("Tartu")\nox.settings.http_user_agent = "{ua}"\n',
+            "osmnx agent is its default": ('import osmnx as ox\nox.settings.http_user_agent = "OSMnx Python package (https://github.com/gboeing/osmnx)"\n'
+                                          'G = ox.graph_from_place("Tartu")\n'),
+            "geopy Nominatim": 'from geopy.geocoders import Nominatim\ng = Nominatim(user_agent="geopy/2.4")\n',
+            "geopy Nominatim without user_agent": 'from geopy.geocoders import Nominatim\ng = Nominatim()\n',
+        }
+        for label, code in bad.items():
+            with self.subTest(case=label):
+                self.assertNotEqual(list(osm_client_identity_problems(code)), [], label)
+        good = {
+            "requests with a name": f'import requests\nr = requests.post("{o}", headers={{"User-Agent": "{ua}"}}, timeout=60)\n',
+            "from-import with a name": f'from requests import post\nUA = "{ua}"\nr = post("{o}", headers={{"User-Agent": UA}})\n',
+            "f-string with a name": f'import requests\nV = "1.0"\nr = requests.get("{n}", headers={{"User-Agent": f"your-app/{{V}}"}})\n',
+            "session made with one": f'import requests\ns = requests.Session(headers={{"User-Agent": "{ua}"}})\ns.get("{n}")\n',
+            "session header set first": f'import requests\ns = requests.Session()\ns.headers["User-Agent"] = "{ua}"\ns.get("{n}")\n',
+            "session headers updated first": f'import requests\ns = requests.Session()\ns.headers.update({{"User-Agent": "{ua}"}})\ns.get("{n}")\n',
+            "httpx client made with one": f'import httpx\nwith httpx.Client(headers={{"User-Agent": "{ua}"}}) as c:\n    c.get("{n}")\n',
+            "urlopen with a Request": (f'import urllib.request\nreq = urllib.request.Request("{o}", data=q, headers={{"User-Agent": "{ua}"}})\n'
+                                       'urllib.request.urlopen(req)\n'),
+            "Request with add_header": (f'from urllib.request import Request, urlopen\nreq = Request("{o}")\n'
+                                        f'req.add_header("User-Agent", "{ua}")\nurlopen(req)\n'),
+            "osmnx named": f'import osmnx as ox\nox.settings.http_user_agent = "{ua}"  # replace\nG = ox.graph_from_place("Tartu", network_type="walk")\n',
+            "osmnx settings from-import": f'from osmnx import settings, graph_from_place\nsettings.http_user_agent = "{ua}"\nG = graph_from_place("Tartu")\n',
+            "local extract": 'import osmnx as ox\nG = ox.graph_from_xml("pinned-extract.osm")\n',
+            "overpy parses saved bytes": 'import overpy\nfrom pathlib import Path\nresult = overpy.Overpass().parse_json(Path("saved.json").read_bytes())\n',
+            "geopy Nominatim named": f'from geopy.geocoders import Nominatim\ng = Nominatim(user_agent="{ua}")\n',
+            "self-hosted": 'import requests\nr = requests.get("http://localhost:8080/search", timeout=9)\n',
+            "QGIS layer": 'from qgis.core import QgsRasterLayer\nQgsRasterLayer("type=xyz&url=https://tile.openstreetmap.org/{z}/{x}/{y}.png", "OSM", "wms")\n',
+            "URL in data passed on": 'import json\nLAYERS = [{"url": "https://tile.openstreetmap.org/{z}/{x}/{y}.png"}]\njson.dumps(LAYERS)\n',
+        }
+        for label, code in good.items():
+            with self.subTest(case=label):
+                self.assertEqual(list(osm_client_identity_problems(code)), [], label)
+
+
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()

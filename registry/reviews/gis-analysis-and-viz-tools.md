@@ -87,6 +87,8 @@ tested here: the synthetic valley has no pit.
   correction, and emitted a `RuntimeWarning: invalid value encountered in divide`
   on zero-variance neighborhoods. The test asserts that the correction removes
   cells; if `p_sim` were already adjusted it would remove none.
+- `Moran` and `Moran_Local` default to `transformation="r"` and set it on the
+  weights object they are given: `w.transform` was `"O"` before and `"R"` after.
 
 ### Traps observed
 
@@ -98,6 +100,10 @@ tested here: the synthetic valley has no pit.
    multiplicity control) before mapping significant clusters.
 3. **Python floor:** both `libpysal 4.15.1` and `esda 2.10.0` require Python
    `>= 3.12`.
+4. **Weights changed in place (`esda`):** `Moran` and `Moran_Local`
+   row-standardise by default and set that on the weights passed in; weights
+   reused afterwards are row-standardised. Pass `transformation=` for another
+   scheme and set `w.transform` again before reuse.
 
 ---
 
@@ -134,11 +140,24 @@ tested here: the synthetic valley has no pit.
 - Parsed offline Overpass JSON payloads via `overpy.Overpass().parse_json(str)`.
   Verified `node.lat`/`node.lon` are returned as `decimal.Decimal` objects and
   that passing a Python `dict` raises `TypeError` (expects `str`/`bytes`).
-- Verified that calling `way.get_nodes(resolve_missing=False)` on a way whose
-  member nodes were omitted from the Overpass response raises
-  `overpy.exception.DataIncomplete`.
+- Verified that `way.get_nodes()` on a way whose member nodes were omitted
+  from the Overpass response raises `overpy.exception.DataIncomplete`:
+  `resolve_missing` defaults to `False` and then no request is made; only
+  `resolve_missing=True` sends one (`urlopen` stubbed, nothing sent).
 - Read the `Overpass()` signature: `max_retry_count` and `retry_timeout` exist,
-  and `max_retry_count` is 0 unless set. No live Overpass query was made.
+  and `max_retry_count` is 0 unless set. There is no header option, and
+  `query()` hands `urlopen` a bare URL, so urllib's default `User-Agent` goes out.
+  With an opener installed by `urllib.request.install_opener()` whose
+  `addheaders` carry a `User-Agent`, `query()` sent that one instead (a capturing
+  handler stopped the request before anything was sent).
+- Ran the shipped `data-sources.md` "Overpass via Python" block with
+  `requests.post` stubbed: an HTTP 200 answer carrying a runtime-error `remark`
+  raises in `parse_json()` and leaves no file; a good answer is saved; a rerun
+  reads the file and sends nothing.
+- One live check, on 2026-12-30 from one host: two POSTs of a one-node query to
+  `overpass-api.de` with `requests 2.34.2` (not overpy). The default
+  `python-requests/2.34.2` User-Agent got HTTP 406; an identifying one got 200.
+  overpy's own `query()` was not sent live.
 
 ### Traps observed
 
@@ -150,8 +169,17 @@ tested here: the synthetic valley has no pit.
 2. **Retries are opt-in:** one attempt per query unless `max_retry_count` is set.
 3. **`Decimal` coordinates & incomplete ways:** coordinates arrive as `Decimal`
    (cast to `float` for geometry/JSON serializers), and queries that omit
-   `>; out skel qt;` trigger `DataIncomplete` or extra network fetches unless
-   `resolve_missing=False` is guarded.
+   `>; out skel qt;` raise `DataIncomplete` from `get_nodes()`.
+   `resolve_missing=False` is the default and makes no request; only
+   `resolve_missing=True` asks the server, one extra `query()` per way.
+4. **Default client name refused:** `query()` sends urllib's default
+   `User-Agent`. overpy has no option of its own for it; only a process-wide
+   urllib opener (`install_opener`) changes it. On 2026-12-30, seen from one host,
+   `overpass-api.de` answered the default `requests` client name with HTTP 406
+   and an identifying `User-Agent` with 200. Fetch with your own client and
+   `User-Agent`, then `parse_json()` the bytes.
+5. **A failed answer can be HTTP 200:** a query timeout can come back as 200
+   with a `remark`; `parse_json()` raises on it, so parse before saving.
 
 ---
 
@@ -259,13 +287,17 @@ first three rows, each of which fails on 2.3.3.
 - The pins are consistent on Python 3.11: `uv pip compile` for 3.11
   resolves 1.4.2 cleanly (`numpy 1.24.4`, `matplotlib 3.10.9`,
   `scikit-learn 1.9.1`, `osmnx 1.9.3`). Not installed or run on 3.11.
+- `osmnx<2.0,>=1.9.3` on its own resolves on Python 3.12 (`osmnx 1.9.4`,
+  `numpy 1.26.4`, `uv pip compile` on 2026-12-30): the OSMnx ceiling is not
+  what blocks 3.12; NumPy is.
 
 ### Traps observed
 
-1. **Python 3.11 only:** `numpy<1.25` cannot be installed on Python 3.12 or
+1. **Resolves only on Python 3.11:** `numpy<1.25` cannot be installed on Python 3.12 or
    later; on 3.12 the resolve already fails, because its required
-   `opencv-python>=4.11` needs `numpy>=1.26` there. 1.4.2 installs only on
-   3.11; it also holds `osmnx<2.0`.
+   `opencv-python>=4.11` needs `numpy>=1.26` there. 1.4.2 resolves only on
+   3.11 (resolved, not installed); it also holds `osmnx<2.0`, which on its own
+   resolves on 3.12 and is not the cause.
 2. **Bloated unrelated dependency tree:** pulls `streamlit`, `opencv-python`,
    `ipykernel`, and `vsketch` for static map plots.
 3. **License discrepancy:** GitHub repository declares `AGPL-3.0`, whereas

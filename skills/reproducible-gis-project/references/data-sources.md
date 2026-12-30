@@ -257,17 +257,28 @@ area["ISO3166-1"="EE"]->.searchArea;
 node(area.searchArea)["amenity"="cafe"];
 out body;
 """
+# The public OpenStreetMap services expect a User-Agent that identifies your application
+# and may refuse an HTTP library's default one; read the usage policy of the instance
+# you call. Replace this placeholder with your application's name and URL.
+USER_AGENT = "your-app/1.0 (+https://example.org/your-app)"
 # overpy's own query() parses the response and keeps no copy, so every rerun would ask
-# the live server again. Fetch the response once, save it, and parse the saved file;
-# a rerun reads the file. Delete it on purpose to fetch a new snapshot.
+# the live server again, and it has no User-Agent option of its own (only a process-wide
+# urllib opener changes it). Fetch the response yourself, parse it, save it only once it
+# parsed, and on a rerun parse the saved file. Delete the file on purpose to fetch a new snapshot.
+api = overpy.Overpass()
 raw = Path("overpass-cafes.json")
-if not raw.exists():
+if raw.exists():
+    result = api.parse_json(raw.read_bytes())
+else:
     endpoint = overpy.Overpass.default_url.replace("http://", "https://", 1)  # or your own instance
-    response = requests.post(endpoint, data=query.encode("utf-8"), timeout=120)
+    response = requests.post(endpoint, data=query.encode("utf-8"),
+                             headers={"User-Agent": USER_AGENT}, timeout=120)
     response.raise_for_status()
+    # A query timeout can arrive as HTTP 200 with a "remark"; parse_json() raises on it,
+    # so a failed answer is never saved and the next run asks the server again.
+    result = api.parse_json(response.content)
     raw.write_bytes(response.content)
 sha256 = hashlib.sha256(raw.read_bytes()).hexdigest()  # record with the endpoint, query and date
-result = overpy.Overpass().parse_json(raw.read_bytes())
 ```
 
 > [!WARNING]

@@ -33,6 +33,10 @@ review:
     and non-road XML way ingestion. Scaled on a 10,000-node / 39,600-edge synthetic
     grid: 2.51 s build+speeds+times, 1.98 s project_graph, 1.36 s graph_to_gdfs,
     68.8 MB peak traced Python memory.
+    On 2026-12-31, offline (requests.Session.send stubbed, nothing sent):
+    settings.http_user_agent, set to a placeholder, was the User-Agent of the
+    requests that geocode() built for Nominatim and features_from_point() for
+    Overpass; the default is the library's own name.
   evidence:
     - registry/reviews/osmnx-overture-pyrosm-pandana.md
     - tests/test_osm_network_tools.py
@@ -43,4 +47,5 @@ review:
     - add_edge_speeds raises ValueError when no edge carries a maxspeed tag unless hwy_speeds or fallback is passed, and imputes missing speeds from the mean of other highway types when some edges carry maxspeed.
     - Graph construction is entirely in memory and prefers live Overpass; large regions exhaust RAM and live Overpass queries are not reproducible unless cached or fed a pinned local XML extract.
     - Requires Python >=3.12 as of 2.2.0.
+    - Sends "OSMnx Python package (...)" as its User-Agent unless settings.http_user_agent is set before the first network call; the public Nominatim and Overpass services expect one that names the application (overpass-api.de answered requests' default with HTTP 406 on 2026-12-30, seen from one host).
   next_review: "2027-06-21"

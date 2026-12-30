@@ -171,6 +171,44 @@ class OsmnxTests(unittest.TestCase):
             self.assertIn(20, g_all)
             self.assertGreater(g_all.number_of_edges(), 22)
 
+    def test_http_user_agent_names_the_nominatim_and_overpass_requests(self):
+        # The shipped analytics.md example sets settings.http_user_agent before graph_from_place.
+        # requests.Session.send is stubbed, so nothing leaves the machine.
+        import requests
+
+        class Stop(Exception):
+            pass
+
+        def sent_user_agents(user_agent):
+            seen = {}
+
+            def send(session, request, **kwargs):
+                seen[request.url.split("?")[0]] = request.headers.get("User-Agent")
+                raise Stop
+
+            saved = (ox.settings.http_user_agent, ox.settings.use_cache)
+            try:
+                if user_agent is not None:
+                    ox.settings.http_user_agent = user_agent
+                ox.settings.use_cache = False
+                with mock.patch.object(requests.Session, "send", send):
+                    for call in (lambda: ox.geocode("Tartu"),
+                                 lambda: ox.features_from_point((58.38, 26.72), {"amenity": "cafe"}, dist=50)):
+                        with self.assertRaises(Stop):
+                            call()
+            finally:
+                ox.settings.http_user_agent, ox.settings.use_cache = saved
+            return seen
+
+        named = "your-app/1.0 (+https://example.org/your-app)"
+        seen = sent_user_agents(named)
+        self.assertTrue(any("nominatim" in url for url in seen), seen)
+        self.assertTrue(any("overpass" in url for url in seen), seen)
+        self.assertEqual(set(seen.values()), {named})
+        # Control: without the setting, OSMnx sends its own library name.
+        default = sent_user_agents(None)
+        self.assertTrue(all(value.startswith("OSMnx Python package") for value in default.values()), default)
+
 
 @unittest.skipIf(overturemaps is None, "overturemaps is not installed")
 class OverturemapsTests(unittest.TestCase):

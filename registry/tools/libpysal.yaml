@@ -27,6 +27,8 @@ review:
     Built Queen contiguity and KNN (k=4) weights on a 5x5 EPSG:3301 polygon
     grid plus 1 disconnected island polygon; verified Queen detected the island
     index [25] with a UserWarning while KNN connected all units with zero islands.
+    With esda 2.10.0, Moran and Moran_Local default to transformation="r" and
+    change the given weights' transform from "O" to "R".
   evidence:
     - registry/reviews/gis-analysis-and-viz-tools.md
     - tests/test_python_analysis_tools.py
@@ -34,5 +36,5 @@ review:
   traps:
     - Contiguity weights (Queen/Rook) allow disconnected islands with only a UserWarning; inspect w.islands and either switch to KNN or document exclusions explicitly.
     - Requires Python >= 3.12 on current 4.15.x releases.
-    - Row-standardize weights (w.transform = "r") explicitly before computing Moran or LISA statistics.
+    - esda's Moran and Moran_Local row-standardise by default (transformation="r") and set that transform on the weights object passed in, so the same weights reused afterwards (a spatial lag, a regression) are row-standardised too. Pass transformation= for another scheme, and set w.transform again before reusing the weights.
   next_review: "2027-06-30"

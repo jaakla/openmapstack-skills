@@ -324,6 +324,9 @@ Reserve the matrix when you need the actual time/distance values (nearest-school
 
 ```python
 import osmnx as ox
+# This geocodes with Nominatim and downloads from Overpass. Both public services expect a
+# User-Agent that identifies your application; OSMnx sends its own library name unless told.
+ox.settings.http_user_agent = "your-app/1.0 (+https://example.org/your-app)"  # replace
 G = ox.graph_from_place("Tallinn, Estonia", network_type="walk")
 nodes, edges = ox.graph_to_gdfs(G)
 ```

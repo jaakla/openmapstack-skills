@@ -43,6 +43,14 @@ projecting and routing on city-scale OSM street networks in NetworkX.
   directed edges): `2.51 s` build + `add_edge_speeds` + `add_edge_travel_times`,
   `1.98 s` `project_graph`, `1.36 s` `graph_to_gdfs`, `68.8 MB` peak traced
   Python memory.
+- **User-Agent (offline, 2026-12-31):** the default `settings.http_user_agent`
+  is `OSMnx Python package (https://github.com/gboeing/osmnx)`. After
+  `ox.settings.http_user_agent = "your-app/1.0 (+https://example.org/your-app)"`,
+  `ox.geocode()` (Nominatim) and `ox.features_from_point()` (Overpass status)
+  built requests carrying that value; `requests.Session.send` was stubbed, so
+  nothing was sent; `tests/test_osm_network_tools.py` holds it, with the
+  library default as the control. The 1.9.4 wheel's source reads the same setting
+  (`default_user_agent` is its deprecated alias); it was read, not run.
 
 ### Traps observed
 
@@ -66,6 +74,11 @@ projecting and routing on city-scale OSM street networks in NetworkX.
    (unsuitable for country extracts) and default `graph_from_bbox` hits live
    Overpass (`settings.use_cache=True` caches responses in `./cache` without
    snapshot pinning).
+6. **Library User-Agent by default:** the public Nominatim and Overpass
+   services expect a User-Agent that names the application (`overpass-api.de`
+   refused `requests`' default with HTTP 406 on 2026-12-30, see the overpy
+   entry). OSMnx sends its own library name unless `settings.http_user_agent`
+   is set before the first network call.
 
 ---
 
