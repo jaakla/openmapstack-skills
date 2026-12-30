@@ -1,0 +1,44 @@
+id: geopandas
+name: GeoPandas
+kind: python-package
+homepage: https://github.com/geopandas/geopandas
+license: BSD-3-Clause
+purpose: Tabular vector GIS library in Python combining pandas DataFrames, Shapely geometries, pyproj CRS handling, and pyogrio/GeoParquet I/O.
+verdict: recommended
+use_when: Wrangling small-to-medium vector datasets in Python, converting formats (GeoParquet/GeoPackage/GeoJSON), preparing inputs for PySAL/scikit-learn/momepy, or writing concise spatial pipelines.
+avoid_when: Running large multi-million-row spatial joins, overlays, or wide-area analytics that fit better in DuckDB Spatial, PostGIS, or Apache Sedona.
+overlaps: [pandas, sedona]
+aliases: [geopandas]
+modules: [geopandas]
+guidance:
+  - skills/open-map-stack/SKILL.md
+  - skills/open-map-stack/references/analytics.md
+  - skills/open-map-stack/references/formats-and-crs.md
+  - skills/open-map-stack/references/processing.md
+  - skills/open-map-stack/references/remote-sensing-and-change.md
+  - skills/open-map-stack/references/services-and-scale.md
+  - skills/open-map-stack/references/spatial-graphs.md
+  - skills/open-map-stack/references/spatial-statistics-and-ml.md
+  - skills/open-map-stack/references/terrain-and-point-clouds.md
+  - skills/open-map-stack/references/web-delivery.md
+upstream:
+  checked: "2026-12-30"
+  latest_version: "1.2.1"
+  latest_release: "2026-12-02"
+  last_commit: "2026-12-26"
+  archived: false
+review:
+  date: "2026-12-30"
+  version: "1.2.1"
+  tested: >-
+    Verified GeoParquet write/read CRS preservation (EPSG:3301, 25 polygons)
+    and confirmed calling .area on an EPSG:4326 GeoDataFrame emits a
+    UserWarning while still returning planar degree-squared numbers.
+  evidence:
+    - registry/reviews/core-foundational-stack.md
+    - tests/test_workstream_d_tools.py
+  traps:
+    - .area, .length, and .buffer on a geographic CRS (e.g. EPSG:4326) emit only a UserWarning and silently compute square degrees or degree buffers; always reproject to a metric CRS first.
+    - Reading and writing GeoParquet requires pyarrow; default vector I/O uses pyogrio.
+    - Spatial joins (sjoin) require both GeoDataFrames to carry the exact same CRS; in-memory frames exhaust RAM far earlier than DuckDB Spatial.
+  next_review: "2027-06-30"

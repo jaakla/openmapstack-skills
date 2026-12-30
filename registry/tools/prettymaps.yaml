@@ -1,15 +1,36 @@
 id: prettymaps
-name: prettymaps
+name: PrettyMaps
 kind: python-package
 homepage: https://github.com/marceloprates/prettymaps
-purpose: Draws stylized static city maps from OSM data with matplotlib.
-verdict: unreviewed
-aliases: [prettymaps]
+license: AGPL-3.0
+purpose: Opinionated generative Python library for drawing stylized static city maps from OpenStreetMap data with matplotlib.
+verdict: not_recommended
+use_when: Artistic poster prototypes in a dedicated legacy Python 3.11 environment where AGPL-3.0 terms are acceptable.
+avoid_when: Modern Python 3.12+ environments, reproducible GIS workflows, or production cartography (use QGIS print composer or matplotlib + osmnx + contextily directly).
+overlaps: [contextily, osmnx]
+aliases: [prettymaps, PrettyMaps]
 modules: [prettymaps]
 guidance:
   - skills/open-map-stack/references/web-delivery.md
 upstream:
-  checked: "2026-12-04"
+  checked: "2026-12-30"
   latest_version: "1.4.2"
   latest_release: "2025-03-03"
   last_commit: "2026-07-30"
+  archived: false
+review:
+  date: "2026-12-30"
+  version: "1.4.2"
+  tested: >-
+    Attempted clean installation via uv on Python 3.12.14 and inspected PyPI
+    1.4.2 metadata and upstream GitHub license: 1.4.2 declared contradictory
+    dependency pins (numpy<1.25 alongside matplotlib>=3.9, scikit-learn>=1.6,
+    and osmnx<2.0), causing the resolver to backtrack to 1.3.2 and fail
+    building numpy==1.24.4 without distutils.
+  evidence:
+    - registry/reviews/gis-analysis-and-viz-tools.md
+  traps:
+    - Contradictory pins in 1.4.2 (numpy<1.25 with matplotlib>=3.9 and scikit-learn>=1.6) make it uninstallable on Python 3.12+ and incompatible with OSMnx 2.x.
+    - Pulls a heavy unrelated dependency tree (streamlit, opencv-python, vsketch, ipykernel) for static plotting.
+    - License discrepancy between upstream repository (AGPL-3.0) and PyPI metadata (MIT License).
+  next_review: "2027-06-30"

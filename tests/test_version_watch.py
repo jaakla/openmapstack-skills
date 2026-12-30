@@ -124,6 +124,20 @@ class LookupTests(unittest.TestCase):
         fetch.add(f"{api}/git/matching-refs/tags", reply("", [{"ref": "refs/tags/osmium-tool-1.19.1"}]))
         self.assertEqual(str(vw.latest_github(fetch, "a/b").version), "1.19.1")
 
+    def test_underscore_separated_release_tags_are_parsed(self):
+        api = "https://api.github.com/repos/qgis/QGIS"
+        fetch = FakeFetch().add(
+            f"{api}/releases/latest",
+            reply("", {"tag_name": "final-3_44_17", "name": "3.44.17", "published_at": "2026-12-18T12:05:49Z",
+                       "html_url": "https://github.com/qgis/QGIS/releases/tag/final-3_44_17"}),
+        )
+        fetch.add(
+            f"{api}/git/matching-refs/tags",
+            reply("", [{"ref": "refs/tags/final-3_44_17"}, {"ref": "refs/tags/final-4_4_1"}]),
+        )
+        latest = vw.latest_github(fetch, "qgis/QGIS")
+        self.assertEqual((str(latest.version), latest.label), ("4.4.1", "final-4_4_1"))
+
 
 class SourceTests(unittest.TestCase):
     def check(self, response_or_error, url="https://stac.example.org/v1"):

@@ -1,0 +1,37 @@
+id: overpy
+name: overpy
+kind: python-package
+homepage: https://github.com/DinoTools/python-overpy
+license: MIT
+purpose: Lightweight Python wrapper for querying OpenStreetMap Overpass API endpoints and parsing XML/JSON responses into Python node, way, and relation objects.
+verdict: situational
+use_when: Running a small ad-hoc Overpass query for targeted OSM tags in a small area where saving and pinning the raw response locally is handled by the caller.
+avoid_when: Building reproducible regional/country OSM pipelines or extracting full road networks (prefer pinned PBF extracts with osmium-tool, pyosmium, or quackosm).
+overlaps: [osmnx, osmpythontools, osm2geojson, pyosmium]
+aliases: [overpy]
+modules: [overpy]
+guidance:
+  - skills/open-map-stack/references/data-sources.md
+upstream:
+  checked: "2026-12-30"
+  latest_version: "0.7"
+  latest_release: "2023-12-04"
+  last_commit: "2025-02-17"
+  archived: false
+review:
+  date: "2026-12-30"
+  version: "0.7"
+  tested: >-
+    Verified offline Overpass JSON parsing via Overpass().parse_json(str),
+    confirming Decimal coordinate types, TypeError on raw dict input, and
+    DataIncomplete when calling way.get_nodes(resolve_missing=False) on a way
+    whose member nodes were omitted from the response.
+  evidence:
+    - registry/reviews/gis-analysis-and-viz-tools.md
+    - tests/test_workstream_d_tools.py
+  traps:
+    - Queries live public Overpass endpoints with no built-in snapshot pinning or rate-limit backoff; save and checksum the raw response under data/source/ for reproducibility.
+    - Coordinates parse as decimal.Decimal rather than float; cast explicitly before passing to JSON or geometry libraries.
+    - Ways without member nodes in the query response (missing `>; out skel qt;`) raise DataIncomplete with resolve_missing=False or trigger unexpected extra Overpass requests.
+    - Upstream has been quiet for over a year (last release 2023-12-04, last commit 2025-02-17).
+  next_review: "2027-06-30"

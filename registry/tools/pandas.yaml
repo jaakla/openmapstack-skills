@@ -3,15 +3,33 @@ name: pandas
 kind: python-package
 homepage: https://github.com/pandas-dev/pandas
 license: BSD-3-Clause
-purpose: Tabular DataFrame and Index library used alongside GeoPandas and spatial graph builders in Python pipelines.
-verdict: unreviewed
+purpose: Tabular DataFrame and Index library used alongside GeoPandas, exactextract, and spatial graph builders in Python pipelines.
+verdict: recommended
+use_when: Performing in-memory tabular joins, aggregations, pivoting, and CSV/Parquet/XLSX table outputs in Python pipelines alongside GeoPandas.
+avoid_when: Aggregating tens of millions of rows or large Parquet datasets that exceed RAM (prefer DuckDB SQL directly).
+overlaps: [geopandas]
 aliases: [pandas]
 modules: [pandas]
 guidance:
   - skills/open-map-stack/references/remote-sensing-and-change.md
   - skills/open-map-stack/references/spatial-graphs.md
 upstream:
-  checked: "2026-12-07"
+  checked: "2026-12-30"
   latest_version: "3.1.2"
   latest_release: "2026-11-30"
-  last_commit: "2026-12-07"
+  last_commit: "2026-12-30"
+  archived: false
+review:
+  date: "2026-12-30"
+  version: "3.1.2"
+  tested: >-
+    Verified pandas 3.1.2 default string dtype inference (str rather than
+    object) and always-on Copy-on-Write semantics (mutating a filtered slice
+    leaves the parent DataFrame unchanged).
+  evidence:
+    - registry/reviews/gis-analysis-and-viz-tools.md
+    - tests/test_workstream_d_tools.py
+  traps:
+    - pandas 3.x enforces Copy-on-Write by default; chained assignment (df[mask]["col"] = val) silently fails to mutate the parent frame (use df.loc[mask, "col"] = val).
+    - Default string columns now use dedicated str dtype instead of object; dtype == object checks break on pandas 3.x.
+  next_review: "2027-06-30"

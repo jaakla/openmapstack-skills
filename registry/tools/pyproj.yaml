@@ -1,0 +1,38 @@
+id: pyproj
+name: pyproj
+kind: python-package
+homepage: https://github.com/pyproj4/pyproj
+license: MIT
+purpose: Python interface to PROJ for CRS inspection, coordinate transformations, datum/vertical-CRS handling, and ellipsoidal geodesic calculations.
+verdict: recommended
+use_when: Reprojecting coordinates, validating CRS/compound-CRS definitions, inspecting areas of use, or computing ellipsoidal geodesic distances and areas in Python.
+avoid_when: Bulk reprojection of full datasets where GDAL/ogr2ogr, DuckDB ST_Transform, or GeoPandas.to_crs is simpler and faster.
+overlaps: [gdal-raster]
+aliases: [pyproj]
+modules: [pyproj]
+guidance:
+  - skills/open-map-stack/references/data-sources.md
+  - skills/open-map-stack/references/formats-and-crs.md
+  - skills/open-map-stack/references/processing.md
+  - skills/open-map-stack/references/project-spec.md
+upstream:
+  checked: "2026-12-30"
+  latest_version: "3.8.0"
+  latest_release: "2026-09-05"
+  last_commit: "2026-12-23"
+  archived: false
+review:
+  date: "2026-12-30"
+  version: "3.8.0"
+  tested: >-
+    Compared Transformer.from_crs("EPSG:4326", "EPSG:3301") with and without
+    always_xy=True, demonstrating silent axis swaps when authority order
+    (lat/lon -> Northing/Easting) is fed (lon, lat), plus verified
+    Geod(ellps="WGS84").inv Tallinn-to-Tartu geodesic distance (163.92 km).
+  evidence:
+    - registry/reviews/core-foundational-stack.md
+    - tests/test_workstream_d_tools.py
+  traps:
+    - "Transformer.from_crs defaults to always_xy=False (EPSG authority axis order: lat/lon for EPSG:4326 and Northing/Easting for grids like EPSG:3301); pass always_xy=True whenever supplying (lon/x, lat/y) tuples."
+    - High-precision datum or vertical geoid transformations may require PROJ transformation grids to be installed locally or PROJ_NETWORK enabled.
+  next_review: "2027-06-30"

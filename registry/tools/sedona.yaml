@@ -1,0 +1,41 @@
+id: sedona
+name: Apache Sedona
+kind: python-package
+homepage: https://github.com/apache/sedona
+license: Apache-2.0
+purpose: Distributed cluster-computing spatial SQL and geometry engine extending Apache Spark (and Flink/Snowflake) for massive geospatial datasets.
+verdict: situational
+use_when: Processing genuinely distributed datasets exceeding single-machine memory (roughly >100M features) on an existing Apache Spark cluster.
+avoid_when: Data fits on one workstation or cloud VM (prefer DuckDB Spatial or PostGIS, which avoid JVM/Spark cluster overhead).
+overlaps: [geopandas]
+aliases: [Sedona, Apache Sedona]
+modules: [sedona]
+guidance:
+  - skills/open-map-stack/SKILL.md
+  - skills/open-map-stack/references/analytics.md
+  - skills/open-map-stack/references/formats-and-crs.md
+  - skills/open-map-stack/references/processing.md
+  - skills/open-map-stack/references/services-and-scale.md
+  - skills/open-map-stack/references/spatial-sql.md
+  - skills/spatial-sql/SKILL.md
+upstream:
+  checked: "2026-12-30"
+  latest_version: "1.9.1"
+  latest_release: "2026-08-05"
+  last_commit: "2026-12-29"
+  archived: false
+review:
+  date: "2026-12-30"
+  version: "1.9.1"
+  tested: >-
+    Installed apache-sedona 1.9.1 from PyPI in a clean Python 3.12 venv;
+    verified package metadata resolution, absence of top-level sedona.__version__,
+    and the ImportError raised by sedona.spark when PySpark/JVM is not installed.
+  evidence:
+    - registry/reviews/gis-analysis-and-viz-tools.md
+    - tests/test_workstream_d_tools.py
+  traps:
+    - Installing apache-sedona does not install pyspark, a JVM, or matching Spark/Sedona JARs; importing sedona.spark raises ImportError without a configured Spark runtime.
+    - Top-level sedona module exposes no __version__ attribute; inspect importlib.metadata.version("apache-sedona").
+    - Heavy startup and operational overhead compared with DuckDB Spatial or PostGIS for workloads under ~100M features.
+  next_review: "2027-06-30"

@@ -2,14 +2,33 @@ id: contextily
 name: contextily
 kind: python-package
 homepage: https://github.com/geopandas/contextily
-purpose: Adds web-tile basemaps to static matplotlib figures.
-verdict: unreviewed
+license: BSD-3-Clause
+purpose: Fetches and reprojects web-tile basemaps for static matplotlib and GeoPandas figures.
+verdict: situational
+use_when: Adding a quick reference basemap to a static matplotlib analytical figure or paper graphic where network access to a compliant tile provider is available.
+avoid_when: Producing interactive web maps (use MapLibre), production print layouts (use QGIS print composer), or offline reproducible builds without cached tiles.
+overlaps: [folium, lonboard]
 aliases: [contextily]
 modules: [contextily]
 guidance:
   - skills/open-map-stack/references/web-delivery.md
 upstream:
-  checked: "2026-12-04"
+  checked: "2026-12-30"
   latest_version: "1.7.1"
   latest_release: "2026-07-10"
   last_commit: "2026-07-27"
+  archived: false
+review:
+  date: "2026-12-30"
+  version: "1.7.1"
+  tested: >-
+    Verified provider catalog (937 registered tile providers), inspected
+    add_basemap signature defaults (crs=None), and tested offline tile
+    reprojection via warp_tiles() from EPSG:3857 to EPSG:3301.
+  evidence:
+    - registry/reviews/gis-analysis-and-viz-tools.md
+    - tests/test_workstream_d_tools.py
+  traps:
+    - add_basemap() defaults crs=None (assuming EPSG:3857 Web Mercator); plotting EPSG:4326 or a national grid without passing crs=gdf.crs misplaces tiles or fails.
+    - Fetches live remote raster tiles at render time, breaking offline reruns; verify provider usage terms and API key requirements (some bundled providers now watermark or require keys).
+  next_review: "2027-06-30"

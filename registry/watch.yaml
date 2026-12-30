@@ -8,6 +8,8 @@
 tools:
   gdal-raster: github:OSGeo/gdal
   pyosmium: pypi:osmium
+  qgis: github:qgis/QGIS
+  sedona: pypi:apache-sedona
   titiler: github:developmentseed/titiler
   voxelcity: pypi:voxcity
 

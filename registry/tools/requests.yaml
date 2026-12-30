@@ -1,0 +1,33 @@
+id: requests
+name: requests
+kind: python-package
+homepage: https://github.com/psf/requests
+license: Apache-2.0
+purpose: Synchronous Python HTTP client used to call local/hosted routing, geocoding, and OGC web APIs and download pinned source snapshots.
+verdict: recommended
+use_when: Issuing synchronous HTTP/REST/OGC calls in Python data-fetch and routing pipelines with explicit timeouts, status checks, and response pinning.
+avoid_when: Issuing high-concurrency async tile/COG fetches (use an async HTTP client) or downloading large STAC/COG raster windows directly (use rasterio/odc-stac).
+aliases: [import requests, requests.get, requests.post]
+modules: [requests]
+guidance:
+  - skills/open-map-stack/references/analytics.md
+upstream:
+  checked: "2026-12-30"
+  latest_version: "2.34.2"
+  latest_release: "2026-05-14"
+  last_commit: "2026-12-28"
+  archived: false
+review:
+  date: "2026-12-30"
+  version: "2.34.2"
+  tested: >-
+    Verified requests 2.34.2 Session.request signature confirms timeout defaults
+    to None and checked Request preparation in offline tests.
+  evidence:
+    - registry/reviews/core-foundational-stack.md
+    - tests/test_workstream_d_tools.py
+  traps:
+    - timeout defaults to None so hung endpoints can block pipelines indefinitely; always pass an explicit timeout=(connect, read) or timeout=seconds.
+    - HTTP 4xx and 5xx responses do not raise by default; always call response.raise_for_status().
+    - No automatic retries or rate-limit backoff for transient 429/5xx responses unless configured via HTTPAdapter and urllib3 Retry.
+  next_review: "2027-06-30"

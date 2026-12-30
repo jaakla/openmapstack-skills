@@ -3,8 +3,10 @@ name: NetworkX
 kind: python-package
 homepage: https://github.com/networkx/networkx
 license: BSD-3-Clause
-purpose: In-memory Python graph data structures and algorithms (centrality, components, shortest paths) used directly or via spatial graph builders.
-verdict: unreviewed
+purpose: In-memory Python graph data structures and algorithms (centrality, connected components, shortest paths) used directly or via spatial graph builders.
+verdict: recommended
+use_when: Analyzing city-scale street topologies, centrality, connected components, or custom graph algorithms in Python alongside OSMnx or City2Graph.
+avoid_when: Computing regional/country routing matrices, turn-restricted multi-modal routes, or scheduled GTFS transit accessibility (use Valhalla, OSRM, pandana, or r5py).
 overlaps: [osmnx, pandana, city2graph]
 aliases: [networkx]
 modules: [networkx]
@@ -13,7 +15,23 @@ guidance:
   - skills/open-map-stack/references/analytics.md
   - skills/open-map-stack/references/spatial-graphs.md
 upstream:
-  checked: "2026-12-07"
+  checked: "2026-12-30"
   latest_version: "3.7"
   latest_release: "2026-09-21"
-  last_commit: "2026-12-05"
+  last_commit: "2026-12-30"
+  archived: false
+review:
+  date: "2026-12-30"
+  version: "3.7"
+  tested: >-
+    Constructed a directed weighted graph with distinct length_m and time_s
+    edge costs and verified unweighted vs length-weighted vs time-weighted
+    shortest_path routing on Python 3.12.
+  evidence:
+    - registry/reviews/gis-analysis-and-viz-tools.md
+    - tests/test_workstream_d_tools.py
+  traps:
+    - shortest_path() and related path functions default to unweighted hop counts unless weight="<attr>" is passed explicitly.
+    - Pure-Python dict-of-dicts graph storage uses substantial memory and CPU on large regional road networks.
+    - Street graphs built by OSMnx are MultiDiGraphs; algorithms that assume simple graphs require explicit parallel-edge aggregation or conversion.
+  next_review: "2027-06-30"

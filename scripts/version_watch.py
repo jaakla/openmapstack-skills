@@ -162,7 +162,7 @@ def latest_github(fetch, repo, token=None):
     candidates = []
     if release.status == 200:
         data = release.json()
-        version = stable_version(data.get("tag_name"))
+        version = stable_version(data.get("tag_name")) or stable_version(data.get("name"))
         if version and not data.get("prerelease"):
             candidates.append(Latest(version, plain_label(data["tag_name"], version), (data.get("published_at") or "")[:10] or None,
                                      plain_https(data.get("html_url"), f"https://github.com/{repo}/releases"), f"GitHub `{repo}`"))
@@ -173,7 +173,12 @@ def latest_github(fetch, repo, token=None):
             raise WatchError(f"GitHub answered HTTP {tags.status} for {repo} tags")
         for ref in tags.json():
             tag = ref["ref"].removeprefix("refs/tags/")
-            version = stable_version(tag) if re.fullmatch(r"[A-Za-z_-]*v?\d+(?:\.\d+)+", tag) else None
+            if re.fullmatch(r"[A-Za-z_-]*v?\d+(?:\.\d+)+", tag):
+                version = stable_version(tag)
+            elif re.fullmatch(r"[A-Za-z_-]*v?\d+(?:_\d+)+", tag):
+                version = stable_version(re.sub(r"(?<=\d)_(?=\d)", ".", tag))
+            else:
+                version = None
             if version:
                 candidates.append(Latest(version, tag, None, f"https://github.com/{repo}/releases/tag/{tag}", f"GitHub `{repo}` tags"))
         match = re.search(r'<([^>]+)>;\s*rel="next"', tags.header("Link") or "")

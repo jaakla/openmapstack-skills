@@ -1,0 +1,40 @@
+id: whitebox
+name: WhiteboxTools
+kind: python-package
+homepage: https://github.com/opengeos/whitebox-python
+license: MIT
+purpose: Python front-end to the WhiteboxTools binary for hydrological conditioning, flow accumulation, stream extraction, pour-point snapping, and terrain analysis.
+verdict: recommended
+use_when: Performing DEM hydrological conditioning (least-cost breaching before filling), D8/D-infinity flow accumulation, stream extraction, and watershed delineation.
+avoid_when: Running in an offline or read-only environment without pre-bundling the WhiteboxTools binary, or when only basic GDAL slope/aspect/hillshade is needed.
+overlaps: [gdal-raster]
+aliases: [whitebox, WhiteboxTools]
+modules: [whitebox]
+guidance:
+  - skills/open-map-stack/SKILL.md
+  - skills/open-map-stack/references/analytics.md
+  - skills/open-map-stack/references/qgis.md
+  - skills/open-map-stack/references/terrain-and-point-clouds.md
+upstream:
+  checked: "2026-12-30"
+  latest_version: "2.3.6"
+  latest_release: "2025-02-23"
+  last_commit: "2026-01-31"
+  archived: false
+review:
+  date: "2026-12-30"
+  version: "2.3.6"
+  tested: >-
+    Ran the documented hydrology pipeline on a synthetic 40x40 EPSG:3301 sloped
+    valley DTM with a 2-cell road embankment barrier (breach_depressions_least_cost,
+    fill_depressions, d8_pointer, d8_flow_accumulation, extract_streams,
+    jenson_snap_pour_points, watershed) in 0.59 s, plus a negative control
+    passing a GeoPackage pour-point file instead of a Shapefile.
+  evidence:
+    - registry/reviews/gis-analysis-and-viz-tools.md
+    - tests/test_workstream_d_tools.py
+  traps:
+    - First instantiation of WhiteboxTools() downloads a pre-compiled platform binary from whiteboxgeo.com into site-packages; air-gapped or read-only containers must pre-bundle the executable and point to it via set_whitebox_dir().
+    - jenson_snap_pour_points and watershed read vector inputs as Shapefile only; passing a GeoPackage path is interpreted as a raster and fails silently without creating output.
+    - Pure sink filling across road embankments creates artificial flat lakes; prefer least-cost breaching first and snap pour points to modeled streams before watershed delineation.
+  next_review: "2027-06-30"

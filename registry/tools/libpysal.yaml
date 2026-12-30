@@ -1,0 +1,37 @@
+id: libpysal
+name: libpysal
+kind: python-package
+homepage: https://github.com/pysal/libpysal
+license: BSD-3-Clause
+purpose: Core PySAL library for spatial weights matrices (Queen, Rook, KNN, distance bands) and spatial graph/contiguity construction.
+verdict: recommended
+use_when: Constructing explicit, inspectable spatial weights matrices for spatial autocorrelation, LISA, spatial econometrics, or weights-sensitivity checks.
+avoid_when: Simple radius filtering or nearest-neighbor joins suffice (use DuckDB Spatial or PostGIS directly).
+overlaps: [esda, momepy, city2graph]
+aliases: [libpysal, PySAL]
+modules: [libpysal]
+guidance:
+  - skills/open-map-stack/references/analytics.md
+  - skills/open-map-stack/references/spatial-graphs.md
+  - skills/open-map-stack/references/spatial-statistics-and-ml.md
+upstream:
+  checked: "2026-12-30"
+  latest_version: "4.15.1"
+  latest_release: "2026-10-22"
+  last_commit: "2026-12-29"
+  archived: false
+review:
+  date: "2026-12-30"
+  version: "4.15.1"
+  tested: >-
+    Built Queen contiguity and KNN (k=4) weights on a 5x5 EPSG:3301 polygon
+    grid plus 1 disconnected island polygon; verified Queen detected the island
+    index [25] with a UserWarning while KNN connected all units with zero islands.
+  evidence:
+    - registry/reviews/gis-analysis-and-viz-tools.md
+    - tests/test_workstream_d_tools.py
+  traps:
+    - Contiguity weights (Queen/Rook) allow disconnected islands with only a UserWarning; inspect w.islands and either switch to KNN or document exclusions explicitly.
+    - Requires Python >= 3.12 on current 4.15.x releases.
+    - Row-standardize weights (w.transform = "r") explicitly before computing Moran or LISA statistics.
+  next_review: "2027-06-30"
