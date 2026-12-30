@@ -1,0 +1,10 @@
+# Every (path, rule) the flagged fixture must report as a new finding. The clean fixture must
+# report none at or above the gate.
+flagged:
+  - {path: flagged/helper.py, rule: "bandit:B602"}
+  - {path: flagged/helper.py, rule: "bandit:B506"}
+  - {path: flagged/workflow.yml, rule: "zizmor:dangerous-triggers"}
+  - {path: flagged/workflow.yml, rule: "zizmor:excessive-permissions"}
+  - {path: flagged/workflow.yml, rule: "zizmor:unpinned-uses"}
+  - {path: flagged/workflow.yml, rule: "zizmor:artipacked"}
+  - {path: flagged/workflow.yml, rule: "zizmor:template-injection"}

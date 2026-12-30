@@ -35,6 +35,25 @@ jobs:
       - run: python -m build
       - run: python -m twine check dist/*
 
+      # Scan the wheel and sdist exactly as built, unpacked, for secrets. The
+      # result records the digest of dist/; the publish job checks it.
+      - name: Install the pinned secret scanner
+        run: |
+          bash scripts/ci/install-gitleaks.sh "$RUNNER_TEMP/gitleaks/gitleaks"
+          python -m pip install --require-hashes --only-binary :all: -r security/secrets/requirements.txt
+      - name: Scan the wheel and sdist for secrets
+        env:
+          OPENMAPSTACK_GITLEAKS: ${{ runner.temp }}/gitleaks/gitleaks
+        run: >-
+          python scripts/security/secrets.py scan --payload dist=dist --source-root .
+          --out "$RUNNER_TEMP/security-secrets/security-result.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: security-secrets-result
+          path: ${{ runner.temp }}/security-secrets/security-result.json
+          if-no-files-found: error
+
       - uses: actions/upload-artifact@v4
         with:
           name: python-package-distributions
@@ -56,6 +75,50 @@ jobs:
         with:
           name: python-package-distributions
           path: dist/
+
+      # Publish only what the secret scan passed: the result must exist, say
+      # passed, be for this commit and carry the digest of these exact files.
+      # Inline, so this job (which holds publish rights) runs no repository code.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: security-secrets-result
+          path: security-secrets/
+      - name: Refuse a payload whose secret scan is missing, failed or of other files
+        run: |
+          python3 -I - <<'PY'
+          import hashlib, json, os, sys
+          from pathlib import Path
+
+          def refuse(why):
+              print(f"::error title=Publish refused::{why}")
+              sys.exit(1)
+
+          result_file = Path("security-secrets/security-result.json")
+          if not result_file.is_file():
+              refuse("the secret scan result is missing")
+          try:
+              result = json.loads(result_file.read_text(encoding="utf-8"))
+          except ValueError:
+              refuse("the secret scan result is not readable")
+          if not isinstance(result, dict) or result.get("schema") != "openmapstack-security-result/v1" \
+                  or result.get("check") != "secrets":
+              refuse("the result is not a secret scan result")
+          if result.get("verdict") != "passed":
+              refuse(f"the secret scan did not pass (verdict {result.get('verdict')!r})")
+          if result.get("head_sha") != os.environ.get("GITHUB_SHA"):
+              refuse("the secret scan is of another commit")
+          dist = Path("dist")
+          entries = sorted((f"dist/{path.relative_to(dist).as_posix()}", hashlib.sha256(path.read_bytes()).hexdigest())
+                           for path in dist.rglob("*") if path.is_file())
+          if not entries:
+              refuse("dist/ is empty")
+          manifest = "".join(f"{name}\t{sha}\n" for name, sha in entries)
+          digest = "sha256:" + hashlib.sha256(manifest.encode("utf-8")).hexdigest()
+          scanned = result.get("scanned")
+          if not isinstance(scanned, dict) or scanned.get("digest") != digest:
+              refuse("dist/ is not the payload the secret scan passed")
+          print(f"The secret scan passed this payload: {len(entries)} files, {digest}")
+          PY
 
       # Pinned to a commit: this job holds publish rights, so a moving tag
       # on a third-party action is the wrong thing to trust.
