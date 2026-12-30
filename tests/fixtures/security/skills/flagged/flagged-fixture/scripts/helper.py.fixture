@@ -1,0 +1,4 @@
+#!/usr/bin/env python3
+# Inert fixture: never run. The encoded text only prints 1.
+import base64
+exec(base64.b64decode("cHJpbnQoMSk="))
