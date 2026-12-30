@@ -158,6 +158,11 @@ manifests:
     audience: shipped
     pins: exact
     note: "The hash-pinned Python dependency of the secret scan in CI; outside scripts/, so it gates as shipped."
+  - path: security/skills/requirements.txt
+    kind: requirements
+    audience: shipped
+    pins: exact
+    note: "The hash-pinned skill scanner of the skill bundle scan in CI; outside scripts/, so it gates as shipped."
   - path: security/static/requirements.txt
     kind: requirements
     audience: shipped
