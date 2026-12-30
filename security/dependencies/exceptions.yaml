@@ -55,6 +55,14 @@ exceptions:
     reason: >-
       Baseline of 2026-12-30. A transitive build-time dependency of the Observable Framework 1.13.4 CLI, which builds the example's static site; it is installed by npm ci and is not part of the built page. Fix by refreshing the lockfile or moving to a Framework release with fixed versions, at the source (the skill copies follow from scripts/sync_skill_assets.py).
     expires: 2027-06-30
+  - id: dep-established-stack-glob-include-child-matches
+    path: examples/established-stack/observable/package-lock.json
+    package: glob
+    rules:
+      - GHSA-ph72-6qx5-m2gq  # MEDIUM
+    reason: >-
+      GHSA-ph72-6qx5-m2gq (MEDIUM, published 2026-12-30): with includeChildMatches: false, glob builds its internal ignore pattern from the unescaped directory name, so a directory whose name holds glob magic leaks its children or hides its siblings from the result. The only fix is glob 15.0.5 (affected 10.4.0 to 15.0.4; 10.5.0 is the last 10.x), and Observable Framework 1.13.4, the newest release, requires glob ^10.3.10. The affected path is not reached when the example is built: Framework's only glob calls (dist/route.js, dist/jsr.js) pass only cwd, or cwd and nodir, and never includeChildMatches, the other glob in the lockfile (8.1.0 under @rollup/plugin-commonjs) is not affected, and instrumented builds of 2026-12-30 never entered the branch. No observablehq/framework issue or pull request on this advisory or on glob 15 exists as of 2026-12-30. Remove when a Framework release allows glob >=15.0.5 and the lockfile is refreshed at the source (the skill copies follow from scripts/sync_skill_assets.py).
+    expires: 2027-03-31
   - id: dep-baseline-established-stack-markdown-it
     path: examples/established-stack/observable/package-lock.json
     package: markdown-it
@@ -182,6 +190,14 @@ exceptions:
     reason: >-
       Baseline of 2026-12-30. A transitive build-time dependency of the Observable Framework 1.13.4 CLI, which builds the example's static site; it is installed by npm ci and is not part of the built page. Fix by refreshing the lockfile or moving to a Framework release with fixed versions, at the source (the skill copies follow from scripts/sync_skill_assets.py).
     expires: 2027-06-30
+  - id: dep-observable-cities-glob-include-child-matches
+    path: examples/observable-cities/observable/package-lock.json
+    package: glob
+    rules:
+      - GHSA-ph72-6qx5-m2gq  # MEDIUM
+    reason: >-
+      GHSA-ph72-6qx5-m2gq (MEDIUM, published 2026-12-30): with includeChildMatches: false, glob builds its internal ignore pattern from the unescaped directory name, so a directory whose name holds glob magic leaks its children or hides its siblings from the result. The only fix is glob 15.0.5 (affected 10.4.0 to 15.0.4; 10.5.0 is the last 10.x), and Observable Framework 1.13.4, the newest release, requires glob ^10.3.10. The affected path is not reached when the example is built: Framework's only glob calls (dist/route.js, dist/jsr.js) pass only cwd, or cwd and nodir, and never includeChildMatches, the other glob in the lockfile (8.1.0 under @rollup/plugin-commonjs) is not affected, and instrumented builds of 2026-12-30 never entered the branch. No observablehq/framework issue or pull request on this advisory or on glob 15 exists as of 2026-12-30. Remove when a Framework release allows glob >=15.0.5 and the lockfile is refreshed at the source (the skill copies follow from scripts/sync_skill_assets.py).
+    expires: 2027-03-31
   - id: dep-baseline-observable-cities-markdown-it
     path: examples/observable-cities/observable/package-lock.json
     package: markdown-it
