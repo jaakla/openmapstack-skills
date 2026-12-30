@@ -12,6 +12,7 @@ aliases: [rasterio]
 modules: [rasterio]
 guidance:
   - skills/open-map-stack/references/processing.md
+  - skills/open-map-stack/references/project-spec.md
   - skills/open-map-stack/references/services-and-scale.md
   - skills/open-map-stack/references/validation-and-ops.md
 upstream:

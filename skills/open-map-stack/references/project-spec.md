@@ -396,7 +396,7 @@ sources:
     # ... standard provider, access, version, and license fields ...
     observation:
       sensor: sentinel-2           # sensor name (e.g. sentinel-2, landsat-8, sentinel-1)
-      processing_level: L2A        # TOA (L1C/L1TP) | surface (L2A/L2SP/SR/BOA) | SAR (GRD/RTC)
+      processing_level: L2A        # one of the recognised levels listed below
       processing_baseline: "03.01" # optional; used to catch Sentinel-2 baseline 04.00 shifts
       acquired_at: "2021-07-15"    # ISO acquisition date (YYYY-MM-DD)
       harmonized: false            # optional; true for harmonized collections (e.g. S2 C1, HLS)
@@ -406,14 +406,34 @@ sources:
 ```
 
 When two or more sources declare `observation`, `openmapstack verify`
-automatically runs `methodology.eo_scenes_comparable`, checking sensor parity
-(`eo_sensor_mismatch`), processing-level family (`eo_level_mismatch`, e.g.
-forbidding TOA vs surface-reflectance mixing), meteorological season
-(`eo_season_mismatch`, unless both scenes declare `allow_cross_season: true`),
-and Sentinel-2 L2A Processing Baseline `04.00` (2022-01-25) discontinuities
-(`eo_baseline_mismatch`, unless both scenes declare `harmonized: true` or
-`offset_handled: true`). Missing required fields report `not_testable`
-(`eo_observation_incomplete`), never `passed`.
+automatically runs `methodology.eo_scenes_comparable`. It compares every
+declared source with the first one:
+
+- **Sensor** (`eo_sensor_mismatch`): the names are compared as text, ignoring
+  case, so name the platform once (`sentinel-2`, not `sentinel-2a` for one
+  scene and `sentinel-2b` for the other).
+- **Processing-level family** (`eo_level_mismatch`), e.g. TOA against surface
+  reflectance. The recognised levels, case ignored, are `L1`, `L1C`, `L1T`,
+  `L1TP`, `TOA`, `top-of-atmosphere` (top of atmosphere); `L2`, `L2A`,
+  `L2SP`, `SR`, `BOA`, `surface`, `surface_reflectance` (surface
+  reflectance); and `GRD`, `RTC`, `SLC`, `sar` (SAR). Any other value, such
+  as the HLS product names `L30` and `S30`, is unrecognised and makes the check
+  `not_testable`; declare an HLS scene as `SR`.
+- **Meteorological season** (`eo_season_mismatch`): grouped by month
+  (Dec–Feb, Mar–May, Jun–Aug, Sep–Nov).
+- **Sentinel-2 L2A Processing Baseline `04.00`** (2022-01-25)
+  (`eo_baseline_mismatch`): two Sentinel-2 surface-reflectance scenes on
+  either side of it, by baseline or by date.
+
+Each opt-out holds only when both scenes of a pair declare it.
+`allow_cross_season: true` switches off the season check; `allow_cross_sensor:
+true` the sensor check; `offset_handled: true` the baseline check; and
+`harmonized: true` switches off **both** the sensor and the baseline checks.
+The check compares sources, one `observation` block each: scenes inside one
+source (a time series behind a single source key) are never compared, so give
+each compared scene its own source. When no pair breaks, a missing or
+unrecognised field reports `not_testable` (`eo_observation_incomplete`), never
+`passed`.
 
 ### 2.3 Overrides — analyst knowledge as data
 
@@ -645,17 +665,27 @@ outputs:
 #### Scientific methodology and unit declarations
 
 Outputs from specialized scientific workflows can opt into artifact-level
-methodology checks in `openmapstack verify` via additive output metadata:
+methodology checks in `openmapstack verify` via additive output metadata. The
+example passes `openmapstack validate --preflight` as written once
+`processing.steps` declares the four steps it names in `generated_by`; a full
+`validate` also needs the output files and a run record. Each `kind: raster`
+output carries the `raster:` block described above.
 
 ```yaml
 outputs:
   dtm:
     path: data/derived/dtm.tif
-    format: GeoTIFF
+    format: GeoTIFF (EPSG:3301)
     kind: raster
     generated_by: build_dtm
+    raster:
+      crs: EPSG:3301                           # the horizontal CRS the file carries
+      grid: {origin: [650000, 6480000], resolution: [1, 1]}
+      nodata: -9999
+      dtype: float32
+      units: m                                 # EH2000 heights
     vertical_datum:
-      crs: "EPSG:3301+5705"                    # compound or vertical CRS code
+      crs: "EPSG:3301+9663"                    # compound or vertical CRS code: EST97 + EH2000 height
       geoid_model: "EST-GEOID2017"             # optional; geoid model name/version
       sidecar_path: data/derived/dtm.crs.json  # optional; JSON or PROJJSON sidecar
   lisa_clusters:
@@ -666,11 +696,28 @@ outputs:
     check_metric_units: true                   # warns on bare unitless numeric columns
   kriging_pred:
     path: data/derived/kriging-pred.tif
-    format: GeoTIFF
+    format: GeoTIFF (EPSG:3301)
     kind: raster
     generated_by: fit_kriging
+    raster:
+      crs: EPSG:3301
+      grid: {origin: [650000, 6480000], resolution: [100, 100]}
+      nodata: -9999
+      dtype: float32
+      units: m                                 # unit of the predicted variable
     analysis_type: interpolation               # triggers paired uncertainty check
-    uncertainty_output: kriging_sd             # companion SD/variance output key
+    uncertainty_output: kriging_sd             # key of the companion output below
+  kriging_sd:
+    path: data/derived/kriging-sd.tif
+    format: GeoTIFF (EPSG:3301)
+    kind: raster
+    generated_by: fit_kriging
+    raster:                                    # same grid and units as the prediction
+      crs: EPSG:3301
+      grid: {origin: [650000, 6480000], resolution: [100, 100]}
+      nodata: -9999
+      dtype: float32
+      units: m
   od_flows:
     path: data/derived/od-flows.parquet
     format: GeoParquet
@@ -684,46 +731,73 @@ outputs:
 
 - **`vertical_datum`** (elevation DEM/DTM/DSM/CHM rasters and point-cloud
   derivatives): auto-plans `methodology.<output>.vertical_datum_recorded`. It
-  reads the real output header (GeoTIFF compound/vertical WKT or LAS/LAZ/COPC
-  VLR metadata) or the
-  declared `sidecar_path` (a PROJJSON `CompoundCRS`/`VerticalCRS` or a JSON
-  object with `vertical_crs`/`compound_crs`/`crs` and `geoid_model`), failing
-  when the datum is absent (`vertical_datum_missing`), contradicts the manifest
-  (`vertical_datum_mismatch`), or omits a declared geoid (`geoid_model_missing`),
-  and returning `not_testable` (`vertical_datum_unverified`) when the header
-  cannot confirm a declared compound CRS.
+  reads the declared `sidecar_path` (a PROJJSON `CompoundCRS`/`VerticalCRS`, or
+  a JSON object with `vertical_crs`/`compound_crs`/`crs` and `geoid_model`, such
+  as `{"compound_crs": "EPSG:3301+9663", "geoid_model": "EST-GEOID2017"}`).
+  Without `sidecar_path` it uses `<file>.projjson`, `<stem>.vertical.json` or
+  `<stem>.projjson` beside the output if one exists, and else the output header
+  (GeoTIFF compound/vertical WKT, or LAS/LAZ/COPC metadata through `pdal info`).
+- It fails when the datum is absent (`vertical_datum_missing`), contradicts
+  the manifest (`vertical_datum_mismatch`), or omits a declared geoid
+  (`geoid_model_missing`). It returns `not_testable` (`vertical_datum_unverified`)
+  when the header cannot confirm a declared compound CRS, and `not_testable`
+  when a GeoTIFF header must be read without rasterio installed.
 - **`analysis_type: local_spatial_stats`**: auto-plans
-  `methodology.<output>.local_stats_multiplicity_corrected`. Via DuckDB, it
-  verifies an adjusted p-value column (`p_fdr`, `lisa_p_fdr`, `p_adj`,
-  `p_adjusted`, `p_bonferroni`, `p_holm`, `q_value`, `fdr_p`, or
-  `*_fdr`/`*_adj`/`*_bonferroni`/`*_holm`) exists and is bounded in `[0, 1]`,
-  and checks that rows marked significant actually satisfy the adjusted
-  threshold (`adjusted_p_column_missing`, `adjusted_p_invalid`,
-  `uncorrected_multiplicity`).
-- **`analysis_type: interpolation` + `uncertainty_output`**: auto-plans
-  `methodology.<output>.interpolation_uncertainty_paired`. It verifies that
-  `uncertainty_output` exists, aligns with the prediction (matching raster
-  CRS/transform/shape, or matching table cell IDs/geometries as multisets), and
-  contains finite, non-negative, non-constant SD/variance values
-  (`uncertainty_surface_missing`, `uncertainty_grid_mismatch`,
-  `uncertainty_degenerate`, or `uncertainty_correspondence_unknown` as
-  `not_testable`).
-- **`analysis_type: trajectory_aggregate` or `disclosure_control`**:
+  `methodology.<output>.local_stats_multiplicity_corrected`. Through DuckDB it
+  looks for an adjusted p-value column named `p_fdr`, `lisa_p_fdr`, `p_adj`,
+  `p_adjusted`, `p_bonferroni`, `p_holm`, `q_value`, `q_val` or `fdr_p`, or
+  else ending in `_fdr`, `_adj`, `_bonferroni` or `_holm`
+  (`adjusted_p_column_missing`), and fails values outside `[0, 1]` or below the
+  raw p-value in `p_sim`, `lisa_p`, `p_val`, `p_value` or `pval`
+  (`adjusted_p_invalid`). Names are matched ignoring case.
+- The significance threshold is fixed at 0.05: every row that a cluster column
+  marks significant needs an adjusted p-value below 0.05
+  (`uncorrected_multiplicity`).
+- The recognised cluster columns are `lisa_q`, `cluster`, `cluster_id`,
+  `hotspot`, `sig`, `is_significant` and `significant`; a row counts as
+  significant unless its value is null, `0`, `false`, or a text such as `ns`,
+  `none` or `not significant`. Without a recognised cluster column, only the
+  adjusted p-values are checked.
+- **`analysis_type: interpolation`**: auto-plans
+  `methodology.<output>.interpolation_uncertainty_paired`; without
+  `uncertainty_output` it fails (`uncertainty_surface_missing`). It verifies
+  that the named output is declared and exists, and that it aligns with the
+  prediction: the same raster CRS, transform and shape
+  (`uncertainty_grid_mismatch`), or for tables the same cells, matched on a
+  shared `cell_id`, `grid_id`, `pixel_id`, `node_id`, `point_id`,
+  `location_id`, `h3`, `h3_index`, `id` or `fid` column, or else on geometry
+  (`uncertainty_correspondence_unknown`, `not_testable`, when neither exists).
+- The uncertainty values must be non-negative and not all equal
+  (`uncertainty_degenerate`); NaN and infinite values are not rejected for
+  being non-finite. A raster's first band is read, and a raster pair is
+  `not_testable` without rasterio. A table's uncertainty column must be named
+  `kriging_sd`, `kriging_std`, `kriging_var`, `sd`, `std`, `se`, `stderr`,
+  `uncertainty` or `variance` (case ignored).
+- **`analysis_type: trajectory_aggregate` or a `disclosure_control:` block**:
   auto-plans `methodology.<output>.privacy_k_anonymity`. It enforces
-  `min_k >= 5` (`disclosure_threshold_too_low`), checks that no raw
+  `min_k >= 5` (`disclosure_threshold_too_low`); `min_k` defaults to 5 and
+  `count_column` to `n_objects`. It fails a published aggregate that keeps an
   individual-identifier column (`object_id`, `user_id`, `device_id`,
-  `person_id`, `imei`, `trip_id`, etc.) is exposed in the published aggregate
-  (`individual_identifier_exposed`), and verifies that every published row with
-  positive count satisfies `count_column >= min_k` (`count_column_missing`,
-  `k_anonymity_violation`).
+  `person_id`, `imei`, `trip_id`, `driver_id`, `vehicle_id`, `subscriber_id`,
+  `track_id`; `individual_identifier_exposed`).
+- It also verifies that every published row with a positive count has
+  `count_column >= min_k` (`count_column_missing`, `k_anonymity_violation`).
 - **`check_metric_units: true`**: auto-plans
-  `geodata.<output>.metric_column_units_explicit`. It inspects numeric column
-  names via DuckDB and emits a `warning` (`ambiguous_metric_unit`) on bare
-  unitless metric names (`area`, `distance`, `dist`, `length`, `buffer`,
-  `elevation`, `height`, `slope`, `speed`, `duration`, `travel_time`,
-  `density`, `volume`, etc.) unless the column carries an explicit unit suffix
-  (such as `_m`, `_m2`, `_km2`, `_ha`, `_deg`, `_min`, `_kmh`) or declares
-  `unit` in `table.columns[]`.
+  `geodata.<output>.metric_column_units_explicit`. It emits a `warning`
+  (`ambiguous_metric_unit`) for a numeric column whose whole name, ignoring
+  case, is one of `area`, `distance`, `dist`, `length`, `len`, `perimeter`,
+  `buffer`, `radius`, `elevation`, `elev`, `height`, `depth`, `slope`, `speed`,
+  `duration`, `time`, `travel_time`, `density` or `volume`, unless
+  `table.columns[]` gives that column a `unit`. A name with a unit suffix
+  (`area_m2`, `travel_time_min`) passes.
+
+`openmapstack verify --fast` skips four of these checks and reports
+`local_stats_multiplicity_corrected`, `interpolation_uncertainty_paired`,
+`privacy_k_anonymity` and `metric_column_units_explicit` as `not_testable`
+(`skipped_fast`). `methodology.eo_scenes_comparable`,
+`methodology.<output>.vertical_datum_recorded` and
+`presentation.map_series_shared_breaks` run in both modes. Run the full
+`verify` before delivery.
 
 ### 2.6 Validation
 
