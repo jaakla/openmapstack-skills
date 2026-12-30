@@ -11,6 +11,7 @@ build/
 !/site/build/
 dist/
 .DS_Store
+._*
 .claude/settings.json
 .wrangler/
 
@@ -48,6 +49,10 @@ venv/
 .env.*
 !.env.example
 node_modules/
+# Optional local Node dev-tools (e.g. Promptfoo) installed at repo root; this
+# repo is Python-packaged and keeps no root Node manifest.
+/package.json
+/package-lock.json
 .neon
 _site/
 # the terrain example fetches its elevation tile and regenerates its outputs

@@ -33,7 +33,7 @@ Evaluate OpenMapStack skills on OpenAI models with [Promptfoo](https://www.promp
   ```bash
   npm install --save-dev promptfoo @openai/codex-sdk
   ```
-  (Note: `node_modules/` is gitignored; keep root `package.json`/`package-lock.json` uncommitted or install in a scratch directory if you prefer a clean working tree.)
+  (Note: `node_modules/` and root `/package.json` / `/package-lock.json` are gitignored so local Promptfoo installs keep the working tree clean.)
 - **Authentication (pick one):**
   - **ChatGPT sign-in (`codex login`):** Run `codex login` and ensure `OPENAI_API_KEY` / `CODEX_API_KEY` are unset. `prepare_workspaces.py` symlinks `~/.codex/auth.json` into the isolated `codex-home/` automatically.
   - **OpenAI API key:** `export OPENAI_API_KEY=sk-...` (billed separately from ChatGPT subscriptions).
