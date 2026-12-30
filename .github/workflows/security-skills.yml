@@ -5,7 +5,9 @@ name: Security - skill bundles
 # skill-scanner and its offline analyzers only (no model, no API key). The
 # scanner runs in Bubblewrap without a network and never runs the bundle.
 # A pull request scans the bundles it touches against the base commit's
-# exceptions; main, a release tag and a manual run scan every bundle.
+# exceptions; main, a release tag and a manual run scan every bundle. The scan
+# does not pass unless the fixtures passed for the same head. The result names
+# the pull request's head (HEAD_SHA), not GitHub's merge commit.
 # See docs/maintainers/security-skills.md.
 
 on:
@@ -54,9 +56,10 @@ jobs:
           py="$RUNNER_TEMP/skill-scanner/bin/python"; [[ -x "$py" ]] || py=python3
           "$py" -I scripts/security/skills.py fixtures \
             --scanner "$RUNNER_TEMP/skill-scanner/bin/skill-scanner" --sandbox \
-            --event "$EVENT" --output security-fixtures-result.json
+            --event "$EVENT" --head-sha "$HEAD_SHA" --output security-fixtures-result.json
         env:
           EVENT: ${{ startsWith(github.ref, 'refs/tags/') && 'release' || github.event_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Scan the skill bundles
         # Runs even when an earlier step failed: a missing scanner is reported as not_run.
@@ -67,10 +70,22 @@ jobs:
           py="$RUNNER_TEMP/skill-scanner/bin/python"; [[ -x "$py" ]] || py=python3
           "$py" -I scripts/security/skills.py scan \
             --scanner "$RUNNER_TEMP/skill-scanner/bin/skill-scanner" --sandbox \
-            --event "$EVENT" "${base[@]}" --output security-result.json
+            --event "$EVENT" "${base[@]}" --head-sha "$HEAD_SHA" \
+            --fixtures-result security-fixtures-result.json --output security-result.json
         env:
           EVENT: ${{ startsWith(github.ref, 'refs/tags/') && 'release' || github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Test the check with the pinned scanner and the sandbox
+        # The unit tests of the check, here with the real scanner and Bubblewrap: the
+        # real-scanner and sandbox tests run (and fail rather than skip) when
+        # OPENMAPSTACK_SKILL_SCANNER is set.
+        if: ${{ !cancelled() }}
+        run: '"$RUNNER_TEMP/skill-scanner/bin/python" -m unittest -v tests.test_security_skills'
+        env:
+          OPENMAPSTACK_SKILL_SCANNER: ${{ runner.temp }}/skill-scanner/bin/skill-scanner
+          PYTHONDONTWRITEBYTECODE: "1"
 
       - name: Upload the result
         if: ${{ !cancelled() }}

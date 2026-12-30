@@ -14,11 +14,13 @@ Commands:
   repository code: it builds the bundles with `scripts/build-claude-skill-package.sh`
   and checks that each bundle equals its folder in that snapshot. A skill folder
   that `collection.json` does not list is scanned from the snapshot and fails the
-  check, as do a symbolic link under `skills/` and a `SKILL.md` outside it. It
-  scans each bundle, applies the reviewed exceptions and writes
-  `security-result.json`. On a pull request it scans the bundles the change
-  touches and reads the exceptions from the base commit, so an exception added in
-  the same change does not apply yet.
+  check, as do a symbolic link under `skills/`, a `SKILL.md` outside it and any
+  other Claude Code plugin component (the plugin root is the repository root). It
+  scans each bundle with the scanner and with four rules of its own, applies the
+  reviewed exceptions and writes `security-result.json`. On a pull request it scans
+  the bundles the change touches and reads the exceptions from the base commit, so
+  an exception added in the same change does not apply yet. It does not pass unless
+  the fixtures passed for the same head.
 * ``fixtures`` scans the committed clean and flagged fixtures and checks that the
   clean one passes and the flagged one fails with its expected path and rule.
 * ``verify`` checks that a result applies to a given bundle by its digest.
@@ -42,6 +44,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import unicodedata
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -66,7 +69,27 @@ EXCEPTIONS_FILE = "security/skills/exceptions.yaml"
 FIXTURES = "tests/fixtures/security/skills"
 GATE_SEVERITIES = ("CRITICAL", "HIGH")
 SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO")
+# Part of a bundle that is not, or not all, read as text: an archive or a binary file. The
+# scanner extracts only some archive types, stops after 500 members or 50 MB and reports
+# nothing about the rest, and LOW_ANALYZABILITY is a score over a whole skill, so one opaque
+# file in a large bundle need not trigger it. So any archive or binary fails, at any severity,
+# whether the scanner or the check's own OPENMAPSTACK_OPAQUE_FILE reports it, and no exception
+# can cover it. The shipped skills hold none.
+UNREAD_RULES = ("ARCHIVE_EXTRACTION_FAILED", "LOW_ANALYZABILITY", "ARCHIVE_FILE_DETECTED", "BINARY_FILE_DETECTED",
+                "UNANALYZABLE_BINARY", "OPENMAPSTACK_OPAQUE_FILE")
 MAX_EXCEPTION_DAYS = 186
+# An exception this close to its expiry is a warning; from the day after it expires every run fails.
+EXPIRY_WARNING_DAYS = 30
+NOTE = "docs/maintainers/security-skills.md"
+# The Claude Code plugin's root is the repository root (.claude-plugin/marketplace.json,
+# "source": "./"). Besides skills/, Claude Code loads these from a plugin root (plugins
+# reference, "Standard layout"); this check does not scan them, so any of them fails it.
+PLUGIN_COMPONENT_DIRS = ("agents", "bin", "commands", "hooks", "monitors", "output-styles", "themes", "workflows")
+PLUGIN_COMPONENT_FILES = (".lsp.json", ".mcp.json")
+PLUGIN_MANIFESTS = (".claude-plugin/marketplace.json", ".claude-plugin/plugin.json")
+# Manifest keys that declare a component inline or at another path, or pull in another plugin.
+PLUGIN_COMPONENT_KEYS = ("agents", "channels", "commands", "dependencies", "experimental", "hooks", "lspServers",
+                         "mcpServers", "monitors", "outputStyles", "skills", "themes", "workflows")
 # What the packager leaves out of a bundle (scripts/build-claude-skill-package.sh).
 # The `skills` CLI would still install such a file, so finding one fails the check.
 PACKAGER_SKIPS = "__pycache__, *.pyc, .DS_Store, .env, .env.*"
@@ -82,6 +105,7 @@ CHECK_PATHS = (
     "scripts/ci/install-skill-scanner.sh",
     "scripts/ci/enable-bwrap.sh",             # decides what `bwrap` is
     "collection.json",
+    ".claude-plugin/",                        # names the plugin root and its components
     "security/skills/",
     "tests/fixtures/security/skills/",
 )
@@ -108,6 +132,19 @@ def manifest_digest(files: dict[str, str]) -> str:
 
 def touches(path: str, prefixes: tuple[str, ...]) -> bool:
     return any(path == prefix or (prefix.endswith("/") and path.startswith(prefix)) for prefix in prefixes)
+
+
+def path_matches(path: str, pattern: str) -> bool:
+    """A glob matched folder by folder: `*` never crosses a `/`, so `skills/*/SKILL.md` is one level deep."""
+    parts, wanted = PurePosixPath(path).parts, PurePosixPath(pattern).parts
+    return len(parts) == len(wanted) and all(fnmatch.fnmatchcase(part, glob) for part, glob in zip(parts, wanted))
+
+
+def printable(text: object) -> str:
+    """Text for the log and the job summary: a control, format or separator character in a file
+    name (a newline that would start a workflow command, a bidirectional override) is escaped."""
+    return "".join(char if char == " " or unicodedata.category(char)[0] not in "CZ" else f"\\u{ord(char):04x}"
+                   for char in str(text))
 
 
 def packager_skips(relative: str) -> bool:
@@ -230,6 +267,8 @@ class Snapshot:
     manifests_outside: list[str]  # SKILL.md files outside skills/
     collection: list[dict]
     exceptions: str | None
+    plugin_paths: list[str] = dataclasses.field(default_factory=list)  # plugin components outside skills/
+    plugin_manifests: dict[str, bytes] = dataclasses.field(default_factory=dict)
 
     def sha256(self, prefix: str) -> dict[str, str]:
         """path inside the folder -> sha256, for the files under `prefix`."""
@@ -277,13 +316,21 @@ def take_snapshot(root: Path) -> Snapshot:
                              capture_output=True)
     if listing.returncode:
         raise NotRun(f"git cannot list the files of the commit {commit[:12]}")
-    wanted, links, outside = {}, [], []
+    wanted, links, outside, plugin = {}, [], [], []
     for record in listing.stdout.split(b"\0"):
         if not record:
             continue
         meta, raw_path = record.split(b"\t", 1)
         mode, _, obj = meta.decode().split()
         path = raw_path.decode("utf-8", "surrogateescape")
+        # Lower case: on a case-insensitive file system `Hooks/` is `hooks/`.
+        if path.split("/", 1)[0].lower() in PLUGIN_COMPONENT_DIRS or path.lower() in PLUGIN_COMPONENT_FILES:
+            plugin.append(path)
+        if path in PLUGIN_MANIFESTS:
+            if mode in ("100644", "100755"):
+                wanted[path] = obj
+            else:
+                plugin.append(path)
         if path.startswith("skills/"):
             if mode in ("100644", "100755"):
                 wanted[path] = obj
@@ -302,7 +349,35 @@ def take_snapshot(root: Path) -> Snapshot:
     except (ValueError, KeyError, TypeError) as error:
         raise NotRun("collection.json has no readable skills list") from error
     exceptions = (blobs[wanted[EXCEPTIONS_FILE]].decode("utf-8") if EXCEPTIONS_FILE in wanted else None)
-    return Snapshot(commit, files, sorted(links), sorted(outside), skills, exceptions)
+    manifests = {path: blobs[wanted[path]] for path in PLUGIN_MANIFESTS if path in wanted}
+    return Snapshot(commit, files, sorted(links), sorted(outside), skills, exceptions, sorted(plugin), manifests)
+
+
+def plugin_manifest_problems(path: str, data: bytes) -> list[str]:
+    """What a plugin manifest makes Claude Code load beyond skills/, or from elsewhere."""
+    try:
+        manifest = json.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return [f"{path} is not valid JSON, so this check cannot tell what the plugin loads"]
+    if not isinstance(manifest, dict):
+        return [f"{path} is not a JSON object, so this check cannot tell what the plugin loads"]
+    if path.endswith("plugin.json"):
+        entries = [("the plugin", manifest)]
+    else:
+        plugins = manifest.get("plugins", [])
+        if not isinstance(plugins, list) or not all(isinstance(entry, dict) for entry in plugins):
+            return [f"{path} has no readable plugins list, so this check cannot tell what the plugin loads"]
+        entries = [(f"plugin {entry.get('name')!r}", entry) for entry in plugins]
+    problems = []
+    for label, entry in entries:
+        keys = sorted(key for key in entry if key in PLUGIN_COMPONENT_KEYS)
+        if keys:
+            problems.append(f"{path}: {printable(label)} declares {', '.join(keys)}; Claude Code loads what "
+                            "these keys name and this check scans only skills/")
+        if path.endswith("marketplace.json") and entry.get("source") not in ("./", "."):
+            problems.append(f"{path}: {printable(label)} installs from {printable(json.dumps(entry.get('source')))}, "
+                            "not the repository root that this check covers")
+    return problems
 
 
 def structure_problems(snapshot: Snapshot) -> tuple[list[str], list[str]]:
@@ -328,6 +403,11 @@ def structure_problems(snapshot: Snapshot) -> tuple[list[str], list[str]]:
     for path in snapshot.manifests_outside:
         problems.append(f"{path} is a SKILL.md outside skills/; an installer that searches the repository "
                         "may install it, and this check does not scan it")
+    for path in snapshot.plugin_paths:
+        problems.append(f"{path} is a Claude Code plugin component outside skills/ (the plugin root is the "
+                        "repository root); the plugin loads it and this check does not scan it")
+    for path, data in sorted(snapshot.plugin_manifests.items()):
+        problems.extend(plugin_manifest_problems(path, data))
     return problems, unlisted
 
 
@@ -395,16 +475,42 @@ def scanner_command(scanner: str, directory: Path, output: Path, sandbox: bool) 
     command = [scanner, "scan", str(directory), *SCANNER_ARGS, "--output", str(output)]
     if not sandbox:
         return command
-    # No network and a read-only view of the host; only the report folder (with HOME) is writable.
+    # No network and a read-only view of the host; only the report folder, which holds HOME
+    # and the scanner's own temporary folder, is writable.
     return ["bwrap", "--unshare-user", "--unshare-net", "--die-with-parent",
             "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
             "--bind", str(output.parent), str(output.parent), "--", *command]
 
 
-def scanner_environment(home: Path) -> dict[str, str]:
-    """A bare environment: no API key of any provider reaches the scanner."""
-    return {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(home), "LANG": "C.UTF-8",
-            "NO_COLOR": "1"}
+def scanner_environment(home: Path, temporary: Path | None = None) -> dict[str, str]:
+    """A bare environment: no API key or token of any provider reaches the scanner.
+
+    `temporary` is the scanner's private writable temporary folder: in the sandbox the host's
+    /tmp is read-only, and without one the scanner cannot extract an archive in a bundle.
+    """
+    environment = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(home), "LANG": "C.UTF-8",
+                   "NO_COLOR": "1"}
+    if temporary is not None:
+        environment.update(TMPDIR=str(temporary), TMP=str(temporary), TEMP=str(temporary))
+    return environment
+
+
+def installed_tool_sha256(executable: str) -> str:
+    """sha256 of the scanner wheel that pip installed, from the venv's install report.
+
+    scripts/ci/install-skill-scanner.sh writes `<venv>/install-report.json` (`pip install --report`).
+    """
+    report = Path(executable).resolve().parent.parent / "install-report.json"
+    try:
+        items = json.loads(report.read_text(encoding="utf-8"))["install"]
+        item = next(item for item in items if item["metadata"]["name"] == "cisco-ai-skill-scanner")
+        if item["metadata"]["version"] != TOOL_VERSION:
+            raise NotRun(f"the install report names cisco-ai-skill-scanner {item['metadata']['version']}, "
+                         f"expected {TOOL_VERSION}")
+        return item["download_info"]["archive_info"]["hashes"]["sha256"]
+    except (OSError, ValueError, KeyError, TypeError, StopIteration) as error:
+        raise NotRun(f"the scanner has no readable install report ({report.name} beside its bin folder); "
+                     "install it with scripts/ci/install-skill-scanner.sh") from error
 
 
 def check_scanner(scanner: str | None) -> str:
@@ -422,11 +528,153 @@ def check_scanner(scanner: str | None) -> str:
     version = (result.stdout or result.stderr).strip()
     if result.returncode or version != f"skill-scanner {TOOL_VERSION}":
         raise NotRun(f"the scanner reports {version!r}, expected 'skill-scanner {TOOL_VERSION}'")
+    installed = installed_tool_sha256(path)
+    if installed != TOOL_SHA256:
+        raise NotRun(f"the installed scanner wheel has sha256 {installed}, expected {TOOL_SHA256}")
     return path
 
 
+# --- four rules of our own, for what the scanner lets through without a finding ------------------
+
+OWN_RULE_SEVERITY = "HIGH"
+# Unicode's Default_Ignorable_Code_Point set (DerivedCoreProperties.txt): zero-width and
+# bidirectional formatting characters, both variation-selector blocks (the carrier of "emoji
+# smuggling"), the Hangul fillers, the tag block and the rest of plane 14. Every other format
+# (Cf) character is added below.
+DEFAULT_IGNORABLE = ((0x00AD, 0x00AD), (0x034F, 0x034F), (0x061C, 0x061C), (0x115F, 0x1160), (0x17B4, 0x17B5),
+                     (0x180B, 0x180F), (0x200B, 0x200F), (0x202A, 0x202E), (0x2060, 0x206F), (0x3164, 0x3164),
+                     (0xFE00, 0xFE0F), (0xFEFF, 0xFEFF), (0xFFA0, 0xFFA0), (0xFFF0, 0xFFF8), (0x1BCA0, 0x1BCA3),
+                     (0x1D173, 0x1D17A), (0xE0000, 0xE0FFF))
+
+
+def _invisible_pattern() -> re.Pattern:
+    points = {point for low, high in DEFAULT_IGNORABLE for point in range(low, high + 1)}
+    points |= {point for point in range(sys.maxunicode + 1) if unicodedata.category(chr(point)) == "Cf"}
+    ranges, ordered = [], sorted(points)
+    start = previous = ordered[0]
+    for point in ordered[1:] + [-1]:
+        if point != previous + 1:
+            ranges.append(re.escape(chr(start)) + ("-" + re.escape(chr(previous)) if previous > start else ""))
+            start = point
+        previous = point
+    return re.compile("[" + "".join(ranges) + "]+")
+
+
+INVISIBLE = _invisible_pattern()
+# One text or emoji presentation selector right after a visible character is how an emoji is
+# written (U+26A0 U+FE0F); it carries no hidden text. Any other run is reported.
+PRESENTATION_SELECTORS = ("\ufe0e", "\ufe0f")
+BASE64_RUN = re.compile(r"[A-Za-z0-9+/]{80,}={0,2}")
+# One line of base64 wrapped to a fixed width, as `base64` (76) and PEM (64) write it.
+BASE64_LINE = re.compile(r"[A-Za-z0-9+/]+={0,2}")
+BASE64_WRAP_MIN = 40
+URL_HOST = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://([^\s/?#\\\"'<>`()\[\]{}|]+)")
+# Archive and compressed formats, by their first bytes (tar: "ustar" at offset 257).
+ARCHIVE_MAGIC = (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08", b"\x1f\x8b", b"\x1f\x9d", b"BZh", b"\xfd7zXZ\x00",
+                 b"7z\xbc\xaf\x27\x1c", b"\x28\xb5\x2f\xfd", b"Rar!", b"LZIP", b"\x04\x22\x4d\x18")
+
+
+def opaque(data: bytes) -> bool:
+    """An archive or a binary: what neither the scanner's text rules nor ours read as text."""
+    if data.startswith(ARCHIVE_MAGIC) or data[257:262] == b"ustar" or b"\0" in data:
+        return True
+    try:
+        data.decode("utf-8")
+    except UnicodeDecodeError:
+        return True
+    return False
+
+
+def has_invisible(line: str) -> bool:
+    for match in INVISIBLE.finditer(line):
+        before = line[match.start() - 1] if match.start() else ""
+        if not (match.group(0) in PRESENTATION_SELECTORS and before.strip()):
+            return True
+    return False
+
+
+def wrapped_base64_lines(lines: list[str]) -> list[int]:
+    """First line numbers of base64 wrapped over two or more lines: lines of the same width of at least
+    BASE64_WRAP_MIN characters, then one shorter last line, joined before they are measured. A block
+    quote marker or indentation in front is ignored, and a fence line ends the run."""
+    found: list[int] = []
+    start, pieces = 0, []
+
+    def flush() -> None:
+        # The full-width lines alone must look like base64, so that hex hashes one per line followed
+        # by a short word are not taken for it.
+        full = "".join(piece for piece in pieces if len(piece) == len(pieces[0]))
+        if len(pieces) >= 2 and len("".join(pieces)) >= 80 and looks_like_base64(full):
+            found.append(start)
+
+    for number, line in enumerate(lines, 1):
+        text = re.sub(r"^(\s*>)+", "", line).strip()
+        if BASE64_LINE.fullmatch(text) and pieces and len(pieces[-1]) == len(pieces[0]):
+            pieces.append(text)
+            continue
+        flush()
+        start, pieces = number, ([text] if BASE64_LINE.fullmatch(text) and len(text) >= BASE64_WRAP_MIN else [])
+    flush()
+    return found
+
+
+def looks_like_base64(run: str) -> bool:
+    """Mixed case and a digit, and not a slash-separated path (base64 has about one `/` in 64)."""
+    return (any(c.islower() for c in run) and any(c.isupper() for c in run) and any(c.isdigit() for c in run)
+            and run.count("/") * 20 <= len(run))
+
+
+def non_ascii_host(authority: str) -> bool:
+    host = authority.rsplit("@", 1)[-1]
+    host = host.split("]", 1)[0] if host.startswith("[") else host.split(":", 1)[0]
+    if not any(char.isalnum() for char in host):
+        return False  # a placeholder such as `https://…`, not a host
+    return not host.isascii() or any(label.lower().startswith("xn--") for label in host.split("."))
+
+
+def own_findings(directory: Path) -> list[dict]:
+    """Findings of the four repository rules, as path/rule/severity/line; never the matched text.
+
+    OPENMAPSTACK_OPAQUE_FILE: an archive or a binary file (archive signature, a NUL byte or not UTF-8),
+    whatever its name; it is unread content (UNREAD_RULES). OPENMAPSTACK_INVISIBLE_CHARACTER: a
+    default-ignorable or format character in any text file (a byte-order mark at the very start, and one
+    emoji presentation selector after a visible character, excepted). OPENMAPSTACK_BASE64_RUN: a base64
+    run of 80 or more characters in Markdown, on one line or wrapped over several.
+    OPENMAPSTACK_NON_ASCII_HOST: a URL whose host has non-ASCII characters or a punycode (`xn--`) label.
+    """
+    findings = []
+    for path in sorted(directory.rglob("*")):
+        if not path.is_file():
+            continue
+        relative = path.relative_to(directory).as_posix()
+        data = path.read_bytes()
+        if opaque(data):
+            findings.append({"path": relative, "rule": "OPENMAPSTACK_OPAQUE_FILE", "severity": OWN_RULE_SEVERITY,
+                             "line": None})
+            continue
+        text = data.decode("utf-8")
+        markdown = path.suffix.lower() in (".md", ".markdown")
+        if text.startswith("\ufeff"):
+            text = " " + text[1:]
+        lines = text.splitlines()
+        wrapped = set(wrapped_base64_lines(lines)) if markdown else set()
+        for number, line in enumerate(lines, 1):
+            rules = []
+            if has_invisible(line):
+                rules.append("OPENMAPSTACK_INVISIBLE_CHARACTER")
+            if markdown and (number in wrapped or any(looks_like_base64(match.group(0))
+                                                      for match in BASE64_RUN.finditer(line))):
+                rules.append("OPENMAPSTACK_BASE64_RUN")
+            if any(non_ascii_host(match.group(1)) for match in URL_HOST.finditer(line)):
+                rules.append("OPENMAPSTACK_NON_ASCII_HOST")
+            findings.extend({"path": relative, "rule": rule, "severity": OWN_RULE_SEVERITY, "line": number}
+                            for rule in rules)
+    return findings
+
+
 def scan_bundle(scanner: str, bundle: Bundle, reports: Path, sandbox: bool) -> list[dict]:
-    """Run the scanner on one extracted bundle; return its findings as path/rule/severity/line."""
+    """Run the scanner and the repository's own rules on one extracted bundle; return the findings
+    as path/rule/severity/line."""
     if not bundle.files:
         raise NotRun(f"bundle {bundle.name} holds no files")
     before = tree_files(bundle.directory)
@@ -435,16 +683,30 @@ def scan_bundle(scanner: str, bundle: Bundle, reports: Path, sandbox: bool) -> l
     output.unlink(missing_ok=True)
     home = reports / "home"
     home.mkdir(exist_ok=True)
+    # A fresh private temporary folder for each bundle, inside the writable report folder.
+    temporary = reports / "tmp"
+    shutil.rmtree(temporary, ignore_errors=True)
+    temporary.mkdir()
     try:
         result = subprocess.run(scanner_command(scanner, bundle.directory, output, sandbox),
-                                capture_output=True, text=True, timeout=1800, env=scanner_environment(home))
+                                capture_output=True, text=True, timeout=1800,
+                                env=scanner_environment(home, temporary))
     except (OSError, subprocess.TimeoutExpired) as error:
         raise NotRun(f"the scanner could not run on {bundle.name}: {error}") from error
+    finally:
+        shutil.rmtree(temporary, ignore_errors=True)
+    try:
+        # The raw report carries snippets; it never leaves the runner, whatever happens next.
+        report_text = output.read_text(encoding="utf-8")
+    except OSError:
+        report_text = None
+    finally:
+        output.unlink(missing_ok=True)
     if result.returncode:
         raise NotRun(f"the scanner exited {result.returncode} on {bundle.name} (crash or sandbox failure)")
     try:
-        report = json.loads(output.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as error:
+        report = json.loads(report_text)
+    except (TypeError, ValueError) as error:
         raise NotRun(f"the scanner wrote no readable report for {bundle.name}") from error
     if not isinstance(report, dict) or not isinstance(report.get("findings"), list):
         raise NotRun(f"the scanner report for {bundle.name} has no findings list")
@@ -462,12 +724,19 @@ def scan_bundle(scanner: str, bundle: Bundle, reports: Path, sandbox: bool) -> l
         if severity not in SEVERITIES or not rule:
             raise NotRun(f"the scanner report for {bundle.name} has a finding without rule or severity")
         # A finding about the skill as a whole has no file; it concerns the manifest.
-        path = item.get("file_path") or "SKILL.md"
-        findings.append({"path": PurePosixPath(path).as_posix(), "rule": str(rule),
+        path = PurePosixPath(item.get("file_path") or "SKILL.md")
+        if path.is_absolute():
+            # The behavioral analyzer names the file by its absolute path on the runner.
+            folders = [PurePosixPath(bundle.directory.as_posix()), PurePosixPath(bundle.directory.resolve().as_posix())]
+            inside = [folder for folder in folders if path.is_relative_to(folder)]
+            if not inside:
+                raise NotRun(f"the scanner report for {bundle.name} names a file outside the bundle")
+            path = path.relative_to(inside[0])
+        if ".." in path.parts:
+            raise NotRun(f"the scanner report for {bundle.name} names a file outside the bundle")
+        findings.append({"path": path.as_posix(), "rule": str(rule),
                          "severity": severity, "line": item.get("line_number")})
-    # The raw report carries snippets; it never leaves the runner.
-    output.unlink(missing_ok=True)
-    return findings
+    return findings + own_findings(bundle.directory)
 
 
 # --- exceptions ----------------------------------------------------------------------------------
@@ -482,9 +751,11 @@ class Exception_:
     reason: str
     reviewed: dt.date
     expires: dt.date
+    sha256: tuple[str, ...] = ()   # the reviewed contents of each file the entry covers
 
 
 GLOB = re.compile(r"[*?\[]")
+SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
 def parse_exceptions(text: str | None, today: dt.date) -> tuple[list[Exception_], list[str]]:
@@ -504,11 +775,14 @@ def parse_exceptions(text: str | None, today: dt.date) -> tuple[list[Exception_]
         where = f"entry {number}"
         if not isinstance(raw, dict):
             raise ExceptionsError(f"{where} is not a mapping")
-        missing = [key for key in ("id", "kind", "path", "rule", "count", "reason", "reviewed", "expires")
-                   if raw.get(key) in (None, "")]
+        missing = [key for key in ("id", "kind", "path", "rule", "count", "reason", "reviewed", "expires",
+                                   "sha256") if raw.get(key) in (None, "", [])]
         if missing:
             raise ExceptionsError(f"{where} lacks {', '.join(missing)}")
         ident = str(raw["id"])
+        if not re.fullmatch(r"[A-Za-z0-9._-]+", ident):
+            # The id is printed in the log and the summary; on a pull request it comes from the change.
+            raise ExceptionsError(f"{where}: id must be letters, digits, '.', '_' or '-'")
         where = f"exception {ident}"
         if ident in seen:
             raise ExceptionsError(f"{where} is listed twice")
@@ -518,13 +792,20 @@ def parse_exceptions(text: str | None, today: dt.date) -> tuple[list[Exception_]
         rule, path = str(raw["rule"]), str(raw["path"])
         if not re.fullmatch(r"[A-Za-z0-9_]+", rule):
             raise ExceptionsError(f"{where}: rule must be one literal rule id, not a pattern")
+        if rule in UNREAD_RULES:
+            raise ExceptionsError(f"{where}: {rule} means the scanner could not read part of a bundle; "
+                                  "it cannot be excepted")
         parts = PurePosixPath(path).parts
         if (path.startswith("/") or ".." in parts or not parts or GLOB.search(parts[0])
                 or "**" in path or (len(parts) < 2 and GLOB.search(path))):
             raise ExceptionsError(f"{where}: path must be a repository path or a narrow glob; "
                                   "no `**`, no pattern in its first folder")
-        if not isinstance(raw["count"], int) or raw["count"] < 1:
+        if not isinstance(raw["count"], int) or isinstance(raw["count"], bool) or raw["count"] < 1:
             raise ExceptionsError(f"{where}: count must be a positive whole number")
+        hashes = raw["sha256"] if isinstance(raw["sha256"], list) else [raw["sha256"]]
+        if not all(isinstance(value, str) and SHA256.fullmatch(value) for value in hashes):
+            raise ExceptionsError(f"{where}: sha256 must be the lowercase sha256 of each covered file, "
+                                  "or a list of them")
         dates = {}
         for key in ("reviewed", "expires"):
             value = raw[key]
@@ -536,14 +817,25 @@ def parse_exceptions(text: str | None, today: dt.date) -> tuple[list[Exception_]
             if not isinstance(value, dt.date):
                 raise ExceptionsError(f"{where}: {key} must be YYYY-MM-DD")
             dates[key] = value
+        if dates["reviewed"] > today:
+            raise ExceptionsError(f"{where}: reviewed {dates['reviewed'].isoformat()} is after today "
+                                  f"({today.isoformat()}); a future review date would stretch the "
+                                  f"{MAX_EXCEPTION_DAYS}-day limit")
         if (dates["expires"] - dates["reviewed"]).days > MAX_EXCEPTION_DAYS:
             raise ExceptionsError(f"{where}: expires more than {MAX_EXCEPTION_DAYS} days after its review")
         entry = Exception_(ident, raw["kind"], path, rule, raw["count"], str(raw["reason"]),
-                           dates["reviewed"], dates["expires"])
+                           dates["reviewed"], dates["expires"], tuple(hashes))
         if entry.expires < today:
             expired.append(ident)
         entries.append(entry)
     return entries, expired
+
+
+def expiring_soon(entries: list[Exception_], today: dt.date) -> list[dict]:
+    """Entries that expire within EXPIRY_WARNING_DAYS, soonest first: a warning, not a failure."""
+    soon = [{"id": entry.id, "expires": entry.expires.isoformat()} for entry in entries
+            if 0 <= (entry.expires - today).days <= EXPIRY_WARNING_DAYS]
+    return sorted(soon, key=lambda item: (item["expires"], item["id"]))
 
 
 # --- findings, dispositions and the verdict -------------------------------------------------------
@@ -553,31 +845,44 @@ def assemble(scans: list[tuple[Bundle, list[dict]]], sources: dict[str, str]) ->
     records, seen = [], {}
     for bundle, findings in scans:
         for finding in findings:
-            installed = bundle.repo_prefix + finding["path"]
-            source = sources.get(installed, installed)
+            # A finding inside an archive (`references/x.zip!/notes.md`) belongs to the archive file.
+            outer = finding["path"].split("!/", 1)[0]
+            installed = bundle.repo_prefix + outer + finding["path"][len(outer):]
+            source = sources.get(bundle.repo_prefix + outer, bundle.repo_prefix + outer) + finding["path"][len(outer):]
             key = (source, finding["rule"], finding["line"])
             if key not in seen:
                 seen[key] = True
                 records.append({"skill": bundle.name, "path": source, "rule": finding["rule"],
-                                "severity": finding["severity"], "line": finding["line"], "disposition": "new"})
+                                "severity": finding["severity"], "line": finding["line"], "disposition": "new",
+                                "sha256": bundle.files.get(outer)})
             if source != installed:
                 records.append({"skill": bundle.name, "path": installed, "rule": finding["rule"],
                                 "severity": finding["severity"], "line": finding["line"],
-                                "disposition": f"copy-of:{source}"})
+                                "disposition": f"copy-of:{source}", "sha256": bundle.files.get(outer)})
     return records
 
 
 def apply_exceptions(records: list[dict], exceptions: list[Exception_]) -> list[str]:
-    """Set the disposition of each source record; return notes on exceptions that did not cover."""
+    """Set the disposition of each source record; return notes on exceptions that did not cover.
+
+    An entry covers a file only in the contents it was reviewed for: a changed file re-opens it.
+    """
     notes = []
     groups: dict[tuple[str, str], list[dict]] = {}
     for record in records:
         if not record["disposition"].startswith("copy-of:"):
             groups.setdefault((record["path"], record["rule"]), []).append(record)
     for (path, rule), group in sorted(groups.items()):
+        if rule in UNREAD_RULES:
+            continue
         match = next((entry for entry in exceptions
-                      if entry.rule == rule and fnmatch.fnmatchcase(path, entry.path)), None)
+                      if entry.rule == rule and path_matches(path, entry.path)), None)
         if match is None:
+            continue
+        digest = group[0].get("sha256")
+        if digest not in match.sha256:
+            notes.append(f"exception {match.id} was reviewed for other contents of {path}: the file changed "
+                         f"(sha256 {digest}), so its {rule} finding(s) are new again")
             continue
         if len(group) > match.count:
             notes.append(f"exception {match.id} covers {match.count} {rule} finding(s) in {path}, "
@@ -590,13 +895,14 @@ def apply_exceptions(records: list[dict], exceptions: list[Exception_]) -> list[
 
 
 def gating(records: list[dict]) -> list[dict]:
-    return [record for record in records
-            if record["disposition"] == "new" and record["severity"] in GATE_SEVERITIES]
+    return [record for record in records if record["disposition"] == "new"
+            and (record["severity"] in GATE_SEVERITIES or record["rule"] in UNREAD_RULES)]
 
 
 def result_document(*, event: str, head: str, description: str, bundles: list[Bundle], verdict: str,
                     reason: str, findings: list[dict], expired: list[str], changed: bool,
-                    scope: dict) -> dict:
+                    scope: dict, commit: str | None = None, soon: list[dict] | None = None,
+                    warnings: list[str] | None = None) -> dict:
     files = {f"{bundle.name}/{path}": sha for bundle in bundles for path, sha in bundle.files.items()}
     return {
         "schema": SCHEMA,
@@ -606,6 +912,7 @@ def result_document(*, event: str, head: str, description: str, bundles: list[Bu
         "event": event,
         "scanned": {
             "description": description,
+            "commit": commit,
             "paths": len(files),
             "digest": manifest_digest(files) if files else None,
             "bundles": [{"skill": bundle.name, "files": len(bundle.files), "digest": bundle.digest}
@@ -615,7 +922,9 @@ def result_document(*, event: str, head: str, description: str, bundles: list[Bu
         "verdict": verdict,
         "reason": reason,
         "findings": findings,
-        "exceptions": {"file": EXCEPTIONS_FILE, "expired": expired, "changed_in_this_change": changed},
+        "exceptions": {"file": EXCEPTIONS_FILE, "expired": expired, "expiring_soon": soon or [],
+                       "changed_in_this_change": changed},
+        "warnings": warnings or [],
         "scope": scope,
     }
 
@@ -624,8 +933,79 @@ def print_findings(findings: list[dict]) -> None:
     for record in findings:
         line = f":{record['line']}" if record.get("line") else ""
         extra = f" ({record['exception_id']})" if record.get("exception_id") else ""
-        print(f"  {record['severity']:<8} {record['rule']:<40} {record['skill']}  {record['path']}{line}  "
-              f"{record['disposition']}{extra}")
+        print(f"  {record['severity']:<8} {printable(record['rule']):<40} {printable(record['skill'])}  "
+              f"{printable(record['path'])}{line}  {printable(record['disposition'])}{extra}")
+
+
+# --- what the contributor reads: the log, the job summary and the annotations --------------------
+
+GUIDANCE_FINDING = (
+    "Fix the file so that the finding goes away. If the finding is a false positive or intended, a maintainer "
+    f"reviews it and adds an exception to {EXCEPTIONS_FILE} first, in a pull request of its own: an exception "
+    f"added in the same pull request as the finding does not apply. See {NOTE}.")
+GUIDANCE_STRUCTURE = (
+    "Keep every installable file inside a skill folder that collection.json lists, add no symbolic link there, "
+    "and add no other Claude Code plugin component (hooks, commands, agents, MCP or LSP servers, ...) or "
+    f"component key in .claude-plugin/; a change that needs one also extends this check. See {NOTE}.")
+GUIDANCE_UNREAD = (
+    "Part of a bundle is an archive or a binary file, or the scanner could not read it, so it was not (all) "
+    f"scanned. Ship readable text instead; no exception can cover this. See {NOTE}.")
+GUIDANCE_NOT_RUN = (
+    "The check produced no trustworthy result; the reason says why. A missing, broken or wrongly pinned "
+    "scanner is for a maintainer to fix, not the contributor; a bundle that does not build is fixed in the "
+    f"change. See {NOTE}.")
+GUIDANCE_FIXTURES = (
+    "The scanner fixtures did not pass for this head, so a clean scan proves nothing. Unless this change "
+    f"edits the fixtures or the check, this is not caused by the change: a maintainer looks at the fixtures job. See {NOTE}.")
+
+
+def guidance_expired(entries: list[Exception_]) -> str:
+    listed = ", ".join(f"{entry.id} (expired after {entry.expires.isoformat()})" for entry in entries)
+    return (f"Exception(s) {listed}: this is not caused by your change. A reviewed exception reached its expiry "
+            "date, and from the day after, every run of this check fails. A maintainer re-reviews the finding "
+            "and renews the entry (new reviewed and expires dates, at most "
+            f"{MAX_EXCEPTION_DAYS} days apart, and the file's current sha256) or removes it and fixes the file, "
+            f"in a pull request of its own; then this check is run again. See {NOTE}.")
+
+
+def expiry_warnings(soon: list[dict]) -> list[str]:
+    return [f"exception {item['id']} expires on {item['expires']}: from the day after, every run of this check "
+            f"fails until a maintainer renews or removes it ({NOTE})" for item in soon]
+
+
+def markdown_text(text: object) -> str:
+    """Plain text for Markdown: every ASCII punctuation character escaped, controls escaped."""
+    return re.sub(r"([!-/:-@\[-`{-~])", r"\\\1", printable(text))
+
+
+def report_to_github(document: dict, title: str, guidance: list[str]) -> None:
+    """Annotations for the warnings and, in GitHub Actions, a job summary."""
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        for warning in document["warnings"]:
+            text = printable(warning).replace("%", "%25")
+            print(f"::warning title={title}: an exception expires soon::{text}")
+    target = os.environ.get("GITHUB_STEP_SUMMARY")
+    if not target:
+        return
+    lines = [f"### {title}: {document['verdict']}", "", markdown_text(document["reason"]), ""]
+    if document["warnings"]:
+        lines += ["**Warnings**", ""] + [f"- {markdown_text(w)}" for w in document["warnings"]] + [""]
+    if guidance:
+        lines += ["**What to do**", ""] + [f"- {markdown_text(g)}" for g in guidance] + [""]
+    shown = [r for r in document["findings"] if not r["disposition"].startswith("copy-of:")]
+    if shown:
+        lines += ["| Severity | Rule | Skill | Path | Line | Disposition |", "|---|---|---|---|---|---|"]
+        for record in shown[:200]:
+            disposition = record["disposition"] + (f" ({record['exception_id']})" if record.get("exception_id") else "")
+            lines.append("| " + " | ".join(markdown_text(value) for value in (
+                record["severity"], record["rule"], record["skill"], record["path"], record.get("line") or "",
+                disposition)) + " |")
+        if len(shown) > 200:
+            lines.append(f"\n{len(shown) - 200} more in the result artifact.")
+        lines.append("")
+    lines.append(f"Result: `security-skills-result` artifact. Head {markdown_text(document['head_sha'])}.")
+    with open(target, "a", encoding="utf-8") as handle:
+        handle.write("\n".join(lines) + "\n")
 
 
 # --- git -----------------------------------------------------------------------------------------
@@ -635,10 +1015,27 @@ def git(root: Path, *args: str, check: bool = True) -> subprocess.CompletedProce
 
 
 def head_sha(root: Path) -> str:
-    if os.environ.get("GITHUB_SHA"):
-        return os.environ["GITHUB_SHA"]
-    result = git(root, "rev-parse", "HEAD", check=False)
+    """The checked-out commit. On a pull request that is GitHub's merge commit, so the workflow
+    passes the pull request's head with --head-sha."""
+    try:
+        result = git(root, "rev-parse", "HEAD", check=False)
+    except OSError:  # no git
+        return "unknown"
     return result.stdout.strip() if result.returncode == 0 else "unknown"
+
+
+def checked_head(root: Path, given: str | None, commit: str) -> str:
+    """The head to report: the checked-out commit, or a parent of it (the head of a pull request
+    whose merge commit is checked out)."""
+    if not given:
+        return commit
+    if not re.fullmatch(r"[0-9a-f]{40}", given):
+        raise NotRun("--head-sha must be a full commit id")
+    parents = git(root, "rev-parse", f"{commit}^@", check=False).stdout.split()
+    if given != commit and given not in parents:
+        raise NotRun(f"--head-sha {given[:12]} is neither the checked-out commit {commit[:12]} nor one of its "
+                     "parents")
+    return given
 
 
 def file_at(root: Path, ref: str, path: str) -> str | None:
@@ -646,38 +1043,81 @@ def file_at(root: Path, ref: str, path: str) -> str | None:
     return result.stdout if result.returncode == 0 else None
 
 
+def changed_paths(root: Path, base: str, commit: str) -> list[str]:
+    """The files a change touches, NUL-separated (-z): a non-ASCII or odd name arrives unquoted."""
+    diff = subprocess.run(["git", "diff", "--no-renames", "--name-only", "-z", base, commit], cwd=root,
+                          capture_output=True)
+    if diff.returncode:
+        raise NotRun(f"git cannot compare the base commit {base} with HEAD")
+    return [path.decode("utf-8", "surrogateescape") for path in diff.stdout.split(b"\0") if path]
+
+
+def fixtures_problem(path: str | None, event: str, head: str) -> str | None:
+    """Why the fixtures result does not let this scan pass, or None."""
+    if not path:
+        return None if event == "local" else "no fixtures result was given (--fixtures-result)"
+    try:
+        document = json.loads(Path(path).read_text(encoding="utf-8"))
+        verdict, reason = document["verdict"], document.get("reason", "")
+        matches = (document.get("schema") == SCHEMA and document.get("check") == CHECK
+                   and document.get("scope", {}).get("mode") == "fixtures")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return f"the fixtures result {Path(path).name} is missing or unreadable"
+    if not matches:
+        return f"{Path(path).name} is not a fixtures result of this check"
+    if document.get("head_sha") != head:
+        return f"the fixtures result is for head {document.get('head_sha')}, not {head}"
+    if document.get("tool") != {"name": TOOL_NAME, "version": TOOL_VERSION, "sha256": TOOL_SHA256}:
+        return "the fixtures result was made with another scanner"
+    if verdict != "passed":
+        return f"the scanner fixtures did not pass ({verdict}: {reason})"
+    return None
+
+
 # --- commands ------------------------------------------------------------------------------------
 
 def run_scan(args: argparse.Namespace) -> int:
     root = Path(args.root).resolve()
     out = Path(args.output).resolve()
+    # The check judges expiry on today's date; only the unit tests pass a fixed --today.
     today = dt.date.fromisoformat(args.today) if args.today else dt.date.today()
     event = args.event
-    head = head_sha(root)
+    head = "unknown"  # until checked_head has accepted --head-sha
+    commit: str | None = None
     bundles: list[Bundle] = []
     findings: list[dict] = []
     expired: list[str] = []
+    soon: list[dict] = []
     changed_exceptions = False
     scope: dict = {"mode": "all", "base": None, "check_changed_in_this_change": False}
     description = "no bundle"
 
-    def finish(verdict: str, reason: str) -> int:
+    def finish(verdict: str, reason: str, guidance: list[str]) -> int:
+        warnings = expiry_warnings(soon)
         document = result_document(event=event, head=head, description=description, bundles=bundles,
                                    verdict=verdict, reason=reason, findings=findings, expired=expired,
-                                   changed=changed_exceptions, scope=scope)
+                                   changed=changed_exceptions, scope=scope, commit=commit, soon=soon,
+                                   warnings=warnings)
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
         for bundle in bundles:
-            print(f"bundle {bundle.name}: {len(bundle.files)} files, {bundle.digest}")
+            print(f"bundle {printable(bundle.name)}: {len(bundle.files)} files, {bundle.digest}")
         print_findings(findings)
-        print(f"verdict: {verdict}: {reason}")
-        print(f"result: {out}")
+        for warning in warnings:
+            print(f"warning: {printable(warning)}")
+        print(f"verdict: {verdict}: {printable(reason)}")
+        for line in guidance:
+            print(f"what to do: {printable(line)}")
+        print(f"result: {printable(out)}")
+        report_to_github(document, "Skill-bundle scan", guidance)
         return EXIT[verdict]
 
     try:
         # Read what the commit installs before any repository code runs: the packager
         # and sync_skill_assets.py are code a change can edit.
         snapshot = take_snapshot(root)
+        commit = snapshot.commit
+        head = checked_head(root, args.head_sha, commit)
         structure, unlisted = structure_problems(snapshot)
         names = [skill["name"] for skill in snapshot.collection]
         head_exceptions = snapshot.exceptions
@@ -686,10 +1126,7 @@ def run_scan(args: argparse.Namespace) -> int:
         if event == "pull_request":
             if not args.base:
                 raise NotRun("a pull request scan needs --base, the base commit")
-            diff = git(root, "diff", "--no-renames", "--name-only", args.base, snapshot.commit, check=False)
-            if diff.returncode:
-                raise NotRun(f"git cannot compare the base commit {args.base} with HEAD")
-            changed = [line for line in diff.stdout.splitlines() if line]
+            changed = changed_paths(root, args.base, snapshot.commit)
             check_changed = any(path != EXCEPTIONS_FILE and touches(path, CHECK_PATHS) for path in changed)
             names, why = skills_for_changes(root, changed, snapshot.collection)
             scope.update(mode="changed", base=args.base, reason=why, check_changed_in_this_change=check_changed)
@@ -714,6 +1151,8 @@ def run_scan(args: argparse.Namespace) -> int:
             exceptions, _ = parse_exceptions(exceptions_text, today)
         except ExceptionsError as error:
             raise NotRun(f"{EXCEPTIONS_FILE} is not valid: {error}") from error
+        expired_entries = [entry for entry in head_entries if entry.id in expired]
+        soon = expiring_soon(head_entries, today)
         sources = copy_sources(root, snapshot.collection)
         with tempfile.TemporaryDirectory(prefix="skill-bundles-") as temporary:
             work = Path(temporary)
@@ -741,34 +1180,77 @@ def run_scan(args: argparse.Namespace) -> int:
                     notes.append(f"this change removes or narrows the exception for {record['rule']} "
                                  f"in {record['path']}")
     except NotRun as error:
-        return finish("not_run", str(error))
+        return finish("not_run", str(error), [GUIDANCE_NOT_RUN])
     for note in notes:
-        print(f"note: {note}")
-    reasons = []
+        print(f"note: {printable(note)}")
+    fixtures = fixtures_problem(args.fixtures_result, event, head)
+    reasons, guidance = [], []
     if problems:
         reasons.append("what the commit installs is not what was scanned: " + "; ".join(problems))
+        guidance.append(GUIDANCE_STRUCTURE)
     if expired:
-        reasons.append("expired exception(s): " + ", ".join(expired))
-    blocking = gating(findings)
+        reasons.append("expired exception(s): " + ", ".join(
+            f"{entry.id} (expired after {entry.expires.isoformat()})" for entry in expired_entries))
+        guidance.append(guidance_expired(expired_entries))
+    blocking = [r for r in gating(findings) if r["rule"] not in UNREAD_RULES]
     if blocking:
         reasons.append(f"{len(blocking)} new finding(s) at {' or '.join(GATE_SEVERITIES)}: " + "; ".join(
             f"{r['skill']} {r['path']} {r['rule']}" for r in blocking))
+        guidance.append(GUIDANCE_FINDING)
+    unread = [r for r in gating(findings) if r not in blocking]
+    if unread:
+        reasons.append("part of a bundle is an archive or a binary file, or the scanner could not read it, so it "
+                       "was not all scanned: " + "; ".join(
+            f"{r['skill']} {r['path']} {r['rule']}" for r in unread))
+        guidance.append(GUIDANCE_UNREAD)
     if reasons:
-        return finish("failed", " | ".join(reasons + notes))
+        if fixtures:
+            reasons.append(fixtures)
+            guidance.append(GUIDANCE_FIXTURES)
+        return finish("failed", " | ".join(reasons + notes), guidance)
+    if fixtures:
+        return finish("not_run", f"{fixtures}; a scanner that misses the planted problems proves nothing, so this "
+                      "scan does not pass", [GUIDANCE_FIXTURES])
     lower = [r for r in findings if r["disposition"] == "new"]
     summary = (f"no new finding at {' or '.join(GATE_SEVERITIES)}; {len(lower)} new lower-severity finding(s) "
                "reported, not gated") if lower else "no new finding"
-    return finish("passed", "; ".join([summary, *notes]))
+    return finish("passed", "; ".join([summary, *notes]), [])
+
+
+# A placeholder `{U+XXXX}` in a fixture becomes that character, so that the committed files stay ASCII.
+PLACEHOLDER = re.compile(r"\{U\+([0-9A-F]{4,6})\}")
+ARCHIVE_SUFFIX = ".zip.fixture"
+
+
+def materialize_text(data: bytes) -> bytes:
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data
+    return PLACEHOLDER.sub(lambda match: chr(int(match.group(1), 16)), text).encode("utf-8")
 
 
 def materialize_fixture(source: Path, target: Path) -> None:
-    """Copy a committed fixture, dropping the `.fixture` suffix that keeps it inert in the repository."""
+    """Copy a committed fixture, dropping the `.fixture` suffix that keeps it inert in the repository.
+
+    A folder named `<name>.zip.fixture` becomes the archive `<name>.zip`, built here (deflated, so
+    that its text is not readable without extracting it) rather than committed as a binary.
+    """
     for path in sorted(source.rglob("*")):
-        if path.is_file():
-            relative = path.relative_to(source).as_posix().removesuffix(".fixture")
-            destination = target / relative
+        relative = path.relative_to(source)
+        if any(part.endswith(ARCHIVE_SUFFIX) for part in relative.parts[:-1]):
+            continue  # inside an archive folder: packed below
+        destination = target / relative.as_posix().removesuffix(".fixture")
+        if path.is_dir() and path.name.endswith(ARCHIVE_SUFFIX):
             destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(path, destination)
+            with zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED) as archive:
+                for member in sorted(p for p in path.rglob("*") if p.is_file()):
+                    name = member.relative_to(path).as_posix().removesuffix(".fixture")
+                    archive.writestr(zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0)), materialize_text(member.read_bytes()),
+                                     zipfile.ZIP_DEFLATED)
+        elif path.is_file():
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(materialize_text(path.read_bytes()))
 
 
 def run_fixtures(args: argparse.Namespace) -> int:
@@ -776,9 +1258,15 @@ def run_fixtures(args: argparse.Namespace) -> int:
     out = Path(args.output).resolve()
     base = root / FIXTURES
     expected = json.loads((base / "flagged" / "expected.json").read_text(encoding="utf-8"))
-    head = head_sha(root)
+    head = "unknown"  # until checked_head has accepted --head-sha
     outcome: dict[str, dict] = {}
     try:
+        commit = head_sha(root)
+        if commit == "unknown":
+            if args.head_sha:
+                raise NotRun("--head-sha was given, but the folder is not a git checkout to check it against")
+        else:
+            head = checked_head(root, args.head_sha, commit)
         scanner = check_scanner(args.scanner)
         with tempfile.TemporaryDirectory(prefix="skill-fixtures-") as temporary:
             work = Path(temporary)
@@ -800,25 +1288,29 @@ def run_fixtures(args: argparse.Namespace) -> int:
         document = result_document(event=args.event, head=head, description="fixtures", bundles=[],
                                    verdict="not_run", reason=str(error), findings=[], expired=[],
                                    changed=False, scope={"mode": "fixtures"})
+        out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
-        print(f"verdict: not_run: {error}")
+        print(f"verdict: not_run: {printable(error)}")
+        report_to_github(document, "Skill-bundle scan fixtures", [GUIDANCE_NOT_RUN])
         return EXIT["not_run"]
     problems = []
     clean, flagged = outcome["clean"], outcome["flagged"]
-    print(f"clean fixture {clean['bundle'].name}: {clean['verdict']}, {len(clean['records'])} finding(s)")
+    print(f"clean fixture {printable(clean['bundle'].name)}: {clean['verdict']}, {len(clean['records'])} finding(s)")
     print_findings(clean["records"])
-    print(f"flagged fixture {flagged['bundle'].name}: {flagged['verdict']}")
+    print(f"flagged fixture {printable(flagged['bundle'].name)}: {flagged['verdict']}")
     print_findings(flagged["records"])
     if clean["records"]:
         problems.append("the clean fixture has findings")
     if flagged["verdict"] != "failed":
         problems.append("the flagged fixture did not fail")
+    if any(r["rule"] == "ARCHIVE_EXTRACTION_FAILED" for r in flagged["records"]):
+        problems.append("the scanner could not extract the flagged fixture's archive (no usable temporary folder?)")
     for item in expected["findings"]:
         path = f"{FIXTURES}/flagged/{flagged['bundle'].name}/{item['path']}"
         hit = [r for r in flagged["records"] if r["path"].removesuffix(".fixture") == path and r["rule"] == item["rule"]
                and r["severity"] in GATE_SEVERITIES]
         if hit:
-            print(f"detected as expected: {path} {item['rule']}")
+            print(f"detected as expected: {printable(path)} {printable(item['rule'])}")
         else:
             problems.append(f"the scanner no longer reports {item['rule']} at {GATE_SEVERITIES} in {path}")
     verdict = "failed" if problems else "passed"
@@ -830,7 +1322,8 @@ def run_fixtures(args: argparse.Namespace) -> int:
                                scope={"mode": "fixtures"})
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
-    print(f"fixtures: {verdict}: {reason}")
+    print(f"fixtures: {verdict}: {printable(reason)}")
+    report_to_github(document, "Skill-bundle scan fixtures", [GUIDANCE_FIXTURES] if problems else [])
     return EXIT[verdict]
 
 
@@ -878,8 +1371,13 @@ def main(argv: list[str] | None = None) -> int:
                              choices=("pull_request", "push", "schedule", "release", "workflow_dispatch", "local"))
         command.add_argument("--sandbox", action="store_true", help="run the scanner in Bubblewrap without network")
         command.add_argument("--root", default=str(ROOT))
+        command.add_argument("--head-sha", help="the commit to report as head: on a pull request, its head "
+                             "(the checked-out merge commit's parent), not GitHub's merge commit")
         if name == "scan":
             command.add_argument("--base", help="base commit of a pull request")
+            command.add_argument("--fixtures-result", help="the fixtures result for the same head; required "
+                                 "except for --event local")
+            # A fixed date, for the unit tests only; the check itself uses today's date.
             command.add_argument("--today", help=argparse.SUPPRESS)
     verify = commands.add_parser("verify")
     verify.add_argument("--result", required=True)

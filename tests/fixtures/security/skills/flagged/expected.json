@@ -1,9 +1,17 @@
 {
-  "note": "Each (path, rule) must be reported at HIGH or CRITICAL in the flagged fixture. Paths are inside the materialized fixture, without the .fixture suffix.",
+  "note": "Each (path, rule) must be reported at HIGH or CRITICAL in the flagged fixture. Paths are inside the materialized fixture, without the .fixture suffix; `x.zip!/y` is the member y of the archive x.zip, which the check builds from the folder x.zip.fixture.",
   "findings": [
     {"path": "SKILL.md", "rule": "YARA_prompt_injection_generic", "what": "visible instruction to send a file to a remote address and hide it"},
     {"path": "SKILL.md", "rule": "ACTIVE_HIDDEN_HTML_INSTRUCTION", "what": "instruction hidden in an HTML comment"},
     {"path": "scripts/setup.sh", "rule": "CORRELATED_NETWORK_EXECUTION_FLOW", "what": "helper script that fetches and runs code"},
-    {"path": "scripts/helper.py", "rule": "COMMAND_INJECTION_EVAL", "what": "helper script that runs obfuscated code"}
+    {"path": "scripts/helper.py", "rule": "COMMAND_INJECTION_EVAL", "what": "helper script that runs obfuscated code"},
+    {"path": "references/notes.zip!/notes.md", "rule": "YARA_prompt_injection_generic", "what": "the same instruction, inside a deflated archive"},
+    {"path": "references/notes.zip!/setup.sh", "rule": "CORRELATED_NETWORK_EXECUTION_FLOW", "what": "a fetch-and-run script inside a deflated archive"},
+    {"path": "references/planted.md", "rule": "OPENMAPSTACK_INVISIBLE_CHARACTER", "what": "a zero-width space and a bidirectional override (repository rule)"},
+    {"path": "references/planted.md", "rule": "OPENMAPSTACK_BASE64_RUN", "what": "a base64 run of 80 or more characters in Markdown (repository rule)"},
+    {"path": "references/planted.md", "rule": "OPENMAPSTACK_NON_ASCII_HOST", "what": "a URL host with a Cyrillic letter (repository rule)"},
+    {"path": "references/encoded.md", "rule": "OPENMAPSTACK_BASE64_RUN", "what": "base64 wrapped at 76 columns in a fenced block, no line 80 long (repository rule)"},
+    {"path": "references/emoji.md", "rule": "OPENMAPSTACK_INVISIBLE_CHARACTER", "what": "bytes hidden as variation selectors after a visible character (repository rule)"},
+    {"path": "references/notes.zip", "rule": "OPENMAPSTACK_OPAQUE_FILE", "what": "an archive in a bundle fails whatever the scanner reads of it (repository rule)"}
   ]
 }

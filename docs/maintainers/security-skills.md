@@ -8,9 +8,13 @@ The code is `scripts/security/skills.py`; its tests are `tests/test_security_ski
 
 - **What is installed.** Before it runs any repository code, the check reads
   from git every file under `skills/` in the checked-out commit, with
-  `collection.json` and the exceptions file. That snapshot is what the `skills`
-  CLI and the Claude Code plugin install. Uncommitted changes there end the run as
-  `not_run`.
+  `collection.json`, the exceptions file and the two plugin manifests in
+  `.claude-plugin/`. The `skills` CLI installs `skills/<name>/`. The Claude Code
+  plugin installs more: `.claude-plugin/marketplace.json` names `"source": "./"`,
+  so the plugin's root is the repository root, and Claude Code loads `skills/`
+  from there together with any other plugin component it finds (see below).
+  Uncommitted changes under `skills/`, `collection.json` or the exceptions file
+  end the run as `not_run`.
 - **Bundles.** `scripts/build-claude-skill-package.sh` builds each skill of
   `collection.json` as the uploadable zip. The check extracts it and fails if it
   differs from the snapshot of `skills/<name>/` (`plugin.yml` proves that the CLI
@@ -24,54 +28,132 @@ The code is `scripts/security/skills.py`; its tests are `tests/test_security_ski
   directly in `skills/`, a symbolic link or submodule under `skills/` (the check
   does not follow it), and a `SKILL.md` anywhere outside `skills/`. A run that
   scans no bundle is `not_run`.
+- **Other plugin components fail the check too.** Besides `skills/`, Claude Code
+  loads these from a plugin root (the "Standard layout" of its plugins reference):
+  `hooks/`, `commands/`, `agents/`, `bin/`, `monitors/`, `output-styles/`,
+  `themes/`, `workflows/`, `.mcp.json` and `.lsp.json`. Any of them at the
+  repository root fails the check (matched without regard to case). So does a
+  manifest key that declares a component inline or at another path (`hooks`,
+  `mcpServers`, `lspServers`, `commands`, `agents`, `skills`, `outputStyles`,
+  `workflows`, `themes`, `monitors`, `experimental`, `channels`,
+  `dependencies`), in `plugin.json` or in a marketplace entry, and a marketplace
+  entry whose `source` is not `./`. The check scans none of these; a change that
+  needs one also extends the check.
 - **Scanner.** Cisco AI Defense `skill-scanner`, pinned with every dependency by
   sha256 in `security/skills/requirements.txt` and installed by
-  `scripts/ci/install-skill-scanner.sh`. Only its offline analyzers run: static
-  (YAML and YARA rules), bytecode, pipeline taint, correlation and behavioral
-  (Python AST). No LLM, meta-analyzer, VirusTotal, AI Defense or OSV lookup; the
-  environment carries no API key, and in CI the scanner runs in Bubblewrap with
-  no network and a read-only view of the bundle.
+  `scripts/ci/install-skill-scanner.sh`. pip's install report
+  (`<venv>/install-report.json`) records the sha256 of the wheel it installed; a
+  hash other than `TOOL_SHA256` ends the run as `not_run`. Only the scanner's
+  offline analyzers run: static (YAML and YARA rules), bytecode, pipeline taint,
+  correlation and behavioral (Python AST). No LLM, meta-analyzer, VirusTotal, AI
+  Defense or OSV lookup. The scanner gets a bare environment (`PATH`, `HOME`,
+  `LANG`, `NO_COLOR` and its temporary folder), so no API key or token reaches it.
+  In CI it runs in Bubblewrap with no network, a read-only view of the host and
+  the bundle, and one writable folder for its report, `HOME` and a private
+  temporary folder; without that folder it cannot extract an archive in a bundle.
+  Tests: `SandboxTests` in the test module.
+- **No archive or binary file passes.** The scanner reads only part of an
+  archive: it stops extracting a zip after 500 members or 50 MB and reports
+  nothing about the rest, it does not extract a single-file `.gz` or a zip under
+  another name, and `LOW_ANALYZABILITY` is a score over the whole skill, so one
+  opaque file in a large bundle need not trigger it. So every archive or binary
+  file in a bundle fails the check, at any severity: the check's own
+  `OPENMAPSTACK_OPAQUE_FILE` (archive signature, a NUL byte or not UTF-8, whatever
+  the file's name) and the scanner's `ARCHIVE_FILE_DETECTED`,
+  `BINARY_FILE_DETECTED`, `UNANALYZABLE_BINARY`, `ARCHIVE_EXTRACTION_FAILED` and
+  `LOW_ANALYZABILITY`. No exception can cover them. The shipped skills hold none;
+  a skill that needs one also extends the check.
+- **Rules of our own**, for what the scanner lets through without a finding, at
+  HIGH: `OPENMAPSTACK_OPAQUE_FILE` (above), `OPENMAPSTACK_INVISIBLE_CHARACTER` (a
+  character of Unicode's Default_Ignorable_Code_Point set or of category Cf, in
+  any text file: zero-width and bidirectional formatting characters, both
+  variation-selector blocks, the Hangul fillers and the tag block; one emoji
+  presentation selector after a visible character and a byte-order mark at the
+  start are allowed), `OPENMAPSTACK_BASE64_RUN` (a base64 run of 80 or more
+  characters, mixed case with a digit, in Markdown, on one line or wrapped at a
+  fixed width of 40 or more over several lines, also inside a fenced block or a
+  quote) and `OPENMAPSTACK_NON_ASCII_HOST` (a URL host with a non-ASCII character
+  or a punycode `xn--` label). The shipped skills hold none of them.
 - **Scope.** A pull request scans the bundles it touches; a change to a shared
   source (`templates/`, `examples/`, the schemas, a shared reference) maps to every
-  skill that ships a copy. A change to the packaging or to this check, or a change
-  that touches no bundle, scans all of them. `main`, a `v*` tag and a manual run
-  scan every bundle.
+  skill that ships a copy. The changed files are read NUL-separated, so a
+  non-ASCII file name selects its bundle. A change to the packaging or to this
+  check, or a change that touches no bundle, scans all of them. `main`, a `v*` tag
+  and a manual run scan every bundle.
 - **Fixtures.** Every run first scans `tests/fixtures/security/skills/`: the clean
   fixture must have no finding, and the flagged one must be reported with every
-  path and rule in its `expected.json`. A scanner that stops detecting fails here.
+  path and rule in its `expected.json`. The flagged fixture includes a deflated
+  archive, which the check builds from the folder `references/notes.zip.fixture/`,
+  planted characters, which it writes from `{U+XXXX}` placeholders so that the
+  committed files stay ASCII, and base64 wrapped at 76 columns. A scanner that stops detecting, or cannot extract
+  the archive, fails here. The scan step reads the fixtures result and does not
+  pass unless the fixtures passed for the same head with the same scanner.
+- **Unit tests in the workflow.** The job also runs `tests/test_security_skills.py`
+  with the pinned scanner (`OPENMAPSTACK_SKILL_SCANNER`) after Bubblewrap is
+  enabled; there the real-scanner and sandbox tests fail rather than skip.
 
 ## Result
 
 `security-result.json` (artifact `security-skills-result`) follows
-`openmapstack-security-result/v1`. `scanned.bundles` gives each skill's file count
-and digest: sha256 over the sorted `<skill>/<path><TAB><sha256>` lines of the
-bundle's files, so it does not depend on zip timestamps. Each finding gives skill,
-path, rule, severity, line and disposition; never the scanner's snippet. The raw
-scanner report never leaves the runner.
+`openmapstack-security-result/v1`. `head_sha` is the pull request's head (the
+workflow passes it with `--head-sha`; it must be the checked-out commit or one of
+its parents); `scanned.commit` is the commit that was scanned, on a pull request
+GitHub's merge commit. `scanned.bundles` gives each skill's file count and digest:
+sha256 over the sorted `<skill>/<path><TAB><sha256>` lines of the bundle's files,
+so it does not depend on zip timestamps. Each finding gives skill, path, rule,
+severity, line, the sha256 of the file and the disposition; never the scanner's
+snippet. A finding inside an archive is named `<archive>!/<member>`. The raw
+scanner report is deleted as soon as it is read and never leaves the runner.
+`warnings` and `exceptions.expiring_soon` list exceptions that expire within 30
+days.
+
+The log and the job summary name each finding and, on a failure, what to do. A
+file or skill folder name is printed with control and formatting characters
+escaped, so it cannot start a workflow command or change the summary's markup; an
+exception id must be letters, digits, `.`, `_` or `-`.
 
 `python scripts/security/skills.py verify --result security-result.json --bundle <skill>.zip`
 recomputes a bundle's digest and refuses a result that scanned other bytes, or
 that did not pass.
 
 A finding in a generated copy is recorded once at its source with its
-disposition; each shipped copy is marked `copy-of:<source>`. Only new findings at
-HIGH or CRITICAL fail the check; new lower ones are listed and named in the reason.
+disposition; each shipped copy is marked `copy-of:<source>`. New findings at HIGH
+or CRITICAL, and unread content, fail the check; new lower ones are listed and
+named in the reason.
 
 ## Exceptions
 
 `security/skills/exceptions.yaml` holds the reviewed exceptions. Each entry names
-one literal rule, a source path (a glob only with a literal first folder, never
-`**`), how many findings it covers, the reason and an expiry at most 186 days
-after its review. An expired entry fails the check. More findings than `count`
-make all of that group new again.
+one literal rule, a source path, how many findings it covers, the sha256 of each
+file it covers as it was reviewed, the reason, the review date and an expiry. A
+path may be a glob only with a literal first folder and no `**`; `*` matches
+within one folder, so `skills/*/SKILL.md` is one level deep. The review date may
+not be after today, and the expiry is at most 186 days after the review. More
+findings than `count` make all of that group new again.
+
+**A changed file re-opens its entry**: a finding in contents other than the
+reviewed ones is new. To change an excepted file, first add the new contents'
+sha256 (`sha256sum <file>`) to the entry's list, keeping the old one, in a pull
+request of its own; then change the file; then drop the old hash. A file under an
+entry for a lower-severity rule (the `SKILL.md` entries) that changes shows its
+finding as a new lower-severity one until the hash is refreshed.
 
 On a pull request a finding counts as covered only when both the base commit's
 file and the changed file cover it. An exception added in the same change takes
 effect only after it is merged, so a flagged file and its exception cannot pass
-together; merge a reviewed exception on its own first. Removing or narrowing an
-exception fails the change that does it. Expiry is judged on the changed file, the
-one in force after the merge, so a reviewed renewal of an expired entry can pass.
-The result reports `exceptions.changed_in_this_change`.
+together: **the exception goes first, in its own pull request.** Removing or
+narrowing an exception fails the change that does it. The result reports
+`exceptions.changed_in_this_change`.
+
+**Expiry.** The check uses today's date. An entry that expires within 30 days is a
+warning (in the result, the log, an annotation and the job summary). From the day
+after it expires, every run fails, whatever the pull request changes; the message
+says that this is not the contributor's change. The maintainer re-reviews the
+finding and renews the entry (new review and expiry dates, the file's current
+sha256) or removes it and fixes the file, in a pull request of its own. Expiry is
+judged on the changed file, the one in force after the merge, so that renewal
+passes. The unit tests use a fixed date, so an old commit gives the same result on
+any day and no test starts failing when a committed exception expires.
 
 The class that the Snyk audit calls W011 (third-party content exposure) appears
 here as `TOOL_ABUSE_UNDECLARED_NETWORK` on the two `SKILL.md` files that download
@@ -84,20 +166,25 @@ public data. It is excepted per file with a pointer to
   job runs or reads to decide: the workflow, `scripts/security/skills.py`,
   `scripts/__init__.py` (if one is added), `scripts/sync_skill_assets.py`,
   `scripts/build-claude-skill-package.sh`, `scripts/ci/install-skill-scanner.sh`,
-  `scripts/ci/enable-bwrap.sh`, `collection.json`, `security/skills/` and
-  `tests/fixtures/security/skills/` (`CHECK_PATHS` in the script). A change that
-  edits one of them can switch the check off for itself; the result marks it as
-  `scope.check_changed_in_this_change: true` and every bundle is scanned. The
-  script runs with `python -I` and appends the repository root to the end of
-  `sys.path`, so no other file a change adds is imported. Only a required external
-  gate or branch protection closes that hole.
-- The exceptions expiry is gated by this workflow, not by the unit suite: the
-  unit test of the committed file uses a fixed date, so an expiry does not break
-  unrelated pull requests. Step 6 of [release.md](release.md) runs the workflow.
-- The scanner's rules are patterns. Text under a heading that contains a word such
-  as "example", "fixture" or "testing" is treated as inert by its hidden-HTML rule
-  (the YARA rules still apply); the flagged fixture uses a neutral heading for that
-  reason.
+  `scripts/ci/enable-bwrap.sh`, `collection.json`, `.claude-plugin/`,
+  `security/skills/` and `tests/fixtures/security/skills/` (`CHECK_PATHS` in the
+  script). A change that edits one of them can switch the check off for itself;
+  the result marks it as `scope.check_changed_in_this_change: true` and every
+  bundle is scanned. The script runs with `python -I` and appends the repository
+  root to the end of `sys.path`, so no other file a change adds is imported. Only
+  a required external gate or branch protection that requires this check closes
+  that hole.
+- The list of plugin component locations follows Claude Code's plugins reference;
+  a location that a later Claude Code adds is not known to the check until it is
+  added here. Plugin loading was not tried in a real Claude Code.
+- The scanner's rules are patterns. Seen not to be caught: an instruction worded
+  softly (a request rather than a command), a block hidden with `display:none`,
+  and a look-alike host spelled in ASCII. The base64 rule does not see base64
+  broken into pieces of unequal length or shorter than 40 characters, or base64
+  outside Markdown. Text under a heading that contains a
+  word such as "example", "fixture" or "testing" is treated as inert by its
+  hidden-HTML rule (the YARA rules still apply); the flagged fixture uses a neutral
+  heading for that reason.
 - It reads text and code; it does not run a bundle, so behaviour that appears only
   at run time is not seen.
 

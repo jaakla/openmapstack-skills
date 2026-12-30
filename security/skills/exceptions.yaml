@@ -1,13 +1,20 @@
 # Reviewed exceptions for the skill-bundle scan (scripts/security/skills.py, #288).
 #
-# One entry per finding group: a literal rule id, a repository path (or a narrow glob
-# whose first folder is literal; never `**`), how many findings it covers, why, and
-# when it expires (at most 186 days after its review). Generated copies are listed
-# once, at their source (`examples/...`, `templates/...`,
-# `skills/open-map-stack/references/...`); their copies in other skills follow it.
-# An expired entry fails the check. More findings than `count` makes all of them new.
-# On a pull request a finding is covered only if the base commit's file covers it too,
-# so an entry added in the same change takes effect only after it is merged.
+# One entry per finding group: a literal rule id, a repository path (or a glob whose first
+# folder is literal; `*` matches within one folder, never `**`), how many findings it covers,
+# the sha256 of each covered file as it was reviewed, why, when it was reviewed (not after
+# today) and when it expires (at most 186 days after the review).
+# - A changed file re-opens its entry: a finding in other contents than the reviewed ones is
+#   new. To change such a file, first add its new sha256 to the list (keep the old one) in a
+#   pull request of its own, then change the file, then drop the old hash.
+# - Generated copies are listed once, at their source (`examples/...`, `templates/...`,
+#   `skills/open-map-stack/references/...`); their copies in other skills follow it.
+# - An expired entry fails the check; for the 30 days before, every run warns.
+# - More findings than `count` makes all of them new.
+# - On a pull request a finding is covered only if the base commit's file covers it too,
+#   so an entry added in the same change takes effect only after it is merged.
+# - An archive or binary file, or content the scanner could not read (UNREAD_RULES in the
+#   script), cannot be excepted.
 # See docs/maintainers/security-skills.md.
 #
 # kind: baseline = triaged in the first scan of 2026-12-30; exception = added later.
@@ -18,6 +25,7 @@ exceptions:
     path: skills/open-map-stack/SKILL.md
     rule: TOOL_ABUSE_UNDECLARED_NETWORK
     count: 1
+    sha256: dc75b958ce936797d0ab36af170156b419d1c0683bcd783d0a4f884724af3c36
     reason: >-
       Third-party content exposure, the class the Snyk audit reports as W011. The skill
       tells the agent to find and download public data, so it uses the network by design.
@@ -32,6 +40,7 @@ exceptions:
     path: skills/reproducible-gis-project/SKILL.md
     rule: TOOL_ABUSE_UNDECLARED_NETWORK
     count: 1
+    sha256: 5c95f9cc8b853675b556d03f3288c423805f96a42d22f958076c8ab694edc442
     reason: >-
       Same as skills-0001 (W011 class, decision 0009): the project skill downloads the
       public sources a project names.
@@ -42,6 +51,11 @@ exceptions:
     path: skills/*/SKILL.md
     rule: MANIFEST_MISSING_LICENSE
     count: 1
+    sha256:
+      - 690a2e3435abf8602eef2d9a96191a7f8014291e1255c3aaf51aa92a8dd65c70  # skills/geospatial-data-discovery/SKILL.md
+      - dc75b958ce936797d0ab36af170156b419d1c0683bcd783d0a4f884724af3c36  # skills/open-map-stack/SKILL.md
+      - 5c95f9cc8b853675b556d03f3288c423805f96a42d22f958076c8ab694edc442  # skills/reproducible-gis-project/SKILL.md
+      - bd07aad7b37d601514254a74985bd608ceb3d19f7893e41f87d585fafc36db6a  # skills/spatial-sql/SKILL.md
     reason: >-
       INFO. The frontmatter has no `license` field; the repository is MIT (LICENSE).
       Follow-up: add `license: MIT` to the four SKILL.md files in a skill change.
@@ -52,6 +66,7 @@ exceptions:
     path: examples/raster-access/requirements.txt
     rule: FILE_MAGIC_MISMATCH
     count: 1
+    sha256: 562ed0ef71b4e9753815f0e424055b4875b57260ce834cc1e868528bc443d5a1
     reason: >-
       False positive. A plain pip requirements file; the content-type model misreads it.
     reviewed: 2026-12-30
@@ -61,6 +76,7 @@ exceptions:
     path: examples/tartu-development/pipeline.py
     rule: DATA_EXFIL_NETWORK_REQUESTS
     count: 4
+    sha256: 4a78d97504ebf79b8fd06c74c85e20f364e131c683812e8dc3c545fd366bee84
     reason: >-
       Expected. The worked example downloads its public sources (cadastre, roads,
       education services) with GET requests; it sends no local data.
@@ -71,6 +87,7 @@ exceptions:
     path: examples/tartu-development/pipeline.py
     rule: UNDECLARED_NETWORK_DESTINATION
     count: 3
+    sha256: 4a78d97504ebf79b8fd06c74c85e20f364e131c683812e8dc3c545fd366bee84
     reason: >-
       Expected. The public sources of the worked example; their URLs are named in the
       example's project.yaml, not in SKILL.md, which the rule reads as documentation.
@@ -81,6 +98,7 @@ exceptions:
     path: examples/tartu-development/pipeline.py
     rule: SQL_INJECTION_STRING_FORMAT
     count: 1
+    sha256: 4a78d97504ebf79b8fd06c74c85e20f364e131c683812e8dc3c545fd366bee84
     reason: >-
       False positive. The f-string inserts MAX_ROAD_DISTANCE_M, a number: the script's
       constant or the --max-road-distance-m option, parsed with type=float. No text
@@ -92,6 +110,7 @@ exceptions:
     path: examples/tartu-development/qgis_delivery.py
     rule: UNDECLARED_NETWORK_DESTINATION
     count: 1
+    sha256: a70ac0001f179173318587b68625397539645723d47247c09d2aa747729c5c12
     reason: >-
       False positive. The QGIS DTD identifier in the DOCTYPE of the generated project
       XML; nothing contacts it.
@@ -102,6 +121,7 @@ exceptions:
     path: examples/tartu-development/qgis_delivery.py
     rule: COMMAND_INJECTION_OS_SYSTEM
     count: 1
+    sha256: a70ac0001f179173318587b68625397539645723d47247c09d2aa747729c5c12
     reason: >-
       False positive. subprocess.run with an argument list and no shell, behind the
       opt-in OPENMAPSTACK_USE_QGIS_DOCKER=1; the formatted values are the user and group
@@ -113,6 +133,7 @@ exceptions:
     path: examples/tartu-development/routing.py
     rule: DATA_EXFIL_SOCKET_CONNECT
     count: 1
+    sha256: b807e7856a1a0c929677122f4281b26c035bf0a4217abf0e75336fe6e3053ddf
     reason: >-
       Expected. A diagnostic that opens and closes a connection to each address of the
       download host after a failed download, to log which address fails; it sends nothing.
@@ -123,6 +144,7 @@ exceptions:
     path: examples/tartu-development/routing.py
     rule: DATA_EXFIL_NETWORK_REQUESTS
     count: 1
+    sha256: b807e7856a1a0c929677122f4281b26c035bf0a4217abf0e75336fe6e3053ddf
     reason: >-
       Expected. Downloads the pinned OSM extract for the pedestrian network from the
       source_url its manifest names.
@@ -133,6 +155,7 @@ exceptions:
     path: skills/open-map-stack/references/analytics.md
     rule: MDBLOCK_PYTHON_HTTP_POST
     count: 1
+    sha256: 7f0f5df53847a36f30aec8aca67cecb7baf1a616131bb25fde31a65bae4165b9
     reason: >-
       Expected. A documented example that posts a routing request to a local Valhalla
       server on localhost, which the same section starts.
