@@ -1502,6 +1502,20 @@ a role. Source data, derived results, human corrections and scenario geometry
 must not collapse onto a single role — that is the distinction the reader needs
 most, and the eval suite fails a view whose layers are all one role.
 
+A layer's `source` names an `outputs` key, that key with one of eight format
+suffixes added or removed (`_geojson`, `_parquet`, `_gpkg`, `_geoparquet`,
+`_fgb`, `_csv`, `_pmtiles`, `_json`), or the `layer` of an override that has a
+`geometry_file`. Any other name must match an output key exactly: a layer
+`slope` beside an output `slope_cog` fails. A `sources` key that names no output
+fails. A remote tile or WMS background is declared as `presentation.map.basemap`,
+not as a layer. A map shows what the run produced, so give context data such as
+roads or POIs a copy written by the pipeline, as the worked example does with
+`main_roads_geojson` and `education_pois_geojson`. A layer whose `persistence`
+is browser-local draft state (`local_storage`, `session_storage` or
+`browser_local`) names no file. `openmapstack validate` and `verify`
+check the top-level `presentation.map.layers` against this rule from the
+manifest alone, without PyQGIS or a browser, with or without `delivery`.
+
 ### Standard GIS UX defaults
 
 For analytical GIS applications prefer this opinionated layout:

@@ -5,6 +5,8 @@ from __future__ import annotations
 import importlib.util
 import json
 import subprocess
+import sys
+import types
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -126,10 +128,17 @@ class VerticalDatumTests(unittest.TestCase):
         res = methodology.vertical_datum_recorded(ws, "dtm")
         self.assertEqual((res.status, res.data["code"]), ("failed", "vertical_datum_sidecar_missing"))
 
-        # Declaring vertical datum without sidecar_path and with unreadable binary header fails
+        # Declaring vertical datum without sidecar_path and with an unreadable binary header fails.
+        # The reader is present (a stub that refuses the file), so this holds with or without rasterio;
+        # a missing reader is not_testable (#291, tests/test_k_anonymity_floor.py).
         del proj["outputs"]["dtm"]["vertical_datum"]["sidecar_path"]
         write_project(ws, proj)
-        res2 = methodology.vertical_datum_recorded(ws, "dtm")
+
+        def refuse(*_args, **_kwargs):
+            raise OSError("not a TIFF file")
+
+        with patch.dict(sys.modules, {"rasterio": types.SimpleNamespace(open=refuse)}):
+            res2 = methodology.vertical_datum_recorded(ws, "dtm")
         self.assertEqual((res2.status, res2.data["code"]), ("failed", "vertical_datum_missing"))
 
 
