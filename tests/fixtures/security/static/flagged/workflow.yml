@@ -1,0 +1,17 @@
+# Flagged fixture for the static security check. It is not under .github/workflows, so it never
+# runs; the action named below does not exist.
+name: flagged-fixture
+
+on:
+  pull_request_target:            # zizmor:dangerous-triggers
+
+permissions: write-all            # zizmor:excessive-permissions
+
+jobs:
+  greet:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6   # zizmor:unpinned-uses; zizmor:artipacked (credentials kept)
+      - uses: example-org/example-action@v1   # zizmor:unpinned-uses (third party)
+      - name: Expand the title into the shell
+        run: echo "${{ github.event.pull_request.title }}"   # zizmor:template-injection
