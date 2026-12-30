@@ -34,7 +34,7 @@ import gzip
 import hashlib
 import io
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import random
 import re
 import shutil
@@ -66,6 +66,9 @@ FLAGGED_FIXTURE = "tests/fixtures/security/secrets/flagged"
 SYNTHETIC_PLACEHOLDER = "@SYNTHETIC_GITHUB_TOKEN@"
 # About six months; a longer exception is refused.
 MAX_EXCEPTION_DAYS = 184
+# An exception this close to its expiry is reported as a warning: on the day
+# after it expires every scan fails, releases included.
+EXPIRY_WARNING_DAYS = 30
 # gitleaks exits 1 on its own errors too, so a leak gets a code of its own.
 LEAK_EXIT = 3
 # Our own rule: a file gitleaks would read as an ignore list, or skip by name.
@@ -91,6 +94,21 @@ EXCEPTION_ID = re.compile(r"[a-z0-9][a-z0-9-]*")
 SHA = re.compile(r"[0-9a-f]{40}")
 FINGERPRINT = re.compile(r"[0-9a-f]{64}")
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
+# Control characters (line breaks included), Unicode line separators and the
+# surrogates that undecodable file-name bytes become.
+UNPRINTABLE = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff]")
+SECURITY_STEPS = 'SECURITY.md, "When a credential has leaked"'
+# Said wherever an expired exception fails a scan: the date passed, the scanned change did not cause it.
+# Its subject is the expired exceptions alone, so it never covers a new finding reported beside it.
+EXPIRED_STEPS = (f"The expired exception(s) are not caused by the change being scanned: their review date in "
+                 f"{EXCEPTIONS_PATH} has passed. A maintainer renews each one (reviews it again and moves its "
+                 "date) or removes it, in a pull request of its own, or fixes the excepted finding. That pull "
+                 "request's own scan still fails, as it reads the base: a maintainer merges it on review. Then "
+                 "main passes, and another pull request passes once it is updated from main (merge or rebase); "
+                 "a re-run alone does not")
+# Said when the change's own edit of the exceptions file is invalid on the day of the scan.
+OWN_STEPS = ("This is the change's own edit: in this change, give each entry it adds or edits an expiry from "
+             "today to at most six months ahead, or undo the edit")
 
 
 class NotRun(Exception):
@@ -110,6 +128,7 @@ class Raw:
     column: int
     own: bool = False  # the scanned file is the repository file itself, not a copy of it
     fingerprint: str | None = None  # line_fingerprint() of the finding's lines; never printed
+    commit: str | None = None  # the commit whose version of the file holds the finding, when known
 
 
 @dataclass
@@ -120,6 +139,10 @@ class Policy:
     expired: list[str]
     changed: bool
     origin: str
+    # The expired entries themselves: a finding they matched is reported as `expired`, not as new.
+    lapsed: list[dict] = field(default_factory=list)
+    # What the change's own edit of exceptions.yaml gets wrong on the day of the scan (_change_edits).
+    own: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -152,6 +175,16 @@ def git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProce
 
 def is_generated_copy(path: str) -> bool:
     return any(pattern.match(path) for pattern in COPY_PATTERNS)
+
+
+def printable(text: str) -> str:
+    """Text safe for one log line: each control character, line break or stray surrogate as an escape.
+
+    File names come from the change, so a name with a line break could
+    otherwise print a forged log line or workflow command (`::error::`).
+    """
+    return UNPRINTABLE.sub(lambda match: f"\\x{ord(match.group()):02x}" if ord(match.group()) < 0x100
+                           else f"\\u{ord(match.group()):04x}", text)
 
 
 def masked(text: str) -> str:
@@ -257,6 +290,13 @@ def _policy_bytes(repo: Path, ref: str | None, relative: str) -> tuple[bytes | N
 
 
 def parse_exceptions(text: bytes, today: dt.date) -> tuple[list[dict], list[str], list[str]]:
+    """(accepted entries, problems, ids of the expired entries) of exceptions.yaml on the day `today`."""
+    accepted, problems, lapsed = _exception_entries(text, today)
+    return accepted, problems, [entry["id"] for entry in lapsed]
+
+
+def _exception_entries(text: bytes, today: dt.date) -> tuple[list[dict], list[str], list[dict]]:
+    """(accepted entries, problems, expired entries): an expired entry is valid but no longer applies."""
     try:
         import yaml
     except ImportError as exc:  # pragma: no cover - CI installs security/secrets/requirements.txt
@@ -272,7 +312,7 @@ def parse_exceptions(text: bytes, today: dt.date) -> tuple[list[dict], list[str]
     if not isinstance(entries, list):
         return [], [f"{EXCEPTIONS_PATH}: exceptions must be a list"], []
     accepted: list[dict] = []
-    expired: list[str] = []
+    expired: list[dict] = []
     seen: set[str] = set()
     allowed = {"id", "path", "rule", "fingerprints", "reason", "expires"}
     for index, entry in enumerate(entries):
@@ -312,24 +352,61 @@ def parse_exceptions(text: bytes, today: dt.date) -> tuple[list[dict], list[str]
         if not isinstance(expires, dt.date) or isinstance(expires, dt.datetime):
             problems.append(f"{where}: expires must be a date (YYYY-MM-DD)")
             continue
+        reviewed = {"id": ident, "path": entry["path"], "rule": entry["rule"],
+                    "fingerprints": sorted(set(prints)), "expires": expires.isoformat()}
         if expires < today:
-            expired.append(ident)
+            expired.append(reviewed)
             continue
         if (expires - today).days > MAX_EXCEPTION_DAYS:
             problems.append(f"{where}: expires more than six months ahead ({expires.isoformat()})")
             continue
-        accepted.append({"id": ident, "path": entry["path"], "rule": entry["rule"],
-                         "fingerprints": sorted(set(prints))})
+        accepted.append(reviewed)
     return accepted, problems, expired
 
 
-def load_policy(repo: Path, ref: str | None, today: dt.date) -> Policy:
+def _change_edits(repo: Path, since: str, today: dt.date) -> tuple[list[str], set[str]]:
+    """(what is wrong, ids it dates in the past) in the working tree's exceptions.yaml that `since`'s copy lacks.
+
+    The working tree is the change; `since` is what it changes (a pull request's
+    base, or the first commit of a pushed range). Its copy is parsed on the real
+    date, so a past or too distant expiry fails the change that wrote it. An
+    entry the change left with the date `since` gave it is not the change's
+    doing: if it has expired, the calendar caused that, and it is reported as
+    expired. Nothing is attributed when `since` is not in the clone.
+    """
+    if git(repo, "cat-file", "-e", f"{since}^{{commit}}", check=False).returncode != 0:
+        return [], set()
+    before, tree = _policy_bytes(repo, since, EXCEPTIONS_PATH)
+    if tree is None:
+        return ([f"the change removes {EXCEPTIONS_PATH}, which every scan reads (an empty list is valid)"]
+                if before is not None else []), set()
+    if tree == before:
+        return [], set()
+    _, problems, lapsed = _exception_entries(tree, today)
+    old_problems: list[str] = []
+    old_dates: set[tuple[str, str]] = set()
+    if before is not None:
+        old_accepted, old_problems, old_lapsed = _exception_entries(before, today)
+        old_dates = {(entry["id"], entry["expires"]) for entry in old_accepted + old_lapsed}
+    past = [entry for entry in lapsed if (entry["id"], entry["expires"]) not in old_dates]
+    own = [problem for problem in problems if problem not in old_problems]
+    own += [f"exception {entry['id']}: expires {entry['expires']}, already past on {today.isoformat()}"
+            for entry in past]
+    return own, {entry["id"] for entry in past}
+
+
+def load_policy(repo: Path, ref: str | None, today: dt.date, since: str | None = None) -> Policy:
     """Read the scanner config and exceptions from `ref` (a pull request's base) when given.
 
     A pull request cannot loosen the scan of itself: its own copies of the two
     files are only compared, to report that it changes them. Only when the base
     has no policy yet (the change that introduces this check) is the working
     tree's copy used, and the result says so.
+
+    The change's own exceptions.yaml is also checked on `today`, against `ref`
+    or, without one, against `since` (a pushed range's first commit): what it
+    gets wrong is the change's (Policy.own), never reported as an expiry it did
+    not cause.
     """
     if ref is not None and git(repo, "cat-file", "-e", f"{ref}^{{commit}}", check=False).returncode != 0:
         raise NotRun(f"policy commit {ref} is not in this clone; fetch it before scanning")
@@ -351,8 +428,25 @@ def load_policy(repo: Path, ref: str | None, today: dt.date) -> Policy:
     origin = origins[0] if len(set(origins)) == 1 else ", ".join(origins)
     if ref is not None and origin == "base":
         origin = f"base {ref}"
-    exceptions, problems, expired = parse_exceptions(contents[EXCEPTIONS_PATH], today)
-    return Policy(contents[CONFIG_PATH], exceptions, problems, expired, changed, origin)
+    exceptions, problems, lapsed = _exception_entries(contents[EXCEPTIONS_PATH], today)
+    policy = Policy(contents[CONFIG_PATH], exceptions, problems, [entry["id"] for entry in lapsed], changed, origin,
+                    lapsed)
+    since = ref if ref is not None else since
+    if since is not None:
+        policy.own, own_expired = _change_edits(repo, since, today)
+        if origins[1] != "base":
+            # The exceptions in force are the change's own copy: what it got wrong is said once, as its own.
+            policy.problems = [problem for problem in policy.problems if problem not in policy.own]
+            policy.expired = [ident for ident in policy.expired if ident not in own_expired]
+    return policy
+
+
+def scanner_config(repo: Path) -> bytes:
+    """The working tree's scanner config, for the commands that need no exceptions (and so no date)."""
+    path = repo / CONFIG_PATH
+    if not path.is_file():
+        raise NotRun(f"{CONFIG_PATH} is missing")
+    return path.read_bytes()
 
 
 # -- gitleaks ---------------------------------------------------------------
@@ -469,6 +563,9 @@ class Stager:
         self.unpacked = 0
         self.links_skipped = 0
         self.source_index = source_index or {}
+        # staged path, archive members included -> the commit it was taken from (binary files of a commit range)
+        self.commit_of: dict[str, str] = {}
+        self._commit: str | None = None  # the commit of the file add_file() is staging
 
     def _target(self, display: str) -> Path:
         target = self.root / display
@@ -485,19 +582,30 @@ class Stager:
         matches = self.source_index.get(sha)
         return min(matches, key=lambda path: (is_generated_copy(path), len(path), path)) if matches else None
 
-    def add_file(self, source: Path, display: str, repo_path: str | None) -> str:
+    def add_file(self, source: Path, display: str, repo_path: str | None, commit: str | None = None) -> str:
+        """Stage SOURCE at DISPLAY; with COMMIT, every staged path it yields is recorded in commit_of."""
         sha = sha256_file(source)
         kind = archive_kind(display)
-        if kind:
-            self._unpack(source, display, kind, depth=1)
-        else:
-            target = self._target(display)
-            try:
-                os.link(source, target)
-            except OSError:
-                shutil.copyfile(source, target)
-            self.files[display] = (self._repo_path(sha, repo_path), sha, False, repo_path is not None)
+        self._commit = commit
+        try:
+            if kind:
+                # The file's own name, which DISPLAY may prefix (COMMIT12:PATH), names a gzip member.
+                self._unpack(source, display, kind, depth=1, name=PurePosixPath(repo_path or display).name)
+            else:
+                target = self._target(display)
+                try:
+                    os.link(source, target)
+                except OSError:
+                    shutil.copyfile(source, target)
+                self.files[display] = (self._repo_path(sha, repo_path), sha, False, repo_path is not None)
+                self._record_commit(display)
+        finally:
+            self._commit = None
         return sha
+
+    def _record_commit(self, display: str) -> None:
+        if self._commit is not None:
+            self.commit_of[display] = self._commit
 
     def _write_member(self, stream, display: str, depth: int) -> None:
         kind = archive_kind(display)
@@ -518,6 +626,7 @@ class Stager:
             self._copy_limited(stream, handle, display)
         sha = sha256_file(target)
         self.files[display] = (self._repo_path(sha, None), sha, True, False)
+        self._record_commit(display)
 
     def _copy_limited(self, stream, handle, display: str) -> None:
         for chunk in iter(lambda: stream.read(1 << 20), b""):
@@ -526,7 +635,7 @@ class Stager:
                 raise NotRun(f"the payload unpacks to more than {MAX_UNPACKED_BYTES} bytes (at {display})")
             handle.write(chunk)
 
-    def _unpack(self, path: Path, display: str, kind: str, depth: int) -> None:
+    def _unpack(self, path: Path, display: str, kind: str, depth: int, name: str | None = None) -> None:
         try:
             if kind == "zip":
                 with zipfile.ZipFile(path) as archive:
@@ -554,7 +663,7 @@ class Stager:
                         with stream:
                             self._write_member(stream, f"{display}!/{member}", depth)
             else:
-                member = Path(display).name[: -len(".gz")] or "content"
+                member = (name or PurePosixPath(display).name)[: -len(".gz")] or "content"
                 with gzip.open(path, "rb") as stream:
                     self._write_member(stream, f"{display}!/{member}", depth)
         except NotRun:
@@ -667,15 +776,17 @@ def scan_staged(binary: str, stager: Stager, config: Path, work: Path) -> tuple[
             raise NotRun("gitleaks reported a file that was not staged")
         repo_path, sha, in_archive, own = stager.files[display]
         print_ = line_fingerprint((stager.root / display).read_bytes(), item["rule"], item["line"], item["end_line"])
-        raws.append(Raw(display, repo_path, sha, in_archive, item["rule"], item["line"], item["column"], own, print_))
+        raws.append(Raw(display, repo_path, sha, in_archive, item["rule"], item["line"], item["column"], own, print_,
+                        stager.commit_of.get(display)))
     for display, (repo_path, sha, in_archive, own) in stager.files.items():
         if scanner_file(display.rsplit("!/", 1)[-1]):
-            raws.append(Raw(display, repo_path, sha, in_archive, SCANNER_FILE_RULE, 0, 0, own))
+            raws.append(Raw(display, repo_path, sha, in_archive, SCANNER_FILE_RULE, 0, 0, own,
+                            commit=stager.commit_of.get(display)))
     return raws, stats["read"]
 
 
-def _added_text(repo: Path, base: str, head: str) -> tuple[set[str], set[str], set[str]]:
-    """(commits that add text lines, paths with added text, binary paths) in BASE..HEAD.
+def _added_text(repo: Path, base: str, head: str) -> tuple[set[str], set[str], set[tuple[str, str]]]:
+    """(commits that add text lines, paths with added text, (commit, path) of binary changes) in BASE..HEAD.
 
     Merge commits are diffed against each parent (-m), as gitleaks is asked to
     read them, so a value introduced while resolving a merge is seen.
@@ -684,7 +795,7 @@ def _added_text(repo: Path, base: str, head: str) -> tuple[set[str], set[str], s
               f"{base}..{head}").stdout.decode("utf-8", "surrogateescape")
     commits: set[str] = set()
     paths: set[str] = set()
-    binary: set[str] = set()
+    binary: set[tuple[str, str]] = set()
     current = ""
     for record in out.split("\0"):
         record = record.lstrip("\n")
@@ -696,14 +807,50 @@ def _added_text(repo: Path, base: str, head: str) -> tuple[set[str], set[str], s
             continue
         added, _, path = fields
         if added == "-":
-            binary.add(path)
+            binary.add((current, path))
         elif int(added) > 0:
             commits.add(current)
             paths.add(path)
     return commits, paths, binary
 
 
-def scan_commits(binary: str, repo: Path, spec: str, config: Path, work: Path) -> Target:
+def binary_blobs(repo: Path, changes: set[tuple[str, str]]) -> list[tuple[str, str, str]]:
+    """(commit, path, blob) for each binary file version a commit range adds, one per blob.
+
+    git shows no text for these, so gitleaks' commit scan cannot read them;
+    they are staged and read as files (archives unpacked), also when a later
+    commit removes them. A deletion has no blob at its commit and is skipped.
+    """
+    blobs: dict[str, tuple[str, str]] = {}
+    for commit, path in sorted(changes):
+        shown = git(repo, "rev-parse", "--verify", "--quiet", f"{commit}:{path}", check=False)
+        blob = shown.stdout.decode().strip()
+        if shown.returncode == 0 and blob not in blobs:
+            blobs[blob] = (commit, path)
+    return [(commit, path, blob) for blob, (commit, path) in blobs.items()]
+
+
+def stage_blobs(stager: Stager, repo: Path, blobs: list[tuple[str, str, str]], folder: Path) -> Target:
+    """Stage each binary blob of a commit range at COMMIT12:PATH, as the file of PATH at that commit."""
+    folder.mkdir()
+    before = set(stager.files)
+    manifest = []
+    for commit, path, blob in blobs:
+        source = folder / blob
+        with source.open("wb") as handle:
+            if subprocess.run(["git", "-C", str(repo), "cat-file", "blob", blob], stdout=handle).returncode:
+                raise NotRun(f"cannot read the blob of {path} at {commit[:12]}")
+        display = f"{commit[:12]}:{path}"
+        manifest.append((f"blobs/{display}", stager.add_file(source, display, path, commit)))
+        source.unlink()
+    full, empty = _staged_since(stager, before)
+    note = f", {empty} empty" if empty else ""
+    return Target(f"binary files of the commits ({len(blobs)} blobs; {full} read after unpacking{note})",
+                  full, manifest)
+
+
+def scan_commits(binary: str, repo: Path, spec: str, config: Path, work: Path) -> tuple[Target, list]:
+    """The text the commits add, through gitleaks' git mode; returns the target and the binary blobs to stage."""
     base, sep, head = spec.partition("..")
     if not sep or not base or not head or head.startswith("."):
         raise NotRun(f"--commits wants BASE..HEAD, got {spec!r}")
@@ -732,15 +879,16 @@ def scan_commits(binary: str, repo: Path, spec: str, config: Path, work: Path) -
         content = hashlib.sha256(data).hexdigest() if data is not None else f"{item['commit']}:{item['file']}"
         print_ = line_fingerprint(data, item["rule"], item["line"], item["end_line"]) if data is not None else None
         raws.append(Raw(item["file"], item["file"], content, False, item["rule"], item["line"], item["column"], True,
-                        print_))
+                        print_, item["commit"] or None))
     present = git(repo, "diff", "--name-only", "--no-renames", "--diff-filter=d", f"{base}...{head}")
     for path in present.stdout.decode("utf-8", "surrogateescape").splitlines():
         if scanner_file(path):
             raws.append(Raw(path, path, f"{head}:{path}", False, SCANNER_FILE_RULE, 0, 0, True))
-    note = f"; {len(binaries)} binary files not read here" if binaries else ""
+    blobs = binary_blobs(repo, binaries)
+    note = f"; {len(blobs)} binary file versions, read as files" if blobs else ""
     description = (f"commits {base[:12]}..{head[:12]} ({len(commits)} commits, merges against each parent; "
                    f"{stats['commits']} with added lines scanned, {len(changed)} paths with added text{note})")
-    return Target(description, len(changed), [(f"commits/{sha}", sha) for sha in commits], raws)
+    return Target(description, len(changed), [(f"commits/{sha}", sha) for sha in commits], raws), blobs
 
 
 # -- findings: copies and exceptions ----------------------------------------
@@ -801,15 +949,22 @@ def triage(raws: list[Raw], policy: Policy) -> tuple[list[dict], list[dict]]:
         copies = sorted({member.display for member in members
                          if member.display != source and not (member.own and member.repo_path == source)})
         prints = {member.fingerprint for member in members if member.fingerprint is not None}
-        primaries.append({"path": source, "rule": best.rule, "copies": copies, "fingerprints": prints})
+        # Where to look: the line of the source finding, and the commit that holds it when one is known.
+        commit = min((member.commit for member in members if member.commit), default=None,
+                     key=lambda sha: (sha != best.commit, sha))
+        primaries.append({"path": source, "rule": best.rule, "copies": copies, "fingerprints": prints,
+                          "line": best.line, "commit": commit})
     primaries.sort(key=lambda item: (item["path"], item["rule"], item["copies"]))
     findings = []
     for primary in primaries:
         entry = {"path": primary["path"], "rule": primary["rule"], "disposition": "new"}
-        for exception in policy.exceptions:
-            if (exception["rule"] == primary["rule"] and fnmatch.fnmatchcase(primary["path"], exception["path"])
-                    and primary["fingerprints"] and primary["fingerprints"] <= set(exception["fingerprints"])):
-                entry.update(disposition="excepted", exception_id=exception["id"])
+        # A reviewed line whose exception has expired is `expired`: it fails the scan, but it is not new.
+        for disposition, entries in (("excepted", policy.exceptions), ("expired", policy.lapsed)):
+            match = next((exception for exception in entries if exception["rule"] == primary["rule"]
+                          and fnmatch.fnmatchcase(primary["path"], exception["path"]) and primary["fingerprints"]
+                          and primary["fingerprints"] <= set(exception["fingerprints"])), None)
+            if match:
+                entry.update(disposition=disposition, exception_id=match["id"])
                 break
         primary["disposition"] = entry["disposition"]
         del primary["fingerprints"]
@@ -843,7 +998,6 @@ def scan(*, repo: Path = ROOT, commits: str | None = None, payloads: list[tuple[
          trees: list[tuple[str, Path]] = (), source_root: Path | None = None, policy_ref: str | None = None,
          gitleaks: str | None = None, today: dt.date | None = None, policy: Policy | None = None,
          out: Path | None = None, binary_sha256: str = GITLEAKS_BINARY_SHA256) -> dict:
-    today = today or dt.date.today()
     result = {
         "schema": SCHEMA, "check": CHECK,
         "repository": os.environ.get("GITHUB_REPOSITORY", REPOSITORY),
@@ -854,14 +1008,27 @@ def scan(*, repo: Path = ROOT, commits: str | None = None, payloads: list[tuple[
         # binary that ran, before it ran (null when it did not run).
         "tool": {"name": "gitleaks", "version": GITLEAKS_VERSION, "sha256": GITLEAKS_SHA256, "binary_sha256": None},
         "verdict": "not_run", "reason": "", "findings": [],
-        "exceptions": {"file": EXCEPTIONS_PATH, "expired": [], "changed_in_this_change": False},
+        "exceptions": {"file": EXCEPTIONS_PATH, "expired": [], "expiring_soon": [], "changed_in_this_change": False,
+                       "invalid_in_this_change": []},
+        "warnings": [],
     }
     primaries: list[dict] = []
     try:
         if not (commits or payloads or trees):
             raise NotRun("nothing to scan: give --commits, --payload or --tree")
-        policy = policy or load_policy(repo, policy_ref, today)
-        result["exceptions"].update(expired=policy.expired, changed_in_this_change=policy.changed)
+        # The real date, unless given; read only where exceptions need it, so a scan without them never reads it.
+        if policy is None or policy.exceptions:
+            today = today or dt.date.today()
+        # A push has no policy ref: the change is its commit range, so the range's first commit is what it changes.
+        since = (commits.partition("..")[0] or None) if commits and policy_ref is None else None
+        policy = policy or load_policy(repo, policy_ref, today, since)
+        result["exceptions"].update(expired=policy.expired, changed_in_this_change=policy.changed,
+                                    invalid_in_this_change=policy.own)
+        for item in expiring_soon(policy, today):
+            result["exceptions"]["expiring_soon"].append(item)
+            result["warnings"].append(
+                f"exception {item['id']} expires on {item['expires']}: from the day after, every scan fails "
+                "(releases included) until it is reviewed and its date moved, or it is removed")
         with tempfile.TemporaryDirectory(prefix="oms-secrets-") as tmp:
             work = Path(tmp)
             binary, result["tool"]["binary_sha256"] = find_gitleaks(gitleaks, work, binary_sha256)
@@ -869,19 +1036,23 @@ def scan(*, repo: Path = ROOT, commits: str | None = None, payloads: list[tuple[
             config.write_bytes(policy.config)
             targets: list[Target] = []
             raws: list[Raw] = []
+            blobs: list[tuple[str, str, str]] = []
             if commits:
                 commit_work = work / "commits"
                 commit_work.mkdir()
-                targets.append(scan_commits(binary, repo, commits, config, commit_work))
-                raws += targets[-1].raws
-            if payloads or trees:
+                target, blobs = scan_commits(binary, repo, commits, config, commit_work)
+                targets.append(target)
+                raws += target.raws
+            if payloads or trees or blobs:
                 index = source_index(source_root) if source_root else None
                 stager = Stager(work / "stage", index)
                 stager.root.mkdir()
-                staged = stage_targets(stager, list(payloads), list(trees))
-                for target in staged:
+                staged = [stage_blobs(stager, repo, blobs, work / "blobs")] if blobs else []
+                payload_targets = stage_targets(stager, list(payloads), list(trees))
+                for target in payload_targets:
                     if target.paths == 0:
                         raise NotRun(f"{target.description}: nothing to scan")
+                staged += payload_targets
                 stage_work = work / "dir"
                 stage_work.mkdir()
                 raws += scan_staged(binary, stager, config, stage_work)[0]
@@ -900,8 +1071,10 @@ def scan(*, repo: Path = ROOT, commits: str | None = None, payloads: list[tuple[
         reasons = []
         if new:
             reasons.append(f"{len(new)} new finding(s)")
+        if policy.own:
+            reasons.append(f"{EXCEPTIONS_PATH} as this change edits it: {'; '.join(policy.own)}. {OWN_STEPS}")
         if policy.expired:
-            reasons.append(f"expired exception(s): {', '.join(policy.expired)}")
+            reasons.append(f"expired exception(s): {', '.join(policy.expired)}. {EXPIRED_STEPS}")
         if policy.problems:
             reasons.append("; ".join(policy.problems))
         result["verdict"] = "failed" if reasons else "passed"
@@ -919,9 +1092,33 @@ def scan(*, repo: Path = ROOT, commits: str | None = None, payloads: list[tuple[
     return result
 
 
+def expiring_soon(policy: Policy, today: dt.date) -> list[dict]:
+    """Accepted exceptions that expire within EXPIRY_WARNING_DAYS, soonest first."""
+    soon = []
+    for exception in policy.exceptions:
+        expires = exception.get("expires")
+        if expires and (dt.date.fromisoformat(expires) - today).days <= EXPIRY_WARNING_DAYS:
+            soon.append({"id": exception["id"], "expires": expires})
+    return sorted(soon, key=lambda item: (item["expires"], item["id"]))
+
+
+def where(item: dict) -> str:
+    """'line N of commit C' for a finding, as far as it is known."""
+    parts = [f"line {item['line']}"] if item.get("line") else []
+    if item.get("commit"):
+        parts.append(f"commit {item['commit'][:12]}")
+    return f"  ({', '.join(parts)})" if parts else ""
+
+
+def workflow_command(text: str) -> str:
+    """A workflow command's message: one line, with '%' escaped as the runner expects."""
+    return printable(text).replace("%", "%25")
+
+
 def report(result: dict, primaries: list[dict], origin: str = "") -> None:
-    print(f"secret scan: {result['verdict']} - {result['reason']}")
-    print(f"scanned: {result['scanned']['description']} ({result['scanned']['paths']} paths)")
+    """The log. Every path and reason passes printable(): no file name can start a line of its own."""
+    print(f"secret scan: {result['verdict']} - {printable(result['reason'])}")
+    print(f"scanned: {printable(result['scanned']['description'])} ({result['scanned']['paths']} paths)")
     if result["scanned"]["digest"]:
         print(f"digest: {result['scanned']['digest']}")
     if "base has none" in origin:
@@ -930,9 +1127,28 @@ def report(result: dict, primaries: list[dict], origin: str = "") -> None:
         print("note: this change edits the scanner policy; the scan used the base commit's policy")
     for item in primaries:
         copies = f" (+{len(item['copies'])} copies)" if item["copies"] else ""
-        print(f"  {item['disposition']:<9} {item['rule']}  {item['path']}{copies}")
-    if os.environ.get("GITHUB_ACTIONS") == "true" and result["verdict"] != "passed":
-        print(f"::error title=Secret scan {result['verdict']}::{result['reason']}")
+        print(f"  {item['disposition']:<9} {item['rule']}  {printable(item['path'])}{where(item)}{copies}")
+    new = any(item["disposition"] == "new" for item in primaries)
+    # The change's own findings come first: revoking a real credential cannot wait for an exception's renewal.
+    if new:
+        print("next: open each new finding at its line (and commit). A real credential: revoke it at its "
+              f"provider first, then remove it ({SECURITY_STEPS}); deleting it, also in a later commit, "
+              "does not undo the leak. A false positive: ask for a reviewed exception "
+              "(docs/maintainers/security-secrets.md, \"Policy and exceptions\").")
+    if result["exceptions"].get("invalid_in_this_change"):
+        print(f"next: {EXCEPTIONS_PATH} as this change edits it is not valid. {OWN_STEPS}.")
+    if result["exceptions"].get("expired"):
+        print(f"next: expired exception(s) {printable(', '.join(result['exceptions']['expired']))}. "
+              f"{EXPIRED_STEPS}.")
+    for warning in result["warnings"]:
+        print(f"warning: {printable(warning)}")
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        for warning in result["warnings"]:
+            print(f"::warning title=Secret scan exception expires soon::{workflow_command(warning)}")
+        if result["verdict"] != "passed":
+            hint = (f". The log lists each finding with path, line and commit; revoke a real credential first "
+                    f"({SECURITY_STEPS})") if new else ""
+            print(f"::error title=Secret scan {result['verdict']}::{workflow_command(result['reason'] + hint)}")
 
 
 EXIT = {"passed": 0, "failed": 1, "not_run": 2}
@@ -952,8 +1168,7 @@ def render_flagged(destination: Path, token: str) -> None:
 
 def selftest(gitleaks: str | None = None) -> int:
     """Clean fixture passes; a fresh synthetic credential fails with path and rule; no value in any output."""
-    base = load_policy(ROOT, None, dt.date.today())
-    policy = Policy(base.config, [], [], [], False, "working tree, without exceptions")
+    policy = Policy(scanner_config(ROOT), [], [], [], False, "working tree, without exceptions")
     token = synthetic_token()
     failures = []
     with tempfile.TemporaryDirectory(prefix="oms-secrets-selftest-") as tmp:
@@ -991,7 +1206,7 @@ def fingerprints(files: list[Path], repo: Path = ROOT, gitleaks: str | None = No
     Run it locally on the file a maintainer has reviewed. It prints no value and
     no line, only the one-way fingerprint that exceptions.yaml takes.
     """
-    config = load_policy(repo, None, dt.date.today()).config
+    config = scanner_config(repo)
     with tempfile.TemporaryDirectory(prefix="oms-secrets-prints-") as tmp:
         work = Path(tmp)
         binary, _ = find_gitleaks(gitleaks, work)
@@ -1008,13 +1223,14 @@ def fingerprints(files: list[Path], repo: Path = ROOT, gitleaks: str | None = No
         (work / "dir").mkdir()
         raws, _ = scan_staged(binary, stager, work / "scanner.toml", work / "dir")
     for raw in sorted(raws, key=lambda item: (item.display, item.line, item.rule)):
-        print(f"{raw.display}:{raw.line}  {raw.rule}  {raw.fingerprint or '(no fingerprint)'}")
+        print(f"{printable(raw.display)}:{raw.line}  {raw.rule}  {raw.fingerprint or '(no fingerprint)'}")
     if not raws:
         print("no findings")
     return 0
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, today: dt.date | None = None) -> int:
+    """The command line. `today` (default: the real date) is for tests, which must not depend on the calendar."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
     run = sub.add_parser("scan", help="scan commits, payloads or work trees")
@@ -1051,7 +1267,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     result = scan(repo=args.repo, commits=args.commits, payloads=parse_labelled(args.payload, "--payload"),
                   trees=parse_labelled(args.tree, "--tree"), source_root=args.source_root,
-                  policy_ref=args.policy_ref, gitleaks=args.gitleaks, out=args.out)
+                  policy_ref=args.policy_ref, gitleaks=args.gitleaks, today=today, out=args.out)
     return EXIT[result["verdict"]]
 
 

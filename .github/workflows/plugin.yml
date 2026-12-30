@@ -65,6 +65,7 @@ jobs:
 
   secret-scan:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     # The plugin (source "./") and the skills CLI install from the repository
     # tree, so its payload is every tracked file at this commit. Scan them,
     # archives unpacked, for secrets; the files are read, never run. On a pull

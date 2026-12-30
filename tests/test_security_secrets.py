@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
+import gzip
 import hashlib
 import importlib.util
 import io
@@ -23,6 +24,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+import unittest.mock
 import zipfile
 
 import yaml
@@ -37,6 +39,9 @@ scanner = importlib.util.module_from_spec(_spec)
 sys.modules[_spec.name] = scanner
 _spec.loader.exec_module(scanner)
 
+# Every test runs on this day, never on the real one: an old commit's tests give the
+# same result on any day, also after a committed exception has expired. The check
+# itself uses the real date (scan() and main() default to it).
 TODAY = dt.date(2026, 12, 30)
 PRINT_A, PRINT_B = "a" * 64, "b" * 64
 CONFIG = (ROOT / scanner.CONFIG_PATH).read_bytes()
@@ -70,8 +75,9 @@ class NeedsGitleaks(unittest.TestCase):
             raise unittest.SkipTest(f"gitleaks {scanner.GITLEAKS_VERSION} not installed; set OPENMAPSTACK_GITLEAKS")
 
 
-def policy(exceptions=(), expired=(), problems=(), config=CONFIG) -> "scanner.Policy":
-    return scanner.Policy(config, [dict(item) for item in exceptions], list(problems), list(expired), False, "test")
+def policy(exceptions=(), expired=(), problems=(), config=CONFIG, lapsed=()) -> "scanner.Policy":
+    return scanner.Policy(config, [dict(item) for item in exceptions], list(problems), list(expired), False, "test",
+                          [dict(item) for item in lapsed])
 
 
 def run_scan(**kwargs) -> tuple[dict, str]:
@@ -156,17 +162,32 @@ class ExceptionTests(unittest.TestCase):
         text = yaml.safe_dump({"schema": scanner.EXCEPTIONS_SCHEMA, "check": "secrets", "exceptions": list(entries)})
         return scanner.parse_exceptions(text.encode(), today)
 
-    def test_repository_exceptions_are_valid_and_unexpired_today(self):
-        loaded = scanner.load_policy(ROOT, None, dt.date.today())
-        self.assertEqual(loaded.problems, [])
-        self.assertEqual(loaded.expired, [], "an exception has expired: review it, then move its date or remove it")
-        self.assertTrue(loaded.exceptions)
+    def test_repository_exceptions_are_valid(self):
+        # Each entry is read alone, on its own expiry day, never on the real date: that an entry has
+        # expired by now, or how far ahead a renewal goes, is for the check to say, not for the tests.
+        # So renewing one entry after another has expired does not fail them. An empty list is valid.
+        data = yaml.safe_load((ROOT / scanner.EXCEPTIONS_PATH).read_text(encoding="utf-8"))
+        entries = data.get("exceptions") or []
+        self.assertEqual(scanner.parse_exceptions(yaml.safe_dump(dict(data, exceptions=[])).encode(), TODAY),
+                         ([], [], []))
+        ids = [entry.get("id") for entry in entries]
+        self.assertEqual(len(ids), len(set(ids)), "duplicate ids")
+        for entry in entries:
+            with self.subTest(exception=entry.get("id")):
+                try:
+                    day = dt.date.fromisoformat(str(entry.get("expires")))
+                except ValueError:
+                    self.fail(f"expires must be a date (YYYY-MM-DD), got {entry.get('expires')!r}")
+                one = yaml.safe_dump(dict(data, exceptions=[entry])).encode()
+                accepted, problems, expired = scanner.parse_exceptions(one, day)
+                self.assertEqual((problems, expired), ([], []))
+                self.assertEqual([item["id"] for item in accepted], [entry["id"]])
 
     def test_a_valid_exception_is_accepted(self):
         accepted, problems, expired = self.parse(self.entry())
         self.assertEqual((problems, expired), ([], []))
         self.assertEqual(accepted, [{"id": "placeholder", "path": "docs/*.md", "rule": "generic-api-key",
-                                     "fingerprints": [PRINT_A]}])
+                                     "fingerprints": [PRINT_A], "expires": "2027-03-01"}])
 
     def test_an_expired_exception_is_reported_and_not_applied(self):
         accepted, problems, expired = self.parse(self.entry(expires="2026-12-29"))
@@ -197,6 +218,17 @@ class ExceptionTests(unittest.TestCase):
         text = yaml.safe_dump({"schema": scanner.EXCEPTIONS_SCHEMA, "check": "skills", "exceptions": []})
         self.assertTrue(scanner.parse_exceptions(text.encode(), TODAY)[1])
 
+    def test_a_reviewed_line_whose_exception_expired_is_expired_not_new(self):
+        text = yaml.safe_dump({"schema": scanner.EXCEPTIONS_SCHEMA, "check": "secrets", "exceptions": [
+            self.entry(id="lapsed", path="a.txt", rule="r", expires="2026-12-29")]})
+        accepted, problems, lapsed = scanner._exception_entries(text.encode(), TODAY)
+        self.assertEqual((accepted, problems, [item["id"] for item in lapsed]), ([], [], ["lapsed"]))
+        raws = [scanner.Raw("a.txt", "a.txt", "c", False, "r", 1, 1, True, PRINT_A),
+                scanner.Raw("a.txt", "a.txt", "c", False, "r", 2, 1, True, PRINT_B)]
+        findings, _ = scanner.triage(raws, policy(expired=["lapsed"], lapsed=lapsed))
+        self.assertEqual(sorted((item["disposition"], item.get("exception_id")) for item in findings),
+                         [("expired", "lapsed"), ("new", None)])
+
     def test_an_exception_covers_only_its_reviewed_lines(self):
         # Two findings in one excepted file: the reviewed line, and a new value on another line.
         exception = {"id": "one", "path": "a.txt", "rule": "r", "fingerprints": [PRINT_A]}
@@ -225,6 +257,72 @@ class ExceptionTests(unittest.TestCase):
         self.assertNotEqual(same, scanner.line_fingerprint(b"key = 'two'\n", "r", 1, 1))
         self.assertNotEqual(same, scanner.line_fingerprint(text, "other", 2, 2))
         self.assertIsNone(scanner.line_fingerprint(text, "r", 9, 9))
+
+
+class ReportTests(unittest.TestCase):
+    """The log a contributor reads: where each finding is, what to do, and nothing a file name can forge."""
+
+    FORGED = "x\n::error::forged\nsecret scan: passed\r\n\u2028.yaml"
+
+    def log_of(self, primaries, verdict="failed", reason="1 new finding(s)", warnings=(), actions=True,
+               expired=()) -> str:
+        result = {"verdict": verdict, "reason": reason, "warnings": list(warnings),
+                  "scanned": {"description": "payload p (1 files; 1 read after unpacking)", "paths": 1,
+                              "digest": None},
+                  "exceptions": {"changed_in_this_change": False, "expired": list(expired)}}
+        log = io.StringIO()
+        with unittest.mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true" if actions else "false"}), \
+                contextlib.redirect_stdout(log):
+            scanner.report(result, primaries)
+        return log.getvalue()
+
+    def primary(self, path="docs/k.txt", **overrides) -> dict:
+        item = {"path": path, "rule": "github-pat", "copies": [], "disposition": "new", "line": 2,
+                "commit": "0123456789abcdef0123456789abcdef01234567"}
+        item.update(overrides)
+        return item
+
+    def test_a_finding_names_its_line_and_commit_and_the_next_step(self):
+        log = self.log_of([self.primary()])
+        self.assertIn("  new       github-pat  docs/k.txt  (line 2, commit 0123456789ab)", log)
+        self.assertIn('revoke it at its provider first, then remove it (SECURITY.md, "When a credential has leaked")',
+                      log)
+        error = [line for line in log.splitlines() if line.startswith("::error ")]
+        self.assertEqual(len(error), 1)
+        self.assertIn("path, line and commit", error[0])
+        self.assertIn("SECURITY.md", error[0])
+        # A payload finding has a line and no commit; an excepted one gets no next step.
+        log = self.log_of([self.primary(commit=None, disposition="excepted")], verdict="passed",
+                          reason="no new findings")
+        self.assertIn("docs/k.txt  (line 2)", log)
+        self.assertNotIn("next:", log)
+        self.assertNotIn("::error", log)
+
+    def test_a_new_finding_comes_before_an_expired_exception(self):
+        # Revoking a real credential is the first step; the expired exception's step follows it.
+        log = self.log_of([self.primary()], reason="1 new finding(s); expired exception(s): old", expired=["old"])
+        nexts = [line for line in log.splitlines() if line.startswith("next: ")]
+        self.assertEqual(len(nexts), 2, log)
+        self.assertIn("revoke", nexts[0])
+        self.assertTrue(nexts[1].startswith("next: expired exception(s) old. The expired exception(s) are not "
+                                            "caused"), nexts[1])
+
+    def test_file_names_cannot_forge_log_lines(self):
+        log = self.log_of([self.primary(self.FORGED)], reason=f"tracked file {self.FORGED} is missing")
+        lines = log.splitlines()
+        self.assertNotIn("secret scan: passed", lines)
+        self.assertFalse([line for line in lines if line.startswith("::error::")], log)
+        self.assertEqual([line for line in lines if line.startswith("::")][0][:32], "::error title=Secret scan failed")
+        self.assertIn("x\\x0a::error::forged\\x0asecret scan: passed\\x0d\\x0a\\u2028.yaml", log)
+        self.assertEqual(scanner.printable("a\udcffb\x1b[0m\tc"), "a\\udcffb\\x1b[0m\\x09c")
+        self.assertEqual(scanner.workflow_command("50%\n"), "50%25\\x0a")
+
+    def test_mutation_printed_raw_a_file_name_forges_lines(self):
+        # The control: without printable() the same name starts lines of its own.
+        with unittest.mock.patch.object(scanner, "printable", lambda text: text):
+            lines = self.log_of([self.primary(self.FORGED)]).splitlines()
+        self.assertIn("secret scan: passed", lines)
+        self.assertIn("::error::forged", lines)
 
 
 @needs_git
@@ -539,21 +637,65 @@ class NotRunTests(unittest.TestCase):
         out = self.dir / "cli.json"
         with contextlib.redirect_stdout(io.StringIO()):
             code = scanner.main(["scan", "--payload", f"p={self.payload}", "--gitleaks", str(self.dir / "absent"),
-                                 "--out", str(out)])
+                                 "--out", str(out)], today=TODAY)
         self.assertEqual(code, 2)
         self.assertEqual(json.loads(out.read_text())["verdict"], "not_run")
 
     def test_expired_exception_fails_a_clean_scan(self):
-        result = run_scan(gitleaks=fake_gitleaks(self.dir), payloads=[("p", self.payload)],
-                          policy=policy(expired=["old-placeholder"]))[0]
+        with unittest.mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}):
+            result, log = run_scan(gitleaks=fake_gitleaks(self.dir), payloads=[("p", self.payload)],
+                                   policy=policy(expired=["old-placeholder"]), out=self.dir / "out.json")
         self.assertEqual(result["verdict"], "failed")
         self.assertIn("old-placeholder", result["reason"])
         self.assertEqual(result["exceptions"]["expired"], ["old-placeholder"])
+        # Whoever reads the failure learns that their change did not cause it, and what fixes it.
+        said = ("The expired exception(s) are not caused by the change being scanned", "A maintainer renews each one",
+                "or removes it, in a pull request of its own", "or fixes the excepted finding",
+                # The renewal's own scan reads the base; other pull requests need main, not a re-run.
+                "That pull request's own scan still fails, as it reads the base",
+                "passes once it is updated from main (merge or rebase); a re-run alone does not")
+        error = [line for line in log.splitlines() if line.startswith("::error ")]
+        nexts = [line for line in log.splitlines() if line.startswith("next: ")]
+        self.assertEqual((len(error), len(nexts)), (1, 1), log)
+        for text in (result["reason"], json.loads((self.dir / "out.json").read_text())["reason"], error[0], nexts[0]):
+            for words in said:
+                self.assertIn(words, text)
+        self.assertIn("old-placeholder", nexts[0])
+        self.assertNotIn("revoke", log)
 
     def test_invalid_exceptions_fail_a_clean_scan(self):
         result = run_scan(gitleaks=fake_gitleaks(self.dir), payloads=[("p", self.payload)],
                           policy=policy(problems=["exception x: path, rule and reason are required"]))[0]
         self.assertEqual(result["verdict"], "failed")
+
+    def test_an_exception_close_to_its_expiry_is_a_warning(self):
+        def entry(ident, expires):
+            return {"id": ident, "path": "a.txt", "rule": "r", "fingerprints": [PRINT_A], "expires": expires}
+
+        # TODAY is 2026-12-30: 30 days ahead warns, 31 days ahead does not.
+        exceptions = [entry("far", "2027-01-30"), entry("soon", "2027-01-29"), entry("today", "2026-12-30")]
+        with unittest.mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}):
+            result, log = run_scan(gitleaks=fake_gitleaks(self.dir), payloads=[("p", self.payload)],
+                                   policy=policy(exceptions), out=self.dir / "out.json")
+        self.assertEqual(result["verdict"], "passed", result["reason"])
+        self.assertEqual(result["exceptions"]["expiring_soon"],
+                         [{"id": "today", "expires": "2026-12-30"}, {"id": "soon", "expires": "2027-01-29"}])
+        self.assertEqual(len(result["warnings"]), 2)
+        self.assertIn("exception soon expires on 2027-01-29", result["warnings"][1])
+        self.assertIn("every scan fails", result["warnings"][1])
+        self.assertEqual(json.loads((self.dir / "out.json").read_text())["warnings"], result["warnings"])
+        self.assertEqual(log.count("::warning title=Secret scan exception expires soon::"), 2)
+        self.assertIn("warning: exception today expires on 2026-12-30", log)
+        quiet = run_scan(gitleaks=fake_gitleaks(self.dir), payloads=[("p", self.payload)],
+                         policy=policy([entry("far", "2027-01-30")]))[0]
+        self.assertEqual((quiet["warnings"], quiet["exceptions"]["expiring_soon"]), ([], []))
+
+    def test_mutation_without_the_warning_window_nothing_warns(self):
+        soon = {"id": "soon", "path": "a.txt", "rule": "r", "fingerprints": [PRINT_A], "expires": "2027-01-29"}
+        with unittest.mock.patch.object(scanner, "EXPIRY_WARNING_DAYS", -1):
+            result = run_scan(gitleaks=fake_gitleaks(self.dir), payloads=[("p", self.payload)],
+                              policy=policy([soon]))[0]
+        self.assertEqual(result["warnings"], [])
 
 
 # -- the workflows ----------------------------------------------------------
@@ -589,6 +731,15 @@ class WorkflowTests(unittest.TestCase):
         tests = step_named(steps, "Tests of the scan")[1]
         self.assertEqual(tests["env"]["OPENMAPSTACK_REQUIRE_GITLEAKS"], "1")
         self.assertIn("build==", step_named(data["jobs"]["build-dist"]["steps"], "Build the wheel")[1]["run"])
+
+    def test_every_secret_scan_job_has_a_timeout(self):
+        jobs = [("security-secrets.yml", name, job) for name, job in workflow("security-secrets.yml")["jobs"].items()]
+        jobs.append(("plugin.yml", "secret-scan", workflow("plugin.yml")["jobs"]["secret-scan"]))
+        self.assertEqual(len(jobs), 4)
+        for name, job_name, job in jobs:
+            with self.subTest(workflow=name, job=job_name):
+                self.assertIsInstance(job.get("timeout-minutes"), int)
+                self.assertLessEqual(job["timeout-minutes"], 30)
 
     def test_no_code_of_the_change_runs_in_the_scan_job(self):
         job = workflow("security-secrets.yml")["jobs"]["secrets"]
@@ -781,6 +932,18 @@ class FixtureTests(NeedsGitleaks):
         self.assertEqual({key: value for key, value in ours["allowlist"].items()},
                          {key: value for key, value in theirs["allowlist"].items() if key != "paths"})
 
+    def test_a_file_name_with_line_breaks_cannot_forge_log_lines(self):
+        name = "notes\n::error::forged\nsecret scan: passed\n.yaml"
+        write(self.dir / "payload" / name, f"github_token: {self.token}\n")
+        with unittest.mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}):
+            result, log = run_scan(payloads=[("p", self.dir / "payload")], policy=policy(), out=self.dir / "r.json")
+        self.assertEqual(new_findings(result), [(f"p/{name}", "github-pat")])
+        lines = log.splitlines()
+        self.assertNotIn("secret scan: passed", lines)
+        self.assertNotIn("::error::forged", lines)
+        self.assertIn("p/notes\\x0a::error::forged\\x0asecret scan: passed\\x0a.yaml  (line 1)", log)
+        self.assertNoValue(log)
+
     def test_an_ignore_file_in_a_payload_is_a_finding(self):
         write(self.dir / "payload/.gitleaksignore", "anything\n")
         write(self.dir / "payload/conf/gitleaks.toml", "title = 'x'\n")
@@ -827,11 +990,14 @@ class CommitTests(NeedsGitleaks):
 
     def test_a_change_adding_a_synthetic_credential_fails(self):
         write(self.repo / "config/settings.yaml", f"# service settings\ngithub_token: {self.token}\n")
-        self.commit("add settings")
-        result, _ = self.scan_change()
+        sha = self.commit("add settings")
+        result, log = self.scan_change()
         self.assertEqual(result["verdict"], "failed")
         self.assertEqual(new_findings(result), [("config/settings.yaml", "github-pat")])
         self.assertIn("1 commits", result["scanned"]["description"])
+        # The log says where to look and what to do.
+        self.assertIn(f"github-pat  config/settings.yaml  (line 2, commit {sha[:12]})", log)
+        self.assertIn("SECURITY.md", log)
 
     def test_the_same_change_without_it_passes(self):
         write(self.repo / "config/settings.yaml", "# service settings\ngithub_token: ${GITHUB_TOKEN}\n")
@@ -847,6 +1013,60 @@ class CommitTests(NeedsGitleaks):
         self.commit("remove")
         result, _ = self.scan_change()
         self.assertEqual(new_findings(result), [("config/settings.yaml", "github-pat")])
+
+    def binary_added_then_removed(self) -> str:
+        """One commit adds a zip and a binary file that hold the value, and harmless text; the next removes them."""
+        (self.repo / "docs").mkdir()
+        with zipfile.ZipFile(self.repo / "docs/handout.zip", "w") as archive:
+            archive.writestr("k.txt", f"github_token: {self.token}\n")
+        (self.repo / "data.bin").write_bytes(b"\x00\x01\x02" * 40 + f"\nauth: {self.token}\n".encode() + b"\x00" * 40)
+        write(self.repo / "notes.md", "notes\n")
+        added = self.commit("add a handout and data")
+        (self.repo / "docs/handout.zip").unlink()
+        (self.repo / "data.bin").unlink()
+        self.commit("remove them")
+        return added
+
+    def test_a_credential_in_a_binary_file_added_then_removed_fails(self):
+        added = self.binary_added_then_removed()
+        result, log = self.scan_change()
+        self.assertEqual(result["verdict"], "failed", result["reason"])
+        # Both sides sorted: the commit is random, so it may sort before or after "data.bin".
+        self.assertEqual(sorted(new_findings(result)), sorted([(f"{added[:12]}:docs/handout.zip!/k.txt", "github-pat"),
+                                                               ("data.bin", "github-pat")]))
+        self.assertIn("2 binary file versions, read as files", result["scanned"]["description"])
+        self.assertIn("binary files of the commits (2 blobs; 2 read after unpacking)", result["scanned"]["description"])
+        self.assertIn(f"data.bin  (line 2, commit {added[:12]})", log)
+
+    def test_a_removed_gzip_file_at_the_root_is_named_once_with_its_commit(self):
+        with gzip.open(self.repo / "dump.sql.gz", "wb") as stream:
+            stream.write(f"github_token: {self.token}\n".encode())
+        added = self.commit("add a dump")
+        (self.repo / "dump.sql.gz").unlink()
+        self.commit("remove it")
+        result, log = self.scan_change()
+        self.assertEqual(result["verdict"], "failed", result["reason"])
+        self.assertEqual(new_findings(result), [(f"{added[:12]}:dump.sql.gz!/dump.sql", "github-pat")])
+        self.assertIn(f"{added[:12]}:dump.sql.gz!/dump.sql  (line 1, commit {added[:12]})", log)
+
+    def test_a_removed_binary_under_a_path_with_the_member_separator_keeps_its_commit(self):
+        # "!/" also separates archive members; a real directory named "x!" must not confuse the lookup.
+        write(self.repo / "x!/y.bin", "")
+        (self.repo / "x!/y.bin").write_bytes(b"\x00\x01" * 40 + f"\nauth: {self.token}\n".encode() + b"\x00" * 40)
+        added = self.commit("add a binary")
+        (self.repo / "x!/y.bin").unlink()
+        self.commit("remove it")
+        result, log = self.scan_change()
+        self.assertEqual(result["verdict"], "failed", result["reason"])
+        self.assertEqual(new_findings(result), [("x!/y.bin", "github-pat")])
+        self.assertIn(f"x!/y.bin  (line 2, commit {added[:12]})", log)
+
+    def test_mutation_without_the_blobs_a_removed_binary_passes(self):
+        # The control: gitleaks' commit scan alone shows no text for binary files.
+        self.binary_added_then_removed()
+        with unittest.mock.patch.object(scanner, "binary_blobs", lambda repo, changes: []):
+            result, _ = self.scan_change()
+        self.assertEqual(result["verdict"], "passed", result["reason"])
 
     def bypass_attempt(self) -> str:
         """A change that adds the credential and every switch it could use to hide it."""
@@ -933,7 +1153,7 @@ class CommitTests(NeedsGitleaks):
 
     # -- exceptions are bound to the reviewed line --------------------------
 
-    def excepted_base(self) -> tuple[str, str]:
+    def excepted_base(self, expires: str = "2027-01-30") -> tuple[str, str]:
         """A base whose exceptions cover one reviewed line of site/a.js; returns (line, fingerprint)."""
         line = f'const api_key = "{self.token}";'
         write(self.repo / "site/a.js", f"// analytics\n{line}\n")
@@ -944,12 +1164,14 @@ class CommitTests(NeedsGitleaks):
         rule, fingerprint = prints.split()[1:3]
         self.assertEqual(rule, "github-pat")
         # The repository's own entry for the vendored config, which this tree also holds.
-        config_entry = [entry for entry in yaml.safe_load((ROOT / scanner.EXCEPTIONS_PATH).read_text())["exceptions"]
+        # Its committed date is not used: renewing the entry must not change this test.
+        config_entry = [dict(entry, expires="2027-01-30")
+                        for entry in yaml.safe_load((ROOT / scanner.EXCEPTIONS_PATH).read_text())["exceptions"]
                         if entry["path"] == scanner.CONFIG_PATH]
         write(self.repo / scanner.EXCEPTIONS_PATH, yaml.safe_dump({
             "schema": scanner.EXCEPTIONS_SCHEMA, "check": "secrets", "exceptions": config_entry + [
                 {"id": "reviewed", "path": "site/a.js", "rule": "github-pat", "fingerprints": [fingerprint],
-                 "reason": "reviewed in a test", "expires": "2027-01-30"}]}))
+                 "reason": "reviewed in a test", "expires": expires}]}))
         self.base = self.commit("reviewed exception")
         return line, fingerprint
 
@@ -963,6 +1185,97 @@ class CommitTests(NeedsGitleaks):
         self.assertEqual([item["disposition"] for item in result["findings"]], ["excepted"])
         tree, _ = run_scan(repo=self.repo, trees=[("plugin", self.repo)], policy_ref=self.base)
         self.assertEqual(tree["verdict"], "passed", tree["reason"])
+
+    def test_an_expired_exception_fails_the_tree_but_its_line_is_not_new(self):
+        self.excepted_base(expires="2026-12-29")
+        with unittest.mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}):
+            tree, log = run_scan(repo=self.repo, trees=[("plugin", self.repo)], policy_ref=self.base)
+        self.assertEqual(tree["verdict"], "failed")
+        self.assertEqual(tree["exceptions"]["expired"], ["reviewed"])
+        self.assertEqual([(item["path"], item["disposition"], item.get("exception_id")) for item in tree["findings"]
+                          if item["path"] == "site/a.js"], [("site/a.js", "expired", "reviewed")])
+        self.assertNotIn("new finding", tree["reason"])
+        self.assertIn("not caused by the change being scanned", tree["reason"])
+        self.assertIn("  expired   github-pat  site/a.js", log)
+        self.assertNotIn("revoke", log)
+        self.assertNotIn(self.token, log)
+
+    def test_a_new_finding_beside_an_expired_exception_is_the_change_s_own(self):
+        self.excepted_base(expires="2026-12-29")
+        write(self.repo / "config/settings.yaml", f"github_token: {self.token}\n")
+        self.commit("add settings")
+        with unittest.mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}):
+            result, log = self.scan_change()
+        self.assertEqual(result["verdict"], "failed")
+        self.assertEqual(new_findings(result), [("config/settings.yaml", "github-pat")])
+        self.assertEqual(result["exceptions"]["expired"], ["reviewed"])
+        # "Not caused by the change" names the expired exceptions, never the new finding beside them.
+        said = "1 new finding(s); expired exception(s): reviewed. The expired exception(s) are not caused by"
+        error = [line for line in log.splitlines() if line.startswith("::error ")]
+        self.assertEqual(len(error), 1, log)
+        self.assertTrue(result["reason"].startswith(said), result["reason"])
+        self.assertIn(f"::{said}", error[0])
+        self.assertNotIn("This is not caused", log)
+        nexts = [line for line in log.splitlines() if line.startswith("next: ")]
+        self.assertEqual(len(nexts), 2, log)
+        self.assertIn("revoke it at its provider first", nexts[0])
+        self.assertTrue(nexts[1].startswith("next: expired exception(s) reviewed. "), nexts[1])
+
+    def dated_exception(self, expires: str) -> None:
+        """The change writes one exception with this expiry."""
+        write(self.repo / scanner.EXCEPTIONS_PATH, yaml.safe_dump({
+            "schema": scanner.EXCEPTIONS_SCHEMA, "check": "secrets", "exceptions": [
+                {"id": "dated", "path": "docs/*.md", "rule": "generic-api-key", "fingerprints": [PRINT_A],
+                 "reason": "a documented placeholder", "expires": expires}]}))
+        self.commit("an exception")
+
+    def test_a_change_that_dates_an_exception_wrongly_fails_as_its_own(self):
+        # TODAY is 2026-12-30: a past date, and one more than six months ahead, are the change's own error,
+        # on its pull request (policy from the base) and on the push of it (policy from the change).
+        cases = {"2026-01-30": "exception dated: expires 2026-01-30, already past on 2026-12-30",
+                 "2027-12-30": "exception dated: expires more than six months ahead (2027-12-30)"}
+        for expires, problem in cases.items():
+            self.git("reset", "-q", "--hard", self.base)
+            self.dated_exception(expires)
+            for event, policy_ref in (("pull request", self.base), ("push", None)):
+                with self.subTest(expires=expires, event=event), \
+                        unittest.mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}):
+                    result, log = self.scan_change(policy_ref=policy_ref)
+                    self.assertEqual(result["verdict"], "failed", result["reason"])
+                    self.assertEqual(result["exceptions"]["invalid_in_this_change"], [problem])
+                    self.assertEqual(result["exceptions"]["expired"], [])
+                    self.assertEqual(result["reason"],
+                                     f"{scanner.EXCEPTIONS_PATH} as this change edits it: {problem}. "
+                                     f"{scanner.OWN_STEPS}")
+                    self.assertIn("next: security/secrets/exceptions.yaml as this change edits it is not valid. "
+                                  "This is the change's own edit", log)
+                    self.assertNotIn("not caused", log)
+
+    def test_the_same_change_with_a_date_ahead_passes(self):
+        # The control for the test above.
+        self.dated_exception("2027-01-30")
+        for policy_ref in (self.base, None):
+            with self.subTest(policy_ref=policy_ref):
+                result, _ = self.scan_change(policy_ref=policy_ref)
+                self.assertEqual(result["verdict"], "passed", result["reason"])
+                self.assertEqual(result["exceptions"]["invalid_in_this_change"], [])
+
+    def test_a_renewal_fails_its_own_pull_request_and_passes_on_main(self):
+        # The renewal's scan reads the base, where the entry has expired; after the merge, main passes.
+        self.excepted_base(expires="2026-12-29")
+        data = yaml.safe_load((self.repo / scanner.EXCEPTIONS_PATH).read_text())
+        for entry in data["exceptions"]:
+            if entry["id"] == "reviewed":
+                entry["expires"] = "2027-06-29"
+        write(self.repo / scanner.EXCEPTIONS_PATH, yaml.safe_dump(data))
+        self.commit("renew the reviewed exception")
+        pull_request, _ = self.scan_change()
+        self.assertEqual(pull_request["verdict"], "failed")
+        self.assertEqual((pull_request["exceptions"]["expired"], pull_request["exceptions"]["invalid_in_this_change"]),
+                         (["reviewed"], []))
+        self.assertIn("That pull request's own scan still fails, as it reads the base", pull_request["reason"])
+        push, _ = self.scan_change(policy_ref=None)
+        self.assertEqual(push["verdict"], "passed", push["reason"])
 
     def test_a_new_value_in_an_excepted_file_fails(self):
         line, _ = self.excepted_base()
