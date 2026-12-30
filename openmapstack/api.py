@@ -327,6 +327,10 @@ _CHECK_GUIDANCE: dict[str, tuple[str, str]] = {
         "Open the project in PyQGIS and check that every layer tree entry holds a loaded layer.",
         "Fix what qgis.layer_ids_survive_load names. Ids that QGIS generates are long enough; a script that sets ids with setId() must use 11 characters or more. If that check passes, either the entry belongs to a group embedded from another project (run qgis.layer_ids_survive_load on that project), or QGIS did not create the layer: qgis.runtime_load names it.",
     ),
+    "presentation.layers_reference_outputs": (
+        "Check from the manifest alone that every map layer's source names an output, a format variant of one, or an override layer.",
+        "Point the layer's `source` at an `outputs` key, that key with one of the suffixes `_geojson`, `_parquet`, `_gpkg`, `_geoparquet`, `_fgb`, `_csv`, `_pmtiles` or `_json` added or removed, or the `layer` of an override that has a `geometry_file`; any other name must match an output key exactly, and a `sources` key does not resolve. For context data such as roads or POIs, have the pipeline write a copy and declare it under `outputs`. Declare a remote tile or WMS background as `presentation.map.basemap`, not as a layer. A browser-local draft layer (`persistence: local_storage`, `session_storage` or `browser_local`) names no file.",
+    ),
     "presentation.layers_use_semantic_roles": (
         "Check that every layer in presentation.map.layers declares a semantic_role.",
         "Add `semantic_role` (e.g., primary_result, source, context, constraint, hypothetical) to each entry under presentation.map.layers.",

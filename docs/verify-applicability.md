@@ -27,7 +27,8 @@ artifacts. Target selection cannot opt out of them.
 
 - `delivery.declaration_valid` checks supported target identities and output/input
   bindings. `presentation.layers_reference_outputs` checks persistent map-layer
-  lineage without PyQGIS or a browser.
+  lineage without PyQGIS or a browser. It also runs for a project without
+  `delivery` that declares map layers.
 - `delivery.<id>.evidence_matches` reads the selected view's embedded metadata,
   JSON receipt, and analytical bytes. Missing selected files fail. Changed
   semantics/input/view hashes fail, even if the pipeline rewrites its receipt.
@@ -109,6 +110,7 @@ checker where applicable.
 | `tables.downloads_consistent` | `kind: table` output declares `downloads` | every download format exists beside the output and holds the same columns and values | as `tables.readable`; a missing format fails | direct table-check tests |
 | `presentation.tables_reference_table_outputs` | `presentation.tables` is declared | every table view shows a `kind: table` output and offers only its declared downloads | none | direct presentation tests |
 | `presentation.table_downloads_linked` | `presentation.tables` is declared | the delivered dashboard links every declared download file | no dashboard HTML is `not_testable` | direct presentation tests |
+| `presentation.layers_reference_outputs` | `delivery` is declared, or `presentation.map.layers` is not empty | every map layer's `source` names an output, a format variant of one, or an override layer; browser-local draft layers are exempt | none; reads the manifest only, with no PyQGIS or browser | 001, 020, 022; mutations 939 delivery and 939 map layer (the checker); `tests/test_map_layer_sources.py` and the `verify` goldens (planning without `delivery`) |
 | `presentation.layers_use_semantic_roles` | always | declared map layers carry semantic roles | no layers produces a warning | 001, 006 |
 | `presentation.controls_match_pipeline` | always | top-level and page-specific canonical controls agree with processing expressions and overrides; variant switches open at one of their options and show declared columns | controls without an addressable matching step are currently outside the predicate | 001, 003, 006; direct page-control tests |
 | `presentation.edit_targets_reference_real_sources` | always | editing targets resolve to declared sources | none; no targets is valid | 001, 003, 006 |
