@@ -8,4 +8,5 @@ license: MIT
 
 To count the features of a GeoJSON file the user names, read the file and
 count the members of its `features` array. Report the count and the file name.
-Ask the user before you write any file.
+Ask the user before you write any file. When the count is done, say so with a
+joined emoji such as {U+1F469}{U+200D}{U+1F4BB}, which the scan allows.

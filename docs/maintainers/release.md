@@ -88,7 +88,7 @@ of `AGENTS.md`. `X.Y.Z` is the new version, `P` the previous one and `vP` its ta
      - `plugin.yml` runs `validate-manifests` and `skills-cli-install`, which installs all skills and one skill with the pinned `skills` CLI;
      - `raster-examples.yml` runs `raster-integration`, because the bump touches `pyproject.toml`;
      - `pages.yml` runs the homepage `build`, because the bump touches `site/index.html`.
-     - `security-skills.yml` runs `scan`: it builds the four skill bundles with `scripts/build-claude-skill-package.sh`, scans them with the pinned skill scanner and its fixtures, and names each bundle's digest in its `security-skills-result` artifact. The bump touches every `SKILL.md`, so every bundle is scanned. It must pass; `not_run` blocks like a failure. See [security-skills.md](security-skills.md).
+     - `security-skills.yml` runs `Scan skill bundles` (the job `scan`): it builds the four skill bundles with `scripts/build-claude-skill-package.sh`, scans them with the pinned skill scanner and its fixtures, and names each bundle's digest in its `security-skills-result` artifact. The bump touches every `SKILL.md`, so every bundle is scanned. It must pass; `not_run` blocks like a failure. See [security-skills.md](security-skills.md).
    - Local check: `python evals/run.py --mode fixture`.
    - Evidence: the run links in the notes, and the four bundle digests from the `security-skills.yml` result.
 7. **Release notes.** Write two files:

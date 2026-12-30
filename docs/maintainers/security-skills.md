@@ -8,8 +8,8 @@ The code is `scripts/security/skills.py`; its tests are `tests/test_security_ski
 
 - **What is installed.** Before it runs any repository code, the check reads
   from git every file under `skills/` in the checked-out commit, with
-  `collection.json`, the exceptions file and the two plugin manifests in
-  `.claude-plugin/`. The `skills` CLI installs `skills/<name>/`. The Claude Code
+  `collection.json`, the exceptions file, the two plugin manifests in
+  `.claude-plugin/` and every file in a `.claude/` folder. The `skills` CLI installs `skills/<name>/`. The Claude Code
   plugin installs more: `.claude-plugin/marketplace.json` names `"source": "./"`,
   so the plugin's root is the repository root, and Claude Code loads `skills/`
   from there together with any other plugin component it finds (see below).
@@ -39,6 +39,22 @@ The code is `scripts/security/skills.py`; its tests are `tests/test_security_ski
   `dependencies`), in `plugin.json` or in a marketplace entry, and a marketplace
   entry whose `source` is not `./`. The check scans none of these; a change that
   needs one also extends the check.
+- **`.claude/` in the repository.** Claude Code reads a project's `.claude/`
+  folder (settings with hooks and permissions, commands, agents, skills, MCP
+  servers) for everyone who opens the repository with it, the maintainer first,
+  and also a `.claude/` folder in a subfolder it works in. So every file in a
+  `.claude/` folder at any depth, and a symbolic link named `.claude`, is a
+  finding of `OPENMAPSTACK_AGENT_CONFIG` at HIGH, bound to the whole file. The
+  folder name is matched in every spelling a file system opens as `.claude`: any
+  case, with trailing dots or blanks (Windows drops them), with characters HFS+
+  ignores in a name (the default-ignorable ones), and the Windows short name
+  `CLAUDE~<n>`. Only a reviewed baseline entry with that fingerprint covers a
+  file. A symbolic link or a submodule in or named `.claude` gets no fingerprint,
+  so no entry covers it: what Claude Code reads behind it can change without the
+  link changing. Commit the file itself. The repository tracks no such file today (`.gitignore` keeps
+  `.claude/settings.json` and `.claude/settings.local.json` local), so the
+  baseline is empty; a file a maintainer decides to share goes into the baseline
+  first, in a pull request of its own.
 - **Scanner.** Cisco AI Defense `skill-scanner`, pinned with every dependency by
   sha256 in `security/skills/requirements.txt` and installed by
   `scripts/ci/install-skill-scanner.sh`. pip's install report
@@ -69,11 +85,20 @@ The code is `scripts/security/skills.py`; its tests are `tests/test_security_ski
   any text file: zero-width and bidirectional formatting characters, both
   variation-selector blocks, the Hangul fillers and the tag block; one emoji
   presentation selector after a visible character and a byte-order mark at the
-  start are allowed), `OPENMAPSTACK_BASE64_RUN` (a base64 run of 80 or more
-  characters, mixed case with a digit, in Markdown, on one line or wrapped at a
-  fixed width of 40 or more over several lines, also inside a fenced block or a
-  quote) and `OPENMAPSTACK_NON_ASCII_HOST` (a URL host with a non-ASCII character
-  or a punycode `xn--` label). The shipped skills hold none of them.
+  start are allowed, and so is one zero-width joiner, alone or after an emoji
+  presentation selector, between two emoji: a joined emoji such as a person with
+  a laptop), `OPENMAPSTACK_BASE64_RUN` (base64 in the standard or the URL-safe
+  alphabet, mixed case with a digit, in every text file except a lockfile named as
+  one (`package-lock.json`, `uv.lock`, ...; `LOCKFILES` in the script): wrapped at
+  a fixed width of 40 or more over several lines, also inside a fenced block or a
+  quote, and also one piece per line inside quotes, brackets or separators, after a
+  comment or list marker (`#`, `//`, `--`, `-`, `*`) or a leading CSV field of
+  digits, or joined by `+` or a line continuation, as code, JSON, YAML or CSV
+  would carry it; or a run on one line of 80 or more
+  characters in Markdown and 120 or more in any other file; the longest base64 the
+  shipped skills hold outside Markdown is an 88-character integrity hash in a
+  lockfile) and `OPENMAPSTACK_NON_ASCII_HOST` (a URL host with a non-ASCII
+  character or a punycode `xn--` label). The shipped skills hold none of them.
 - **Scope.** A pull request scans the bundles it touches; a change to a shared
   source (`templates/`, `examples/`, the schemas, a shared reference) maps to every
   skill that ships a copy. The changed files are read NUL-separated, so a
@@ -85,7 +110,9 @@ The code is `scripts/security/skills.py`; its tests are `tests/test_security_ski
   path and rule in its `expected.json`. The flagged fixture includes a deflated
   archive, which the check builds from the folder `references/notes.zip.fixture/`,
   planted characters, which it writes from `{U+XXXX}` placeholders so that the
-  committed files stay ASCII, and base64 wrapped at 76 columns. A scanner that stops detecting, or cannot extract
+  committed files stay ASCII, and base64 wrapped at 76 columns, in Markdown and in
+  a `.b64.txt` file. The clean fixture holds a joined emoji, which must pass. A
+  scanner that stops detecting, or cannot extract
   the archive, fails here. The scan step reads the fixtures result and does not
   pass unless the fixtures passed for the same head with the same scanner.
 - **Unit tests in the workflow.** The job also runs `tests/test_security_skills.py`
@@ -102,7 +129,8 @@ GitHub's merge commit. `scanned.bundles` gives each skill's file count and diges
 sha256 over the sorted `<skill>/<path><TAB><sha256>` lines of the bundle's files,
 so it does not depend on zip timestamps. Each finding gives skill, path, rule,
 severity, line, the sha256 of the file and the disposition; never the scanner's
-snippet. A finding inside an archive is named `<archive>!/<member>`. The raw
+snippet, and its `fingerprint` (see Exceptions). A finding inside an archive is
+named `<archive>!/<member>`. The raw
 scanner report is deleted as soon as it is read and never leaves the runner.
 `warnings` and `exceptions.expiring_soon` list exceptions that expire within 30
 days.
@@ -124,19 +152,36 @@ named in the reason.
 ## Exceptions
 
 `security/skills/exceptions.yaml` holds the reviewed exceptions. Each entry names
-one literal rule, a source path, how many findings it covers, the sha256 of each
-file it covers as it was reviewed, the reason, the review date and an expiry. A
-path may be a glob only with a literal first folder and no `**`; `*` matches
-within one folder, so `skills/*/SKILL.md` is one level deep. The review date may
-not be after today, and the expiry is at most 186 days after the review. More
-findings than `count` make all of that group new again.
+one literal rule, a source path, how many findings it covers, the reason, the
+review date and an expiry, and, if it covers a finding at HIGH or CRITICAL, the
+fingerprint of each such finding as it was reviewed. A path may be a glob only
+with a literal first folder and no `**`; `*` matches within one folder, so
+`skills/*/SKILL.md` is one level deep. The review date may not be after today,
+and the expiry is at most 186 days after the review. More findings than `count`
+make all of that group new again. A key the check does not read is refused.
 
-**A changed file re-opens its entry**: a finding in contents other than the
-reviewed ones is new. To change an excepted file, first add the new contents'
-sha256 (`sha256sum <file>`) to the entry's list, keeping the old one, in a pull
-request of its own; then change the file; then drop the old hash. A file under an
-entry for a lower-severity rule (the `SKILL.md` entries) that changes shows its
-finding as a new lower-severity one until the hash is refreshed.
+**A gating entry is bound to the lines it was reviewed for.** A finding's
+`fingerprint` (in the result, the log and the job summary) is a sha256 over the
+rule, the severity and what the finding points at, whitespace normalised
+(trailing blanks and blank lines dropped, the whole stripped): its line; in a
+Python file the whole statement on that line (a call over several lines is all of
+it, a compound statement its header); a finding that names no line, the whole
+file. Each fingerprint an entry lists covers one finding at HIGH or CRITICAL, and
+an entry with fingerprints names one file, never a glob, because a fingerprint
+does not include the path. A finding gets no fingerprint, so no entry covers it,
+when its line is outside the file or blank, when its file has a line break other
+than LF or CRLF (a lone CR, a form feed, U+2028 and the like: Python's `ast`, the
+scanner's rules and the check's own rules number such lines differently), and when
+its path has a folder whose name ends in `!` (the shape of a file inside an
+archive, `x.zip!/notes.md`). So
+an edit elsewhere in the file, a blank line or a moved block keeps the entry,
+while a changed flagged line, or one more copy of it, is new; the message names
+the route. Findings below the gate need no fingerprint, so a lower-severity entry
+(the `SKILL.md` entries, `skills-0012`) does not go stale when its file changes.
+To change a flagged line, first add its new fingerprint (from the failed run of
+the change, or the result of a scan of it) to the entry, keeping the old one, in a
+pull request of its own; then bring the change up to date with `main`, which runs
+the check against the new base; then drop the old fingerprint.
 
 On a pull request a finding counts as covered only when both the base commit's
 file and the changed file cover it. An exception added in the same change takes
@@ -149,8 +194,8 @@ narrowing an exception fails the change that does it. The result reports
 warning (in the result, the log, an annotation and the job summary). From the day
 after it expires, every run fails, whatever the pull request changes; the message
 says that this is not the contributor's change. The maintainer re-reviews the
-finding and renews the entry (new review and expiry dates, the file's current
-sha256) or removes it and fixes the file, in a pull request of its own. Expiry is
+finding and renews the entry (new review and expiry dates, the current
+fingerprints) or removes it and fixes the file, in a pull request of its own. Expiry is
 judged on the changed file, the one in force after the merge, so that renewal
 passes. The unit tests use a fixed date, so an old commit gives the same result on
 any day and no test starts failing when a committed exception expires.
@@ -180,13 +225,34 @@ public data. It is excepted per file with a pointer to
 - The scanner's rules are patterns. Seen not to be caught: an instruction worded
   softly (a request rather than a command), a block hidden with `display:none`,
   and a look-alike host spelled in ASCII. The base64 rule does not see base64
-  broken into pieces of unequal length or shorter than 40 characters, or base64
-  outside Markdown. Text under a heading that contains a
+  broken into pieces of unequal length or shorter than 40 characters (for example
+  cut after each `-` of the URL-safe alphabet, or in groups of four separated by
+  blanks), pieces with other text on the same line (`key: <piece>`), or base64 in
+  a file named as a lockfile. Text under a heading that contains a
   word such as "example", "fixture" or "testing" is treated as inert by its
   hidden-HTML rule (the YARA rules still apply); the flagged fixture uses a neutral
   heading for that reason.
 - It reads text and code; it does not run a bundle, so behaviour that appears only
   at run time is not seen.
+- A fingerprint binds an entry to the flagged line, not to the code its reason
+  rests on. An edit elsewhere that changes what the line does (a constant the
+  reviewed SQL f-string inserts made to come from user input, a guard removed
+  above a reviewed call) keeps the entry, unless the scanner reports it as a new
+  finding. Shown with the pinned scanner: it reports the connection diagnostic in
+  `examples/tartu-development/routing.py` as one CRITICAL finding on line 60, and
+  a change on line 68 that connects to a fixed host and sends the environment
+  passes, because the scanner still reports only line 60 (the whole-file binding
+  of the first rounds failed it). In `examples/tartu-development/qgis_delivery.py`
+  the entry is bound to the `subprocess.run` statement (lines 680-691); the
+  opt-in guard above it (line 678) and the `PYQGIS_BUILDER` script it runs
+  (defined on line 387) are not part of it. Outside Python a finding is bound to
+  its one line, so a later line of a statement spread over several is not part of
+  it.
+- `OPENMAPSTACK_AGENT_CONFIG` covers `.claude/` only. `CLAUDE.md`, `AGENTS.md`
+  and other agents' folders (`.codex/`, `.cursor/`, `.gemini/`, ...) are also read
+  by an agent that opens the repository; this check does not cover them. Whether
+  Git for Windows or macOS checks out the other spellings of `.claude` it matches,
+  and whether Claude Code then reads them, was not tried.
 
 ## Updating the scanner
 

@@ -15,9 +15,11 @@ Commands:
   and checks that each bundle equals its folder in that snapshot. A skill folder
   that `collection.json` does not list is scanned from the snapshot and fails the
   check, as do a symbolic link under `skills/`, a `SKILL.md` outside it and any
-  other Claude Code plugin component (the plugin root is the repository root). It
-  scans each bundle with the scanner and with four rules of its own, applies the
-  reviewed exceptions and writes `security-result.json`. On a pull request it scans
+  other Claude Code plugin component (the plugin root is the repository root). Every
+  file in a `.claude/` folder of the repository is a finding too, which only a
+  reviewed baseline entry covers. It scans each bundle with the scanner and with four
+  rules of its own, applies the reviewed exceptions and writes
+  `security-result.json`. On a pull request it scans
   the bundles the change touches and reads the exceptions from the base commit, so
   an exception added in the same change does not apply yet. It does not pass unless
   the fixtures passed for the same head.
@@ -32,6 +34,7 @@ scanner's snippet or match text. See docs/maintainers/security-skills.md.
 from __future__ import annotations
 
 import argparse
+import ast
 import dataclasses
 import datetime as dt
 import fnmatch
@@ -90,6 +93,15 @@ PLUGIN_MANIFESTS = (".claude-plugin/marketplace.json", ".claude-plugin/plugin.js
 # Manifest keys that declare a component inline or at another path, or pull in another plugin.
 PLUGIN_COMPONENT_KEYS = ("agents", "channels", "commands", "dependencies", "experimental", "hooks", "lspServers",
                          "mcpServers", "monitors", "outputStyles", "skills", "themes", "workflows")
+# Claude Code reads a project's `.claude/` folder (settings with hooks and permissions, commands,
+# agents, skills, MCP servers) for everyone who opens the repository with it, the maintainer first,
+# also in a subfolder it works in. So every file in a `.claude/` folder, at any depth and in any
+# spelling a file system opens as `.claude` (agent_config_part), is a finding of this rule, bound to
+# the file's whole contents; only a reviewed baseline entry covers it. A symbolic link or submodule
+# there is a finding that no entry covers. `.claude-plugin/` is another name and is handled above.
+AGENT_CONFIG_RULE = "OPENMAPSTACK_AGENT_CONFIG"
+AGENT_CONFIG_DIR = ".claude"
+AGENT_CONFIG_SKILL = "(repository)"  # the `skill` of such a finding: it is in no bundle
 # What the packager leaves out of a bundle (scripts/build-claude-skill-package.sh).
 # The `skills` CLI would still install such a file, so finding one fails the check.
 PACKAGER_SKIPS = "__pycache__, *.pyc, .DS_Store, .env, .env.*"
@@ -269,6 +281,9 @@ class Snapshot:
     exceptions: str | None
     plugin_paths: list[str] = dataclasses.field(default_factory=list)  # plugin components outside skills/
     plugin_manifests: dict[str, bytes] = dataclasses.field(default_factory=dict)
+    # every entry in a `.claude/` folder: its bytes, or None for a symbolic link or a submodule (what
+    # it points at is not what the check read, so no entry can cover it)
+    agent_config: dict[str, bytes | None] = dataclasses.field(default_factory=dict)
 
     def sha256(self, prefix: str) -> dict[str, str]:
         """path inside the folder -> sha256, for the files under `prefix`."""
@@ -297,6 +312,14 @@ def read_blobs(root: Path, objects: list[str]) -> dict[str, bytes]:
     return blobs
 
 
+def agent_config_part(part: str) -> bool:
+    """A path part that names a `.claude` folder, also in a spelling that a file system opens as the
+    same folder: any case; trailing dots or blanks, which Windows drops; characters that HFS+ ignores
+    in a name (the default-ignorable ones, INVISIBLE); and the Windows short name `CLAUDE~<n>`."""
+    name = INVISIBLE.sub("", part).rstrip(". ").casefold()
+    return name == AGENT_CONFIG_DIR or re.fullmatch(r"claude~[0-9]+", name) is not None
+
+
 def take_snapshot(root: Path) -> Snapshot:
     """Read skills/, collection.json and the exceptions file from the checked-out commit.
 
@@ -316,13 +339,18 @@ def take_snapshot(root: Path) -> Snapshot:
                              capture_output=True)
     if listing.returncode:
         raise NotRun(f"git cannot list the files of the commit {commit[:12]}")
-    wanted, links, outside, plugin = {}, [], [], []
+    wanted, links, outside, plugin, agent = {}, [], [], [], {}
     for record in listing.stdout.split(b"\0"):
         if not record:
             continue
         meta, raw_path = record.split(b"\t", 1)
         mode, _, obj = meta.decode().split()
         path = raw_path.decode("utf-8", "surrogateescape")
+        if any(agent_config_part(part) for part in path.split("/")):
+            # A regular file is read. A symbolic link (a link named `.claude` to a folder elsewhere
+            # counts too) or a submodule is not: Claude Code reads what it points at, which can
+            # change without touching the link, so it gets no fingerprint and no entry covers it.
+            agent[path] = obj if mode in ("100644", "100755") else None
         # Lower case: on a case-insensitive file system `Hooks/` is `hooks/`.
         if path.split("/", 1)[0].lower() in PLUGIN_COMPONENT_DIRS or path.lower() in PLUGIN_COMPONENT_FILES:
             plugin.append(path)
@@ -340,8 +368,9 @@ def take_snapshot(root: Path) -> Snapshot:
             outside.append(path)
         elif path in ("collection.json", EXCEPTIONS_FILE) and mode in ("100644", "100755"):
             wanted[path] = obj
-    blobs = read_blobs(root, sorted(set(wanted.values())))
+    blobs = read_blobs(root, sorted(set(wanted.values()) | {obj for obj in agent.values() if obj}))
     files = {path: blobs[obj] for path, obj in wanted.items() if path.startswith("skills/")}
+    agent_config = {path: (blobs[obj] if obj else None) for path, obj in agent.items()}
     if "collection.json" not in wanted:
         raise NotRun(f"the commit {commit[:12]} has no collection.json")
     try:
@@ -350,7 +379,8 @@ def take_snapshot(root: Path) -> Snapshot:
         raise NotRun("collection.json has no readable skills list") from error
     exceptions = (blobs[wanted[EXCEPTIONS_FILE]].decode("utf-8") if EXCEPTIONS_FILE in wanted else None)
     manifests = {path: blobs[wanted[path]] for path in PLUGIN_MANIFESTS if path in wanted}
-    return Snapshot(commit, files, sorted(links), sorted(outside), skills, exceptions, sorted(plugin), manifests)
+    return Snapshot(commit, files, sorted(links), sorted(outside), skills, exceptions, sorted(plugin), manifests,
+                    dict(sorted(agent_config.items())))
 
 
 def plugin_manifest_problems(path: str, data: bytes) -> list[str]:
@@ -562,12 +592,35 @@ def _invisible_pattern() -> re.Pattern:
 
 INVISIBLE = _invisible_pattern()
 # One text or emoji presentation selector right after a visible character is how an emoji is
-# written (U+26A0 U+FE0F); it carries no hidden text. Any other run is reported.
+# written (U+26A0 U+FE0F); it carries no hidden text. So is one zero-width joiner, alone or after
+# an emoji presentation selector, between two emoji (U+1F469 U+200D U+1F4BB, U+1F3F3 U+FE0F U+200D
+# U+1F308). Any other run is reported.
 PRESENTATION_SELECTORS = ("\ufe0e", "\ufe0f")
-BASE64_RUN = re.compile(r"[A-Za-z0-9+/]{80,}={0,2}")
+EMOJI_JOINERS = ("\u200d", "\ufe0f\u200d")
+# Pictographic code points: the ranges of Unicode's Extended_Pictographic set below U+1F000, and the
+# planes' emoji blocks U+1F000..U+1FAFF (with the skin-tone modifiers). No letter, digit or tag.
+EMOJI_RANGES = ((0x00A9, 0x00A9), (0x00AE, 0x00AE), (0x203C, 0x203C), (0x2049, 0x2049), (0x2122, 0x2122),
+                (0x2139, 0x2139), (0x2194, 0x21AA), (0x231A, 0x23FF), (0x24C2, 0x24C2), (0x25AA, 0x25FE),
+                (0x2600, 0x27BF), (0x2934, 0x2935), (0x2B05, 0x2B55), (0x3030, 0x3030), (0x303D, 0x303D),
+                (0x3297, 0x3297), (0x3299, 0x3299), (0x1F000, 0x1FAFF))
+# Markdown is checked from 80 characters. Every other text file is checked too, except a lockfile
+# (by its exact name), from 120: the longest base64 the shipped skills hold outside Markdown is an
+# 88-character integrity hash in a lockfile.
+# Both alphabets: the standard one (`+/`) and the URL-safe one (`-_`).
+BASE64_RUN = re.compile(r"[A-Za-z0-9+/_-]{80,}={0,2}")
+BASE64_RUN_OTHER = 120
+LOCKFILES = ("package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "uv.lock",
+             "poetry.lock", "Pipfile.lock", "pdm.lock", "Cargo.lock", "Gemfile.lock", "composer.lock")
 # One line of base64 wrapped to a fixed width, as `base64` (76) and PEM (64) write it.
-BASE64_LINE = re.compile(r"[A-Za-z0-9+/]+={0,2}")
+BASE64_LINE = re.compile(r"[A-Za-z0-9+/_-]+={0,2}")
 BASE64_WRAP_MIN = 40
+# What code or markup puts around each wrapped piece, removed before the piece is measured: in
+# front, indentation, a quote, comment or list marker (`>`, `#`, `*`, `//`, `--` or `-` before a
+# blank), quotes, brackets, separators and a leading CSV field of digits; behind, quotes, brackets,
+# separators, a line continuation and a `+` that joins strings. None of these is a base64 character,
+# except `/`, `-` and `+`, which are removed only next to a blank.
+BASE64_LEAD = re.compile(r"^(?:[\s>#*'\"`,;(\[{]|[/-]+(?=\s)|\d+,)+")
+BASE64_TAIL = re.compile(r"(?:[\s'\"`,;)\]}\\]|(?<=\s)\+)+$")
 URL_HOST = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://([^\s/?#\\\"'<>`()\[\]{}|]+)")
 # Archive and compressed formats, by their first bytes (tar: "ustar" at offset 257).
 ARCHIVE_MAGIC = (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08", b"\x1f\x8b", b"\x1f\x9d", b"BZh", b"\xfd7zXZ\x00",
@@ -585,18 +638,28 @@ def opaque(data: bytes) -> bool:
     return False
 
 
+def is_emoji(char: str) -> bool:
+    return bool(char) and any(low <= ord(char) <= high for low, high in EMOJI_RANGES)
+
+
 def has_invisible(line: str) -> bool:
     for match in INVISIBLE.finditer(line):
         before = line[match.start() - 1] if match.start() else ""
-        if not (match.group(0) in PRESENTATION_SELECTORS and before.strip()):
-            return True
+        after = line[match.end()] if match.end() < len(line) else ""
+        run = match.group(0)
+        if run in PRESENTATION_SELECTORS and before.strip():
+            continue  # an emoji or text presentation of the character before it
+        if run in EMOJI_JOINERS and is_emoji(before) and is_emoji(after):
+            continue  # a joined emoji
+        return True
     return False
 
 
 def wrapped_base64_lines(lines: list[str]) -> list[int]:
     """First line numbers of base64 wrapped over two or more lines: lines of the same width of at least
-    BASE64_WRAP_MIN characters, then one shorter last line, joined before they are measured. A block
-    quote marker or indentation in front is ignored, and a fence line ends the run."""
+    BASE64_WRAP_MIN characters, then one shorter last line, joined before they are measured. What
+    code or markup puts around each piece (BASE64_LEAD, BASE64_TAIL: a quote marker, a comment or
+    list marker, quotes, brackets, separators) is ignored, and a fence line ends the run."""
     found: list[int] = []
     start, pieces = 0, []
 
@@ -608,7 +671,7 @@ def wrapped_base64_lines(lines: list[str]) -> list[int]:
             found.append(start)
 
     for number, line in enumerate(lines, 1):
-        text = re.sub(r"^(\s*>)+", "", line).strip()
+        text = BASE64_TAIL.sub("", BASE64_LEAD.sub("", line))
         if BASE64_LINE.fullmatch(text) and pieces and len(pieces[-1]) == len(pieces[0]):
             pieces.append(text)
             continue
@@ -637,10 +700,13 @@ def own_findings(directory: Path) -> list[dict]:
 
     OPENMAPSTACK_OPAQUE_FILE: an archive or a binary file (archive signature, a NUL byte or not UTF-8),
     whatever its name; it is unread content (UNREAD_RULES). OPENMAPSTACK_INVISIBLE_CHARACTER: a
-    default-ignorable or format character in any text file (a byte-order mark at the very start, and one
-    emoji presentation selector after a visible character, excepted). OPENMAPSTACK_BASE64_RUN: a base64
-    run of 80 or more characters in Markdown, on one line or wrapped over several.
-    OPENMAPSTACK_NON_ASCII_HOST: a URL whose host has non-ASCII characters or a punycode (`xn--`) label.
+    default-ignorable or format character in any text file (a byte-order mark at the very start, one
+    emoji presentation selector after a visible character and one zero-width joiner between two emoji
+    excepted). OPENMAPSTACK_BASE64_RUN: base64 (standard or URL-safe alphabet) wrapped over several
+    lines in any text file but a lockfile, also one quoted, commented or listed piece per line, or a
+    run on one line of 80 or more characters in Markdown, 120 or more in another text file but a
+    lockfile. OPENMAPSTACK_NON_ASCII_HOST: a URL whose host has non-ASCII characters or a
+    punycode (`xn--`) label.
     """
     findings = []
     for path in sorted(directory.rglob("*")):
@@ -654,22 +720,121 @@ def own_findings(directory: Path) -> list[dict]:
             continue
         text = data.decode("utf-8")
         markdown = path.suffix.lower() in (".md", ".markdown")
+        base64_minimum = None if path.name in LOCKFILES else 80 if markdown else BASE64_RUN_OTHER
         if text.startswith("\ufeff"):
             text = " " + text[1:]
         lines = text.splitlines()
-        wrapped = set(wrapped_base64_lines(lines)) if markdown else set()
+        wrapped = set(wrapped_base64_lines(lines)) if base64_minimum else set()
         for number, line in enumerate(lines, 1):
             rules = []
             if has_invisible(line):
                 rules.append("OPENMAPSTACK_INVISIBLE_CHARACTER")
-            if markdown and (number in wrapped or any(looks_like_base64(match.group(0))
-                                                      for match in BASE64_RUN.finditer(line))):
+            if base64_minimum and (number in wrapped or any(
+                    len(match.group(0)) >= base64_minimum and looks_like_base64(match.group(0))
+                    for match in BASE64_RUN.finditer(line))):
                 rules.append("OPENMAPSTACK_BASE64_RUN")
             if any(non_ascii_host(match.group(1)) for match in URL_HOST.finditer(line)):
                 rules.append("OPENMAPSTACK_NON_ASCII_HOST")
             findings.extend({"path": relative, "rule": rule, "severity": OWN_RULE_SEVERITY, "line": number}
                             for rule in rules)
     return findings
+
+
+# --- fingerprints: what an exception for a gating finding is bound to -----------------------------
+
+FINGERPRINT_DOMAIN = b"openmapstack-skills-finding/v1\0"
+
+
+def normalised(text: bytes) -> bytes:
+    """Whitespace normalised: trailing blanks and blank lines dropped, the whole stripped, so that
+    indentation of a single line, a blank line or a line ending does not change a fingerprint."""
+    return b"\n".join(line.rstrip() for line in text.split(b"\n") if line.strip()).strip()
+
+
+def statement_span(source: str, line: int) -> tuple[int, int] | None:
+    """The lines of the Python statement that starts or continues on `line`, or None: a call over
+    several lines is all of it, a compound statement (if, with, def, ...) its header only."""
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError):
+        return None
+    best = None
+    for node in ast.walk(tree):
+        if isinstance(node, ast.stmt) and node.lineno <= line <= (node.end_lineno or node.lineno):
+            if best is None or (node.lineno, -(node.end_lineno or node.lineno)) > (best.lineno, -best.end_lineno):
+                best = node
+    if best is None:
+        return None
+    body = getattr(best, "body", None)
+    if isinstance(body, list) and body and isinstance(body[0], ast.stmt):
+        if line >= body[0].lineno:
+            return None  # a blank or comment line inside the block: only the line itself
+        return best.lineno, max(best.lineno, body[0].lineno - 1)
+    return best.lineno, best.end_lineno or best.lineno
+
+
+# Line breaks other than LF and CRLF: a lone CR, VT, FF, the file/group/record separators, NEL and
+# U+2028/U+2029. Python's `ast` counts a lone CR as a line, str.splitlines (the check's own rules)
+# counts all of them, and the scanner counts by LF in some rules and by `ast` in others. In a file
+# with one of them, a line number can name different text, so it binds to nothing.
+OTHER_LINE_BREAK = re.compile(rb"\r(?!\n)|[\x0b\x0c\x1c-\x1e]|\xc2\x85|\xe2\x80[\xa8\xa9]")
+
+
+def flagged_text(name: str, data: bytes, line: object) -> bytes | None:
+    """What a finding points at: its line (in Python, the whole statement), or the whole file when it
+    names no line; None when the line is not in the file or is blank, or when the file has a line
+    break other than LF or CRLF (OTHER_LINE_BREAK), so that its lines are not numbered one way."""
+    if line is None:
+        return data
+    if OTHER_LINE_BREAK.search(data):
+        return None
+    lines = data.split(b"\n")
+    if not isinstance(line, int) or isinstance(line, bool) or not 1 <= line <= len(lines):
+        return None
+    first = last = line
+    if name.endswith(".py"):
+        try:
+            span = statement_span(data.decode("utf-8"), line)
+        except UnicodeDecodeError:
+            span = None
+        if span:
+            first, last = span
+    text = b"\n".join(lines[first - 1:last])
+    return text if text.strip() else None
+
+
+def fingerprint(rule: str, severity: str, text: bytes | None) -> str | None:
+    """sha256 over the rule, the severity and the normalised flagged text: a one-way hash, never the
+    text. None when there is no text to bind to; then no exception covers a gating finding."""
+    if text is None:
+        return None
+    return hashlib.sha256(FINGERPRINT_DOMAIN + rule.encode() + b"\0" + severity.encode() + b"\0"
+                          + normalised(text)).hexdigest()
+
+
+def add_fingerprints(directory: Path, findings: list[dict]) -> list[dict]:
+    """Each finding with the fingerprint of what it points at in the extracted bundle. A finding inside
+    an archive gets none: the archive itself fails the check. Its path (`x.zip!/notes.md`) is told
+    apart only by the `!/`, so a real file under a folder whose name ends in `!` gets none either: it
+    could stand in for an archive member of the same name."""
+    for finding in findings:
+        path = PurePosixPath(finding["path"])
+        target = directory / path
+        if "!/" in finding["path"] or not target.is_file():
+            finding["fingerprint"] = None
+            continue
+        finding["fingerprint"] = fingerprint(finding["rule"], finding["severity"],
+                                             flagged_text(path.name, target.read_bytes(), finding["line"]))
+    return findings
+
+
+def agent_config_findings(snapshot: Snapshot) -> list[dict]:
+    """One finding per file in a `.claude/` folder, bound to its whole contents; a symbolic link or a
+    submodule there gets no fingerprint, so no entry covers it."""
+    return [{"skill": AGENT_CONFIG_SKILL, "path": path, "rule": AGENT_CONFIG_RULE, "severity": OWN_RULE_SEVERITY,
+             "line": None, "disposition": "new", "sha256": sha256_bytes(data) if data is not None else None,
+             "fingerprint": fingerprint(AGENT_CONFIG_RULE, OWN_RULE_SEVERITY, data)}
+            for path, data in snapshot.agent_config.items()]
 
 
 def scan_bundle(scanner: str, bundle: Bundle, reports: Path, sandbox: bool) -> list[dict]:
@@ -736,7 +901,7 @@ def scan_bundle(scanner: str, bundle: Bundle, reports: Path, sandbox: bool) -> l
             raise NotRun(f"the scanner report for {bundle.name} names a file outside the bundle")
         findings.append({"path": path.as_posix(), "rule": str(rule),
                          "severity": severity, "line": item.get("line_number")})
-    return findings + own_findings(bundle.directory)
+    return add_fingerprints(bundle.directory, findings + own_findings(bundle.directory))
 
 
 # --- exceptions ----------------------------------------------------------------------------------
@@ -751,11 +916,14 @@ class Exception_:
     reason: str
     reviewed: dt.date
     expires: dt.date
-    sha256: tuple[str, ...] = ()   # the reviewed contents of each file the entry covers
+    # The reviewed lines: one fingerprint per finding at HIGH or CRITICAL that the entry covers. An
+    # entry without them covers only findings below the gate, which need no binding.
+    fingerprints: tuple[str, ...] = ()
 
 
 GLOB = re.compile(r"[*?\[]")
 SHA256 = re.compile(r"[0-9a-f]{64}")
+EXCEPTION_KEYS = ("id", "kind", "path", "rule", "count", "reason", "reviewed", "expires", "fingerprints")
 
 
 def parse_exceptions(text: str | None, today: dt.date) -> tuple[list[Exception_], list[str]]:
@@ -775,8 +943,7 @@ def parse_exceptions(text: str | None, today: dt.date) -> tuple[list[Exception_]
         where = f"entry {number}"
         if not isinstance(raw, dict):
             raise ExceptionsError(f"{where} is not a mapping")
-        missing = [key for key in ("id", "kind", "path", "rule", "count", "reason", "reviewed", "expires",
-                                   "sha256") if raw.get(key) in (None, "", [])]
+        missing = [key for key in EXCEPTION_KEYS[:-1] if raw.get(key) in (None, "", [])]
         if missing:
             raise ExceptionsError(f"{where} lacks {', '.join(missing)}")
         ident = str(raw["id"])
@@ -784,6 +951,12 @@ def parse_exceptions(text: str | None, today: dt.date) -> tuple[list[Exception_]
             # The id is printed in the log and the summary; on a pull request it comes from the change.
             raise ExceptionsError(f"{where}: id must be letters, digits, '.', '_' or '-'")
         where = f"exception {ident}"
+        unknown = sorted(str(key) for key in raw if key not in EXCEPTION_KEYS)
+        if unknown:
+            # `sha256` (a whole-file hash) was replaced by `fingerprints`: a key that is not read must not
+            # look like a binding.
+            raise ExceptionsError(f"{where}: unknown key(s) {', '.join(unknown)}; an entry has "
+                                  f"{', '.join(EXCEPTION_KEYS)}")
         if ident in seen:
             raise ExceptionsError(f"{where} is listed twice")
         seen.add(ident)
@@ -802,10 +975,16 @@ def parse_exceptions(text: str | None, today: dt.date) -> tuple[list[Exception_]
                                   "no `**`, no pattern in its first folder")
         if not isinstance(raw["count"], int) or isinstance(raw["count"], bool) or raw["count"] < 1:
             raise ExceptionsError(f"{where}: count must be a positive whole number")
-        hashes = raw["sha256"] if isinstance(raw["sha256"], list) else [raw["sha256"]]
-        if not all(isinstance(value, str) and SHA256.fullmatch(value) for value in hashes):
-            raise ExceptionsError(f"{where}: sha256 must be the lowercase sha256 of each covered file, "
-                                  "or a list of them")
+        hashes = raw.get("fingerprints", [])
+        if not isinstance(hashes, list) or not all(isinstance(value, str) and SHA256.fullmatch(value)
+                                                   for value in hashes):
+            raise ExceptionsError(f"{where}: fingerprints must be a list of the 64-hex `fingerprint` of each "
+                                  "reviewed finding, as the result names it")
+        if hashes and GLOB.search(path):
+            # A fingerprint does not include the path, so under a glob one would cover the same line in
+            # every matching file. An entry for a finding at HIGH or CRITICAL names one file.
+            raise ExceptionsError(f"{where}: an entry with fingerprints names one file, not a glob; a "
+                                  "fingerprint would cover the same line in every file the glob matches")
         dates = {}
         for key in ("reviewed", "expires"):
             value = raw[key]
@@ -850,22 +1029,28 @@ def assemble(scans: list[tuple[Bundle, list[dict]]], sources: dict[str, str]) ->
             installed = bundle.repo_prefix + outer + finding["path"][len(outer):]
             source = sources.get(bundle.repo_prefix + outer, bundle.repo_prefix + outer) + finding["path"][len(outer):]
             key = (source, finding["rule"], finding["line"])
+            mark = finding.get("fingerprint")
             if key not in seen:
                 seen[key] = True
                 records.append({"skill": bundle.name, "path": source, "rule": finding["rule"],
                                 "severity": finding["severity"], "line": finding["line"], "disposition": "new",
-                                "sha256": bundle.files.get(outer)})
+                                "sha256": bundle.files.get(outer), "fingerprint": mark})
             if source != installed:
                 records.append({"skill": bundle.name, "path": installed, "rule": finding["rule"],
                                 "severity": finding["severity"], "line": finding["line"],
-                                "disposition": f"copy-of:{source}", "sha256": bundle.files.get(outer)})
+                                "disposition": f"copy-of:{source}", "sha256": bundle.files.get(outer),
+                                "fingerprint": mark})
     return records
 
 
 def apply_exceptions(records: list[dict], exceptions: list[Exception_]) -> list[str]:
     """Set the disposition of each source record; return notes on exceptions that did not cover.
 
-    An entry covers a file only in the contents it was reviewed for: a changed file re-opens it.
+    A finding at HIGH or CRITICAL is covered only on the line it was reviewed for: its fingerprint must
+    be one the entry lists, and each listed fingerprint covers one finding (an entry with fingerprints
+    names one file; parse_exceptions refuses them on a glob). So a changed flagged line,
+    or one more copy of it, is new, while an edit elsewhere in the file is not. A finding below the gate
+    needs no binding. More findings than `count` make the whole group new.
     """
     notes = []
     groups: dict[tuple[str, str], list[dict]] = {}
@@ -879,16 +1064,30 @@ def apply_exceptions(records: list[dict], exceptions: list[Exception_]) -> list[
                       if entry.rule == rule and path_matches(path, entry.path)), None)
         if match is None:
             continue
-        digest = group[0].get("sha256")
-        if digest not in match.sha256:
-            notes.append(f"exception {match.id} was reviewed for other contents of {path}: the file changed "
-                         f"(sha256 {digest}), so its {rule} finding(s) are new again")
-            continue
         if len(group) > match.count:
             notes.append(f"exception {match.id} covers {match.count} {rule} finding(s) in {path}, "
                          f"the scan found {len(group)}: all are new")
             continue
+        reviewed = list(match.fingerprints)
         for record in group:
+            if record["severity"] in GATE_SEVERITIES:
+                mark = record.get("fingerprint")
+                where = f"{path}:{record['line']}" if record.get("line") else path
+                if mark is None:
+                    notes.append(f"exception {match.id} covers {rule} in {path}, but the {record['severity']} "
+                                 f"finding at {where} has no fingerprint (it points at no line the check can "
+                                 "read, or at a symbolic link or submodule), so no exception can cover it: it "
+                                 "is new")
+                    continue
+                if mark not in reviewed:
+                    notes.append(
+                        f"exception {match.id} covers {rule} in {path}, but not this {record['severity']} "
+                        f"finding at {where}: it is not a reviewed line (fingerprint {mark}), so it is "
+                        f"new. Route: a maintainer reviews it and adds the fingerprint to the entry's "
+                        f"fingerprints in a pull request of its own; once that is merged, bring this pull "
+                        f"request up to date with main and the check passes ({NOTE})")
+                    continue
+                reviewed.remove(mark)
             record["disposition"] = "baseline" if match.kind == "baseline" else "excepted"
             record["exception_id"] = match.id
     return notes
@@ -933,6 +1132,8 @@ def print_findings(findings: list[dict]) -> None:
     for record in findings:
         line = f":{record['line']}" if record.get("line") else ""
         extra = f" ({record['exception_id']})" if record.get("exception_id") else ""
+        if record["disposition"] == "new" and record.get("fingerprint"):
+            extra += f" fingerprint {record['fingerprint']}"
         print(f"  {record['severity']:<8} {printable(record['rule']):<40} {printable(record['skill'])}  "
               f"{printable(record['path'])}{line}  {printable(record['disposition'])}{extra}")
 
@@ -947,6 +1148,13 @@ GUIDANCE_STRUCTURE = (
     "Keep every installable file inside a skill folder that collection.json lists, add no symbolic link there, "
     "and add no other Claude Code plugin component (hooks, commands, agents, MCP or LSP servers, ...) or "
     f"component key in .claude-plugin/; a change that needs one also extends this check. See {NOTE}.")
+GUIDANCE_AGENT_CONFIG = (
+    "A file in a .claude/ folder configures Claude Code (hooks, permissions, commands, agents, skills, MCP "
+    "servers) for everyone who opens this repository with it, the maintainer first. Leave it out of the change. "
+    f"If the repository should carry it, a maintainer reviews it and adds a baseline entry with its fingerprint to "
+    f"{EXCEPTIONS_FILE} first, in a pull request of its own. A symbolic link or a submodule there has no "
+    f"fingerprint, since what it points at can change without it, so no entry covers it: commit the file "
+    f"itself. See {NOTE}.")
 GUIDANCE_UNREAD = (
     "Part of a bundle is an archive or a binary file, or the scanner could not read it, so it was not (all) "
     f"scanned. Ship readable text instead; no exception can cover this. See {NOTE}.")
@@ -964,7 +1172,8 @@ def guidance_expired(entries: list[Exception_]) -> str:
     return (f"Exception(s) {listed}: this is not caused by your change. A reviewed exception reached its expiry "
             "date, and from the day after, every run of this check fails. A maintainer re-reviews the finding "
             "and renews the entry (new reviewed and expires dates, at most "
-            f"{MAX_EXCEPTION_DAYS} days apart, and the file's current sha256) or removes it and fixes the file, "
+            f"{MAX_EXCEPTION_DAYS} days apart, and the fingerprints of the findings it covers now) or removes it and "
+            "fixes the file, "
             f"in a pull request of its own; then this check is run again. See {NOTE}.")
 
 
@@ -994,12 +1203,15 @@ def report_to_github(document: dict, title: str, guidance: list[str]) -> None:
         lines += ["**What to do**", ""] + [f"- {markdown_text(g)}" for g in guidance] + [""]
     shown = [r for r in document["findings"] if not r["disposition"].startswith("copy-of:")]
     if shown:
-        lines += ["| Severity | Rule | Skill | Path | Line | Disposition |", "|---|---|---|---|---|---|"]
+        # The fingerprint of a new finding is what a reviewed exception for it would list.
+        lines += ["| Severity | Rule | Skill | Path | Line | Disposition | Fingerprint |",
+                  "|---|---|---|---|---|---|---|"]
         for record in shown[:200]:
             disposition = record["disposition"] + (f" ({record['exception_id']})" if record.get("exception_id") else "")
+            mark = (record.get("fingerprint") or "") if record["disposition"] == "new" else ""
             lines.append("| " + " | ".join(markdown_text(value) for value in (
                 record["severity"], record["rule"], record["skill"], record["path"], record.get("line") or "",
-                disposition)) + " |")
+                disposition, mark)) + " |")
         if len(shown) > 200:
             lines.append(f"\n{len(shown) - 200} more in the result artifact.")
         lines.append("")
@@ -1167,7 +1379,7 @@ def run_scan(args: argparse.Namespace) -> int:
                 description += f"; {len(unlisted)} unlisted skill folder(s) read from the commit: {', '.join(unlisted)}"
             problems = structure + [problem for bundle in built for problem in completeness_problems(snapshot, bundle)]
             scans = [(bundle, scan_bundle(scanner, bundle, work / "reports", args.sandbox)) for bundle in bundles]
-        findings = assemble(scans, sources)
+        findings = assemble(scans, sources) + agent_config_findings(snapshot)
         notes += apply_exceptions(findings, exceptions)
         if exceptions_text != head_exceptions:
             after = [dict(record, disposition="new") if not record["disposition"].startswith("copy-of:")
@@ -1192,12 +1404,17 @@ def run_scan(args: argparse.Namespace) -> int:
         reasons.append("expired exception(s): " + ", ".join(
             f"{entry.id} (expired after {entry.expires.isoformat()})" for entry in expired_entries))
         guidance.append(guidance_expired(expired_entries))
-    blocking = [r for r in gating(findings) if r["rule"] not in UNREAD_RULES]
+    agent = [r for r in gating(findings) if r["rule"] == AGENT_CONFIG_RULE]
+    if agent:
+        reasons.append("new or changed file(s) in a .claude/ folder, which Claude Code reads for everyone who "
+                       "opens this repository with it: " + "; ".join(r["path"] for r in agent))
+        guidance.append(GUIDANCE_AGENT_CONFIG)
+    blocking = [r for r in gating(findings) if r["rule"] not in UNREAD_RULES and r not in agent]
     if blocking:
         reasons.append(f"{len(blocking)} new finding(s) at {' or '.join(GATE_SEVERITIES)}: " + "; ".join(
             f"{r['skill']} {r['path']} {r['rule']}" for r in blocking))
         guidance.append(GUIDANCE_FINDING)
-    unread = [r for r in gating(findings) if r not in blocking]
+    unread = [r for r in gating(findings) if r["rule"] in UNREAD_RULES]
     if unread:
         reasons.append("part of a bundle is an archive or a binary file, or the scanner could not read it, so it "
                        "was not all scanned: " + "; ".join(

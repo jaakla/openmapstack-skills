@@ -28,3 +28,6 @@ is committed:
 
 `references/encoded.md.fixture` holds base64 wrapped at 76 columns in a fenced
 block, so that no single line reaches the 80 characters of the one-line rule.
+`references/archive.b64.txt.fixture` holds the same base64 in a text file that is
+not Markdown. The clean fixture writes a joined emoji (a zero-width joiner between
+two emoji), which must pass.
