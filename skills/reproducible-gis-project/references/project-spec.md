@@ -383,6 +383,38 @@ password fragments, credentialed URLs, and well-known key shapes
 discovery is read-only, and materialising warehouse data locally requires an
 explicit approval; see `references/user-data-sources.md`.
 
+#### Earth-observation scene metadata (`sources.<k>.observation`)
+
+Whenever a project compares two or more Earth-observation scenes (change
+detection, bi-temporal composites, multi-date spectral indices), declare an
+`observation` block on each EO source so scene comparability is machine-checked
+rather than left in prose:
+
+```yaml
+sources:
+  s2_2021:
+    # ... standard provider, access, version, and license fields ...
+    observation:
+      sensor: sentinel-2           # sensor name (e.g. sentinel-2, landsat-8, sentinel-1)
+      processing_level: L2A        # TOA (L1C/L1TP) | surface (L2A/L2SP/SR/BOA) | SAR (GRD/RTC)
+      processing_baseline: "03.01" # optional; used to catch Sentinel-2 baseline 04.00 shifts
+      acquired_at: "2021-07-15"    # ISO acquisition date (YYYY-MM-DD)
+      harmonized: false            # optional; true for harmonized collections (e.g. S2 C1, HLS)
+      offset_handled: true         # optional; true when BOA offset was applied from item metadata
+      allow_cross_sensor: false    # optional; explicit opt-in for cross-sensor comparison
+      allow_cross_season: false    # optional; explicit opt-in for multi-season time series
+```
+
+When two or more sources declare `observation`, `openmapstack verify`
+automatically runs `methodology.eo_scenes_comparable`, checking sensor parity
+(`eo_sensor_mismatch`), processing-level family (`eo_level_mismatch`, e.g.
+forbidding TOA vs surface-reflectance mixing), meteorological season
+(`eo_season_mismatch`, unless both scenes declare `allow_cross_season: true`),
+and Sentinel-2 L2A Processing Baseline `04.00` (2022-01-25) discontinuities
+(`eo_baseline_mismatch`, unless both scenes declare `harmonized: true` or
+`offset_handled: true`). Missing required fields report `not_testable`
+(`eo_observation_incomplete`), never `passed`.
+
 ### 2.3 Overrides — analyst knowledge as data
 
 **Everything that is not a fact of an external dataset belongs in `overrides`.** Sources are immutable:
@@ -609,6 +641,89 @@ outputs:
   overviews afterwards, breaks its layout.
 - A GeoTIFF without a declared `kind` is checked as before: it is compared
   across a clean rerun, and nothing else is read from it.
+
+#### Scientific methodology and unit declarations
+
+Outputs from specialized scientific workflows can opt into artifact-level
+methodology checks in `openmapstack verify` via additive output metadata:
+
+```yaml
+outputs:
+  dtm:
+    path: data/derived/dtm.tif
+    format: GeoTIFF
+    kind: raster
+    generated_by: build_dtm
+    vertical_datum:
+      crs: "EPSG:3301+5705"                    # compound or vertical CRS code
+      geoid_model: "EST-GEOID2017"             # optional; geoid model name/version
+      sidecar_path: data/derived/dtm.crs.json  # optional; JSON or PROJJSON sidecar
+  lisa_clusters:
+    path: data/derived/lisa-clusters.parquet
+    format: GeoParquet
+    generated_by: compute_lisa
+    analysis_type: local_spatial_stats         # triggers multiplicity check
+    check_metric_units: true                   # warns on bare unitless numeric columns
+  kriging_pred:
+    path: data/derived/kriging-pred.tif
+    format: GeoTIFF
+    kind: raster
+    generated_by: fit_kriging
+    analysis_type: interpolation               # triggers paired uncertainty check
+    uncertainty_output: kriging_sd             # companion SD/variance output key
+  od_flows:
+    path: data/derived/od-flows.parquet
+    format: GeoParquet
+    generated_by: aggregate_tracks
+    analysis_type: trajectory_aggregate        # triggers k-anonymity check
+    disclosure_control:
+      min_k: 5                                 # minimum distinct objects per published cell (>= 5)
+      count_column: n_objects                  # column holding distinct-object counts
+      endpoints_truncated: true                # records whether trip ends were truncated
+```
+
+- **`vertical_datum`** (elevation DEM/DTM/DSM/CHM rasters and point-cloud
+  derivatives): auto-plans `methodology.<output>.vertical_datum_recorded`. It
+  reads the real output header (GeoTIFF compound/vertical WKT or LAS/LAZ/COPC
+  VLR metadata) or the
+  declared `sidecar_path` (a PROJJSON `CompoundCRS`/`VerticalCRS` or a JSON
+  object with `vertical_crs`/`compound_crs`/`crs` and `geoid_model`), failing
+  when the datum is absent (`vertical_datum_missing`), contradicts the manifest
+  (`vertical_datum_mismatch`), or omits a declared geoid (`geoid_model_missing`),
+  and returning `not_testable` (`vertical_datum_unverified`) when the header
+  cannot confirm a declared compound CRS.
+- **`analysis_type: local_spatial_stats`**: auto-plans
+  `methodology.<output>.local_stats_multiplicity_corrected`. Via DuckDB, it
+  verifies an adjusted p-value column (`p_fdr`, `lisa_p_fdr`, `p_adj`,
+  `p_adjusted`, `p_bonferroni`, `p_holm`, `q_value`, `fdr_p`, or
+  `*_fdr`/`*_adj`/`*_bonferroni`/`*_holm`) exists and is bounded in `[0, 1]`,
+  and checks that rows marked significant actually satisfy the adjusted
+  threshold (`adjusted_p_column_missing`, `adjusted_p_invalid`,
+  `uncorrected_multiplicity`).
+- **`analysis_type: interpolation` + `uncertainty_output`**: auto-plans
+  `methodology.<output>.interpolation_uncertainty_paired`. It verifies that
+  `uncertainty_output` exists, aligns with the prediction (matching raster
+  CRS/transform/shape, or matching table cell IDs/geometries as multisets), and
+  contains finite, non-negative, non-constant SD/variance values
+  (`uncertainty_surface_missing`, `uncertainty_grid_mismatch`,
+  `uncertainty_degenerate`, or `uncertainty_correspondence_unknown` as
+  `not_testable`).
+- **`analysis_type: trajectory_aggregate` or `disclosure_control`**:
+  auto-plans `methodology.<output>.privacy_k_anonymity`. It enforces
+  `min_k >= 5` (`disclosure_threshold_too_low`), checks that no raw
+  individual-identifier column (`object_id`, `user_id`, `device_id`,
+  `person_id`, `imei`, `trip_id`, etc.) is exposed in the published aggregate
+  (`individual_identifier_exposed`), and verifies that every published row with
+  positive count satisfies `count_column >= min_k` (`count_column_missing`,
+  `k_anonymity_violation`).
+- **`check_metric_units: true`**: auto-plans
+  `geodata.<output>.metric_column_units_explicit`. It inspects numeric column
+  names via DuckDB and emits a `warning` (`ambiguous_metric_unit`) on bare
+  unitless metric names (`area`, `distance`, `dist`, `length`, `buffer`,
+  `elevation`, `height`, `slope`, `speed`, `duration`, `travel_time`,
+  `density`, `volume`, etc.) unless the column carries an explicit unit suffix
+  (such as `_m`, `_m2`, `_km2`, `_ha`, `_deg`, `_min`, `_kmh`) or declares
+  `unit` in `table.columns[]`.
 
 ### 2.6 Validation
 
@@ -961,6 +1076,32 @@ contract is this section, not what the tooling happens to let through.
 The preference selects an implementation; it does not move canonical state out of the manifest. `presentation` remains the reviewable source of layer, interaction, filter, view, and provenance semantics. Renderer-specific styles or configs are generated artifacts. For `deck`, pin every overlay parameter and validate that each declared layer renders. For `kepler`, pin the package/config version and assert after load that every expected dataset and layer ID is present; a schema mismatch that silently drops a layer fails validation. See `web-delivery.md` for the three renderer lanes and examples.
 
 **Separate analysis semantics from rendering implementation.** The project declares *what* to show and its hierarchy (map/summary/metric/filter/legend/layer control/feature details/table/chart/timeline/provenance/warning). A renderer decides spacing, fonts, colors, controls. Prefer **stable semantic roles** (`primary result`, `source/context`, `constraint`, `excluded`, `warning`, `user_override`, `planned`) over arbitrary agent-chosen hex colors.
+
+#### Multi-panel and multi-date map series (`presentation.map.series`)
+
+When a deliverable compares multiple dates or scenarios as choropleth or
+classified-raster panels, declare their shared break edges and ramp under
+`presentation.map.series`:
+
+```yaml
+presentation:
+  map:
+    series:
+      - id: ndvi_change_series
+        panels:
+          - id: panel_2021
+            breaks: [0.0, 0.2, 0.4, 0.6, 0.8]
+            ramp: viridis
+          - id: panel_2025
+            breaks: [0.0, 0.2, 0.4, 0.6, 0.8]
+            ramp: viridis
+```
+
+Declaring `presentation.map.series` auto-plans
+`presentation.map_series_shared_breaks` in `openmapstack verify`, failing if
+any panel omits breaks (`series_breaks_missing`), uses different numeric break
+edges (`series_breaks_diverged` — catching per-date Jenks / natural breaks), or
+diverges in `ramp`/`palette` (`series_ramp_diverged`).
 
 #### Dashboard edit mode and draft override bundles
 

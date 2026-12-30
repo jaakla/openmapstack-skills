@@ -105,6 +105,7 @@ Traps to flag and verify:
 
 * **Resolve, transform, and write the vertical datum into output metadata:** ellipsoidal and orthometric heights differ by the local geoid undulation (tens of metres in many regions). Stating the vertical datum in prose is insufficient — write the compound/vertical CRS, the **geoid model name and version** (e.g., EGM2008, GEOID18), and the transformation pipeline into the file header (LAS/LAZ VLR, GeoTIFF CRS) or a machine-readable sidecar alongside the output. Never publish an elevation-change or subsidence claim across acquisitions with unresolved vertical datums.
 * **Photogrammetric (SfM) clouds are not LiDAR:** drone SfM point clouds lack multi-return canopy penetration (a "DTM" over forest is a canopy surface), carry correlated noise, and can exhibit doming from camera calibration error. Always declare the sensor type and never apply LiDAR penetration or return-number claims to SfM clouds.
+* **Project manifest wiring:** on elevation rasters (DEM/DTM/DSM/CHM) and point-cloud outputs in `project.yaml`, declare `outputs.<k>.vertical_datum` (`crs`, optional `geoid_model`, and `sidecar_path` when using a PROJJSON/JSON sidecar) so `openmapstack verify` automatically runs `methodology.<output>.vertical_datum_recorded` against the real output header or sidecar (see [project-spec.md](project-spec.md)).
 
 ### Building height per footprint (concrete recipe)
 

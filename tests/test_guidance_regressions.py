@@ -709,5 +709,77 @@ class EnvironmentToolsGuidanceTests(GuidanceCase):
                 self.assertRetracted(text, "as a tool that is not a Python package: under `runtime.environment.tools`", path)
 
 
+class MethodologySpecAndParityTests(GuidanceCase):
+    """Workstream A checks are opt-in via manifest metadata, so project-spec.md and
+    every owning domain reference must document them — otherwise live agents never
+    emit the declarations and `openmapstack verify` never plans the checks."""
+
+    def test_project_spec_documents_all_methodology_unit_and_series_fields(self) -> None:
+        required_snippets = (
+            "#### Earth-observation scene metadata (`sources.<k>.observation`)",
+            "processing_baseline:",
+            "methodology.eo_scenes_comparable",
+            "eo_baseline_mismatch",
+            "#### Scientific methodology and unit declarations",
+            "vertical_datum:",
+            "methodology.<output>.vertical_datum_recorded",
+            "analysis_type: local_spatial_stats",
+            "methodology.<output>.local_stats_multiplicity_corrected",
+            "analysis_type: interpolation",
+            "uncertainty_output:",
+            "methodology.<output>.interpolation_uncertainty_paired",
+            "analysis_type: trajectory_aggregate",
+            "disclosure_control:",
+            "methodology.<output>.privacy_k_anonymity",
+            "check_metric_units: true",
+            "geodata.<output>.metric_column_units_explicit",
+            "#### Multi-panel and multi-date map series (`presentation.map.series`)",
+            "presentation.map_series_shared_breaks",
+        )
+        for path, text in _shipped_copies("project-spec.md").items():
+            with self.subTest(path=path):
+                for needle in required_snippets:
+                    self.assertShips(text, needle, path)
+
+    def test_domain_references_link_their_manifest_checks_and_parity_rules(self) -> None:
+        checks = {
+            "remote-sensing-and-change.md": (
+                "sources.<k>.observation",
+                "methodology.eo_scenes_comparable",
+                "presentation.map.series",
+                "### Earth Engine vs local STAC/COG processing",
+                "Emit a sidecar provenance record beside every export",
+            ),
+            "spatial-statistics-and-ml.md": (
+                "analysis_type: local_spatial_stats",
+                "local_stats_multiplicity_corrected",
+                "analysis_type: interpolation",
+                "uncertainty_output:",
+                "Label-set characterization and EDA before architecture choice",
+                "Justified metrics and losses",
+                "Chipping, radiometry, and physically valid augmentation",
+                "Reproducible experiment runs",
+            ),
+            "terrain-and-point-clouds.md": (
+                "outputs.<k>.vertical_datum",
+                "vertical_datum_recorded",
+            ),
+            "analytics.md": (
+                "analysis_type: trajectory_aggregate",
+                "disclosure_control",
+                "privacy_k_anonymity",
+            ),
+            "web-delivery.md": (
+                "presentation.map.series",
+                "presentation.map_series_shared_breaks",
+            ),
+        }
+        for filename, needles in checks.items():
+            for path, text in _shipped_copies(filename).items():
+                with self.subTest(path=path):
+                    for needle in needles:
+                        self.assertShips(text, needle, path)
+
+
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()

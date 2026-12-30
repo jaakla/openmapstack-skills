@@ -141,6 +141,7 @@ Separate genuine surface change from four impostors — misregistration, radiome
 * **Post-classification comparison (PCC):** classification errors compound across dates. Avoid differencing two independently produced legacy maps; use one consistent classifier and legend across dates, apply a consistent minimum mapping unit, and inspect the full **from→to transition matrix** (physically impossible transitions reveal classification error).
 * **Per-pixel trends and multiple testing:** for dense time series, prefer robust monotonic trend estimators (Mann-Kendall + Sen's slope) masked by minimum valid observations, and apply multiple-testing control (FDR) across pixels before mapping "significant" trends.
 * **Error-adjusted area estimation (Olofsson protocol):** change is typically rare, so raw changed-pixel counts from a map are biased area estimates. Validate with **stratified sampling** (change/no-change or per-transition strata), report per-class user's and producer's accuracy, and report **error-adjusted area estimates with confidence intervals**.
+* **Project manifest wiring:** in a reproducible project, declare `sources.<k>.observation` (`sensor`, `processing_level`, `processing_baseline`, `acquired_at`, and `harmonized`/`offset_handled`/`allow_cross_season` only when justified) on every compared EO source so `openmapstack verify` automatically runs `methodology.eo_scenes_comparable`, and declare `presentation.map.series` for multi-date panels so `presentation.map_series_shared_breaks` enforces shared class breaks (see [project-spec.md](project-spec.md)).
 
 ### Vegetation indices and band math
 
@@ -230,6 +231,24 @@ SELECT z.id, (ST_SummaryStats(ST_Clip(r.rast, z.geom))).*
 FROM zones z, rasters r
 WHERE ST_Intersects(r.rast, z.geom);
 ```
+
+### Earth Engine vs local STAC/COG processing
+
+Default to open, locally auditable STAC + COG workflows (`odc-stac`, `rioxarray`, Dask) whenever the area and archive fit local or cloud-VM compute, or when reproducibility and open-stack portability are primary. Decide between server-side **Google Earth Engine (GEE)** and local processing on six factors — and when the choice is balanced, state the deciding factor rather than defaulting blindly:
+
+1. **Archive extent and duration** — multi-year regional/continental stacks favor server-side compositing; single scenes or city-scale studies belong local.
+2. **Algorithm expressibility** — masks, reducers, and band math fit server-side graphs; custom Python solvers, specialized geospatial libraries, or arbitrary per-pixel iteration belong local.
+3. **Data locality and sensitivity** — restricted, private, or offline datasets cannot be uploaded and stay local regardless of scale.
+4. **Interactive vs batch execution** — long server-side reductions exceed interactive timeouts and must be designed as batch exports from the start.
+5. **Export volume** — returning compact zonal tables or aggregated summaries favors server-side compute; pulling full-resolution multi-date stacks for local reprocessing cancels the advantage.
+6. **Reproducibility cost** — server-side catalogs and defaults evolve without leaving a local byte trace; state this trade-off explicitly whenever recommending GEE.
+
+When a user explicitly chooses GEE, enforce these server-side correctness and provenance rules:
+
+* **Respect the deferred server graph:** never run Python `if`/`for` logic over server-side objects or call `.getInfo()` inside a loop — use server-side `.map()` and filters, probe with small `.first()`/`.limit()` inspections, and move non-trivial outputs to batch exports (`Export.image` / `Export.table`).
+* **Always set explicit `scale` and `crs` (or `crsTransform`):** implicit scales can inherit map zoom level and silently compute coarse statistics. Inspect the collection's nominal scale before reducing, avoid `bestEffort=True` in analytical reductions (prefer raising `tileScale` or exporting), and state whether reducers are weighted or unweighted at polygon edges.
+* **Mask and calibrate before reducing:** apply cloud/shadow masks and sensor scale/offset factors before compositing or computing indices, mask per-pixel trends by minimum valid observation count, and use spatial block splits (never random point splits) for server-side classification.
+* **Emit a sidecar provenance record beside every export:** write a JSON sidecar recording live-verified catalog collection asset IDs and versions, date/spatial filters, mask method and thresholds, reducer parameters (`scale`, `tileScale`, `crsTransform`), export parameters/task ID, run date, and API client version. Verify at least one exported zonal statistic locally against the downloaded raster to catch scale or masking discrepancies.
 
 ### Raster correctness checklist
 
