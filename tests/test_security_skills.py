@@ -27,6 +27,10 @@ import zipfile
 from scripts import sync_skill_assets
 from scripts.security import skills as check
 
+# The offline eval image (evals/Dockerfile.offline) has no Git; the runner's
+# unit-test step, which has Git, runs these tests.
+needs_git = unittest.skipUnless(shutil.which("git"), "needs Git, which the offline eval image does not have")
+
 ROOT = Path(__file__).resolve().parents[1]
 TODAY = dt.date(2026, 12, 30)
 
@@ -605,6 +609,7 @@ class FixtureCheckTests(unittest.TestCase):
     def fixtures(self, scanner):
         return run(["fixtures", "--root", str(self.root), "--scanner", scanner, "--output", str(self.result)])
 
+    @needs_git
     def test_clean_passes_and_flagged_fails_with_its_rules(self):
         code, output = self.fixtures(fake_scanner(self.folder))
         self.assertEqual(code, 0, output)
@@ -612,12 +617,14 @@ class FixtureCheckTests(unittest.TestCase):
         self.assertIn("flagged fixture flagged-fixture: failed", output)
         self.assertIn("scripts/setup.sh.fixture", self.result.read_text())
 
+    @needs_git
     def test_a_scanner_that_stops_detecting_is_noticed(self):
         code, output = self.fixtures(fake_scanner(self.folder, "blind"))
         self.assertEqual(code, 1)
         self.assertIn("the flagged fixture did not fail", output)
         self.assertIn("no longer reports CORRELATED_NETWORK_EXECUTION_FLOW", output)
 
+    @needs_git
     def test_a_clean_fixture_with_findings_is_noticed(self):
         with open(self.root / check.FIXTURES / "clean/clean-fixture/SKILL.md.fixture", "a") as handle:
             handle.write("\nFAKE-FINDING FAKE_NOTE LOW\n")
@@ -625,6 +632,7 @@ class FixtureCheckTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("the clean fixture has findings", output)
 
+    @needs_git
     def test_missing_scanner_is_not_run(self):
         code, output = self.fixtures(str(self.folder / "absent"))
         self.assertEqual(code, 2)
