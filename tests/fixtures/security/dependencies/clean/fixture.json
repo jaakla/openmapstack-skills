@@ -1,0 +1,36 @@
+{
+  "description": "Clean fixture: a source requirements file with three generated copies, and a source npm lockfile with two generated copies, pinning versions with no published advisory. scripts/security/dependencies.py selftest writes the files at run time; nothing here is installed or executed.",
+  "audience": "shipped",
+  "manifests": {
+    "examples/demo/requirements.txt": [
+      {
+        "name": "six",
+        "version": "1.17.0"
+      }
+    ]
+  },
+  "npm_lockfiles": {
+    "examples/web/package-lock.json": [
+      {
+        "name": "ms",
+        "version": "2.1.3"
+      }
+    ]
+  },
+  "copies": {
+    "examples/demo/requirements.txt": [
+      "skills/one/examples/demo/requirements.txt",
+      "skills/two/examples/demo/requirements.txt",
+      "skills/three/examples/demo/requirements.txt"
+    ],
+    "examples/web/package-lock.json": [
+      "skills/one/examples/web/package-lock.json",
+      "skills/two/examples/web/package-lock.json"
+    ]
+  },
+  "expect": {
+    "verdict": "passed",
+    "scanned_paths": 7,
+    "findings": {}
+  }
+}

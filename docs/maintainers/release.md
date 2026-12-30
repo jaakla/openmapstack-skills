@@ -89,6 +89,7 @@ of `AGENTS.md`. `X.Y.Z` is the new version, `P` the previous one and `vP` its ta
      - `raster-examples.yml` runs `raster-integration`, because the bump touches `pyproject.toml`;
      - `pages.yml` runs the homepage `build`, because the bump touches `site/index.html`.
      - `security-skills.yml` runs `Scan skill bundles` (the job `scan`): it builds the four skill bundles with `scripts/build-claude-skill-package.sh`, scans them with the pinned skill scanner and its fixtures, and names each bundle's digest in its `security-skills-result` artifact. The bump touches every `SKILL.md`, so every bundle is scanned. It must pass; `not_run` blocks like a failure. See [security-skills.md](security-skills.md).
+     - `security-dependencies.yml` runs `Dependency advisory scan`, which must pass ([note](security-dependencies.md)). A warning about an exception that expires within 30 days does not block; name it in the notes, with the weekly issue if it is open.
    - Local check: `python evals/run.py --mode fixture`.
    - Evidence: the run links in the notes, and the four bundle digests from the `security-skills.yml` result.
 7. **Release notes.** Write two files:
@@ -131,6 +132,7 @@ until it is fixed, or until it is added here with its issue.
 | Check | Why it does not block | Tracked in |
 |---|---|---|
 | `example.yml`, scheduled (worked example against live sources) | the drift is in third-party data; the PR leg of the same job gates the code | [#164](https://github.com/jaakla/openmapstack-skills/issues/164) |
+| `security-dependencies.yml`, scheduled (weekly dependency advisory scan) | a new advisory in a manifest the release does not change is news about a third-party package, not a regression; the release pull request's own `Dependency advisory scan` gates the manifests it changes, and the weekly issue lists the rest for a fix or a dated exception | [#314](https://github.com/jaakla/openmapstack-skills/issues/314) |
 
 Remove a row in the same pull request that closes its issue.
 

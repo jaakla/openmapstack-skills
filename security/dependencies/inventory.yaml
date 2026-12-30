@@ -1,0 +1,295 @@
+# Every dependency manifest in this repository: tests/test_security_dependencies.py fails when a
+# tracked manifest has no row, or a row names a file that is not tracked.
+#
+# kind      requirements | pyproject | npm-manifest | npm-lockfile | project-runtime-environment | other
+#           (project-runtime-environment: the Python packages openmapstack run installs from
+#           runtime.environment of a project.yaml)
+# copy_of   the source of a generated copy (scripts/sync_skill_assets.py); absent for a source.
+#           A finding in a copy whose bytes equal its source is reported once, at the source.
+# audience  shipped (installed by users of the package, a skill or an example) | eval-only
+#           (CI and eval tooling, only under evals/, scripts/, tests/ or .github/). New high or
+#           critical findings in shipped manifests fail; eval-only findings are reported, not gated.
+# pins      exact | ranges | mixed | placeholder | none, as the scan computes it; a mismatch fails.
+#           Only exact pins resolve to one version; for ranges the scanner checks the lower
+#           bound of a single-bound range.
+# lockfile  for an npm manifest: the lockfile row through which its packages are scanned.
+#
+# A requirements file included with -r or -c needs a row whatever its name (kind requirements).
+#
+# On a pull request the scan compares this file with the base commit: a shipped manifest that
+# is still in the tree cannot lose its row or become eval-only, and a not_dependencies entry
+# applies only once it is on the base branch. The result lists the rows and entries the change
+# adds, removes or changes.
+schema: openmapstack-dependency-inventory/v1
+manifests:
+  - path: evals/requirements-city2graph.txt
+    kind: requirements
+    audience: eval-only
+    pins: exact
+  - path: evals/requirements-osm-network.txt
+    kind: requirements
+    audience: eval-only
+    pins: exact
+  - path: evals/requirements-raster-stack.txt
+    kind: requirements
+    audience: eval-only
+    pins: exact
+  - path: evals/requirements-raster.txt
+    kind: requirements
+    audience: eval-only
+    pins: ranges
+  - path: evals/requirements-tylertoo.txt
+    kind: requirements
+    audience: eval-only
+    pins: exact
+  - path: evals/requirements-whitebox.txt
+    kind: requirements
+    audience: eval-only
+    pins: exact
+  - path: evals/requirements.txt
+    kind: requirements
+    audience: eval-only
+    pins: mixed
+    note: "Fixture-eval and unit-test tooling in CI; not installed by users."
+  - path: examples/delivery-profiles/project.yaml
+    kind: project-runtime-environment
+    audience: shipped
+    pins: none
+    note: "runtime.environment pins no Python package that openmapstack run would install."
+  - path: examples/established-stack/observable/package-lock.json
+    kind: npm-lockfile
+    audience: shipped
+    pins: exact
+  - path: examples/established-stack/observable/package.json
+    kind: npm-manifest
+    audience: shipped
+    pins: exact
+    lockfile: examples/established-stack/observable/package-lock.json
+    note: "Observable Framework build tooling; scanned through its lockfile."
+  - path: examples/established-stack/project.yaml
+    kind: project-runtime-environment
+    audience: shipped
+    pins: mixed
+    note: "openmapstack run installs the Python packages its runtime.environment pins; the scan reads them through the same translation (openmapstack.environment.python_requirements)."
+  - path: examples/established-stack/requirements-base.txt
+    kind: requirements
+    audience: shipped
+    pins: exact
+  - path: examples/established-stack/requirements-composed.txt
+    kind: requirements
+    audience: shipped
+    pins: none
+    note: "Only -r includes; each included file is scanned at its own row."
+  - path: examples/established-stack/requirements-dagster.txt
+    kind: requirements
+    audience: shipped
+    pins: exact
+  - path: examples/established-stack/requirements-dbt.txt
+    kind: requirements
+    audience: shipped
+    pins: exact
+  - path: examples/established-stack/requirements-dlt.txt
+    kind: requirements
+    audience: shipped
+    pins: exact
+  - path: examples/nyc-private-mobility/project.yaml
+    kind: project-runtime-environment
+    audience: shipped
+    pins: mixed
+    note: "openmapstack run installs the Python packages its runtime.environment pins; the scan reads them through the same translation."
+  - path: examples/nyc-private-mobility/requirements-fixture.txt
+    kind: requirements
+    audience: shipped
+    pins: mixed
+    note: "The README tells users to install it to run or rebuild the example, so it counts as shipped."
+  - path: examples/observable-cities/observable/package-lock.json
+    kind: npm-lockfile
+    audience: shipped
+    pins: exact
+  - path: examples/observable-cities/observable/package.json
+    kind: npm-manifest
+    audience: shipped
+    pins: exact
+    lockfile: examples/observable-cities/observable/package-lock.json
+    note: "Observable Framework build tooling; scanned through its lockfile."
+  - path: examples/observable-cities/project.yaml
+    kind: project-runtime-environment
+    audience: shipped
+    pins: none
+    note: "runtime.environment pins no Python package that openmapstack run would install."
+  - path: examples/raster-access/requirements.txt
+    kind: requirements
+    audience: shipped
+    pins: exact
+  - path: examples/tartu-development/project.yaml
+    kind: project-runtime-environment
+    audience: shipped
+    pins: mixed
+    note: "openmapstack run installs the Python packages its runtime.environment pins; the scan reads them through the same translation."
+  - path: examples/tartu-development/requirements.txt
+    kind: requirements
+    audience: shipped
+    pins: exact
+  - path: examples/terrain-slope/project.yaml
+    kind: project-runtime-environment
+    audience: shipped
+    pins: none
+    note: "runtime.environment pins no Python package that openmapstack run would install; requirements.txt beside it is its own row."
+  - path: examples/terrain-slope/requirements.txt
+    kind: requirements
+    audience: shipped
+    pins: ranges
+  - path: pyproject.toml
+    kind: pyproject
+    audience: shipped
+    pins: ranges
+    note: "The openmapstack package published to PyPI: its dependencies and extras, all ranges. The scan reads the lower bound of a single-bound range; a range with two bounds is listed as unresolved by the scanner."
+  - path: scripts/security/requirements-dependencies.txt
+    kind: requirements
+    audience: eval-only
+    pins: exact
+    note: "The hash-pinned tooling of this dependency scan in CI."
+  - path: security/skills/requirements.txt
+    kind: requirements
+    audience: shipped
+    pins: exact
+    note: "The hash-pinned skill scanner of the skill bundle scan in CI; outside scripts/, so it gates as shipped."
+  - path: skills/open-map-stack/examples/delivery-profiles/project.yaml
+    kind: project-runtime-environment
+    copy_of: examples/delivery-profiles/project.yaml
+    audience: shipped
+    pins: none
+  - path: skills/open-map-stack/examples/established-stack/observable/package-lock.json
+    kind: npm-lockfile
+    copy_of: examples/established-stack/observable/package-lock.json
+    audience: shipped
+    pins: exact
+  - path: skills/open-map-stack/examples/established-stack/observable/package.json
+    kind: npm-manifest
+    copy_of: examples/established-stack/observable/package.json
+    audience: shipped
+    pins: exact
+    lockfile: skills/open-map-stack/examples/established-stack/observable/package-lock.json
+  - path: skills/open-map-stack/examples/established-stack/project.yaml
+    kind: project-runtime-environment
+    copy_of: examples/established-stack/project.yaml
+    audience: shipped
+    pins: mixed
+  - path: skills/open-map-stack/examples/established-stack/requirements-base.txt
+    kind: requirements
+    copy_of: examples/established-stack/requirements-base.txt
+    audience: shipped
+    pins: exact
+  - path: skills/open-map-stack/examples/established-stack/requirements-composed.txt
+    kind: requirements
+    copy_of: examples/established-stack/requirements-composed.txt
+    audience: shipped
+    pins: none
+  - path: skills/open-map-stack/examples/established-stack/requirements-dagster.txt
+    kind: requirements
+    copy_of: examples/established-stack/requirements-dagster.txt
+    audience: shipped
+    pins: exact
+  - path: skills/open-map-stack/examples/established-stack/requirements-dbt.txt
+    kind: requirements
+    copy_of: examples/established-stack/requirements-dbt.txt
+    audience: shipped
+    pins: exact
+  - path: skills/open-map-stack/examples/established-stack/requirements-dlt.txt
+    kind: requirements
+    copy_of: examples/established-stack/requirements-dlt.txt
+    audience: shipped
+    pins: exact
+  - path: skills/open-map-stack/examples/raster-access/requirements.txt
+    kind: requirements
+    copy_of: examples/raster-access/requirements.txt
+    audience: shipped
+    pins: exact
+  - path: skills/open-map-stack/examples/tartu-development/project.yaml
+    kind: project-runtime-environment
+    copy_of: examples/tartu-development/project.yaml
+    audience: shipped
+    pins: mixed
+  - path: skills/open-map-stack/examples/tartu-development/requirements.txt
+    kind: requirements
+    copy_of: examples/tartu-development/requirements.txt
+    audience: shipped
+    pins: exact
+  - path: skills/open-map-stack/templates/project.yaml
+    kind: project-runtime-environment
+    copy_of: templates/project.yaml
+    audience: shipped
+    pins: placeholder
+  - path: skills/reproducible-gis-project/examples/delivery-profiles/project.yaml
+    kind: project-runtime-environment
+    copy_of: examples/delivery-profiles/project.yaml
+    audience: shipped
+    pins: none
+  - path: skills/reproducible-gis-project/examples/established-stack/observable/package-lock.json
+    kind: npm-lockfile
+    copy_of: examples/established-stack/observable/package-lock.json
+    audience: shipped
+    pins: exact
+  - path: skills/reproducible-gis-project/examples/established-stack/observable/package.json
+    kind: npm-manifest
+    copy_of: examples/established-stack/observable/package.json
+    audience: shipped
+    pins: exact
+    lockfile: skills/reproducible-gis-project/examples/established-stack/observable/package-lock.json
+  - path: skills/reproducible-gis-project/examples/established-stack/project.yaml
+    kind: project-runtime-environment
+    copy_of: examples/established-stack/project.yaml
+    audience: shipped
+    pins: mixed
+  - path: skills/reproducible-gis-project/examples/established-stack/requirements-base.txt
+    kind: requirements
+    copy_of: examples/established-stack/requirements-base.txt
+    audience: shipped
+    pins: exact
+  - path: skills/reproducible-gis-project/examples/established-stack/requirements-composed.txt
+    kind: requirements
+    copy_of: examples/established-stack/requirements-composed.txt
+    audience: shipped
+    pins: none
+  - path: skills/reproducible-gis-project/examples/established-stack/requirements-dagster.txt
+    kind: requirements
+    copy_of: examples/established-stack/requirements-dagster.txt
+    audience: shipped
+    pins: exact
+  - path: skills/reproducible-gis-project/examples/established-stack/requirements-dbt.txt
+    kind: requirements
+    copy_of: examples/established-stack/requirements-dbt.txt
+    audience: shipped
+    pins: exact
+  - path: skills/reproducible-gis-project/examples/established-stack/requirements-dlt.txt
+    kind: requirements
+    copy_of: examples/established-stack/requirements-dlt.txt
+    audience: shipped
+    pins: exact
+  - path: skills/reproducible-gis-project/examples/raster-access/requirements.txt
+    kind: requirements
+    copy_of: examples/raster-access/requirements.txt
+    audience: shipped
+    pins: exact
+  - path: skills/reproducible-gis-project/examples/tartu-development/project.yaml
+    kind: project-runtime-environment
+    copy_of: examples/tartu-development/project.yaml
+    audience: shipped
+    pins: mixed
+  - path: skills/reproducible-gis-project/examples/tartu-development/requirements.txt
+    kind: requirements
+    copy_of: examples/tartu-development/requirements.txt
+    audience: shipped
+    pins: exact
+  - path: skills/reproducible-gis-project/templates/project.yaml
+    kind: project-runtime-environment
+    copy_of: templates/project.yaml
+    audience: shipped
+    pins: placeholder
+  - path: templates/project.yaml
+    kind: project-runtime-environment
+    audience: shipped
+    pins: placeholder
+    note: "The project template: its runtime.environment holds TODO placeholders, which openmapstack run refuses to install. Projects made from it are the users' own and are not in this repository."
+# Files whose names look like manifests but declare nothing that is installed. Globs, each with a reason.
+not_dependencies: []

@@ -490,6 +490,11 @@ def verify_project(
                     _skip_fast(runs, f"delivery.{tid}.web_view_loads", "skipped in --fast mode; run full `openmapstack verify` for browser QA", target_id=tid)
                 else:
                     _run(runs, f"delivery.{tid}.web_view_loads", delivery_checks.web_view_loads, root, target_id=tid)
+    elif get_in(manifest, "presentation", "map", "layers"):
+        # A project without `delivery` declares map layers too. Their sources
+        # resolve from the manifest alone, so the rule does not wait for
+        # PyQGIS and `qgis.layers_match_manifest` (#67).
+        _run(runs, "presentation.layers_reference_outputs", presentation_checks.layers_reference_outputs, root)
     if get_in(manifest, "presentation", "tables"):
         _run(runs, "presentation.tables_reference_table_outputs", presentation_checks.tables_reference_table_outputs, root)
         if "delivery" not in manifest:

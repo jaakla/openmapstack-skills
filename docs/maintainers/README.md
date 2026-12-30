@@ -19,6 +19,7 @@ Prefer the narrowest durable home:
 - `debugging.md` — recurring failure modes, environment traps, and diagnostic routes;
 - `decisions/` — significant choices where the rationale and rejected alternatives matter later;
 - `release.md` — the scheduled release procedure: version rule, calendar, checklist, the red checks that do not block, and the notes template;
+- `security-dependencies.md` — the dependency advisory check: what it reads, the gate and its exceptions, the result artifact, the weekly issue and its limits;
 - `security-skills.md` — the skill-bundle security scan: what it scans, its exceptions, and its limits;
 - owning code/tests/evals — executable behavior and guarantees;
 - root `AGENTS.md` — repository-wide workflow/routing rules that should be seen on every cold start.
