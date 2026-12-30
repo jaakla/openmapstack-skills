@@ -1,0 +1,64 @@
+# yaml-language-server: $schema=https://promptfoo.dev/config-schema.json
+#
+# Zero-cost local smoke config: runs deterministic OpenMapStack fixture
+# generators through Promptfoo to verify the grading assertions, artifact
+# capture, and interactive map visual comparison dashboard without API spend.
+#
+# Usage:
+#   python3 evals/integrations/promptfoo/prepare_workspaces.py --case 001-basic-spatial-analysis
+#   OPENMAPSTACK_PF_RUN_ID=smoke-demo \
+#     npx promptfoo eval -c evals/integrations/promptfoo/promptfooconfig.smoke.yaml \
+#     --no-cache -j 1 -o evals/results/promptfoo/smoke-demo/results.json
+#   python3 evals/integrations/promptfoo/render_map_comparison.py \
+#     evals/results/promptfoo/smoke-demo/results.json \
+#     --captures evals/results/promptfoo/smoke-demo/captures \
+#     --workspaces evals/results/promptfoo/workspaces \
+#     --out evals/results/promptfoo/smoke-demo/compare --serve
+
+description: "OpenMapStack Promptfoo smoke test (zero-cost deterministic maps: healthy vs broken)"
+
+prompts:
+  - "{{request}}"
+
+providers:
+  - id: file://providers/fixture_provider.py
+    label: "Fixture · Healthy OpenMapStack"
+    config:
+      arm: with-skill
+      simulate_skill_used: true
+
+  - id: file://providers/fixture_provider.py
+    label: "Fixture · Missing Basemap (Mutation)"
+    config:
+      arm: plain
+      break_mode: dashboard_no_basemap
+      simulate_skill_used: false
+
+  - id: file://providers/fixture_provider.py
+    label: "Fixture · Scenario Road Variant"
+    config:
+      arm: with-skill
+      scenario_road: true
+      simulate_skill_used: true
+
+defaultTest:
+  options:
+    disableVarExpansion: true
+  assert:
+    - type: python
+      metric: openmapstack_checks
+      value: file://assert_openmapstack.py:grade_openmapstack
+    - type: python
+      metric: dashboard_present
+      value: file://assert_openmapstack.py:assert_dashboard_present
+    - type: python
+      metric: skill_routing
+      value: file://assert_openmapstack.py:assert_skill_routing
+
+tests:
+  - description: "001-basic-spatial-analysis · Tartu development suitability + interactive dashboard"
+    vars:
+      case_id: "001-basic-spatial-analysis"
+      request: file://../../cases/001-basic-spatial-analysis/prompt.md
+      with_skill_dir: "../../results/promptfoo/workspaces/001-basic-spatial-analysis/with-skill"
+      plain_dir: "../../results/promptfoo/workspaces/001-basic-spatial-analysis/plain"

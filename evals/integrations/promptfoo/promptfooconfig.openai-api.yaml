@@ -1,0 +1,76 @@
+# yaml-language-server: $schema=https://promptfoo.dev/config-schema.json
+#
+# Evaluate OpenMapStack skills on direct OpenAI API models (`/v1/chat/completions`)
+# using OpenMapStack's Bubblewrap-sandboxed tool-use loop (`openai_agent_provider.py`),
+# without needing `@openai/codex-sdk` or a Codex CLI install.
+#
+# Usage:
+#   export OPENAI_API_KEY=sk-...
+#   # Optional: export OPENAI_BASE_URL=https://openrouter.ai/api/v1
+#   python3 evals/integrations/promptfoo/prepare_workspaces.py
+#   OPENMAPSTACK_PF_RUN_ID=openai-api-run \
+#     npx promptfoo eval -c evals/integrations/promptfoo/promptfooconfig.openai-api.yaml \
+#     --no-cache -j 1 -o evals/results/promptfoo/openai-api-run/results.json
+
+description: "OpenMapStack skill evaluation on direct OpenAI API models (Bubblewrap tool-use harness)"
+
+prompts:
+  - "{{request}}"
+
+providers:
+  - id: file://providers/openai_agent_provider.py
+    label: "gpt-6.3-astra (API) · OpenMapStack"
+    config:
+      model: gpt-6.3-astra
+      arm: with-skill
+      timeout_s: 600
+
+  - id: file://providers/openai_agent_provider.py
+    label: "gpt-6.3-astra (API) · Plain (no skill)"
+    config:
+      model: gpt-6.3-astra
+      arm: plain
+      timeout_s: 600
+
+  - id: file://providers/openai_agent_provider.py
+    label: "gpt-6.2-sol (API) · OpenMapStack"
+    config:
+      model: gpt-6.2-sol
+      arm: with-skill
+      timeout_s: 600
+
+  - id: file://providers/openai_agent_provider.py
+    label: "gpt-6.2-sol (API) · Plain (no skill)"
+    config:
+      model: gpt-6.2-sol
+      arm: plain
+      timeout_s: 600
+
+defaultTest:
+  options:
+    disableVarExpansion: true
+  assert:
+    - type: python
+      metric: openmapstack_checks
+      value: file://assert_openmapstack.py:grade_openmapstack
+    - type: python
+      metric: dashboard_present
+      value: file://assert_openmapstack.py:assert_dashboard_present
+    - type: python
+      metric: skill_routing
+      value: file://assert_openmapstack.py:assert_skill_routing
+
+tests:
+  - description: "001-basic-spatial-analysis · Tartu development suitability + interactive dashboard"
+    vars:
+      case_id: "001-basic-spatial-analysis"
+      request: file://../../cases/001-basic-spatial-analysis/prompt.md
+      with_skill_dir: "../../results/promptfoo/workspaces/001-basic-spatial-analysis/with-skill"
+      plain_dir: "../../results/promptfoo/workspaces/001-basic-spatial-analysis/plain"
+
+  - description: "019-dashboard-delivery · Synthetic EPSG:3301 parcels + dashboard delivery"
+    vars:
+      case_id: "019-dashboard-delivery"
+      request: file://../../cases/019-dashboard-delivery/prompt.md
+      with_skill_dir: "../../results/promptfoo/workspaces/019-dashboard-delivery/with-skill"
+      plain_dir: "../../results/promptfoo/workspaces/019-dashboard-delivery/plain"
