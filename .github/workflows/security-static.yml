@@ -1,0 +1,70 @@
+name: security-static
+
+# Static security analysis (#290): Bandit reads the maintained Python and zizmor reads every
+# workflow and composite action, as security/static/scope.yaml selects them from the tracked
+# files. Neither tool executes what it reads. The job has no secrets and a read-only token, so it
+# also runs for pull requests from forks. There is deliberately no paths filter: every pull
+# request is analysed in full. See docs/maintainers/security-static.md.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  # Weekly, so that an exception reaching its expiry date fails here too.
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-static-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  static:
+    name: static analysis (bandit + zizmor)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+
+      - name: Install the pinned tools (versions and sha256 in security/static/requirements.txt)
+        run: bash scripts/ci/install-static-tools.sh "$RUNNER_TEMP/static-tools"
+
+      - name: Fetch the base commit, whose scope the analysis keeps
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: git fetch --no-tags --depth=1 origin "$BASE_SHA"
+
+      # `scan` first runs the fixtures (the clean one must pass, the flagged one must fail with
+      # its paths and rules) and records that in the result; a self-test that does not hold makes
+      # the verdict not_run. Runs even when an earlier step failed, so that a missing tool is
+      # reported as not_run in the result rather than leaving no result at all.
+      - name: Fixtures, then the repository
+        if: ${{ !cancelled() }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          python=python3
+          if [ -x "$RUNNER_TEMP/static-tools/bin/python" ]; then python="$RUNNER_TEMP/static-tools/bin/python"; fi
+          set -- --tools-bin "$RUNNER_TEMP/static-tools/bin" --head-sha "$HEAD_SHA" \
+            --output "$RUNNER_TEMP/security-result.json"
+          if [ -n "$BASE_SHA" ]; then set -- "$@" --base-ref "$BASE_SHA"; fi
+          "$python" scripts/security/static.py scan "$@"
+
+      - name: Upload the result
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: security-static-result
+          path: ${{ runner.temp }}/security-result.json
+          if-no-files-found: error

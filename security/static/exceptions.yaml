@@ -1,0 +1,591 @@
+# Reviewed exceptions of the static security check (#290); see docs/maintainers/security-static.md.
+#
+# Each entry covers at most `count` gated findings of `rule` in `path` (a glob is allowed).
+# kind: baseline = triaged when the check was introduced; exception = accepted later.
+# An expired entry, or one that expires more than 186 days ahead, fails the check.
+# Shipped copies under skills/ need no entry: they are reported once, at their source.
+exceptions:
+  - id: action-eval-report-unpinned-uses
+    path: .github/actions/eval-report/action.yml
+    rule: "zizmor:unpinned-uses"
+    count: 2
+    kind: baseline
+    reason: >-
+      Uses first-party actions/* by tag, not by commit SHA. Follow-up: pin each by full SHA with a version comment (this change may not edit existing workflows).
+    expires: 2027-06-28
+  - id: city2graph-examples-artipacked
+    path: .github/workflows/city2graph-examples.yml
+    rule: "zizmor:artipacked"
+    count: 1
+    kind: baseline
+    reason: >-
+      actions/checkout without persist-credentials: false keeps the job token in the checkout's git config for later steps. Follow-up: set persist-credentials: false.
+    expires: 2027-06-28
+  - id: city2graph-examples-unpinned-uses
+    path: .github/workflows/city2graph-examples.yml
+    rule: "zizmor:unpinned-uses"
+    count: 2
+    kind: baseline
+    reason: >-
+      Uses first-party actions/* by tag, not by commit SHA. Follow-up: pin each by full SHA with a version comment (this change may not edit existing workflows).
+    expires: 2027-06-28
+  - id: claude-code-review-artipacked
+    path: .github/workflows/claude-code-review.yml
+    rule: "zizmor:artipacked"
+    count: 1
+    kind: baseline
+    reason: >-
+      actions/checkout without persist-credentials: false keeps the job token in the checkout's git config for later steps. Follow-up: set persist-credentials: false.
+    expires: 2027-06-28
+  - id: claude-code-review-excessive-permissions
+    path: .github/workflows/claude-code-review.yml
+    rule: "zizmor:excessive-permissions"
+    count: 1
+    kind: baseline
+    reason: >-
+      Every job sets its own permissions; only the workflow-level block is missing, which zizmor's pedantic persona reports. Follow-up: add permissions: {} at the top.
+    expires: 2027-06-28
+  - id: claude-code-review-unpinned-uses
+    path: .github/workflows/claude-code-review.yml
+    rule: "zizmor:unpinned-uses"
+    count: 2
+    kind: baseline
+    reason: >-
+      Uses first-party actions/* by tag, not by commit SHA and the third-party anthropics/claude-code-action by tag. Follow-up: pin each by full SHA with a version comment (this change may not edit existing workflows).
+    expires: 2027-03-31
+  - id: claude-artipacked
+    path: .github/workflows/claude.yml
+    rule: "zizmor:artipacked"
+    count: 1
+    kind: baseline
+    reason: >-
+      actions/checkout without persist-credentials: false keeps the job token in the checkout's git config for later steps. Follow-up: set persist-credentials: false.
+    expires: 2027-06-28
+  - id: claude-dangerous-triggers
+    path: .github/workflows/claude.yml
+    rule: "zizmor:dangerous-triggers"
+    count: 1
+    kind: baseline
+    reason: >-
+      The Claude Code workflow is started by issue_comment by design; the job runs only when the text mentions @claude and its token is read-only except id-token: write. Kept by design; owner to re-review.
+    expires: 2027-03-31
+  - id: claude-excessive-permissions
+    path: .github/workflows/claude.yml
+    rule: "zizmor:excessive-permissions"
+    count: 1
+    kind: baseline
+    reason: >-
+      Every job sets its own permissions; only the workflow-level block is missing, which zizmor's pedantic persona reports. Follow-up: add permissions: {} at the top.
+    expires: 2027-06-28
+  - id: claude-unpinned-uses
+    path: .github/workflows/claude.yml
+    rule: "zizmor:unpinned-uses"
+    count: 2
+    kind: baseline
+    reason: >-
+      Uses first-party actions/* by tag, not by commit SHA and the third-party anthropics/claude-code-action by tag. Follow-up: pin each by full SHA with a version comment (this change may not edit existing workflows).
+    expires: 2027-03-31
+  - id: cloud-canary-artipacked
+    path: .github/workflows/cloud-canary.yml
+    rule: "zizmor:artipacked"
+    count: 1
+    kind: baseline
+    reason: >-
+      actions/checkout without persist-credentials: false keeps the job token in the checkout's git config for later steps. Follow-up: set persist-credentials: false.
+    expires: 2027-06-28
+  - id: cloud-canary-excessive-permissions
+    path: .github/workflows/cloud-canary.yml
+    rule: "zizmor:excessive-permissions"
+    count: 2
+    kind: baseline
+    reason: >-
+      Neither the workflow nor these jobs set permissions, so their token gets the repository default, which this check cannot read (the maintainer confirms it is read-only). Follow-up: add permissions: contents: read.
+    expires: 2027-06-28
+  - id: cloud-canary-template-injection
+    path: .github/workflows/cloud-canary.yml
+    rule: "zizmor:template-injection"
+    count: 2
+    kind: baseline
+    reason: >-
+      Expands this workflow's own step outputs (fixed status words) into run:, not event input. Follow-up: pass them through env:.
+    expires: 2027-06-28
+  - id: cloud-canary-unpinned-uses
+    path: .github/workflows/cloud-canary.yml
+    rule: "zizmor:unpinned-uses"
+    count: 2
+    kind: baseline
+    reason: >-
+      Uses first-party actions/* by tag, not by commit SHA. Follow-up: pin each by full SHA with a version comment (this change may not edit existing workflows).
+    expires: 2027-06-28
+  - id: eval-benchmark-artipacked
+    path: .github/workflows/eval-benchmark.yml
+    rule: "zizmor:artipacked"
+    count: 1
+    kind: baseline
+    reason: >-
+      actions/checkout without persist-credentials: false keeps the job token in the checkout's git config for later steps. Follow-up: set persist-credentials: false.
+    expires: 2027-06-28
+  - id: eval-benchmark-excessive-permissions
+    path: .github/workflows/eval-benchmark.yml
+    rule: "zizmor:excessive-permissions"
+    count: 2
+    kind: baseline
+    reason: >-
+      Neither the workflow nor these jobs set permissions, so their token gets the repository default, which this check cannot read (the maintainer confirms it is read-only). Follow-up: add permissions: contents: read.
+    expires: 2027-06-28
+  - id: eval-benchmark-unpinned-uses
+    path: .github/workflows/eval-benchmark.yml
+    rule: "zizmor:unpinned-uses"
+    count: 3
+    kind: baseline
+    reason: >-
+      Uses first-party actions/* by tag, not by commit SHA. Follow-up: pin each by full SHA with a version comment (this change may not edit existing workflows).
+    expires: 2027-06-28
+  - id: eval-langsmith-artipacked
+    path: .github/workflows/eval-langsmith.yml
+    rule: "zizmor:artipacked"
+    count: 1
+    kind: baseline
+    reason: >-
+      actions/checkout without persist-credentials: false keeps the job token in the checkout's git config for later steps. Follow-up: set persist-credentials: false.
+    expires: 2027-06-28
+  - id: eval-langsmith-unpinned-uses
+    path: .github/workflows/eval-langsmith.yml
+    rule: "zizmor:unpinned-uses"
+    count: 4
+    kind: baseline
+    reason: >-
+      Uses first-party actions/* by tag, not by commit SHA. Follow-up: pin each by full SHA with a version comment (this change may not edit existing workflows).
+    expires: 2027-06-28
+  - id: eval-visual-artipacked
+    path: .github/workflows/eval-visual.yml
+    rule: "zizmor:artipacked"
+    count: 1
+    kind: baseline
+    reason: >-
+      actions/checkout without persist-credentials: false keeps the job token in the checkout's git config for later steps. Follow-up: set persist-credentials: false.
+    expires: 2027-06-28
+  - id: eval-visual-excessive-permissions
+    path: .github/workflows/eval-visual.yml
+    rule: "zizmor:excessive-permissions"
+    count: 2
+    kind: baseline
+    reason: >-
+      Neither the workflow nor these jobs set permissions, so their token gets the repository default, which this check cannot read (the maintainer confirms it is read-only). Follow-up: add permissions: contents: read.
+    expires: 2027-06-28
+  - id: eval-visual-unpinned-uses
+    path: .github/workflows/eval-visual.yml
+    rule: "zizmor:unpinned-uses"
+    count: 2
+    kind: baseline
+    reason: >-
+      Uses first-party actions/* by tag, not by commit SHA. Follow-up: pin each by full SHA with a version comment (this change may not edit existing workflows).
+    expires: 2027-06-28
+  - id: eval-warehouse-artipacked
+    path: .github/workflows/eval-warehouse.yml
+    rule: "zizmor:artipacked"
+    count: 2
+    kind: baseline
+    reason: >-
+      actions/checkout without persist-credentials: false keeps the job token in the checkout's git config for later steps. Follow-up: set persist-credentials: false.
+    expires: 2027-06-28
+  - id: eval-warehouse-excessive-permissions
+    path: .github/workflows/eval-warehouse.yml
+    rule: "zizmor:excessive-permissions"
+    count: 3
+    kind: baseline
+    reason: >-
+      Neither the workflow nor these jobs set permissions, so their token gets the repository default, which this check cannot read (the maintainer confirms it is read-only). Follow-up: add permissions: contents: read.
+    expires: 2027-06-28
+  - id: eval-warehouse-unpinned-uses
+    path: .github/workflows/eval-warehouse.yml
+    rule: "zizmor:unpinned-uses"
+    count: 4
+    kind: baseline
+    reason: >-
+      Uses first-party actions/* by tag, not by commit SHA. Follow-up: pin each by full SHA with a version comment (this change may not edit existing workflows).
+    expires: 2027-06-28
+  - id: evals-artipacked
+    path: .github/workflows/evals.yml
+    rule: "zizmor:artipacked"
+    count: 4
+    kind: baseline
+    reason: >-
+      actions/checkout without persist-credentials: false keeps the job token in the checkout's git config for later steps. Follow-up: set persist-credentials: false.
+    expires: 2027-06-28
+  - id: evals-excessive-permissions
+    path: .github/workflows/evals.yml
+    rule: "zizmor:excessive-permissions"
+    count: 5
+    kind: baseline
+    reason: >-
+      Neither the workflow nor these jobs set permissions, so their token gets the repository default, which this check cannot read (the maintainer confirms it is read-only). Follow-up: add permissions: contents: read.
+    expires: 2027-06-28
+  - id: evals-template-injection
+    path: .github/workflows/evals.yml
+    rule: "zizmor:template-injection"
+    count: 2
+    kind: baseline
+    reason: >-
+      Expands matrix values defined in the workflow itself into run:, not event input. Follow-up: pass them through env:.
+    expires: 2027-06-28
+  - id: evals-unpinned-uses
+    path: .github/workflows/evals.yml
+    rule: "zizmor:unpinned-uses"
+    count: 9
+    kind: baseline
+    reason: >-
+      Uses first-party actions/* by tag, not by commit SHA. Follow-up: pin each by full SHA with a version comment (this change may not edit existing workflows).
+    expires: 2027-06-28
+  - id: example-artipacked
+    path: .github/workflows/example.yml
+    rule: "zizmor:artipacked"
+    count: 1
+    kind: baseline
+    reason: >-
+      actions/checkout without persist-credentials: false keeps the job token in the checkout's git config for later steps. Follow-up: set persist-credentials: false.
+    expires: 2027-06-28
+  - id: example-unpinned-uses
+    path: .github/workflows/example.yml
+    rule: "zizmor:unpinned-uses"
+    count: 6
+    kind: baseline
+    reason: >-
+      Uses first-party actions/* by tag, not by commit SHA. Follow-up: pin each by full SHA with a version comment (this change may not edit existing workflows).
+    expires: 2027-06-28
+  - id: osm-network-tools-artipacked
+    path: .github/workflows/osm-network-tools.yml
+    rule: "zizmor:artipacked"
+    count: 1
+    kind: baseline
+    reason: >-
+      actions/checkout without persist-credentials: false keeps the job token in the checkout's git config for later steps. Follow-up: set persist-credentials: false.
+    expires: 2027-06-28
+  - id: osm-network-tools-unpinned-uses
+    path: .github/workflows/osm-network-tools.yml
+    rule: "zizmor:unpinned-uses"
+    count: 2
+    kind: baseline
+    reason: >-
+      Uses first-party actions/* by tag, not by commit SHA. Follow-up: pin each by full SHA with a version comment (this change may not edit existing workflows).
+    expires: 2027-06-28
+  - id: pages-artipacked
+    path: .github/workflows/pages.yml
+    rule: "zizmor:artipacked"
+    count: 1
+    kind: baseline
+    reason: >-
+      actions/checkout without persist-credentials: false keeps the job token in the checkout's git config for later steps. Follow-up: set persist-credentials: false.
+    expires: 2027-06-28
+  - id: pages-excessive-permissions
+    path: .github/workflows/pages.yml
+    rule: "zizmor:excessive-permissions"
+    count: 1
+    kind: baseline
+    reason: >-
+      Every job sets its own permissions; only the workflow-level block is missing, which zizmor's pedantic persona reports. Follow-up: add permissions: {} at the top.
+    expires: 2027-06-28
+  - id: pages-unpinned-uses
+    path: .github/workflows/pages.yml
+    rule: "zizmor:unpinned-uses"
+    count: 7
+    kind: baseline
+    reason: >-
+      Uses first-party actions/* by tag, not by commit SHA. Follow-up: pin each by full SHA with a version comment (this change may not edit existing workflows).
+    expires: 2027-06-28
+  - id: plugin-artipacked
+    path: .github/workflows/plugin.yml
+    rule: "zizmor:artipacked"
+    count: 2
+    kind: baseline
+    reason: >-
+      actions/checkout without persist-credentials: false keeps the job token in the checkout's git config for later steps. Follow-up: set persist-credentials: false.
+    expires: 2027-06-28
+  - id: plugin-excessive-permissions
+    path: .github/workflows/plugin.yml
+    rule: "zizmor:excessive-permissions"
+    count: 3
+    kind: baseline
+    reason: >-
+      Neither the workflow nor these jobs set permissions, so their token gets the repository default, which this check cannot read (the maintainer confirms it is read-only). Follow-up: add permissions: contents: read.
+    expires: 2027-06-28
+  - id: plugin-unpinned-uses
+    path: .github/workflows/plugin.yml
+    rule: "zizmor:unpinned-uses"
+    count: 5
+    kind: baseline
+    reason: >-
+      Uses first-party actions/* by tag, not by commit SHA. Follow-up: pin each by full SHA with a version comment (this change may not edit existing workflows).
+    expires: 2027-06-28
+  - id: publish-artipacked
+    path: .github/workflows/publish.yml
+    rule: "zizmor:artipacked"
+    count: 1
+    kind: baseline
+    reason: >-
+      actions/checkout without persist-credentials: false keeps the job token in the checkout's git config for later steps. Follow-up: set persist-credentials: false.
+    expires: 2027-06-28
+  - id: publish-excessive-permissions
+    path: .github/workflows/publish.yml
+    rule: "zizmor:excessive-permissions"
+    count: 1
+    kind: baseline
+    reason: >-
+      Every job sets its own permissions; only the workflow-level block is missing, which zizmor's pedantic persona reports. Follow-up: add permissions: {} at the top.
+    expires: 2027-06-28
+  - id: publish-unpinned-uses
+    path: .github/workflows/publish.yml
+    rule: "zizmor:unpinned-uses"
+    count: 4
+    kind: baseline
+    reason: >-
+      Uses first-party actions/* by tag, not by commit SHA. Follow-up: pin each by full SHA with a version comment (this change may not edit existing workflows).
+    expires: 2027-06-28
+  - id: qgis-layer-tree-artipacked
+    path: .github/workflows/qgis-layer-tree.yml
+    rule: "zizmor:artipacked"
+    count: 1
+    kind: baseline
+    reason: >-
+      actions/checkout without persist-credentials: false keeps the job token in the checkout's git config for later steps. Follow-up: set persist-credentials: false.
+    expires: 2027-06-28
+  - id: qgis-layer-tree-excessive-permissions
+    path: .github/workflows/qgis-layer-tree.yml
+    rule: "zizmor:excessive-permissions"
+    count: 2
+    kind: baseline
+    reason: >-
+      Neither the workflow nor these jobs set permissions, so their token gets the repository default, which this check cannot read (the maintainer confirms it is read-only). Follow-up: add permissions: contents: read.
+    expires: 2027-06-28
+  - id: qgis-layer-tree-unpinned-uses
+    path: .github/workflows/qgis-layer-tree.yml
+    rule: "zizmor:unpinned-uses"
+    count: 1
+    kind: baseline
+    reason: >-
+      Uses first-party actions/* by tag, not by commit SHA. Follow-up: pin each by full SHA with a version comment (this change may not edit existing workflows).
+    expires: 2027-06-28
+  - id: raster-examples-artipacked
+    path: .github/workflows/raster-examples.yml
+    rule: "zizmor:artipacked"
+    count: 1
+    kind: baseline
+    reason: >-
+      actions/checkout without persist-credentials: false keeps the job token in the checkout's git config for later steps. Follow-up: set persist-credentials: false.
+    expires: 2027-06-28
+  - id: raster-examples-excessive-permissions
+    path: .github/workflows/raster-examples.yml
+    rule: "zizmor:excessive-permissions"
+    count: 2
+    kind: baseline
+    reason: >-
+      Neither the workflow nor these jobs set permissions, so their token gets the repository default, which this check cannot read (the maintainer confirms it is read-only). Follow-up: add permissions: contents: read.
+    expires: 2027-06-28
+  - id: raster-examples-unpinned-uses
+    path: .github/workflows/raster-examples.yml
+    rule: "zizmor:unpinned-uses"
+    count: 2
+    kind: baseline
+    reason: >-
+      Uses first-party actions/* by tag, not by commit SHA. Follow-up: pin each by full SHA with a version comment (this change may not edit existing workflows).
+    expires: 2027-06-28
+  - id: raster-stack-review-artipacked
+    path: .github/workflows/raster-stack-review.yml
+    rule: "zizmor:artipacked"
+    count: 1
+    kind: baseline
+    reason: >-
+      actions/checkout without persist-credentials: false keeps the job token in the checkout's git config for later steps. Follow-up: set persist-credentials: false.
+    expires: 2027-06-28
+  - id: raster-stack-review-unpinned-uses
+    path: .github/workflows/raster-stack-review.yml
+    rule: "zizmor:unpinned-uses"
+    count: 2
+    kind: baseline
+    reason: >-
+      Uses first-party actions/* by tag, not by commit SHA. Follow-up: pin each by full SHA with a version comment (this change may not edit existing workflows).
+    expires: 2027-06-28
+  - id: raster-tools-review-artipacked
+    path: .github/workflows/raster-tools-review.yml
+    rule: "zizmor:artipacked"
+    count: 2
+    kind: baseline
+    reason: >-
+      actions/checkout without persist-credentials: false keeps the job token in the checkout's git config for later steps. Follow-up: set persist-credentials: false.
+    expires: 2027-06-28
+  - id: raster-tools-review-unpinned-uses
+    path: .github/workflows/raster-tools-review.yml
+    rule: "zizmor:unpinned-uses"
+    count: 3
+    kind: baseline
+    reason: >-
+      Uses first-party actions/* by tag, not by commit SHA. Follow-up: pin each by full SHA with a version comment (this change may not edit existing workflows).
+    expires: 2027-06-28
+  - id: terrain-example-artipacked
+    path: .github/workflows/terrain-example.yml
+    rule: "zizmor:artipacked"
+    count: 1
+    kind: baseline
+    reason: >-
+      actions/checkout without persist-credentials: false keeps the job token in the checkout's git config for later steps. Follow-up: set persist-credentials: false.
+    expires: 2027-06-28
+  - id: terrain-example-excessive-permissions
+    path: .github/workflows/terrain-example.yml
+    rule: "zizmor:excessive-permissions"
+    count: 2
+    kind: baseline
+    reason: >-
+      Neither the workflow nor these jobs set permissions, so their token gets the repository default, which this check cannot read (the maintainer confirms it is read-only). Follow-up: add permissions: contents: read.
+    expires: 2027-06-28
+  - id: terrain-example-unpinned-uses
+    path: .github/workflows/terrain-example.yml
+    rule: "zizmor:unpinned-uses"
+    count: 4
+    kind: baseline
+    reason: >-
+      Uses first-party actions/* by tag, not by commit SHA. Follow-up: pin each by full SHA with a version comment (this change may not edit existing workflows).
+    expires: 2027-06-28
+  - id: tool-registry-artipacked
+    path: .github/workflows/tool-registry.yml
+    rule: "zizmor:artipacked"
+    count: 1
+    kind: baseline
+    reason: >-
+      actions/checkout without persist-credentials: false keeps the job token in the checkout's git config for later steps. Follow-up: set persist-credentials: false.
+    expires: 2027-06-28
+  - id: tool-registry-unpinned-uses
+    path: .github/workflows/tool-registry.yml
+    rule: "zizmor:unpinned-uses"
+    count: 2
+    kind: baseline
+    reason: >-
+      Uses first-party actions/* by tag, not by commit SHA. Follow-up: pin each by full SHA with a version comment (this change may not edit existing workflows).
+    expires: 2027-06-28
+  - id: version-watch-artipacked
+    path: .github/workflows/version-watch.yml
+    rule: "zizmor:artipacked"
+    count: 1
+    kind: baseline
+    reason: >-
+      actions/checkout without persist-credentials: false keeps the job token in the checkout's git config for later steps. Follow-up: set persist-credentials: false.
+    expires: 2027-06-28
+  - id: version-watch-excessive-permissions
+    path: .github/workflows/version-watch.yml
+    rule: "zizmor:excessive-permissions"
+    count: 1
+    kind: baseline
+    reason: >-
+      issues: write is granted at workflow level. Follow-up: grant it only to the job that files the issue.
+    expires: 2027-06-28
+  - id: version-watch-unpinned-uses
+    path: .github/workflows/version-watch.yml
+    rule: "zizmor:unpinned-uses"
+    count: 2
+    kind: baseline
+    reason: >-
+      Uses first-party actions/* by tag, not by commit SHA. Follow-up: pin each by full SHA with a version comment (this change may not edit existing workflows).
+    expires: 2027-06-28
+  - id: examples-established-stack-analysis-B701
+    path: examples/established-stack/analysis.py
+    rule: "bandit:B701"
+    count: 1
+    kind: baseline
+    reason: >-
+      The Jinja2 environment renders dbt-style SQL, not HTML; HTML autoescaping would corrupt the SQL.
+    expires: 2027-06-28
+  - id: examples-nyc-private-mobility-pipeline-B314
+    path: examples/nyc-private-mobility/pipeline.py
+    rule: "bandit:B314"
+    count: 3
+    kind: baseline
+    reason: >-
+      Parses QGIS project XML written by the project's own pipeline; the standard-library parser does not resolve external entities. Follow-up: consider defusedxml for untrusted archives.
+    expires: 2027-06-28
+  - id: examples-nyc-private-mobility-rebuild_fixture-B324
+    path: examples/nyc-private-mobility/rebuild_fixture.py
+    rule: "bandit:B324"
+    count: 1
+    kind: baseline
+    reason: >-
+      MD5 only derives deterministic fixture randomness. The fix (usedforsecurity=False) changes a file whose digest the fixture records as a generation input, so it waits for a fixture regeneration.
+    expires: 2027-06-28
+  - id: examples-tartu-development-pipeline-B310
+    path: examples/tartu-development/pipeline.py
+    rule: "bandit:B310"
+    count: 2
+    kind: baseline
+    reason: >-
+      urlopen on URLs taken from the code, the reviewed registry or the example's own manifest; Bandit flags every urlopen because a file: URL would open too. Follow-up: refuse non-https schemes.
+    expires: 2027-06-28
+  - id: examples-tartu-development-pipeline-B314
+    path: examples/tartu-development/pipeline.py
+    rule: "bandit:B314"
+    count: 1
+    kind: baseline
+    reason: >-
+      Parses QGIS project XML written by the project's own pipeline; the standard-library parser does not resolve external entities. Follow-up: consider defusedxml for untrusted archives.
+    expires: 2027-06-28
+  - id: examples-tartu-development-routing-B310
+    path: examples/tartu-development/routing.py
+    rule: "bandit:B310"
+    count: 1
+    kind: baseline
+    reason: >-
+      urlopen on URLs taken from the code, the reviewed registry or the example's own manifest; Bandit flags every urlopen because a file: URL would open too. Follow-up: refuse non-https schemes.
+    expires: 2027-06-28
+  - id: examples-terrain-slope-pipeline-B310
+    path: examples/terrain-slope/pipeline.py
+    rule: "bandit:B310"
+    count: 1
+    kind: baseline
+    reason: >-
+      urlopen on URLs taken from the code, the reviewed registry or the example's own manifest; Bandit flags every urlopen because a file: URL would open too. Follow-up: refuse non-https schemes.
+    expires: 2027-06-28
+  - id: openmapstack-checks-credits-B314
+    path: openmapstack/checks/credits.py
+    rule: "bandit:B314"
+    count: 2
+    kind: baseline
+    reason: >-
+      Parses QGIS project XML written by the project's own pipeline; the standard-library parser does not resolve external entities. Follow-up: consider defusedxml for untrusted archives.
+    expires: 2027-06-28
+  - id: openmapstack-checks-delivery-B314
+    path: openmapstack/checks/delivery.py
+    rule: "bandit:B314"
+    count: 2
+    kind: baseline
+    reason: >-
+      Parses QGIS project XML written by the project's own pipeline; the standard-library parser does not resolve external entities. Follow-up: consider defusedxml for untrusted archives.
+    expires: 2027-06-28
+  - id: openmapstack-checks-qgis-B318
+    path: openmapstack/checks/qgis.py
+    rule: "bandit:B318"
+    count: 1
+    kind: baseline
+    reason: >-
+      Parses QGIS project XML written by the project's own pipeline; the standard-library parser does not resolve external entities. Follow-up: consider defusedxml for untrusted archives.
+    expires: 2027-06-28
+  - id: openmapstack-credits-B314
+    path: openmapstack/credits.py
+    rule: "bandit:B314"
+    count: 1
+    kind: baseline
+    reason: >-
+      Parses QGIS project XML written by the project's own pipeline; the standard-library parser does not resolve external entities. Follow-up: consider defusedxml for untrusted archives.
+    expires: 2027-06-28
+  - id: scripts-ci-scheduled_run_issue-B310
+    path: scripts/ci/scheduled_run_issue.py
+    rule: "bandit:B310"
+    count: 1
+    kind: baseline
+    reason: >-
+      urlopen on URLs taken from the code, the reviewed registry or the example's own manifest; Bandit flags every urlopen because a file: URL would open too. Follow-up: refuse non-https schemes.
+    expires: 2027-06-28
+  - id: scripts-version_watch-B310
+    path: scripts/version_watch.py
+    rule: "bandit:B310"
+    count: 1
+    kind: baseline
+    reason: >-
+      urlopen on URLs taken from the code, the reviewed registry or the example's own manifest; Bandit flags every urlopen because a file: URL would open too. Follow-up: refuse non-https schemes.
+    expires: 2027-06-28
