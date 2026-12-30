@@ -21,9 +21,9 @@ const plain = value => JSON.parse(JSON.stringify(value));
 function api() {
   const part = /\n {2}\/\/ -- pure functions[^\n]*\n([\s\S]*?)\n {2}\/\/ -- end of the pure functions\n/.exec(script);
   assert.ok(part, 'banner.js marks its pure functions');
-  return vm.runInNewContext(`'use strict';\n${part[1]}\n({ render, permitted, payload, demosOf, milliseconds, shown, isOptional });`);
+  return vm.runInNewContext(`'use strict';\n${part[1]}\n({ render, permitted, payload, demosOf, milliseconds, pixels, shown, isOptional });`);
 }
-const { render, permitted, payload, demosOf, milliseconds, shown, isOptional } = api();
+const { render, permitted, payload, demosOf, milliseconds, pixels, shown, isOptional } = api();
 
 test('each definition is complete, and its template uses exactly its parameters', () => {
   assert.equal(definitions.schema, 'openmapstack-build-prompts/v1');
@@ -200,6 +200,23 @@ test('a delay attribute is seconds from 0 up, and anything else is the default',
   // The defaults the documentation states, and no other way to set them.
   assert.match(script, /milliseconds\(script\.dataset\.delay, 6\)/);
   assert.match(script, /milliseconds\(script\.dataset\.fallbackDelay, 30\)/);
+});
+
+test('data-top is whole pixels from 0 to 400, and anything else keeps the default places', () => {
+  assert.equal(pixels(undefined), null, 'no attribute');
+  for (const [value, expected] of [['96', 96], [' 96 ', 96], ['0', 0], ['400', 400], ['007', 7]]) {
+    assert.equal(pixels(value), expected, JSON.stringify(value));
+  }
+  for (const value of ['', ' ', '401', '-1', '-0', '96px', '9.5', '1e2', '0x10', '+96', 'top', 'NaN', '٩٦', '96 96', null]) {
+    assert.equal(pixels(value), null, JSON.stringify(value));
+  }
+  // One value for the card and the tab; without it, the places as before: 12 px and the top edge.
+  assert.match(script, /const offset = pixels\(script\.dataset\.top\);/);
+  assert.match(script, /\n\.card \{ top: \$\{offset \?\? 12\}px; /);
+  assert.match(script, /\n\.tab \{ top: \$\{offset \?\? 0\}px; /);
+  // The check that draws nothing when the page's styles moved the card or the tab expects the same place,
+  // within half a pixel (Firefox rounds a top under a page zoom), so a shift of 1 px still removes it.
+  assert.match(script, /Math\.abs\(parseFloat\(top\) - \(offset \?\? \(small \? 0 : 12\)\)\) > \.5\) unmount\(\);/);
 });
 
 test('the banner names agents in text; its icons are its own inline paths, with no image, logo or font loaded', () => {
