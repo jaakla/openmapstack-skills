@@ -63,11 +63,11 @@ jobs:
       WBT_URL: https://www.whiteboxgeo.com/WBT_Linux/WhiteboxTools_linux_amd64.zip
       WBT_SHA256: 370493b569aaf84977fde95921f96d4a39c1820a2d36d907da9d53772295f440
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # The job runs a downloaded third-party program: leave no token in .git/config.
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.12'
       - name: Install the pinned recipe runtime
@@ -76,7 +76,7 @@ jobs:
         run: pip freeze
       - name: Reuse the WhiteboxTools archive that matches the pin
         # Keyed on the pinned hash; the next step checks the bytes on every run.
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ runner.temp }}/wbt-archive
           key: whitebox-tools-${{ env.WBT_SHA256 }}
