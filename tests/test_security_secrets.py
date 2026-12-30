@@ -130,6 +130,106 @@ exit {exit_code}
     return str(script)
 
 
+# -- binary files gitleaks skips by content, built here with the standard library ------------------
+
+def build_geopackage(path: Path, note: str = "a parcel", encoding: str = "UTF-8") -> Path:
+    """A GeoPackage 1.4 with one point feature whose `note` is NOTE (sqlite3; no date read)."""
+    import sqlite3
+    import struct
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with contextlib.closing(sqlite3.connect(path)) as db:
+        db.execute(f"PRAGMA encoding = '{encoding}'")
+        db.execute("PRAGMA application_id = 1196444487")  # 'GPKG'
+        db.execute("PRAGMA user_version = 10400")
+        db.executescript("""
+            CREATE TABLE gpkg_spatial_ref_sys (srs_name TEXT NOT NULL, srs_id INTEGER PRIMARY KEY,
+                organization TEXT NOT NULL, organization_coordsys_id INTEGER NOT NULL, definition TEXT NOT NULL,
+                description TEXT);
+            CREATE TABLE gpkg_contents (table_name TEXT NOT NULL PRIMARY KEY, data_type TEXT NOT NULL,
+                identifier TEXT UNIQUE, description TEXT DEFAULT '', last_change DATETIME NOT NULL,
+                min_x DOUBLE, min_y DOUBLE, max_x DOUBLE, max_y DOUBLE, srs_id INTEGER);
+            CREATE TABLE gpkg_geometry_columns (table_name TEXT NOT NULL, column_name TEXT NOT NULL,
+                geometry_type_name TEXT NOT NULL, srs_id INTEGER NOT NULL, z TINYINT NOT NULL, m TINYINT NOT NULL,
+                CONSTRAINT pk_geom_cols PRIMARY KEY (table_name, column_name));
+            CREATE TABLE parcels (fid INTEGER PRIMARY KEY AUTOINCREMENT, geom POINT, note TEXT);
+        """)
+        db.execute("INSERT INTO gpkg_spatial_ref_sys VALUES ('WGS 84', 4326, 'EPSG', 4326, 'GEOGCS[\"WGS 84\"]', '')")
+        db.execute("INSERT INTO gpkg_contents VALUES ('parcels', 'features', 'parcels', '', "
+                   "'2026-12-30T00:00:00.000Z', 26.7, 58.3, 26.7, 58.3, 4326)")
+        db.execute("INSERT INTO gpkg_geometry_columns VALUES ('parcels', 'geom', 'POINT', 4326, 0, 0)")
+        geometry = b"GP\x00\x01" + struct.pack("<i", 4326) + struct.pack("<BIdd", 1, 1, 26.7, 58.3)
+        db.execute("INSERT INTO parcels (geom, note) VALUES (?, ?)", (geometry, note))
+        db.commit()
+    return path
+
+
+def build_sqlite(path: Path, text: str = "a harmless row") -> Path:
+    import sqlite3
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with contextlib.closing(sqlite3.connect(path)) as db:
+        db.execute("CREATE TABLE settings (name TEXT, value TEXT)")
+        db.execute("INSERT INTO settings VALUES ('banner', ?)", (text,))
+        db.commit()
+    return path
+
+
+def build_long_metadata(path: Path, value: str) -> Path:
+    """A GeoPackage with 1024-byte pages whose one gpkg_metadata row is longer than a page, VALUE split by SQLite.
+
+    The row continues on overflow pages, each starting with a 4-byte page number. How much of the row stays on
+    its page depends on the row's length, so the padding after VALUE is chosen to put such a number inside VALUE:
+    the file's printable strings then hold VALUE in two pieces.
+    """
+    import sqlite3
+    path.parent.mkdir(parents=True, exist_ok=True)
+    for pad in range(0, 1100, 5):
+        path.unlink(missing_ok=True)
+        with contextlib.closing(sqlite3.connect(path)) as db:
+            db.execute("PRAGMA page_size = 1024")
+            db.execute("PRAGMA application_id = 1196444487")  # 'GPKG'
+            db.execute("CREATE TABLE gpkg_metadata (id INTEGER PRIMARY KEY AUTOINCREMENT, md_scope TEXT NOT NULL, "
+                       "md_standard_uri TEXT NOT NULL, mime_type TEXT NOT NULL, metadata TEXT NOT NULL)")
+            xml = f"<gmd:MD_Metadata>{'<gco:CharacterString>a</gco:CharacterString>' * 30}"
+            db.execute("INSERT INTO gpkg_metadata (md_scope, md_standard_uri, mime_type, metadata) VALUES "
+                       "('dataset', 'http://www.isotc211.org/2005/gmd', 'text/xml', ?)",
+                       (f"{xml} {value} {'<gmd:keyword>parcel</gmd:keyword>' * 80}{' ' * pad}</gmd:MD_Metadata>",))
+            db.commit()
+        if not any(value.encode() in run for run in scanner.printable_strings(path)):
+            return path
+    raise AssertionError("no padding splits the value at a page boundary")
+
+
+def build_wasm(path: Path, data: bytes = b"harmless data segment") -> Path:
+    """A WebAssembly module (1.0) with one page of memory and one active data segment holding DATA."""
+    def leb(value: int) -> bytes:
+        out = bytearray()
+        while True:
+            byte, value = value & 0x7F, value >> 7
+            out.append(byte | (0x80 if value else 0))
+            if not value:
+                return bytes(out)
+
+    def section(ident: int, body: bytes) -> bytes:
+        return bytes([ident]) + leb(len(body)) + body
+
+    memory = section(5, b"\x01\x00\x01")
+    segment = b"\x00\x41\x00\x0b" + leb(len(data)) + data  # active, memory 0, offset i32.const 0
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"\x00asm\x01\x00\x00\x00" + memory + section(11, b"\x01" + segment))
+    return path
+
+
+def build_woff2_like(path: Path, private: bytes = b"") -> Path:
+    """The first bytes of a WOFF2 font (what gitleaks recognises), opaque bytes, and an uncompressed tail.
+
+    Not a decodable font: a real one needs brotli, which the standard library lacks. The evidence of
+    this change scans real WOFF2 fonts. The tail stands for WOFF2's private data block, stored as it is.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"wOF2\x00\x01\x00\x00" + bytes(range(128, 256)) * 8 + private)
+    return path
+
+
 def workflow(name: str) -> dict:
     return yaml.safe_load((WORKFLOWS / name).read_text(encoding="utf-8"))
 
@@ -257,6 +357,207 @@ class ExceptionTests(unittest.TestCase):
         self.assertNotEqual(same, scanner.line_fingerprint(b"key = 'two'\n", "r", 1, 1))
         self.assertNotEqual(same, scanner.line_fingerprint(text, "other", 2, 2))
         self.assertIsNone(scanner.line_fingerprint(text, "r", 9, 9))
+
+
+class RenewalTests(unittest.TestCase):
+    """renewed(): the change's copy can renew or narrow the base's entries, never add or widen one."""
+
+    BASE = {"id": "reviewed", "path": "site/a.js", "rule": "github-pat", "fingerprints": [PRINT_A],
+            "expires": "2026-12-29"}
+
+    def test_a_renewal_takes_the_change_s_date_and_nothing_else(self):
+        change = dict(self.BASE, path="**", rule="generic-api-key", fingerprints=[PRINT_A, PRINT_B],
+                      expires="2027-06-29")
+        self.assertEqual(scanner.renewed([self.BASE], [change]), [dict(self.BASE, expires="2027-06-29")])
+
+    def test_a_new_entry_or_a_removed_one_covers_nothing(self):
+        other = dict(self.BASE, id="mine", expires="2027-06-29")
+        self.assertEqual(scanner.renewed([self.BASE], [other]), [])
+        self.assertEqual(scanner.renewed([], [self.BASE]), [])
+        narrowed = dict(self.BASE, fingerprints=[PRINT_B], expires="2027-06-29")
+        self.assertEqual(scanner.renewed([self.BASE], [narrowed]), [])
+
+
+class StringsTests(unittest.TestCase):
+    """The printable strings of a file gitleaks skips: ASCII and UTF-16 runs, one per line."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self.tmp.name) / "blob"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def strings(self, data: bytes, **kwargs) -> list[bytes]:
+        self.path.write_bytes(data)
+        return scanner.printable_strings(self.path, **kwargs)
+
+    def test_ascii_runs_of_eight_or_more_characters(self):
+        data = b"\x00\x01short\x00\x02exactly8\x00\xffa longer run, spaces kept\x03"
+        self.assertEqual(self.strings(data), [b"exactly8", b"a longer run, spaces kept"])
+
+    def test_utf16_runs_in_either_byte_order_each_once(self):
+        little = "token: little endian".encode("utf-16-le")
+        big = "token: big endian!".encode("utf-16-be")
+        self.assertEqual(self.strings(b"\x01\x02" + little + b"\x03\x04\x05" + big + b"\x06"),
+                         [b"token: little endian", b"token: big endian!"])
+        # Shifted by one byte, each also matches the other order; the earlier start wins, so neither repeats.
+        self.assertEqual(self.strings(b"\xff\xfe" + "unicode text here".encode("utf-16-le")),
+                         [b"unicode text here"])
+        self.assertEqual(self.strings(little, ascii_runs=False), [b"token: little endian"])
+
+    def test_mutation_without_the_utf16_runs_utf16_text_is_not_read(self):
+        with unittest.mock.patch.object(scanner, "_utf16_runs", lambda data: []):
+            self.assertEqual(self.strings("token: little endian".encode("utf-16-le")), [])
+
+    def test_the_view_starts_with_a_line_no_type_is_recognised_by(self):
+        # A PDF's first string is "%PDF-..."; without the fixed first line the view would itself look binary.
+        view = scanner.strings_view([b"%PDF-1.7 header", b"second"])
+        self.assertEqual(view, scanner.STRINGS_HEADER + b"%PDF-1.7 header\nsecond\n")
+        self.assertTrue(scanner.STRINGS_HEADER.isascii() and scanner.STRINGS_HEADER.endswith(b"\n"))
+        self.assertEqual(scanner.STRINGS_HEADER.count(b"\n"), 1)  # string N is line N + 1
+        self.assertNotRegex(scanner.STRINGS_HEADER.decode(), r"(?i)key|token|secret|pass|auth|api|cred")
+
+    # A marker that no rule takes for a secret: the unit tests need no credential.
+    MARKER = "MARKER-" + "0123456789" * 4
+
+    def test_sqlite_joins_a_value_its_pages_split(self):
+        path = build_long_metadata(Path(self.tmp.name) / "meta.gpkg", self.MARKER)
+        runs, why = scanner.sqlite_value_strings(path)
+        self.assertIsNone(why)
+        self.assertTrue(any(self.MARKER.encode() in run for run in runs))
+
+    def test_the_file_s_strings_alone_hold_the_split_value_in_pieces(self):
+        # The control, and the review's case: without SQLite the value is in no string (build_long_metadata checks it).
+        path = build_long_metadata(Path(self.tmp.name) / "meta.gpkg", self.MARKER)
+        self.assertFalse(any(self.MARKER.encode() in run for run in scanner.printable_strings(path)))
+
+    def test_the_bound_counts_utf16_text_at_its_size(self):
+        # An index page keeps less of a row than a table page: a key of 140 characters in a UTF-16 file (about
+        # 285 bytes with its header) continues on an overflow page, and the 4-byte page number splits it.
+        import sqlite3
+        path = Path(self.tmp.name) / "keys.sqlite"
+        for pad in range(0, 80):
+            path.unlink(missing_ok=True)
+            with contextlib.closing(sqlite3.connect(path)) as db:
+                db.execute("PRAGMA page_size = 1024")
+                db.execute("PRAGMA encoding = 'UTF-16le'")
+                db.execute("CREATE TABLE keys (k TEXT PRIMARY KEY) WITHOUT ROWID")
+                db.execute("INSERT INTO keys VALUES (?)", ("k" * pad + self.MARKER + "z" * (140 - pad - len(self.MARKER)),))
+                db.commit()
+            if not any(self.MARKER.encode() in run for run in scanner.printable_strings(path)):
+                break
+        else:
+            self.fail("no padding splits the key")
+        runs, why = scanner.sqlite_value_strings(path)
+        self.assertIsNone(why)
+        self.assertTrue(any(self.MARKER.encode() in run for run in runs))
+
+    def test_sqlite_rows_that_stay_on_their_page_are_not_read_twice(self):
+        path = build_geopackage(Path(self.tmp.name) / "short.gpkg", note=self.MARKER)
+        self.assertEqual(scanner.sqlite_value_strings(path), ([], None))
+        self.assertTrue(any(self.MARKER.encode() in run for run in scanner.printable_strings(path)))
+
+    def test_a_file_sqlite_cannot_read_says_why(self):
+        self.path.write_bytes(b"SQLite format 3\x00" + bytes(range(256)) * 8)
+        self.assertEqual(scanner.sqlite_value_strings(self.path), ([], "SQLite could not read its values (DatabaseError)"))
+
+    def test_paths_as_gitleaks_logs_them(self):
+        self.assertEqual(scanner.go_unquote("/stage/p/a.gpkg"), b"/stage/p/a.gpkg")
+        self.assertEqual(scanner.go_unquote('"/stage/sp ace/q\\"x\\\\y.gpkg"'), b'/stage/sp ace/q"x\\y.gpkg')
+        self.assertEqual(scanner.go_unquote('"/stage/l\\nb\\xff\\u00e9\\U0001F600.db"'),
+                         b"/stage/l\nb\xff" + "\u00e9\U0001F600".encode() + b".db")
+        for bad in ('"/open', 'two words', '"a"b"', '"\\q"', '"\\x4"'):
+            self.assertIsNone(scanner.go_unquote(bad), bad)
+
+
+class StagerTests(unittest.TestCase):
+    """Unpacking a payload: what is unpacked, and what is read as a file."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.payload = Path(self.tmp.name) / "payload"
+        self.payload.mkdir()
+        self.stager = scanner.Stager(Path(self.tmp.name) / "stage")
+        self.stager.root.mkdir()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def stage(self, name: str, data: bytes) -> None:
+        (self.payload / name).write_bytes(data)
+        self.stager.add_file(self.payload / name, f"p/{name}", None)
+
+    def staged_on_disk(self) -> list[str]:
+        return sorted(path.relative_to(self.stager.root).as_posix() for path in self.stager.root.rglob("*")
+                      if path.is_file())
+
+    def test_xz_bzip2_and_lzma_files_are_unpacked_by_name_or_content(self):
+        import bz2
+        import lzma
+        text = b"harmless text\n"
+        self.stage("a.xz", lzma.compress(text))
+        self.stage("b.bz2", bz2.compress(text))
+        self.stage("c.lzma", lzma.compress(text, format=lzma.FORMAT_ALONE))
+        self.stage("d.dat", lzma.compress(text))
+        self.stage("e.dat", bz2.compress(text))
+        self.assertEqual(sorted(self.stager.files), ["p/a.xz!/a", "p/b.bz2!/b", "p/c.lzma!/c", "p/d.dat!/d.dat",
+                                                     "p/e.dat!/e.dat"])
+        self.assertEqual({(self.stager.root / name).read_bytes() for name in self.stager.files}, {text})
+
+    def test_a_file_that_only_starts_like_an_archive_is_read_as_a_file(self):
+        # The review's case (F4): these made the whole scan not_run.
+        self.stage("harmless.bin", b"\x1f\x8b" + bytes(100) + b"text")
+        self.stage("harmless.dat", b"PK\x05\x06" + bytes(range(256)))
+        self.assertEqual(sorted(self.stager.files), ["p/harmless.bin", "p/harmless.dat"])
+        self.assertEqual(sorted(self.stager.not_unpacked), ["p/harmless.bin", "p/harmless.dat"])
+        self.assertIn("it starts like a gzip file but could not be unpacked (BadGzipFile)",
+                      self.stager.not_unpacked["p/harmless.bin"])
+
+    def test_mutation_without_the_fallback_a_harmless_file_stops_the_scan(self):
+        original = scanner.Stager._unpack_or_keep
+        with unittest.mock.patch.object(scanner.Stager, "_unpack_or_keep",
+                                        lambda self, path, display, kind, named, depth, name:
+                                        original(self, path, display, kind, True, depth, name)):
+            with self.assertRaisesRegex(scanner.NotRun, "cannot unpack p/harmless.bin: BadGzipFile"):
+                self.stage("harmless.bin", b"\x1f\x8b" + bytes(100))
+
+    def test_a_file_named_as_an_archive_that_cannot_be_unpacked_stops_the_scan(self):
+        for name, data in (("broken.gz", b"\x1f\x8b" + bytes(100)), ("broken.xz", b"not xz at all"),
+                           ("broken.zip", b"PK\x05\x06" + bytes(range(256)))):
+            with self.subTest(name), self.assertRaisesRegex(scanner.NotRun, f"cannot unpack p/{name}"):
+                self.stage(name, data)
+
+    def test_a_corrupt_archive_known_by_content_is_taken_back_whole(self):
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("first.txt", "harmless\n")
+            archive.writestr("second.txt", "harmless text, long enough to compress " * 20)
+        data = bytearray(buffer.getvalue())
+        at = data.index(b"PK\x03\x04", 4) + 30 + len("second.txt") + 5
+        data[at] ^= 0xFF  # the second member's compressed data
+        self.stage("export.dat", bytes(data))
+        self.assertEqual(sorted(self.stager.files), ["p/export.dat"])
+        self.assertEqual(self.staged_on_disk(), ["p/export.dat"])
+        self.assertEqual(self.stager.unpacked, 0)
+
+    def test_a_broken_archive_named_inside_one_known_by_content_still_stops_the_scan(self):
+        # The holder unpacks; its member, named as an archive, does not: that is not a harmless lookalike.
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("inner.gz", b"\x1f\x8b" + bytes(100))
+        with self.assertRaisesRegex(scanner.NotRun, r"cannot unpack p/export\.dat!/inner\.gz: BadGzipFile"):
+            self.stage("export.dat", buffer.getvalue())
+
+    def test_a_member_that_only_starts_like_an_archive_is_read_as_a_file(self):
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("inner.bin", b"\x1f\x8b" + bytes(100))
+            archive.writestr("notes.txt", "harmless\n")
+        self.stage("bundle.zip", buffer.getvalue())
+        self.assertEqual(sorted(self.stager.files), ["p/bundle.zip!/inner.bin", "p/bundle.zip!/notes.txt"])
+        self.assertEqual(list(self.stager.not_unpacked), ["p/bundle.zip!/inner.bin"])
+        self.assertEqual(self.staged_on_disk(), ["p/bundle.zip!/inner.bin", "p/bundle.zip!/notes.txt"])
 
 
 class ReportTests(unittest.TestCase):
@@ -625,6 +926,42 @@ class NotRunTests(unittest.TestCase):
         write(self.payload / "broken.whl", "not a zip")
         self.assertNotRun(self.scan_with(fake_gitleaks(self.dir)), "cannot unpack")
 
+    @staticmethod
+    def encrypted_zip(path: Path) -> Path:
+        """A zip whose member is marked encrypted (general purpose bit 0), as `zip -P` writes it."""
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr("conf/k.txt", "harmless\n")
+        data = bytearray(path.read_bytes())
+        for signature, offset in ((b"PK\x03\x04", 6), (b"PK\x01\x02", 8)):
+            at = data.index(signature) + offset
+            data[at] |= 0x01
+        path.write_bytes(bytes(data))
+        return path
+
+    def test_a_password_protected_zip_is_not_run_and_named(self):
+        self.encrypted_zip(self.payload / "docs/locked.zip")
+        self.assertNotRun(self.scan_with(fake_gitleaks(self.dir)),
+                          "p/docs/locked.zip!/conf/k.txt is encrypted (a password-protected archive)")
+
+    def test_an_archive_known_by_its_content_is_unpacked(self):
+        with zipfile.ZipFile(self.payload / "data.dat", "w") as archive:
+            archive.writestr("inner/k.txt", "harmless\n")
+            archive.writestr("inner/l.txt", "harmless too\n")
+        result = self.scan_with(fake_gitleaks(self.dir))
+        self.assertEqual(result["verdict"], "passed", result["reason"])
+        # a.txt and the two members; not unpacked, it would be 2.
+        self.assertIn("3 read after unpacking", result["scanned"]["description"])
+
+    def test_a_file_that_only_starts_like_an_archive_passes_and_is_listed(self):
+        # The review's case (F4): this was not_run, "cannot unpack p/harmless.bin: BadGzipFile".
+        (self.payload / "harmless.bin").write_bytes(b"\x1f\x8b" + bytes(100) + b"text")
+        result = self.scan_with(fake_gitleaks(self.dir))
+        self.assertEqual(result["verdict"], "passed", result["reason"])
+        self.assertEqual([(item["path"], item["type"]) for item in result["scanned"]["not_read"]],
+                         [("p/harmless.bin", "not an archive")])
+        self.assertIn("2 read after unpacking", result["scanned"]["description"])
+
     def test_a_crash_of_the_wrapper_still_leaves_a_result(self):
         original = scanner.triage
         scanner.triage = lambda *args: 1 / 0
@@ -651,8 +988,8 @@ class NotRunTests(unittest.TestCase):
         # Whoever reads the failure learns that their change did not cause it, and what fixes it.
         said = ("The expired exception(s) are not caused by the change being scanned", "A maintainer renews each one",
                 "or removes it, in a pull request of its own", "or fixes the excepted finding",
-                # The renewal's own scan reads the base; other pull requests need main, not a re-run.
-                "That pull request's own scan still fails, as it reads the base",
+                # The renewal passes its own scan; other pull requests need main, not a re-run.
+                "That pull request's own scan passes: a renewal of an existing entry applies in it",
                 "passes once it is updated from main (merge or rebase); a re-run alone does not")
         error = [line for line in log.splitlines() if line.startswith("::error ")]
         nexts = [line for line in log.splitlines() if line.startswith("next: ")]
@@ -944,6 +1281,253 @@ class FixtureTests(NeedsGitleaks):
         self.assertIn("p/notes\\x0a::error::forged\\x0asecret scan: passed\\x0a.yaml  (line 1)", log)
         self.assertNoValue(log)
 
+    # -- files gitleaks skips by content: read as their printable strings ------------------------
+
+    def binaries(self, token: str | None) -> tuple[Path, dict[str, str]]:
+        """A payload with one file of each kind gitleaks skips by content; with TOKEN each holds it.
+
+        Returns the payload and {staged path: the type gitleaks gives it}.
+        """
+        payload = self.dir / ("dirty" if token else "clean")
+        value = f"github_token: {token}" if token else "nothing to see here"
+        build_geopackage(payload / "data/parcels.gpkg", note=value)
+        build_sqlite(payload / "data/settings.sqlite", value)
+        build_wasm(payload / "web/module.wasm", value.encode())
+        build_woff2_like(payload / "fonts/inter.woff2", f"\n{value}\n".encode() if token else b"")
+        return payload, {"p/data/parcels.gpkg": "application/vnd.sqlite3", "p/data/settings.sqlite":
+                         "application/vnd.sqlite3", "p/fonts/inter.woff2": "application/font-woff",
+                         "p/web/module.wasm": "application/wasm"}
+
+    def test_a_harmless_geopackage_sqlite_wasm_or_woff2_file_passes(self):
+        payload, kinds = self.binaries(None)
+        result, log = run_scan(payloads=[("p", payload)], policy=policy(), out=self.dir / "r.json")
+        self.assertEqual(result["verdict"], "passed", result["reason"])
+        self.assertEqual(result["scanned"]["paths"], 4)
+        self.assertEqual(result["scanned"]["read_as_strings"],
+                         [{"path": path, "type": kind} for path, kind in sorted(kinds.items())])
+        # Each is listed as not read in full (only its strings were read); that does not fail the scan.
+        self.assertEqual([(item["path"], item["type"]) for item in result["scanned"]["not_read"]], sorted(kinds.items()))
+        whys = {item["path"]: item["why"] for item in result["scanned"]["not_read"]}
+        self.assertEqual((whys["p/data/parcels.gpkg"], whys["p/web/module.wasm"], whys["p/fonts/inter.woff2"]),
+                         (scanner.WHY_SQLITE, scanner.WHY_STORED, scanner.WHY_ENCODED))
+        self.assertIn("4 file(s) not read in full", result["reason"])
+        self.assertIn("not read: p/fonts/inter.woff2 (application/font-woff)", log)
+        self.assertIn("not read: p/data/parcels.gpkg (application/vnd.sqlite3)", log)
+
+    def test_a_harmless_pdf_passes_and_is_listed_as_not_read(self):
+        # Its first string is "%PDF-1.4": the fixed first line keeps the strings from looking like a PDF again.
+        write(self.dir / "payload/docs/map.pdf", "%PDF-1.4\n1 0 obj << /Title (Parcels of Tartu) >> endobj\n%%EOF\n")
+        result, _ = run_scan(payloads=[("p", self.dir / "payload")], policy=policy())
+        self.assertEqual(result["verdict"], "passed", result["reason"])
+        self.assertEqual([(item["path"], item["type"]) for item in result["scanned"]["not_read"]],
+                         [("p/docs/map.pdf", "application/pdf")])
+
+    def test_mutation_when_any_skip_is_incomplete_a_harmless_geopackage_is_not_run(self):
+        # The review's finding: before this change every skip made the scan incomplete.
+        payload, _ = self.binaries(None)
+        with unittest.mock.patch.object(scanner, "SKIPPED_BINARY", re.compile(r"(?!)")):
+            result, _ = run_scan(payloads=[("p", payload)], policy=policy())
+        self.assertEqual(result["verdict"], "not_run")
+        self.assertIn("skipping binary file", result["reason"])
+
+    def test_a_secret_in_each_of_them_is_found_in_its_strings(self):
+        payload, kinds = self.binaries(self.token)
+        with unittest.mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}):
+            result, log = run_scan(payloads=[("p", payload)], policy=policy(), out=self.dir / "r.json")
+        self.assertEqual(result["verdict"], "failed")
+        self.assertEqual(sorted(new_findings(result)), [(path, "github-pat") for path in sorted(kinds)])
+        self.assertRegex(log, r"github-pat  p/data/parcels\.gpkg  \(string \d+\)")
+        self.assertNoValue(log)
+
+    def test_mutation_without_the_strings_the_secrets_pass(self):
+        payload, _ = self.binaries(self.token)
+        with unittest.mock.patch.object(scanner, "printable_strings", lambda path, ascii_runs=True: []):
+            result, log = run_scan(payloads=[("p", payload)], policy=policy())
+        self.assertEqual(result["verdict"], "passed", result["reason"])
+        self.assertNoValue(log)
+
+    def test_utf16_text_is_read_in_a_geopackage_and_in_a_text_file(self):
+        build_geopackage(self.dir / "payload/data/wide.gpkg", note=f"github_token: {self.token}",
+                         encoding="UTF-16le")
+        (self.dir / "payload/notes.txt").write_bytes(f"\ufeffgithub_token: {self.token}\n".encode("utf-16-le"))
+        result, log = run_scan(payloads=[("p", self.dir / "payload")], policy=policy(), out=self.dir / "r.json")
+        self.assertEqual(sorted(new_findings(result)), [("p/data/wide.gpkg", "github-pat"),
+                                                        ("p/notes.txt", "github-pat")])
+        self.assertIn("p/notes.txt  (string 1)", log)
+        self.assertNoValue(log)
+
+    def test_a_zip_under_another_name_is_unpacked_by_its_content(self):
+        (self.dir / "payload").mkdir()
+        with zipfile.ZipFile(self.dir / "payload/export.dat", "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("conf/k.txt", f"github_token: {self.token}\n")
+        result, log = run_scan(payloads=[("p", self.dir / "payload")], policy=policy(), out=self.dir / "r.json")
+        self.assertEqual(new_findings(result), [("p/export.dat!/conf/k.txt", "github-pat")])
+        self.assertNoValue(log)
+        with unittest.mock.patch.object(scanner, "content_kind", lambda path: None):
+            unpacked, _ = run_scan(payloads=[("p", self.dir / "payload")], policy=policy())
+        # The control: not unpacked, its compressed data is listed as not read, and the value is missed.
+        self.assertEqual((unpacked["verdict"], unpacked["scanned"]["not_read"][0]["path"]), ("passed", "p/export.dat"))
+
+    def test_an_exception_binds_a_line_of_the_strings_too(self):
+        payload, _ = self.binaries(self.token)
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            scanner.fingerprints([payload / "data/parcels.gpkg"], gitleaks=GITLEAKS)
+        self.assertNotIn(self.token, printed.getvalue())
+        line = printed.getvalue().splitlines()[0]
+        self.assertIn("(string of a file read as its printable strings)", line)
+        rule, fingerprint = line.split()[1:3]
+        entry = {"id": "reviewed", "path": "p/data/parcels.gpkg", "rule": rule, "fingerprints": [fingerprint],
+                 "expires": "2027-01-30"}
+        (payload / "data/settings.sqlite").unlink()
+        (payload / "web/module.wasm").unlink()
+        (payload / "fonts/inter.woff2").unlink()
+        result, _ = run_scan(payloads=[("p", payload)], policy=policy([entry]))
+        self.assertEqual(result["verdict"], "passed", result["reason"])
+        self.assertEqual([item["disposition"] for item in result["findings"]], ["excepted"])
+
+    # -- files gitleaks skips as archives, by name, and the compressed files this scan unpacks -------------
+
+    # gitleaks takes any name that contains one of these for an archive's, and skips the file.
+    ARCHIVE_NAMES = ("notes.br", "notes.brief.md", "dump.7z", "data.tar.zst", "x.lz4", "y.rar", "z.sz")
+    # The review's mutation: skip lines read at DBG level only, as before; gitleaks logs these at TRC.
+    DBG_ONLY = re.compile(r"^\S+ DBG (skipping [^\n]*)$", re.MULTILINE)
+
+    def archive_named(self, token: str | None) -> Path:
+        payload = self.dir / ("named-dirty" if token else "named-clean")
+        write(payload / "readme.txt", "harmless\n")
+        for name in self.ARCHIVE_NAMES:
+            write(payload / name, f'token = "{token}"\n' if token else "a harmless note, nothing more\n")
+        return payload
+
+    @staticmethod
+    def everywhere(result: dict) -> set[str]:
+        """Every path a value was reported at: new findings and their copies."""
+        return {item["path"] for item in result["findings"]
+                if item["disposition"] == "new" or item["disposition"].startswith("copy-of:")}
+
+    def test_a_value_in_a_file_named_like_an_archive_is_found(self):
+        # The review's case (F1): gitleaks skipped these at TRC level, unseen, and the scan passed.
+        payload = self.archive_named(self.token)
+        result, log = run_scan(payloads=[("p", payload)], policy=policy(), out=self.dir / "r.json")
+        self.assertEqual(result["verdict"], "failed", result["reason"])
+        self.assertEqual(self.everywhere(result), {f"p/{name}" for name in self.ARCHIVE_NAMES})
+        self.assertEqual(result["scanned"]["not_read"],
+                         [{"path": f"p/{name}", "type": scanner.ARCHIVE_TYPE, "why": scanner.WHY_ARCHIVE}
+                          for name in sorted(self.ARCHIVE_NAMES)])
+        self.assertNoValue(log)
+
+    @needs_git
+    def test_a_value_in_a_file_named_like_an_archive_is_found_in_a_tree(self):
+        payload = self.archive_named(self.token)
+        subprocess.run(["git", "-C", str(payload), "init", "-q"], check=True)
+        subprocess.run(["git", "-C", str(payload), "add", "-A"], check=True)
+        result, log = run_scan(trees=[("t", payload)], policy=policy(), out=self.dir / "r.json")
+        self.assertEqual(result["verdict"], "failed", result["reason"])
+        # The source is the repository path, its copies the staged ones (t/...).
+        self.assertEqual(len(new_findings(result)), 1)
+        self.assertEqual({path.removeprefix("t/") for path in self.everywhere(result)}, set(self.ARCHIVE_NAMES))
+        self.assertNoValue(log)
+
+    def test_mutation_with_dbg_skip_lines_only_the_values_pass_unseen(self):
+        payload = self.archive_named(self.token)
+        with unittest.mock.patch.object(scanner, "SKIP_LINE", self.DBG_ONLY):
+            result, log = run_scan(payloads=[("p", payload)], policy=policy())
+        self.assertEqual((result["verdict"], result["scanned"]["not_read"]), ("passed", []), result["reason"])
+        self.assertNoValue(log)
+
+    def test_a_harmless_file_named_like_an_archive_passes_and_is_listed(self):
+        payload = self.archive_named(None)
+        (payload / "fixture.zst").write_bytes(b"\x28\xb5\x2f\xfd" + bytes(range(256)) * 4)
+        result, log = run_scan(payloads=[("p", payload)], policy=policy())
+        self.assertEqual(result["verdict"], "passed", result["reason"])
+        self.assertEqual([item["path"] for item in result["scanned"]["not_read"]],
+                         sorted(f"p/{name}" for name in self.ARCHIVE_NAMES + ("fixture.zst",)))
+        self.assertIn("not read: p/fixture.zst (archive (by its name))", log)
+        # Alone it is the review's case (d): gitleaks scanned 0 bytes, which was not_run.
+        alone = self.dir / "alone"
+        alone.mkdir()
+        shutil.copy(payload / "fixture.zst", alone / "fixture.zst")
+        result, _ = run_scan(payloads=[("p", alone)], policy=policy())
+        self.assertEqual(result["verdict"], "passed", result["reason"])
+        with unittest.mock.patch.object(scanner, "SKIP_LINE", self.DBG_ONLY):
+            mutated, _ = run_scan(payloads=[("p", alone)], policy=policy())
+        self.assertEqual((mutated["verdict"], mutated["reason"]),
+                         ("not_run", "gitleaks scanned 0 bytes of a payload that has content"))
+
+    def compressed(self, token: str) -> Path:
+        import bz2
+        import lzma
+        payload = self.dir / "compressed"
+        payload.mkdir()
+        # Repeated, so that it is compressed: xz keeps a short text that does not compress as it is.
+        text = f"github_token: {token}\n".encode() * 20
+        (payload / "dump.sql.xz").write_bytes(lzma.compress(text))
+        (payload / "dump.sql.bz2").write_bytes(bz2.compress(text))
+        (payload / "dump.sql.lzma").write_bytes(lzma.compress(text, format=lzma.FORMAT_ALONE))
+        (payload / "export-xz.dat").write_bytes(lzma.compress(text))
+        (payload / "export-bz2.dat").write_bytes(bz2.compress(text))
+        return payload
+
+    def test_a_value_in_an_xz_bzip2_or_lzma_file_is_found(self):
+        result, log = run_scan(payloads=[("p", self.compressed(self.token))], policy=policy(), out=self.dir / "r.json")
+        self.assertEqual(result["verdict"], "failed", result["reason"])
+        self.assertEqual(self.everywhere(result), {"p/dump.sql.xz!/dump.sql", "p/dump.sql.bz2!/dump.sql",
+                                                   "p/dump.sql.lzma!/dump.sql", "p/export-xz.dat!/export-xz.dat",
+                                                   "p/export-bz2.dat!/export-bz2.dat"})
+        self.assertEqual(result["scanned"]["not_read"], [])
+        self.assertNoValue(log)
+
+    def test_mutation_without_unpacking_them_the_values_pass(self):
+        kinds = (scanner.archive_kind, scanner.content_kind)
+        with unittest.mock.patch.object(scanner, "archive_kind", lambda name: None if kinds[0](name) in (
+                "xz", "bzip2") else kinds[0](name)), \
+                unittest.mock.patch.object(scanner, "content_kind", lambda path: None if kinds[1](path) in (
+                    "xz", "bzip2") else kinds[1](path)):
+            result, log = run_scan(payloads=[("p", self.compressed(self.token))], policy=policy())
+        # Not unpacked, the values pass: gitleaks skips four (listed), and reads the .lzma file's compressed bytes.
+        self.assertEqual(result["verdict"], "passed", result["reason"])
+        self.assertEqual([item["path"] for item in result["scanned"]["not_read"]],
+                         ["p/dump.sql.bz2", "p/dump.sql.xz", "p/export-bz2.dat", "p/export-xz.dat"])
+        self.assertNoValue(log)
+
+    # -- SQLite: values split across pages; what a file of a stored type still holds unread ---------------
+
+    def test_a_value_split_across_sqlite_pages_is_found(self):
+        # The review's case (F2 d): long metadata XML in a GeoPackage continues on another page.
+        build_long_metadata(self.dir / "payload/meta.gpkg", self.token)
+        result, log = run_scan(payloads=[("p", self.dir / "payload")], policy=policy(), out=self.dir / "r.json")
+        self.assertEqual(result["verdict"], "failed", result["reason"])
+        self.assertEqual(new_findings(result), [("p/meta.gpkg", "github-pat")])
+        self.assertNoValue(log)
+        with unittest.mock.patch.object(scanner, "sqlite_value_strings", lambda path: ([], None)):
+            mutated, _ = run_scan(payloads=[("p", self.dir / "payload")], policy=policy())
+        self.assertEqual(mutated["verdict"], "passed", mutated["reason"])
+
+    def test_a_geopackage_with_a_compressed_blob_is_listed_as_not_read_in_full(self):
+        # The review's case (F2 a, b): a zip or gzip in a BLOB column is data the strings do not show.
+        import sqlite3
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("k.txt", f"github_token: {self.token}\n" * 3)
+        path = build_geopackage(self.dir / "payload/data.gpkg")
+        with contextlib.closing(sqlite3.connect(path)) as db:
+            db.execute("CREATE TABLE attachments (id INTEGER PRIMARY KEY, data BLOB)")
+            db.executemany("INSERT INTO attachments (data) VALUES (?)",
+                           [(buffer.getvalue(),), (gzip.compress(f"github_token: {self.token}\n".encode()),)])
+            db.commit()
+        result, log = run_scan(payloads=[("p", self.dir / "payload")], policy=policy())
+        self.assertEqual(result["verdict"], "passed", result["reason"])
+        self.assertEqual(result["scanned"]["not_read"], [{"path": "p/data.gpkg", "type": scanner.SQLITE_TYPE,
+                                                          "why": scanner.WHY_SQLITE}])
+        self.assertNoValue(log)
+
+    def test_a_file_sqlite_cannot_read_passes_and_says_why(self):
+        (self.dir / "payload").mkdir()
+        (self.dir / "payload/broken.gpkg").write_bytes(b"SQLite format 3\x00" + bytes(range(256)) * 8)
+        result, _ = run_scan(payloads=[("p", self.dir / "payload")], policy=policy())
+        self.assertEqual(result["verdict"], "passed", result["reason"])
+        self.assertIn("SQLite could not read its values (DatabaseError)", result["scanned"]["not_read"][0]["why"])
+
     def test_an_ignore_file_in_a_payload_is_a_finding(self):
         write(self.dir / "payload/.gitleaksignore", "anything\n")
         write(self.dir / "payload/conf/gitleaks.toml", "title = 'x'\n")
@@ -1035,7 +1619,7 @@ class CommitTests(NeedsGitleaks):
         self.assertEqual(sorted(new_findings(result)), sorted([(f"{added[:12]}:docs/handout.zip!/k.txt", "github-pat"),
                                                                ("data.bin", "github-pat")]))
         self.assertIn("2 binary file versions, read as files", result["scanned"]["description"])
-        self.assertIn("binary files of the commits (2 blobs; 2 read after unpacking)", result["scanned"]["description"])
+        self.assertIn("files of the commits read as files (2 blobs; 2 read after unpacking)", result["scanned"]["description"])
         self.assertIn(f"data.bin  (line 2, commit {added[:12]})", log)
 
     def test_a_removed_gzip_file_at_the_root_is_named_once_with_its_commit(self):
@@ -1067,6 +1651,129 @@ class CommitTests(NeedsGitleaks):
         with unittest.mock.patch.object(scanner, "binary_blobs", lambda repo, changes: []):
             result, _ = self.scan_change()
         self.assertEqual(result["verdict"], "passed", result["reason"])
+
+    def test_a_harmless_geopackage_wasm_or_font_in_a_commit_passes(self):
+        # The review's case: a committed GeoPackage with no secret made the commit and tree scans not_run.
+        build_geopackage(self.repo / "data/parcels.gpkg")
+        build_wasm(self.repo / "web/module.wasm")
+        build_woff2_like(self.repo / "fonts/inter.woff2")
+        added = self.commit("add data, a module and a font")
+        result, log = self.scan_change()
+        self.assertEqual(result["verdict"], "passed", result["reason"])
+        self.assertEqual([item["path"] for item in result["scanned"]["read_as_strings"]],
+                         [f"{added[:12]}:{path}" for path in ("data/parcels.gpkg", "fonts/inter.woff2",
+                                                              "web/module.wasm")])
+        self.assertEqual(result["scanned"]["not_read"], [dict(item, why=scanner.WHY_SQLITE if "gpkg" in item["path"] else
+                                                              scanner.WHY_ENCODED if "woff2" in item["path"] else
+                                                              scanner.WHY_STORED)
+                                                         for item in result["scanned"]["read_as_strings"]])
+        # The tree scan (plugin.yml) reads them too. This base excepts nothing, so the one finding is the
+        # vendored rule that matches itself in scanner.toml (the repository excepts it).
+        tree, _ = run_scan(repo=self.repo, trees=[("plugin", self.repo)], policy_ref=self.base)
+        self.assertEqual(new_findings(tree), [(scanner.CONFIG_PATH, "aws-amazon-bedrock-api-key-short-lived")])
+        self.assertEqual(len(tree["scanned"]["read_as_strings"]), 3)
+
+    def test_a_secret_in_a_geopackage_added_then_removed_fails(self):
+        build_geopackage(self.repo / "data/parcels.gpkg", note=f"github_token: {self.token}")
+        added = self.commit("add data")
+        (self.repo / "data/parcels.gpkg").unlink()
+        self.commit("remove it")
+        result, log = self.scan_change()
+        self.assertEqual(result["verdict"], "failed", result["reason"])
+        self.assertEqual(new_findings(result), [("data/parcels.gpkg", "github-pat")])
+        self.assertRegex(log, rf"data/parcels\.gpkg  \(string \d+, commit {added[:12]}\)")
+
+    def utf16_after_8000_bytes(self) -> str:
+        """A text file (to git: no null byte in its first 8000 bytes) whose value is UTF-16, added and then removed."""
+        (self.repo / "notes.txt").write_bytes(b"a" * 9000 + b"\n" + f"token={self.token}\n".encode("utf-16-le"))
+        added = self.commit("add notes")
+        (self.repo / "notes.txt").unlink()
+        self.commit("remove them")
+        return added
+
+    def test_utf16_text_after_8000_bytes_added_then_removed_fails(self):
+        # The review's case (F3): git calls it text, and gitleaks' commit scan does not read UTF-16.
+        added = self.utf16_after_8000_bytes()
+        result, log = self.scan_change()
+        self.assertEqual(result["verdict"], "failed", result["reason"])
+        self.assertEqual(new_findings(result), [("notes.txt", "github-pat")])
+        self.assertIn("1 text file versions with null bytes, read as files too", result["scanned"]["description"])
+        self.assertIn(f"notes.txt  (string 1, commit {added[:12]})", log)
+
+    def test_mutation_without_the_text_blobs_with_null_bytes_the_value_passes(self):
+        self.utf16_after_8000_bytes()
+        with unittest.mock.patch.object(scanner, "text_blobs_with_nul", lambda repo, base, head, changes: []):
+            result, _ = self.scan_change()
+        self.assertEqual(result["verdict"], "passed", result["reason"])
+
+    def test_a_lone_harmless_archive_blob_passes_and_is_listed(self):
+        # The review's case (F1 d): the only binary file of the change, skipped as an archive, was not_run.
+        (self.repo / "fixture.zst").write_bytes(b"\x28\xb5\x2f\xfd" + bytes(range(256)) * 4)
+        added = self.commit("add a fixture")
+        result, _ = self.scan_change()
+        self.assertEqual(result["verdict"], "passed", result["reason"])
+        self.assertEqual(result["scanned"]["not_read"], [{"path": f"{added[:12]}:fixture.zst", "type": scanner.ARCHIVE_TYPE,
+                                                          "why": scanner.WHY_ARCHIVE}])
+        with unittest.mock.patch.object(scanner, "SKIP_LINE", FixtureTests.DBG_ONLY):
+            mutated, _ = self.scan_change()
+        self.assertEqual((mutated["verdict"], mutated["reason"]),
+                         ("not_run", "gitleaks scanned 0 bytes of a payload that has content"))
+
+    def test_a_value_in_an_xz_file_added_then_removed_fails(self):
+        import lzma
+        (self.repo / "dump.sql.xz").write_bytes(lzma.compress(f"github_token: {self.token}\n".encode()))
+        added = self.commit("add a dump")
+        (self.repo / "dump.sql.xz").unlink()
+        self.commit("remove it")
+        result, log = self.scan_change()
+        self.assertEqual(result["verdict"], "failed", result["reason"])
+        self.assertEqual(new_findings(result), [(f"{added[:12]}:dump.sql.xz!/dump.sql", "github-pat")])
+
+    def zip_hidden_by_attributes(self) -> None:
+        """The change marks zips as text for git and adds a zip with the value; the next commit removes it."""
+        write(self.repo / ".gitattributes", "*.zip diff\n")
+        with zipfile.ZipFile(self.repo / "docs/handout.zip", "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("k.txt", f"github_token: {self.token}\n")
+        self.commit("add a handout")
+        (self.repo / "docs/handout.zip").unlink()
+        self.commit("remove it")
+
+    def test_a_gitattributes_line_cannot_hide_a_binary_file(self):
+        (self.repo / "docs").mkdir()
+        self.zip_hidden_by_attributes()
+        result, _ = self.scan_change()
+        self.assertEqual(result["verdict"], "failed", result["reason"])
+        self.assertEqual([path.split(":", 1)[1] for path, _ in new_findings(result)], ["docs/handout.zip!/k.txt"])
+        # The empty attribute source holds on its own, without the reading of text with null bytes.
+        with unittest.mock.patch.object(scanner, "text_blobs_with_nul", lambda repo, base, head, changes: []):
+            alone, _ = self.scan_change()
+        self.assertEqual(alone["verdict"], "failed", alone["reason"])
+
+    def test_mutation_with_the_change_s_attributes_the_zip_passes(self):
+        # The review's case: git answered by the change's .gitattributes, so the zip was text and never unpacked.
+        (self.repo / "docs").mkdir()
+        self.zip_hidden_by_attributes()
+        with unittest.mock.patch.object(scanner, "git_env", lambda base=None: dict(os.environ if base is None
+                                                                                   else base)), \
+                unittest.mock.patch.object(scanner, "check_attribute_source", lambda repo: None), \
+                unittest.mock.patch.object(scanner, "text_blobs_with_nul", lambda repo, base, head, changes: []):
+            # A zip is text with null bytes to git then, which text_blobs_with_nul also reads: that is off here too.
+            result, _ = self.scan_change()
+        self.assertEqual(result["verdict"], "passed", result["reason"])
+
+    def test_a_git_that_ignores_the_attribute_source_is_not_run(self):
+        # git before 2.41 ignores GIT_ATTR_SOURCE; a stand-in that drops it shows the refusal.
+        real = shutil.which("git")
+        stand_in = Path(self.tmp.name) / "old-git"
+        write(stand_in / "git", f'#!/bin/sh\nunset GIT_ATTR_SOURCE\nexec "{real}" "$@"\n').chmod(0o755)
+        write(self.repo / "notes.md", "notes\n")
+        self.commit("notes")
+        with unittest.mock.patch.dict(os.environ, {"PATH": f"{stand_in}{os.pathsep}{os.environ['PATH']}"}):
+            result, _ = self.scan_change()
+        self.assertEqual(result["verdict"], "not_run")
+        self.assertIn("ignores GIT_ATTR_SOURCE (git 2.41 or later is needed)", result["reason"])
+        control, _ = self.scan_change()
+        self.assertEqual(control["verdict"], "passed", control["reason"])
 
     def bypass_attempt(self) -> str:
         """A change that adds the credential and every switch it could use to hide it."""
@@ -1260,22 +1967,68 @@ class CommitTests(NeedsGitleaks):
                 self.assertEqual(result["verdict"], "passed", result["reason"])
                 self.assertEqual(result["exceptions"]["invalid_in_this_change"], [])
 
-    def test_a_renewal_fails_its_own_pull_request_and_passes_on_main(self):
-        # The renewal's scan reads the base, where the entry has expired; after the merge, main passes.
-        self.excepted_base(expires="2026-12-29")
+    def renew(self, **changes) -> None:
+        """The change moves the reviewed entry's date (and applies CHANGES to it)."""
         data = yaml.safe_load((self.repo / scanner.EXCEPTIONS_PATH).read_text())
         for entry in data["exceptions"]:
             if entry["id"] == "reviewed":
-                entry["expires"] = "2027-06-29"
+                entry.update({"expires": "2027-06-29", "reason": "reviewed again in a test", **changes})
         write(self.repo / scanner.EXCEPTIONS_PATH, yaml.safe_dump(data))
+
+    def test_a_renewal_after_expiry_passes_its_own_pull_request_and_main(self):
+        self.excepted_base(expires="2026-12-29")
+        self.renew()
         self.commit("renew the reviewed exception")
-        pull_request, _ = self.scan_change()
-        self.assertEqual(pull_request["verdict"], "failed")
-        self.assertEqual((pull_request["exceptions"]["expired"], pull_request["exceptions"]["invalid_in_this_change"]),
-                         (["reviewed"], []))
-        self.assertIn("That pull request's own scan still fails, as it reads the base", pull_request["reason"])
+        pull_request, log = self.scan_change()
+        self.assertEqual(pull_request["verdict"], "passed", pull_request["reason"])
+        self.assertEqual((pull_request["exceptions"]["expired"], pull_request["exceptions"]["invalid_in_this_change"],
+                          pull_request["exceptions"]["changed_in_this_change"]), ([], [], True))
+        self.assertIn("as this change renews or narrows its exceptions", pull_request["reason"])
+        self.assertIn("can renew or narrow, never add or widen", log)
+        # The tree scan of the same pull request (plugin.yml) reads the reviewed line: excepted, not expired.
+        tree, _ = run_scan(repo=self.repo, trees=[("plugin", self.repo)], policy_ref=self.base)
+        self.assertEqual(tree["verdict"], "passed", tree["reason"])
+        self.assertEqual([(item["path"], item["disposition"]) for item in tree["findings"] if item["path"] == "site/a.js"],
+                         [("site/a.js", "excepted")])
         push, _ = self.scan_change(policy_ref=None)
         self.assertEqual(push["verdict"], "passed", push["reason"])
+
+    def test_mutation_read_from_the_base_alone_the_renewal_fails(self):
+        self.excepted_base(expires="2026-12-29")
+        self.renew()
+        self.commit("renew the reviewed exception")
+        with unittest.mock.patch.object(scanner, "renewed", lambda base, change: base):
+            pull_request, _ = self.scan_change()
+        self.assertEqual((pull_request["verdict"], pull_request["exceptions"]["expired"]), ("failed", ["reviewed"]))
+
+    def test_a_renewal_to_a_past_date_is_the_change_s_own_error(self):
+        self.excepted_base(expires="2026-12-29")
+        self.renew(expires="2026-12-01")
+        self.commit("renew to a past date")
+        result, log = self.scan_change()
+        self.assertEqual(result["verdict"], "failed")
+        self.assertEqual((result["exceptions"]["invalid_in_this_change"], result["exceptions"]["expired"]),
+                         (["exception reviewed: expires 2026-12-01, already past on 2026-12-30"], []))
+        self.assertNotIn("not caused", log)
+
+    def test_a_renewal_cannot_add_or_widen_what_it_covers(self):
+        line, fingerprint = self.excepted_base(expires="2026-12-29")
+        other = scanner.synthetic_token()
+        write(self.repo / "site/a.js", f'// analytics\n{line}\nconst second = "{other}";\n')
+        write(self.repo / "site/b.js", f'const third = "{other}";\n')
+        mine = scanner.line_fingerprint((self.repo / "site/a.js").read_bytes(), "github-pat", 3, 3)
+        # The change renews the entry, adds the fingerprint of its own new line and widens the path.
+        self.renew(path="site/*", fingerprints=[fingerprint, mine])
+        self.commit("renew, and widen")
+        result, log = self.scan_change()
+        self.assertEqual(result["verdict"], "failed")
+        self.assertEqual(sorted(new_findings(result)), [("site/a.js", "github-pat"), ("site/b.js", "github-pat")])
+        self.assertEqual(result["exceptions"]["expired"], [])
+        self.assertNotIn(other, log)
+        tree, _ = run_scan(repo=self.repo, trees=[("plugin", self.repo)], policy_ref=self.base)
+        self.assertEqual(sorted((item["path"], item["disposition"]) for item in tree["findings"]
+                                if item["path"].startswith("site/")),
+                         [("site/a.js", "excepted"), ("site/a.js", "new"), ("site/b.js", "new")])
 
     def test_a_new_value_in_an_excepted_file_fails(self):
         line, _ = self.excepted_base()

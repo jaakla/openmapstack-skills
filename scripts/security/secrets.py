@@ -26,6 +26,7 @@ if sys.path and os.path.realpath(sys.path[0] or ".") == os.path.dirname(os.path.
     del sys.path[0]
 
 import argparse
+import bz2
 import contextlib
 from dataclasses import dataclass, field
 import datetime as dt
@@ -34,6 +35,7 @@ import gzip
 import hashlib
 import io
 import json
+import lzma
 from pathlib import Path, PurePosixPath
 import random
 import re
@@ -43,6 +45,7 @@ import subprocess
 import tarfile
 import tempfile
 import zipfile
+import zlib
 
 ROOT = Path(__file__).resolve().parents[2]
 SCHEMA = "openmapstack-security-result/v1"
@@ -81,7 +84,57 @@ MAX_STAGED_FILES = 200_000
 ZIP_SUFFIXES = (".zip", ".whl", ".qgz", ".jar", ".egg", ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp",
                 ".kmz", ".epub")
 TAR_SUFFIXES = (".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tar.xz", ".txz")
+# Single compressed files, unpacked to one member (the standard library reads all three).
 GZIP_SUFFIXES = (".gz",)
+BZIP2_SUFFIXES = (".bz2",)
+XZ_SUFFIXES = (".xz", ".lzma")
+SINGLE_SUFFIXES = GZIP_SUFFIXES + BZIP2_SUFFIXES + XZ_SUFFIXES
+# gitleaks skips a file whose content it takes for a binary type (a GeoPackage or
+# SQLite file, wasm, a font, a PDF), and a file whose name it takes for an archive's
+# (a name that contains .7z, .br, .gz, .rar, .tar, .zst, ... anywhere, notes.brief.md
+# too), as this scan has it unpack nothing itself. Such a file is read again
+# as its printable strings, as strings(1) gives them: runs of at least this many
+# ASCII characters, and the same in UTF-16 (little and big endian), one run per line.
+MIN_STRING = 8
+STRINGS_HEADER = b"openmapstack: the printable strings of a file the scanner reads only that way\n"
+ASCII_RUN = re.compile(rb"[\x20-\x7e\t]{%d,}" % MIN_STRING)
+UTF16LE_RUN = re.compile(rb"(?:[\x20-\x7e\t]\x00){%d,}" % MIN_STRING)
+UTF16BE_RUN = re.compile(rb"(?:\x00[\x20-\x7e\t]){%d,}" % MIN_STRING)
+SQLITE_TYPE = "application/vnd.sqlite3"
+# The type a file gitleaks skips as an archive is listed with: it decides by the name alone and names no type.
+ARCHIVE_TYPE = "archive (by its name)"
+# Types (as gitleaks names them) whose text is stored as it is, so that its printable
+# strings hold that text; what they hold compressed or encoded (an image tile, a
+# compressed blob or section) is still not read. Any other type may be compressed or
+# encoded as a whole (zip, gzip, xz, brotli in WOFF2, PDF streams, ...). Every file
+# read as its strings is listed in scanned.not_read, with which of the two applies.
+STORED_TYPES = frozenset((
+    SQLITE_TYPE, "application/wasm", "application/font-sfnt", "application/x-executable",
+    "application/vnd.microsoft.portable-executable", "application/x-mach-binary", "application/vnd.android.dex",
+    "application/x-unix-archive", "application/x-tar", "application/msword", "application/vnd.ms-excel",
+    "application/vnd.ms-powerpoint", "application/rtf", "application/postscript", "application/x-iso9660-image",
+    "application/x-nintendo-nes-rom", "application/cbor",
+))
+WHY_STORED = ("only its printable strings were read: data it holds compressed or encoded (an image tile, a "
+              "compressed blob or section) was not")
+WHY_SQLITE = ("only its printable strings, and through SQLite the text and blob values of its rows that may "
+              "continue on another page, were read: data it holds compressed or encoded (an image tile, a "
+              "compressed blob) was not")
+WHY_ENCODED = "its type may hold compressed or encoded data, which was not read; only its printable strings were"
+WHY_ARCHIVE = ("gitleaks takes it for an archive by its name (one that contains .7z, .br, .gz, .rar, .tar, .zst, "
+               "...), which this scan does not unpack: only its printable strings were read, and nothing it holds "
+               "compressed")
+# gitleaks logs a line for each file it skips, at TRC or DBG level. Lines about a
+# finding (a rule that takes precedence, an allowlisted or low-entropy match, the
+# links of a finding) are not about a file. Any other skip but these makes the scan not_run.
+SKIP_LINE = re.compile(r"^\S+ (?:TRC|DBG|INF|WRN|ERR) (skipping [^\n]*)$", re.MULTILINE)
+FINDING_SKIP = re.compile(r"skipping (?:finding\b|\S+ finding \(|PEM blocks|config version check)")
+SKIPPED_BINARY = re.compile(r"^skipping binary file mime_type=(\S+) path=(.+)$")
+SKIPPED_ARCHIVE = re.compile(r"^skipping archive: exceeds max archive depth max_archive_depth=\d+ path=(.+)$")
+# Git reads .gitattributes from the work tree, which is the change: a line such as
+# `*.zip diff` would make a zip text to git, and so not a binary file read from its
+# blob. Every git command here reads attributes from the empty tree instead.
+NO_ATTRIBUTES = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 # Generated copies (scripts/sync_skill_assets.py): the installed templates,
 # examples and schemas of every skill, and shared references outside the
 # generalist skill. A finding in one of them is reported at its source.
@@ -103,9 +156,9 @@ SECURITY_STEPS = 'SECURITY.md, "When a credential has leaked"'
 EXPIRED_STEPS = (f"The expired exception(s) are not caused by the change being scanned: their review date in "
                  f"{EXCEPTIONS_PATH} has passed. A maintainer renews each one (reviews it again and moves its "
                  "date) or removes it, in a pull request of its own, or fixes the excepted finding. That pull "
-                 "request's own scan still fails, as it reads the base: a maintainer merges it on review. Then "
-                 "main passes, and another pull request passes once it is updated from main (merge or rebase); "
-                 "a re-run alone does not")
+                 "request's own scan passes: a renewal of an existing entry applies in it, a new or wider entry "
+                 "does not. Once it is merged, main passes, and another pull request passes once it is updated "
+                 "from main (merge or rebase); a re-run alone does not")
 # Said when the change's own edit of the exceptions file is invalid on the day of the scan.
 OWN_STEPS = ("This is the change's own edit: in this change, give each entry it adds or edits an expiry from "
              "today to at most six months ahead, or undo the edit")
@@ -129,6 +182,7 @@ class Raw:
     own: bool = False  # the scanned file is the repository file itself, not a copy of it
     fingerprint: str | None = None  # line_fingerprint() of the finding's lines; never printed
     commit: str | None = None  # the commit whose version of the file holds the finding, when known
+    strings: bool = False  # found in the file's printable strings; `line` is then the string's number
 
 
 @dataclass
@@ -169,8 +223,33 @@ def manifest_digest(entries: list[tuple[str, str]]) -> str:
     return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def git_env(base: dict | None = None) -> dict:
+    """The environment for git: attributes from the empty tree, no attributes file of the user.
+
+    $GIT_DIR/info/attributes is still read; a change cannot write it.
+    """
+    env = dict(os.environ if base is None else base)
+    try:
+        count = int(env.get("GIT_CONFIG_COUNT") or 0)
+    except ValueError:
+        count = 0
+    env.update({"GIT_ATTR_SOURCE": NO_ATTRIBUTES, "GIT_CONFIG_COUNT": str(count + 1),
+                f"GIT_CONFIG_KEY_{count}": "core.attributesFile", f"GIT_CONFIG_VALUE_{count}": os.devnull})
+    return env
+
+
 def git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, check=check)
+    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, check=check, env=git_env())
+
+
+def check_attribute_source(repo: Path) -> None:
+    """Refuse a git that ignores GIT_ATTR_SOURCE (before 2.41): there the change's .gitattributes would apply."""
+    probe = subprocess.run(["git", "-C", str(repo), "check-attr", "diff", "--", "probe.zip"], capture_output=True,
+                           env=dict(git_env(), GIT_ATTR_SOURCE="openmapstack-no-such-tree"))
+    if probe.returncode == 0:
+        version = subprocess.run(["git", "version"], capture_output=True, text=True).stdout.strip()
+        raise NotRun(f"{version or 'git'} ignores GIT_ATTR_SOURCE (git 2.41 or later is needed), so the "
+                     "change's .gitattributes could make a binary file text to git")
 
 
 def is_generated_copy(path: str) -> bool:
@@ -269,6 +348,132 @@ def unvendor_config(vendored: bytes) -> bytes:
         raise ValueError("scanner.toml has no OpenMapStack header")
     return "".join(line[len(CONFIG_OFF):] if line.startswith(CONFIG_OFF) else line
                    for line in body.splitlines(keepends=True)).encode("utf-8")
+
+
+def _utf16_runs(data) -> list[bytes]:
+    """UTF-16 runs of printable characters, decoded; where a little- and a big-endian run overlap, the earlier wins.
+
+    Text in one byte order also matches the other shifted by one byte; the run
+    that starts first is the one in the text's own order.
+    """
+    found = sorted([(m.start(), m.end(), "utf-16-le", m.group()) for m in UTF16LE_RUN.finditer(data)]
+                   + [(m.start(), m.end(), "utf-16-be", m.group()) for m in UTF16BE_RUN.finditer(data)])
+    runs, end = [], -1
+    for start, stop, encoding, raw in found:
+        if start < end:
+            continue
+        runs.append(raw.decode(encoding).encode("ascii"))
+        end = stop
+    return runs
+
+
+def string_runs(data, ascii_runs: bool = True) -> list[bytes]:
+    """The printable strings of bytes, one per entry: ASCII runs (when asked), then UTF-16 runs."""
+    runs = [match.group() for match in ASCII_RUN.finditer(data)] if ascii_runs else []
+    return runs + _utf16_runs(data)
+
+
+def printable_strings(path: Path, ascii_runs: bool = True) -> list[bytes]:
+    """The printable strings of a file, one per entry: ASCII runs (when asked), then UTF-16 runs."""
+    import mmap
+    if not path.stat().st_size:
+        return []
+    with path.open("rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        return string_runs(data, ascii_runs)
+
+
+def sqlite_value_strings(path: Path) -> tuple[list[bytes], str | None]:
+    """The printable strings of the text and blob values of a SQLite file's rows that may continue on another page.
+
+    A row longer than SQLite keeps on its page continues on overflow pages, and
+    each of those starts with a 4-byte page number: in the file's strings a value
+    is split there (long metadata XML in a GeoPackage, for one). SQLite joins it
+    again. A row short enough to stay on its page is contiguous in the file, so
+    its values are already in the file's strings and are not read twice. The
+    bound is the smallest a page keeps of a row (an index or WITHOUT ROWID page,
+    with the most reserved bytes), counted with every value at its largest size.
+
+    The file is opened read-only and immutable (nothing is written beside it),
+    with trusted_schema off and the defensive flag, so no function its schema
+    names runs; only tables are read, not views or virtual tables. Returns
+    (strings, None), or ([], why) when SQLite cannot read the file.
+    """
+    import sqlite3
+    from urllib.parse import quote
+    runs: list[bytes] = []
+    try:
+        with contextlib.closing(sqlite3.connect(f"file:{quote(str(path))}?mode=ro&immutable=1", uri=True)) as db:
+            db.execute("PRAGMA trusted_schema = OFF")
+            if hasattr(db, "setconfig"):  # Python 3.12
+                db.setconfig(sqlite3.SQLITE_DBCONFIG_DEFENSIVE, True)
+            page = int(db.execute("PRAGMA page_size").fetchone()[0])
+            wide = 1 if db.execute("PRAGMA encoding").fetchone()[0] == "UTF-8" else 2
+            keeps = ((page - 255 - 12) * 64) // 255 - 23
+            tables = ["sqlite_master"] + [
+                name for name, sql in db.execute("SELECT name, sql FROM sqlite_master WHERE type = 'table'")
+                if not (sql or "").lstrip().upper().startswith("CREATE VIRTUAL")]
+            db.text_factory = bytes
+            for name in tables:
+                quoted = '"' + name.replace('"', '""') + '"'
+                for row in db.execute(f"SELECT * FROM {quoted}"):
+                    # Text and blobs both come back as bytes; text counts at its UTF-16 size where the file is UTF-16.
+                    size = 9 + 17 * len(row) + wide * sum(len(value) for value in row if isinstance(value, bytes))
+                    if size > keeps:
+                        for value in row:
+                            if isinstance(value, bytes):
+                                runs += string_runs(value)
+    except (sqlite3.Error, ValueError, OverflowError) as exc:
+        return [], f"SQLite could not read its values ({type(exc).__name__})"
+    return runs, None
+
+
+def strings_view(runs: list[bytes]) -> bytes:
+    """What the scanner reads for a file: a fixed first line, then one string per line (string N is line N + 1)."""
+    return STRINGS_HEADER + b"".join(run + b"\n" for run in runs)
+
+
+def has_nul(path: Path) -> bool:
+    with path.open("rb") as handle:
+        return any(b"\x00" in chunk for chunk in iter(lambda: handle.read(1 << 20), b""))
+
+
+def go_unquote(text: str) -> bytes | None:
+    """A value as gitleaks' log writes it: bare, or a Go-quoted string (strconv.Quote). None if it is neither."""
+    if not text.startswith('"'):
+        return None if any(char in text for char in ' "\\') else os.fsencode(text)
+    if len(text) < 2 or not text.endswith('"'):
+        return None
+    out, index, body = bytearray(), 0, text[1:-1]
+    simple = {"a": 7, "b": 8, "f": 12, "n": 10, "r": 13, "t": 9, "v": 11, "\\": 92, '"': 34, "'": 39}
+    while index < len(body):
+        char = body[index]
+        if char == '"':
+            return None
+        if char != "\\":
+            out += char.encode("utf-8", "surrogateescape")
+            index += 1
+            continue
+        code = body[index + 1:index + 2]
+        if code in simple:
+            out.append(simple[code])
+            index += 2
+        elif code in ("x", "u", "U"):
+            width = {"x": 2, "u": 4, "U": 8}[code]
+            digits = body[index + 2:index + 2 + width]
+            if len(digits) != width or not all(c in string.hexdigits for c in digits):
+                return None
+            value = int(digits, 16)
+            out += bytes([value]) if code == "x" else chr(value).encode("utf-8", "surrogatepass")
+            index += 2 + width
+        elif code and code in "01234567":
+            digits = body[index + 1:index + 4]
+            if len(digits) != 3 or not all(c in "01234567" for c in digits):
+                return None
+            out.append(int(digits, 8) & 0xFF)
+            index += 4
+        else:
+            return None
+    return bytes(out)
 
 
 def synthetic_token() -> str:
@@ -395,13 +600,34 @@ def _change_edits(repo: Path, since: str, today: dt.date) -> tuple[list[str], se
     return own, {entry["id"] for entry in past}
 
 
+def renewed(base: list[dict], change: list[dict]) -> list[dict]:
+    """The base's entries as the change's copy keeps them: a renewal applies in the change that makes it.
+
+    An entry applies only when both copies list its id, with the base's path and
+    rule, and covers only the fingerprints both list: the change can remove or
+    narrow what was reviewed, never add or widen it. The expiry date is the
+    change's, so a renewal (the same entry with a later date and a new reason)
+    passes its own pull request's scan, also after the base's date has passed.
+    The static checks (#290) treat their exceptions the same way.
+    """
+    mine = {entry["id"]: entry for entry in change}
+    out = []
+    for entry in base:
+        theirs = mine.get(entry["id"])
+        prints = sorted(set(entry["fingerprints"]) & set(theirs["fingerprints"])) if theirs else []
+        if prints:
+            out.append(dict(entry, fingerprints=prints, expires=theirs["expires"]))
+    return out
+
+
 def load_policy(repo: Path, ref: str | None, today: dt.date, since: str | None = None) -> Policy:
     """Read the scanner config and exceptions from `ref` (a pull request's base) when given.
 
-    A pull request cannot loosen the scan of itself: its own copies of the two
-    files are only compared, to report that it changes them. Only when the base
-    has no policy yet (the change that introduces this check) is the working
-    tree's copy used, and the result says so.
+    A pull request cannot loosen the scan of itself: its own scanner config is
+    only compared, to report that it changes it, and its own exceptions.yaml can
+    only renew or narrow the base's entries (renewed()), never add or widen one.
+    Only when the base has no policy yet (the change that introduces this check)
+    is the working tree's copy used, and the result says so.
 
     The change's own exceptions.yaml is also checked on `today`, against `ref`
     or, without one, against `since` (a pushed range's first commit): what it
@@ -429,13 +655,25 @@ def load_policy(repo: Path, ref: str | None, today: dt.date, since: str | None =
     if ref is not None and origin == "base":
         origin = f"base {ref}"
     exceptions, problems, lapsed = _exception_entries(contents[EXCEPTIONS_PATH], today)
+    renewing = False
+    if ref is not None and origins[1] == "base":
+        tree = _policy_bytes(repo, None, EXCEPTIONS_PATH)[1]
+        if tree is not None and tree != contents[EXCEPTIONS_PATH]:
+            mine, my_problems, my_lapsed = _exception_entries(tree, today)
+            if not my_problems:
+                # The change's copy renews or narrows the base's entries, never adds or widens one (renewed()).
+                kept = renewed(exceptions + lapsed, mine + my_lapsed)
+                exceptions = [entry for entry in kept if entry["expires"] >= today.isoformat()]
+                lapsed = [entry for entry in kept if entry["expires"] < today.isoformat()]
+                origin = f"base {ref}, as this change renews or narrows its exceptions"
+                renewing = True
     policy = Policy(contents[CONFIG_PATH], exceptions, problems, [entry["id"] for entry in lapsed], changed, origin,
                     lapsed)
     since = ref if ref is not None else since
     if since is not None:
         policy.own, own_expired = _change_edits(repo, since, today)
-        if origins[1] != "base":
-            # The exceptions in force are the change's own copy: what it got wrong is said once, as its own.
+        if origins[1] != "base" or renewing:
+            # The dates in force are the change's own: what it got wrong is said once, as its own.
             policy.problems = [problem for problem in policy.problems if problem not in policy.own]
             policy.expired = [ident for ident in policy.expired if ident not in own_expired]
     return policy
@@ -488,14 +726,15 @@ def run_gitleaks(binary: str, mode: list[str], config: Path, work: Path) -> tupl
     gitleaks:allow comments are ignored.
     """
     empty = work / "gitleaks-cwd"
-    empty.mkdir()
+    empty.mkdir(parents=True)
     report = work / "gitleaks-report.json"
     command = [binary, *mode, "--config", str(config), "--redact", "--no-banner", "--no-color",
                "--exit-code", str(LEAK_EXIT), "--ignore-gitleaks-allow", "--gitleaks-ignore-path", str(empty),
                "--max-archive-depth", "0", "--log-level", "trace" if mode[0] == "dir" else "info",
                "--report-format", "json", "--report-path", str(report)]
-    env = {key: value for key, value in os.environ.items() if not key.startswith("GITLEAKS")}
-    proc = subprocess.run(command, cwd=empty, env=env, capture_output=True, text=True, errors="replace")
+    # In git mode gitleaks runs `git log -p`: it reads attributes from the empty tree too (git_env).
+    env = git_env({key: value for key, value in os.environ.items() if not key.startswith("GITLEAKS")})
+    proc = subprocess.run(command, cwd=empty, env=env, capture_output=True, text=True, errors="surrogateescape")
     log = ANSI.sub("", proc.stderr + "\n" + proc.stdout)
     if proc.returncode not in (0, LEAK_EXIT):
         raise NotRun(f"gitleaks stopped with exit code {proc.returncode}: {masked(log)}")
@@ -521,11 +760,23 @@ def run_gitleaks(binary: str, mode: list[str], config: Path, work: Path) -> tupl
     commits = re.search(r"(\d+) commits scanned", log)
     if scanned is None:
         raise NotRun("gitleaks did not say what it scanned")
-    # At trace level gitleaks names each file it reads and each it skips.
+    # At trace level gitleaks names each file it reads and each it skips (some skips at TRC, some at DBG).
     read = len(re.findall(r"^\S+ TRC scanning path path=", log, re.MULTILINE))
-    skipped = re.findall(r"^\S+ DBG (skipping [^\n]*)$", log, re.MULTILINE)
+    skipped = []
+    # (path, type) of each file skipped as binary by its content, or as an archive it does not unpack;
+    # a path that cannot be decoded is left in `skipped`.
+    binary = []
+    for message in SKIP_LINE.findall(log):
+        if FINDING_SKIP.match(message):
+            continue
+        match = SKIPPED_BINARY.match(message) or SKIPPED_ARCHIVE.match(message)
+        path = go_unquote(match.groups()[-1]) if match else None
+        if path is None:
+            skipped.append(message)
+        else:
+            binary.append((os.fsdecode(path), match.group(1) if match.re is SKIPPED_BINARY else ARCHIVE_TYPE))
     return kept, {"bytes": int(scanned.group(1)), "commits": int(commits.group(1)) if commits else None,
-                  "read": read, "skipped": skipped}
+                  "read": read, "skipped": skipped, "binary": binary}
 
 
 # -- payloads: staging and unpacking -----------------------------------------
@@ -538,7 +789,36 @@ def archive_kind(name: str) -> str | None:
         return "zip"
     if lower.endswith(GZIP_SUFFIXES):
         return "gzip"
+    if lower.endswith(BZIP2_SUFFIXES):
+        return "bzip2"
+    if lower.endswith(XZ_SUFFIXES):
+        return "xz"
     return None
+
+
+def content_kind(path: Path) -> str | None:
+    """A zip, gzip, bzip2, xz or tar file known by its first bytes, whatever its name (an .apk, a renamed zip)."""
+    with path.open("rb") as handle:
+        head = handle.read(512)
+    if head.startswith((b"PK\x03\x04", b"PK\x05\x06")):
+        return "zip"
+    if head.startswith(b"\x1f\x8b"):
+        return "gzip"
+    if re.match(rb"BZh[1-9](?:1AY&SY|\x17rE8P\x90)", head):
+        return "bzip2"
+    if head.startswith(b"\xfd7zXZ\x00"):
+        return "xz"
+    if head[257:262] == b"ustar":
+        return "tar"
+    return None
+
+
+class CannotUnpack(NotRun):
+    """An archive whose data cannot be unpacked (corrupt, or a method Python lacks)."""
+
+    def __init__(self, display: str, cause: str):
+        super().__init__(f"cannot unpack {display}: {cause}")
+        self.cause = cause
 
 
 def safe_member(name: str, archive: str) -> str:
@@ -566,6 +846,8 @@ class Stager:
         # staged path, archive members included -> the commit it was taken from (binary files of a commit range)
         self.commit_of: dict[str, str] = {}
         self._commit: str | None = None  # the commit of the file add_file() is staging
+        # staged path -> why it was read as a file: it looks like an archive by its first bytes alone, and is not one.
+        self.not_unpacked: dict[str, str] = {}
 
     def _target(self, display: str) -> Path:
         target = self.root / display
@@ -585,13 +867,13 @@ class Stager:
     def add_file(self, source: Path, display: str, repo_path: str | None, commit: str | None = None) -> str:
         """Stage SOURCE at DISPLAY; with COMMIT, every staged path it yields is recorded in commit_of."""
         sha = sha256_file(source)
-        kind = archive_kind(display)
+        named = archive_kind(display)
+        kind = named or content_kind(source)
         self._commit = commit
         try:
-            if kind:
-                # The file's own name, which DISPLAY may prefix (COMMIT12:PATH), names a gzip member.
-                self._unpack(source, display, kind, depth=1, name=PurePosixPath(repo_path or display).name)
-            else:
+            # The file's own name, which DISPLAY may prefix (COMMIT12:PATH), names a gzip member.
+            if not (kind and self._unpack_or_keep(source, display, kind, named is not None, 1,
+                                                  PurePosixPath(repo_path or display).name)):
                 target = self._target(display)
                 try:
                     os.link(source, target)
@@ -603,27 +885,63 @@ class Stager:
             self._commit = None
         return sha
 
+    def _unpack_or_keep(self, path: Path, display: str, kind: str, named: bool, depth: int, name: str) -> bool:
+        """Unpack an archive; True when done. False: known by its first bytes alone, it cannot be unpacked.
+
+        Such a file (a harmless file that happens to start with a gzip or zip
+        signature) is then read as a file, and listed as not unpacked; what was
+        staged from it is taken back. A file named as an archive that cannot be
+        unpacked stops the scan (CannotUnpack, a NotRun).
+        """
+        files, unpacked, commits = dict(self.files), self.unpacked, dict(self.commit_of)
+        try:
+            self._unpack(path, display, kind, depth, name=name)
+            return True
+        except CannotUnpack as exc:
+            if named:
+                raise
+            for staged in set(self.files) - set(files):
+                (self.root / staged).unlink(missing_ok=True)
+            self.files, self.unpacked, self.commit_of = files, unpacked, commits
+            self.not_unpacked[display] = (f"it starts like a {kind} file but could not be unpacked ({exc.cause}): "
+                                          "it was read as a file, not unpacked")
+            return False
+
     def _record_commit(self, display: str) -> None:
         if self._commit is not None:
             self.commit_of[display] = self._commit
 
     def _write_member(self, stream, display: str, depth: int) -> None:
-        kind = archive_kind(display)
-        target = self._target(display) if not kind else None
-        if kind:
-            # A nested archive is unpacked from a private temporary copy.
-            with tempfile.NamedTemporaryFile(dir=self.root, prefix=".nested-", delete=False) as handle:
+        # Each member is first copied to a private temporary file: its name or its first bytes say if it is an archive.
+        with tempfile.NamedTemporaryFile(dir=self.root, prefix=".nested-", delete=False) as handle:
+            nested = Path(handle.name)
+            try:
                 self._copy_limited(stream, handle, display)
-                nested = Path(handle.name)
+            except BaseException:
+                # A member that cannot be read leaves nothing behind: gitleaks would read it under the staging root.
+                handle.close()
+                nested.unlink(missing_ok=True)
+                raise
+        named = archive_kind(display)
+        kind = named or content_kind(nested)
+        if kind:
             try:
                 if depth >= MAX_ARCHIVE_DEPTH:
                     raise NotRun(f"{display} nests archives deeper than {MAX_ARCHIVE_DEPTH}; it was not unpacked")
-                self._unpack(nested, display, kind, depth + 1)
-            finally:
+                done = self._unpack_or_keep(nested, display, kind, named is not None, depth + 1,
+                                            PurePosixPath(display).name)
+            except CannotUnpack as exc:
                 nested.unlink(missing_ok=True)
-            return
-        with target.open("wb") as handle:
-            self._copy_limited(stream, handle, display)
+                # A plain NotRun: the archive that holds this one must not be taken for a corrupt one itself.
+                raise NotRun(str(exc)) from exc
+            except BaseException:
+                nested.unlink(missing_ok=True)
+                raise
+            if done:
+                nested.unlink(missing_ok=True)
+                return
+        target = self._target(display)
+        os.replace(nested, target)
         sha = sha256_file(target)
         self.files[display] = (self._repo_path(sha, None), sha, True, False)
         self._record_commit(display)
@@ -646,6 +964,9 @@ class Stager:
                             self.links_skipped += 1
                             continue
                         member = safe_member(info.filename, display)
+                        if info.flag_bits & 0x1:
+                            raise NotRun(f"{display}!/{member} is encrypted (a password-protected archive), "
+                                         "so it cannot be read")
                         with archive.open(info) as stream:
                             self._write_member(stream, f"{display}!/{member}", depth)
             elif kind == "tar":
@@ -663,13 +984,18 @@ class Stager:
                         with stream:
                             self._write_member(stream, f"{display}!/{member}", depth)
             else:
-                member = (name or PurePosixPath(display).name)[: -len(".gz")] or "content"
-                with gzip.open(path, "rb") as stream:
-                    self._write_member(stream, f"{display}!/{member}", depth)
+                member = name or PurePosixPath(display).name
+                suffix = next((suffix for suffix in SINGLE_SUFFIXES if member.lower().endswith(suffix)), "")
+                member = member[: len(member) - len(suffix)]
+                opener = {"gzip": gzip.open, "bzip2": bz2.open, "xz": lzma.open}[kind]
+                with opener(path, "rb") as stream:
+                    self._write_member(stream, f"{display}!/{member or 'content'}", depth)
         except NotRun:
             raise
-        except (OSError, EOFError, zipfile.BadZipFile, tarfile.TarError, gzip.BadGzipFile) as exc:
-            raise NotRun(f"cannot unpack {display}: {type(exc).__name__}") from exc
+        except (OSError, EOFError, RuntimeError, ValueError, NotImplementedError, zipfile.BadZipFile,
+                tarfile.TarError, gzip.BadGzipFile, lzma.LZMAError, zlib.error) as exc:
+            # RuntimeError: an encrypted tar or zip member; NotImplementedError: a compression Python lacks.
+            raise CannotUnpack(display, type(exc).__name__) from exc
 
 
 def payload_files(directory: Path) -> list[str]:
@@ -750,43 +1076,125 @@ def stage_targets(stager: Stager, payloads: list[tuple[str, Path]], trees: list[
     return targets
 
 
-def scan_staged(binary: str, stager: Stager, config: Path, work: Path) -> tuple[list[Raw], int]:
+def _staged_display(item_file: str, root: Path, staged) -> str:
+    prefix = str(root) + os.sep
+    if not item_file.startswith(prefix):
+        raise NotRun("gitleaks reported a file outside the staged payload")
+    display = item_file[len(prefix):].replace(os.sep, "/")
+    if display not in staged:
+        raise NotRun("gitleaks reported a file that was not staged")
+    return display
+
+
+@dataclass
+class Staged:
+    """What scan_staged() found and how far it read."""
+
+    raws: list[Raw]
+    read: int
+    # (staged path, type) of each file gitleaks skipped by its content or as an archive; its printable strings
+    # were read instead.
+    as_strings: list[tuple[str, str]] = field(default_factory=list)
+    # {"path", "type", "why"} of each file not read in full: every file in as_strings, and every file that
+    # looks like an archive by its first bytes alone and could not be unpacked. Listed, never failed.
+    not_read: list[dict] = field(default_factory=list)
+
+
+def scan_staged(binary: str, stager: Stager, config: Path, work: Path) -> Staged:
     """Scan the staging root; returns the findings and how many files gitleaks read.
 
     gitleaks names each file it reads; every staged file with content must be
-    among them, so no file is counted as scanned that was skipped.
+    among them, so no file is counted as scanned that was skipped. A file it
+    skips because its content looks binary (a GeoPackage, wasm, a font), or
+    because it takes it for an archive it does not unpack (7z, zstd, brotli),
+    is read again as its printable strings (ASCII and UTF-16; for SQLite also
+    the values of its long rows), and so is the UTF-16 text of a file it read
+    that holds null bytes: one more gitleaks run over those strings, laid out
+    under the same paths so that path rules still apply (but a file skipped by
+    its archive-like name under that name with `_` for each `.`, plus .txt, so
+    that gitleaks does not skip it again). Any other skip makes the scan not_run.
     """
     if not stager.files:
         raise NotRun("the payload has no files; nothing was scanned")
-    found, stats = run_gitleaks(binary, ["dir", str(stager.root)], config, work)
+    found, stats = run_gitleaks(binary, ["dir", str(stager.root)], config, work / "files")
     with_content = sum(1 for name in stager.files if (stager.root / name).stat().st_size)
-    if stats["bytes"] == 0 and with_content:
-        raise NotRun("gitleaks scanned 0 bytes of a payload that has content")
     unexpected = [line for line in stats["skipped"] if not line.startswith("skipping empty file")]
     if stats["read"] != with_content or unexpected:
         detail = f"; it says: {masked(unexpected[0])}" if unexpected else ""
         raise NotRun(f"gitleaks read {stats['read']} of the {with_content} staged files with content{detail}")
-    prefix = str(stager.root) + os.sep
+    skipped = {}
+    for path, kind in stats["binary"]:
+        skipped[_staged_display(str(Path(path).absolute()), stager.root, stager.files)] = kind
+    if stats["bytes"] == 0 and with_content > len(skipped):
+        raise NotRun("gitleaks scanned 0 bytes of a payload that has content")
     raws = []
     for item in found:
-        if not item["file"].startswith(prefix):
-            raise NotRun("gitleaks reported a file outside the staged payload")
-        display = item["file"][len(prefix):].replace(os.sep, "/")
-        if display not in stager.files:
-            raise NotRun("gitleaks reported a file that was not staged")
+        display = _staged_display(item["file"], stager.root, stager.files)
         repo_path, sha, in_archive, own = stager.files[display]
         print_ = line_fingerprint((stager.root / display).read_bytes(), item["rule"], item["line"], item["end_line"])
         raws.append(Raw(display, repo_path, sha, in_archive, item["rule"], item["line"], item["column"], own, print_,
                         stager.commit_of.get(display)))
+    # The strings: of every skipped file in full; of a file gitleaks read, its UTF-16 runs (ASCII it has read).
+    views = work / "strings"
+    written: dict[str, str] = {}  # the view's path under `views` -> the staged path
+    not_read: dict[str, dict] = {}
+    for display in stager.files:
+        source = stager.root / display
+        if display in skipped:
+            kind = skipped[display]
+            runs = printable_strings(source)
+            why = WHY_ARCHIVE if kind == ARCHIVE_TYPE else WHY_STORED if kind in STORED_TYPES else WHY_ENCODED
+            if kind == SQLITE_TYPE:
+                values, failed = sqlite_value_strings(source)
+                runs += values
+                why = WHY_SQLITE if failed is None else (
+                    f"{WHY_STORED}; {failed}, so a value split across its pages may have been missed")
+            not_read[display] = {"path": display, "type": kind, "why": why}
+        elif source.stat().st_size and has_nul(source):
+            runs = printable_strings(source, ascii_runs=False)
+            if not runs:
+                continue
+        else:
+            continue
+        view = display
+        if skipped.get(display) == ARCHIVE_TYPE:
+            # gitleaks takes a name that contains .gz, .br, .tar, .7z, .zst, ... anywhere for an archive's.
+            folder, _, name = display.rpartition("/")
+            stem = f"{folder}/{name.replace('.', '_')}" if folder else name.replace(".", "_")
+            view, number = f"{stem}.txt", 1
+            while view in written or (views / view).exists():
+                number += 1
+                view = f"{stem}~{number}.txt"
+        target = views / view
+        if view in written or target.exists():
+            raise NotRun(f"two files of printable strings would be {view}")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(strings_view(runs))
+        written[view] = display
+    if written:
+        more, again = run_gitleaks(binary, ["dir", str(views)], config, work / "strings-run")
+        if again["read"] != len(written) or again["skipped"] or again["binary"]:
+            raise NotRun(f"gitleaks read {again['read']} of the {len(written)} files of printable strings")
+        for item in more:
+            view = _staged_display(item["file"], views, written)
+            display = written[view]
+            repo_path, sha, in_archive, own = stager.files[display]
+            print_ = line_fingerprint((views / view).read_bytes(), item["rule"], item["line"], item["end_line"])
+            raws.append(Raw(display, repo_path, sha, in_archive, item["rule"], max(item["line"] - 1, 0), item["column"], own,
+                            print_, stager.commit_of.get(display), strings=True))
+    for display, why in stager.not_unpacked.items():
+        kind = skipped.get(display)
+        not_read[display] = {"path": display, "type": kind or "not an archive", "why": why + (
+            "; gitleaks skips it, so only its printable strings were read" if kind else "")}
     for display, (repo_path, sha, in_archive, own) in stager.files.items():
         if scanner_file(display.rsplit("!/", 1)[-1]):
             raws.append(Raw(display, repo_path, sha, in_archive, SCANNER_FILE_RULE, 0, 0, own,
                             commit=stager.commit_of.get(display)))
-    return raws, stats["read"]
+    return Staged(raws, stats["read"], sorted(skipped.items()), [not_read[path] for path in sorted(not_read)])
 
 
-def _added_text(repo: Path, base: str, head: str) -> tuple[set[str], set[str], set[tuple[str, str]]]:
-    """(commits that add text lines, paths with added text, (commit, path) of binary changes) in BASE..HEAD.
+def _added_text(repo: Path, base: str, head: str) -> tuple[set[str], set[tuple[str, str]], set[tuple[str, str]]]:
+    """(commits that add text lines, (commit, path) with added text, (commit, path) of binary changes) in BASE..HEAD.
 
     Merge commits are diffed against each parent (-m), as gitleaks is asked to
     read them, so a value introduced while resolving a merge is seen.
@@ -794,7 +1202,7 @@ def _added_text(repo: Path, base: str, head: str) -> tuple[set[str], set[str], s
     out = git(repo, "log", "-m", "--format=commit %H", "--numstat", "--no-renames", "-z",
               f"{base}..{head}").stdout.decode("utf-8", "surrogateescape")
     commits: set[str] = set()
-    paths: set[str] = set()
+    text: set[tuple[str, str]] = set()
     binary: set[tuple[str, str]] = set()
     current = ""
     for record in out.split("\0"):
@@ -810,8 +1218,66 @@ def _added_text(repo: Path, base: str, head: str) -> tuple[set[str], set[str], s
             binary.add((current, path))
         elif int(added) > 0:
             commits.add(current)
-            paths.add(path)
-    return commits, paths, binary
+            text.add((current, path))
+    return commits, text, binary
+
+
+def _new_blobs(repo: Path, base: str, head: str) -> dict[tuple[str, str], str]:
+    """(commit, path) -> the blob the commit gives the path, for every path a commit of BASE..HEAD adds or changes."""
+    out = git(repo, "log", "-m", "--format=commit %H", "--raw", "--no-abbrev", "--no-renames", "-z",
+              f"{base}..{head}").stdout.decode("utf-8", "surrogateescape").split("\0")
+    blobs: dict[tuple[str, str], str] = {}
+    current, index = "", 0
+    while index < len(out):
+        record = out[index].lstrip("\n")
+        index += 1
+        if record.startswith("commit "):
+            current = record[len("commit "):]
+        elif record.startswith(":") and index < len(out):
+            meta, path = record[1:].split(), out[index]
+            index += 1
+            if len(meta) == 5 and SHA.fullmatch(meta[3]) and set(meta[3]) != {"0"}:
+                blobs[(current, path)] = meta[3]
+    return blobs
+
+
+def text_blobs_with_nul(repo: Path, base: str, head: str, changes: set[tuple[str, str]]) -> list[tuple[str, str, str]]:
+    """(commit, path, blob) of each text file version in CHANGES that holds a null byte, one per blob.
+
+    git calls a file binary only for a null byte in its first 8000 bytes; past
+    that the file is text, and gitleaks' commit scan reads its lines but not its
+    UTF-16 text. These versions are read as files too (scan_staged reads the
+    UTF-16 runs of a file with null bytes), also when a later commit removes them.
+    """
+    if not changes:
+        return []
+    blob_of = _new_blobs(repo, base, head)
+    first: dict[str, tuple[str, str]] = {}
+    for commit, path in sorted(changes):
+        blob = blob_of.get((commit, path))
+        if blob and blob not in first:
+            first[blob] = (commit, path)
+    found = []
+    with tempfile.TemporaryFile() as ids:
+        ids.write("".join(f"{blob}\n" for blob in first).encode())
+        ids.seek(0)
+        with subprocess.Popen(["git", "-C", str(repo), "cat-file", "--batch"], stdin=ids, stdout=subprocess.PIPE,
+                              env=git_env()) as proc:
+            for blob in first:
+                header = proc.stdout.readline().split()
+                if len(header) != 3 or header[0].decode() != blob or header[1] != b"blob":
+                    raise NotRun(f"cannot read the blob of {first[blob][1]} at {first[blob][0][:12]}")
+                remaining, nul = int(header[2]), False
+                while remaining:
+                    chunk = proc.stdout.read(min(remaining, 1 << 20))
+                    if not chunk:
+                        raise NotRun(f"cannot read the blob of {first[blob][1]} at {first[blob][0][:12]}")
+                    nul = nul or b"\x00" in chunk
+                    remaining -= len(chunk)
+                proc.stdout.read(1)
+                if nul:
+                    found.append((*first[blob], blob))
+    return found
 
 
 def binary_blobs(repo: Path, changes: set[tuple[str, str]]) -> list[tuple[str, str, str]]:
@@ -831,36 +1297,44 @@ def binary_blobs(repo: Path, changes: set[tuple[str, str]]) -> list[tuple[str, s
 
 
 def stage_blobs(stager: Stager, repo: Path, blobs: list[tuple[str, str, str]], folder: Path) -> Target:
-    """Stage each binary blob of a commit range at COMMIT12:PATH, as the file of PATH at that commit."""
+    """Stage each blob of a commit range (binary, or text with null bytes) at COMMIT12:PATH, as PATH at that commit."""
     folder.mkdir()
     before = set(stager.files)
     manifest = []
     for commit, path, blob in blobs:
         source = folder / blob
         with source.open("wb") as handle:
-            if subprocess.run(["git", "-C", str(repo), "cat-file", "blob", blob], stdout=handle).returncode:
+            if subprocess.run(["git", "-C", str(repo), "cat-file", "blob", blob], stdout=handle,
+                              env=git_env()).returncode:
                 raise NotRun(f"cannot read the blob of {path} at {commit[:12]}")
         display = f"{commit[:12]}:{path}"
         manifest.append((f"blobs/{display}", stager.add_file(source, display, path, commit)))
         source.unlink()
     full, empty = _staged_since(stager, before)
     note = f", {empty} empty" if empty else ""
-    return Target(f"binary files of the commits ({len(blobs)} blobs; {full} read after unpacking{note})",
+    return Target(f"files of the commits read as files ({len(blobs)} blobs; {full} read after unpacking{note})",
                   full, manifest)
 
 
 def scan_commits(binary: str, repo: Path, spec: str, config: Path, work: Path) -> tuple[Target, list]:
-    """The text the commits add, through gitleaks' git mode; returns the target and the binary blobs to stage."""
+    """The text the commits add, through gitleaks' git mode; returns the target and the blobs to stage.
+
+    The blobs are each binary file version the commits add, and each text file
+    version they add that holds a null byte.
+    """
     base, sep, head = spec.partition("..")
     if not sep or not base or not head or head.startswith("."):
         raise NotRun(f"--commits wants BASE..HEAD, got {spec!r}")
     for ref in (base, head):
         if set(ref) == {"0"} or git(repo, "cat-file", "-e", f"{ref}^{{commit}}", check=False).returncode != 0:
             raise NotRun(f"commit {ref} is not in this clone (fetch more history)")
+    # Which files are binary is git's answer; the change's .gitattributes must not give it.
+    check_attribute_source(repo)
     commits = git(repo, "rev-list", f"{base}..{head}").stdout.decode().split()
     if not commits:
         raise NotRun(f"no commits between {base} and {head}; nothing was scanned")
-    adding, changed, binaries = _added_text(repo, base, head)
+    adding, texts, binaries = _added_text(repo, base, head)
+    changed = {path for _, path in texts}
     gitdir = git(repo, "rev-parse", "--absolute-git-dir").stdout.decode().strip()
     # -m: merge commits are read against each parent; plain `git log -p` shows them without a diff.
     found, stats = run_gitleaks(binary, ["git", gitdir, "--log-opts", f"-m {base}..{head}"], config, work)
@@ -885,7 +1359,12 @@ def scan_commits(binary: str, repo: Path, spec: str, config: Path, work: Path) -
         if scanner_file(path):
             raws.append(Raw(path, path, f"{head}:{path}", False, SCANNER_FILE_RULE, 0, 0, True))
     blobs = binary_blobs(repo, binaries)
+    known = {blob for _, _, blob in blobs}
+    nul = [item for item in text_blobs_with_nul(repo, base, head, texts) if item[2] not in known]
     note = f"; {len(blobs)} binary file versions, read as files" if blobs else ""
+    if nul:
+        note += f"; {len(nul)} text file versions with null bytes, read as files too"
+    blobs += nul
     description = (f"commits {base[:12]}..{head[:12]} ({len(commits)} commits, merges against each parent; "
                    f"{stats['commits']} with added lines scanned, {len(changed)} paths with added text{note})")
     return Target(description, len(changed), [(f"commits/{sha}", sha) for sha in commits], raws), blobs
@@ -953,7 +1432,7 @@ def triage(raws: list[Raw], policy: Policy) -> tuple[list[dict], list[dict]]:
         commit = min((member.commit for member in members if member.commit), default=None,
                      key=lambda sha: (sha != best.commit, sha))
         primaries.append({"path": source, "rule": best.rule, "copies": copies, "fingerprints": prints,
-                          "line": best.line, "commit": commit})
+                          "line": best.line, "commit": commit, "strings": best.strings})
     primaries.sort(key=lambda item: (item["path"], item["rule"], item["copies"]))
     findings = []
     for primary in primaries:
@@ -1003,7 +1482,10 @@ def scan(*, repo: Path = ROOT, commits: str | None = None, payloads: list[tuple[
         "repository": os.environ.get("GITHUB_REPOSITORY", REPOSITORY),
         "head_sha": head_sha(repo),
         "event": os.environ.get("GITHUB_EVENT_NAME", "local"),
-        "scanned": {"description": "nothing", "paths": 0, "digest": None},
+        # read_as_strings: files gitleaks skips by content or as archives, read as their printable strings;
+        # not_read: each file not read in full (all of those, and files that only look like archives), with why.
+        # Listed, never failed.
+        "scanned": {"description": "nothing", "paths": 0, "digest": None, "read_as_strings": [], "not_read": []},
         # sha256: the pinned release archive; binary_sha256: measured from the
         # binary that ran, before it ran (null when it did not run).
         "tool": {"name": "gitleaks", "version": GITLEAKS_VERSION, "sha256": GITLEAKS_SHA256, "binary_sha256": None},
@@ -1037,6 +1519,7 @@ def scan(*, repo: Path = ROOT, commits: str | None = None, payloads: list[tuple[
             targets: list[Target] = []
             raws: list[Raw] = []
             blobs: list[tuple[str, str, str]] = []
+            read = Staged([], 0)
             if commits:
                 commit_work = work / "commits"
                 commit_work.mkdir()
@@ -1055,16 +1538,23 @@ def scan(*, repo: Path = ROOT, commits: str | None = None, payloads: list[tuple[
                 staged += payload_targets
                 stage_work = work / "dir"
                 stage_work.mkdir()
-                raws += scan_staged(binary, stager, config, stage_work)[0]
+                read = scan_staged(binary, stager, config, stage_work)
+                raws += read.raws
                 if stager.links_skipped:
                     staged[-1].description += f"; {stager.links_skipped} archive links not read"
                 targets += staged
         if not sum(target.paths for target in targets):
             raise NotRun(f"{'; '.join(target.description for target in targets)}: nothing was scanned")
         manifest = [entry for target in targets for entry in target.manifest]
-        result["scanned"] = {"description": "; ".join(target.description for target in targets),
-                             "paths": sum(target.paths for target in targets),
-                             "digest": manifest_digest(manifest)}
+        description = "; ".join(target.description for target in targets)
+        not_read = read.not_read
+        if read.as_strings:
+            description += (f"; {len(read.as_strings)} files that gitleaks skips by content or as archives read "
+                            "as printable strings")
+        result["scanned"] = {"description": description, "paths": sum(target.paths for target in targets),
+                             "digest": manifest_digest(manifest),
+                             "read_as_strings": [{"path": path, "type": kind} for path, kind in read.as_strings],
+                             "not_read": not_read}
         findings, primaries = triage(raws, policy)
         result["findings"] = findings
         new = [item for item in primaries if item["disposition"] == "new"]
@@ -1080,6 +1570,9 @@ def scan(*, repo: Path = ROOT, commits: str | None = None, payloads: list[tuple[
         result["verdict"] = "failed" if reasons else "passed"
         result["reason"] = "; ".join(reasons) if reasons else (
             f"no new findings; policy from {policy.origin}")
+        if not_read:
+            result["reason"] += (f"; {len(not_read)} file(s) not read in full, for example their compressed or "
+                                 "encoded data (scanned.not_read)")
     except NotRun as exc:
         result["verdict"], result["reason"] = "not_run", str(exc)
     except Exception as exc:  # noqa: BLE001 - a crash must still leave a result that is not a pass
@@ -1103,8 +1596,8 @@ def expiring_soon(policy: Policy, today: dt.date) -> list[dict]:
 
 
 def where(item: dict) -> str:
-    """'line N of commit C' for a finding, as far as it is known."""
-    parts = [f"line {item['line']}"] if item.get("line") else []
+    """'line N of commit C' for a finding, as far as it is known; 'string N' in a file read as its strings."""
+    parts = [f"{'string' if item.get('strings') else 'line'} {item['line']}"] if item.get("line") else []
     if item.get("commit"):
         parts.append(f"commit {item['commit'][:12]}")
     return f"  ({', '.join(parts)})" if parts else ""
@@ -1124,10 +1617,13 @@ def report(result: dict, primaries: list[dict], origin: str = "") -> None:
     if "base has none" in origin:
         print("note: the base has no scanner policy yet, so this scan used the change's own")
     elif result["exceptions"]["changed_in_this_change"]:
-        print("note: this change edits the scanner policy; the scan used the base commit's policy")
+        print("note: this change edits the scanner policy; the scan used the base commit's policy, whose "
+              "exceptions this change can renew or narrow, never add or widen")
     for item in primaries:
         copies = f" (+{len(item['copies'])} copies)" if item["copies"] else ""
         print(f"  {item['disposition']:<9} {item['rule']}  {printable(item['path'])}{where(item)}{copies}")
+    for item in result["scanned"].get("not_read", []):
+        print(f"not read: {printable(item['path'])} ({printable(item['type'])}): {item['why']}")
     new = any(item["disposition"] == "new" for item in primaries)
     # The change's own findings come first: revoking a real credential cannot wait for an exception's renewal.
     if new:
@@ -1221,9 +1717,10 @@ def fingerprints(files: list[Path], repo: Path = ROOT, gitleaks: str | None = No
                 display = resolved.name
             stager.add_file(resolved, display, display)
         (work / "dir").mkdir()
-        raws, _ = scan_staged(binary, stager, work / "scanner.toml", work / "dir")
+        raws = scan_staged(binary, stager, work / "scanner.toml", work / "dir").raws
     for raw in sorted(raws, key=lambda item: (item.display, item.line, item.rule)):
-        print(f"{printable(raw.display)}:{raw.line}  {raw.rule}  {raw.fingerprint or '(no fingerprint)'}")
+        where_ = "  (string of a file read as its printable strings)" if raw.strings else ""
+        print(f"{printable(raw.display)}:{raw.line}  {raw.rule}  {raw.fingerprint or '(no fingerprint)'}{where_}")
     if not raws:
         print("no findings")
     return 0
