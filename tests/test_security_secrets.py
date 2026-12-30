@@ -27,6 +27,10 @@ import zipfile
 
 import yaml
 
+# The offline eval image (evals/Dockerfile.offline) has no Git; the runner's
+# unit-test step, which has Git, runs these tests.
+needs_git = unittest.skipUnless(shutil.which("git"), "needs Git, which the offline eval image does not have")
+
 ROOT = Path(__file__).resolve().parents[1]
 _spec = importlib.util.spec_from_file_location("oms_security_secrets", ROOT / "scripts/security/secrets.py")
 scanner = importlib.util.module_from_spec(_spec)
@@ -223,6 +227,7 @@ class ExceptionTests(unittest.TestCase):
         self.assertIsNone(scanner.line_fingerprint(text, "r", 9, 9))
 
 
+@needs_git
 class PolicySourceTests(unittest.TestCase):
     """On a pull request the policy is read from the base commit, not from the change."""
 
@@ -277,6 +282,7 @@ class PolicySourceTests(unittest.TestCase):
 # -- copies and digests ----------------------------------------------------
 
 class CopyTests(unittest.TestCase):
+    @needs_git
     def test_copy_patterns_agree_with_sync_skill_assets(self):
         spec = importlib.util.spec_from_file_location("oms_sync_skill_assets", ROOT / "scripts/sync_skill_assets.py")
         sync = importlib.util.module_from_spec(spec)
@@ -386,6 +392,7 @@ class PublishGateTests(unittest.TestCase):
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("not the payload", proc.stdout)
 
+    @needs_git
     def test_the_gate_accepts_the_digest_the_scanner_records(self):
         tools = self.dir / "tools"
         tools.mkdir()
@@ -409,6 +416,7 @@ class PublishGateTests(unittest.TestCase):
 
 # -- not_run: a missing result is not a pass --------------------------------
 
+@needs_git
 class NotRunTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
