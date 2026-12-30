@@ -42,6 +42,8 @@ Hillshade is a cartographic backdrop, never an analytical input. For viewsheds b
 
 Condition in order: **fill voids → breach depressions first → fill only remaining pits → flow direction → flow accumulation → streams → snap pour points → watersheds.**
 
+The `whitebox` Python package does not contain the WhiteboxTools program: the first `WhiteboxTools()` downloads it from the WhiteboxTools website into the package's folder without checking a checksum, so an offline or sandboxed run needs the program installed in advance (set `WBT_PATH` to skip the download and pass the program's folder to `wbt.set_whitebox_dir()`).
+
 ```python
 import tempfile
 from pathlib import Path
@@ -50,6 +52,9 @@ import geopandas as gpd
 from whitebox import WhiteboxTools
 
 wbt = WhiteboxTools()
+# Bare file names are read and written in the tool's working directory, which is not
+# the script's: set it.
+wbt.set_working_dir(str(Path.cwd()))
 
 # 1. Breach barriers (road embankments/culverts) before filling remaining sinks
 wbt.breach_depressions_least_cost("dtm.tif", "breached.tif", dist=25)
@@ -57,7 +62,9 @@ wbt.fill_depressions("breached.tif", "filled.tif")
 
 # 2. D8 flow direction and accumulation (use D-infinity / MFD for hillslope dispersal / TWI)
 wbt.d8_pointer("filled.tif", "d8.tif")
-wbt.d8_flow_accumulation("d8.tif", "flowacc.tif", out_type="cells")
+# pntr=True: the input is a D8 pointer. Without it the tool reads the direction codes as
+# elevations and every later step (streams, snapping, watersheds) is wrong.
+wbt.d8_flow_accumulation("d8.tif", "flowacc.tif", out_type="cells", pntr=True)
 
 # 3. Stream threshold is a modeling choice: calibrate against mapped streams and test alternatives
 wbt.extract_streams("flowacc.tif", "streams.tif", threshold=1000)
@@ -73,6 +80,11 @@ with tempfile.TemporaryDirectory() as tmp:
     outlets[["outlet_id", "geometry"]].to_file(pour_pts)
     wbt.jenson_snap_pour_points(pour_pts, "streams.tif", snapped, snap_dist=30.0)
     wbt.watershed("d8.tif", snapped, "watersheds.tif")
+    # A tool that fails still returns 0: stop here if any output is missing.
+    outputs = ["filled.tif", "d8.tif", "flowacc.tif", "streams.tif", snapped, "watersheds.tif"]
+    missing = [p for p in outputs if not Path(p).exists()]
+    if missing:
+        raise RuntimeError(f"WhiteboxTools wrote no {missing}; read its messages above")
     # Watershed value n is the area draining to record n (1-based) of the snapped
     # file, which keeps the order and outlet_id of `outlets`. Keep it in the GeoPackage.
     gpd.read_file(snapped).to_file("outlets.gpkg", layer="snapped_outlets")

@@ -23,8 +23,14 @@ on:
       - 'tests/test_raster_checks.py'
       - 'scripts/sync_skill_assets.py'
       - 'evals/raster-access.md'
+      - 'skills/**/references/terrain-and-point-clouds.md'
+      - 'tests/test_whitebox_hydrology_recipe.py'
+      - 'evals/requirements-whitebox.txt'
       - '.github/workflows/raster-examples.yml'
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   raster-integration:
@@ -42,3 +48,58 @@ jobs:
         env:
           OPENMAPSTACK_RASTER_TESTS: '1'
         run: python -m unittest -v tests.test_raster_access tests.test_raster_reference_snippets tests.test_raster_totals tests.test_rerun_raster tests.test_raster_checks
+
+  whitebox-hydrology:
+    # Runs the shipped watershed recipe of terrain-and-point-clouds.md with the
+    # WhiteboxTools program on a synthetic valley whose answers are computed
+    # without WhiteboxTools (#311).
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # The archive the `whitebox` wrapper itself downloads on first use, which it
+      # never checks. Its URL names no version: a new upstream build changes the
+      # bytes and fails this job until the pin is reviewed and updated, so the
+      # test never runs a program that was not checked.
+      WBT_URL: https://www.whiteboxgeo.com/WBT_Linux/WhiteboxTools_linux_amd64.zip
+      WBT_SHA256: 370493b569aaf84977fde95921f96d4a39c1820a2d36d907da9d53772295f440
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The job runs a downloaded third-party program: leave no token in .git/config.
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the pinned recipe runtime
+        run: pip install -r evals/requirements-whitebox.txt
+      - name: Record resolved dependency versions
+        run: pip freeze
+      - name: Reuse the WhiteboxTools archive that matches the pin
+        # Keyed on the pinned hash; the next step checks the bytes on every run.
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/wbt-archive
+          key: whitebox-tools-${{ env.WBT_SHA256 }}
+      - name: Install WhiteboxTools from the pinned archive
+        run: |
+          archive="$RUNNER_TEMP/wbt-archive/WhiteboxTools_linux_amd64.zip"
+          if [ ! -f "$archive" ]; then
+            mkdir -p "$RUNNER_TEMP/wbt-archive"
+            curl --fail --silent --show-error --location --retry 3 --max-time 300 \
+              --output "$archive" "$WBT_URL"
+          fi
+          if ! echo "$WBT_SHA256  $archive" | sha256sum --check --strict; then
+            echo "::error::The upstream WhiteboxTools archive no longer matches WBT_SHA256. This is not caused by the pull request: a maintainer reviews the new build and updates the pin."
+            exit 1
+          fi
+          unzip -q "$archive" -d "$RUNNER_TEMP/wbt"
+          program="$RUNNER_TEMP/wbt/WhiteboxTools_linux_amd64/WBT"
+          chmod 755 "$program/whitebox_tools"
+          "$program/whitebox_tools" --version
+          echo "OPENMAPSTACK_WHITEBOX_DIR=$program" >> "$GITHUB_ENV"
+      - name: Run the recipe and its controls
+        # With the opt-in set, a missing package or program fails instead of skipping.
+        # The module's workflow test needs PyYAML and runs in the default suite instead.
+        env:
+          OPENMAPSTACK_WHITEBOX_TESTS: '1'
+        run: python -m unittest -v tests.test_whitebox_hydrology_recipe.WatershedRecipeTests
