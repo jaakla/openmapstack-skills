@@ -5,7 +5,7 @@ homepage: https://github.com/opengeos/whitebox-python
 license: MIT
 purpose: Python front-end to the WhiteboxTools binary for hydrological conditioning, flow accumulation, stream extraction, pour-point snapping, and terrain analysis.
 verdict: recommended
-use_when: Performing DEM hydrological conditioning (least-cost breaching before filling), D8/D-infinity flow accumulation, stream extraction, and watershed delineation.
+use_when: Performing DEM hydrological conditioning (least-cost breaching before filling), D8 flow direction and accumulation, stream extraction, pour-point snapping and watershed delineation.
 avoid_when: Running in an offline or read-only environment without pre-bundling the WhiteboxTools binary, or when only basic GDAL slope/aspect/hillshade is needed.
 overlaps: [gdal-raster]
 aliases: [whitebox, WhiteboxTools]
@@ -25,16 +25,26 @@ review:
   date: "2026-12-30"
   version: "2.3.6"
   tested: >-
-    Ran the documented hydrology pipeline on a synthetic 40x40 EPSG:3301 sloped
-    valley DTM with a 2-cell road embankment barrier (breach_depressions_least_cost,
-    fill_depressions, d8_pointer, d8_flow_accumulation, extract_streams,
-    jenson_snap_pour_points, watershed) in 0.59 s, plus a negative control
-    passing a GeoPackage pour-point file instead of a Shapefile.
+    The shipped watershed recipe of terrain-and-point-clouds.md (#311), run
+    unchanged by tests/test_whitebox_hydrology_recipe.py in the
+    whitebox-hydrology job of raster-examples.yml, with the whitebox 2.3.6
+    wrapper and the WhiteboxTools program (v2.4.0) from an archive checked
+    against a pinned SHA-256. On a synthetic 60x41 EPSG:3301 valley the flow
+    accumulation, the stream cells and the 1671-cell watershed equal an
+    independent D8 calculation in numpy; without pntr=True the same recipe finds
+    no stream, and without set_working_dir() in a fresh program folder it
+    writes nothing while every tool returns 0. CI run 52800205838 (head of pull request 312) passed; rerun
+    locally on 2026-12-30 with the same archive, 5 tests passed. A separate
+    local run gave watershed a GeoPackage pour-point file: it returned 0 and
+    wrote no output.
   evidence:
     - registry/reviews/gis-analysis-and-viz-tools.md
-    - tests/test_workstream_d_tools.py
+    - tests/test_whitebox_hydrology_recipe.py
+    - .github/workflows/raster-examples.yml
   traps:
-    - First instantiation of WhiteboxTools() downloads a pre-compiled platform binary from whiteboxgeo.com into site-packages; air-gapped or read-only containers must pre-bundle the executable and point to it via set_whitebox_dir().
-    - jenson_snap_pour_points and watershed read vector inputs as Shapefile only; passing a GeoPackage path is interpreted as a raster and fails silently without creating output.
+    - The whitebox package does not contain the WhiteboxTools program; the first WhiteboxTools() downloads it into the package folder without checking a checksum. Offline or sandboxed runs need the program installed in advance (set WBT_PATH and pass its folder to set_whitebox_dir()).
+    - d8_flow_accumulation reads its input as a DEM unless pntr=True; given a D8 pointer without the flag it routes the direction codes as elevations and every later step is wrong.
+    - Bare file names resolve in the tool's working directory, not the script's. That directory persists in settings.json in the program folder, so without set_working_dir() a run uses the folder of an earlier run (or the archive author's path); it can write nothing, or read and overwrite another project's files, and still return 0. Call set_working_dir() in every run and check that every output exists.
+    - jenson_snap_pour_points and watershed read vector input as Shapefile only; given a GeoPackage path, watershed writes no output and returns 0.
     - Pure sink filling across road embankments creates artificial flat lakes; prefer least-cost breaching first and snap pour points to modeled streams before watershed delineation.
   next_review: "2027-06-30"

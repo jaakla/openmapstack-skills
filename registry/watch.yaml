@@ -4,11 +4,15 @@
 # tools: only entries whose upstream cannot be found from the entry itself.
 # Without a line here, a python-package is looked up on PyPI under its id and
 # anything else in the GitHub repository of its homepage. A source is
-# "pypi:<distribution>" or "github:<owner>/<repo>".
+# "pypi:<distribution>" or "github:<owner>/<repo>"; a GitHub source may add a
+# release line, "github:<owner>/<repo>@3.44", to compare the review only with
+# that line's releases.
 tools:
   gdal-raster: github:OSGeo/gdal
   pyosmium: pypi:osmium
-  qgis: github:qgis/QGIS
+  # The long-term line that qgis-layer-tree.yml runs (qgis/qgis:3.44-trixie);
+  # tests/test_version_watch.py checks that both name the same line.
+  qgis: github:qgis/QGIS@3.44
   sedona: pypi:apache-sedona
   titiler: github:developmentseed/titiler
   voxelcity: pypi:voxcity

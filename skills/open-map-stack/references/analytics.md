@@ -152,10 +152,13 @@ For one-off small jobs, the public Nominatim web service is fine but rate-limite
 ```python
 # Self-hosted Nominatim
 import requests
-r = requests.get(
+response = requests.get(
     "http://localhost:8080/search",
     params={"q": "Tartu mnt 25, Tallinn", "format": "json", "limit": 1},
-).json()
+    timeout=30,  # requests waits forever without one
+)
+response.raise_for_status()  # an HTTP error status does not raise by itself
+hits = response.json()
 ```
 
 ### LandCheck
@@ -268,13 +271,15 @@ docker run -dt --name valhalla -p 8002:8002 \
 
 ```python
 import requests
-r = requests.post("http://localhost:8002/route", json={
+response = requests.post("http://localhost:8002/route", json={
     "locations": [
         {"lat": 59.437, "lon": 24.754},  # Tallinn
         {"lat": 58.378, "lon": 26.729},  # Tartu
     ],
     "costing": "auto",
-}).json()
+}, timeout=60)
+response.raise_for_status()
+route = response.json()
 ```
 
 ### Valhalla matrix limits — read this before sizing batches

@@ -3,8 +3,11 @@
 Reviewed 2026-12-30 in a clean Python 3.12.14 virtual environment on Linux x86_64
 (`numpy 2.6.0`, `pandas 3.1.2`, `geopandas 1.2.1`, `shapely 2.2.0`, `pyproj 3.8.0`,
 `rasterio 1.5.2`, `pyarrow 27.0.0`). Nine of ten packages installed cleanly from
-PyPI wheels; `prettymaps` failed to install on Python 3.12 due to contradictory
-dependency pins.
+PyPI wheels; `prettymaps` cannot be installed on Python 3.12 (it requires
+`numpy<1.25`). `evals/requirements-python-analysis.txt` pins the reviewed versions
+with every dependency, and `python-analysis-tools.yml` runs
+`tests/test_python_analysis_tools.py` with them in CI. WhiteboxTools is checked by
+the run of the shipped watershed recipe in `raster-examples.yml`.
 
 | Tool | Reviewed | Upstream | License | Verdict |
 |---|---:|---|---|---|
@@ -13,11 +16,11 @@ dependency pins.
 | `esda` | 2.10.0 | `pysal/esda`, commit 2026-12-09 | BSD-3-Clause | `recommended` |
 | `lonboard` | 0.17.0 | `developmentseed/lonboard`, commit 2026-12-16 | MIT | `situational` |
 | `overpy` | 0.7 | `DinoTools/python-overpy`, commit 2025-02-17 (quiet >1 yr) | MIT | `situational` |
-| `sedona` (`apache-sedona`) | 1.9.1 | `apache/sedona`, commit 2026-12-29 | Apache-2.0 | `situational` |
+| `sedona` (`apache-sedona`) | 1.9.1 (installed only) | `apache/sedona`, commit 2026-12-29 | Apache-2.0 | `unreviewed` (#95) |
 | `contextily` | 1.7.1 | `geopandas/contextily`, commit 2026-07-27 | BSD-3-Clause | `situational` |
 | `networkx` | 3.7 | `networkx/networkx`, commit 2026-12-30 | BSD-3-Clause | `recommended` |
 | `pandas` | 3.1.2 | `pandas-dev/pandas`, commit 2026-12-30 | BSD-3-Clause | `recommended` |
-| `prettymaps` | 1.4.2 (install failed) | `marceloprates/prettymaps`, commit 2026-07-30 | AGPL-3.0 (repo) / MIT (PyPI metadata) | `not_recommended` |
+| `prettymaps` | 1.4.2 (not installable on 3.12) | `marceloprates/prettymaps`, commit 2026-07-30 | AGPL-3.0 (repo) / MIT (PyPI metadata) | `not_recommended` |
 
 ---
 
@@ -25,25 +28,47 @@ dependency pins.
 
 ### What was run
 
-- Built a synthetic 40×40 sloped valley DTM (`EPSG:3301`, 10 m cells) with an
-  artificial 2-cell road embankment barrier (+3 m) and ran the documented
-  hydrology chain end-to-end in 0.59 s: `breach_depressions_least_cost` →
-  `fill_depressions` → `d8_pointer` → `d8_flow_accumulation` →
-  `extract_streams` → `jenson_snap_pour_points` → `watershed`.
-- Verified snapped Shapefile pour points delineated a 14-cell watershed, while
-  passing the same pour points as a `.gpkg` GeoPackage silently wrote no output
-  file (`ws_bad.exists() == False`).
+The evidence is the run of the shipped watershed recipe of
+`terrain-and-point-clouds.md` (#311): `tests/test_whitebox_hydrology_recipe.py`
+in the `whitebox-hydrology` job of `raster-examples.yml`. The job installs
+`evals/requirements-whitebox.txt` and the WhiteboxTools program (v2.4.0) from an
+archive checked against a pinned SHA-256, so the wrapper never downloads a
+program of its own.
+
+- On a synthetic 60×41 valley (`EPSG:3301`, 10 m cells) the recipe's flow
+  accumulation, its stream cells and the 1671-cell watershed of the snapped
+  outlet equal an independent D8 calculation in numpy.
+- Control: without `pntr=True`, `d8_flow_accumulation` reads the D8 pointer as
+  elevations; the recipe then finds no stream and a watershed of a few cells.
+  An earlier draft of this review reported such a 14-cell watershed as success.
+- Control: without `set_working_dir()`, in the program folder as unpacked from
+  the archive, every tool returns 0 and writes nothing.
+- CI run `52800205838` (head of pull request 312) passed. Rerun locally on
+  2026-12-30 with the same archive: 5 tests passed.
+- A separate local run gave `watershed` the same outlet as a GeoPackage: it
+  returned 0 and wrote no output, while the Shapefile copy gave 1671 cells.
 
 ### Traps observed
 
-1. **First-use binary download:** instantiating `WhiteboxTools()` downloads a
-   pre-compiled platform archive (`WhiteboxTools_linux_amd64.zip` + test data)
-   from `whiteboxgeo.com` into `site-packages/whitebox/`. Air-gapped or
-   read-only container runs fail unless the binary is pre-bundled or pointed to
-   via `set_whitebox_dir()`.
-2. **Shapefile-only vector inputs:** `jenson_snap_pour_points` and `watershed`
-   require `.shp` inputs; a `.gpkg` path is treated as a raster and fails
-   silently without creating an output file.
+1. **The program is not in the package:** the first `WhiteboxTools()` downloads
+   it into the package folder without checking a checksum. Offline or sandboxed
+   runs need it installed in advance (`WBT_PATH`, `set_whitebox_dir()`).
+2. **`pntr=True`:** `d8_flow_accumulation` treats its input as a DEM unless told
+   that it is a D8 pointer.
+3. **Working directory and exit status:** bare names resolve in the tool's
+   working directory, not the script's. That directory persists in
+   `settings.json` in the program folder, so without `set_working_dir()` a run
+   uses the folder of an earlier run (or the archive author's path): it can
+   write nothing, or read and overwrite another project's files, and still
+   return 0. A local run on 2026-12-30 showed the second case: a new process
+   without `set_working_dir()` overwrote the output of an earlier run in that
+   run's folder and wrote nothing in its own. Call `set_working_dir()` in every
+   run and check that every output exists.
+4. **Shapefile-only vector input:** `jenson_snap_pour_points` and `watershed`
+   read pour points as Shapefile only.
+
+Breaching before filling (embankments) is part of the shipped recipe but was not
+tested here: the synthetic valley has no pit.
 
 ---
 
@@ -60,7 +85,8 @@ dependency pins.
   `I = 0.7493`, `p_sim = 0.0010`. `Moran_Local(val, w, permutations=999, seed=42)`
   flagged 16 raw cells (`p_sim < 0.05`) vs 13 after Benjamini-Hochberg FDR
   correction, and emitted a `RuntimeWarning: invalid value encountered in divide`
-  on zero-variance neighborhoods.
+  on zero-variance neighborhoods. The test asserts that the correction removes
+  cells; if `p_sim` were already adjusted it would remove none.
 
 ### Traps observed
 
@@ -84,18 +110,20 @@ dependency pins.
 - Without `pyarrow` installed separately, `viz(gdf)` raised
   `ImportError: pyarrow required for converting GeoPandas to arrow`.
 - With `pyarrow 27.0.0` installed, `viz(gdf_ll).to_html(...)` wrote a 4.64 MB
-  self-contained HTML file. Passing an `EPSG:3301` GeoDataFrame triggered a
+  HTML file. It is not self-contained: it loads scripts from `cdn.jsdelivr.net`
+  and `cdnjs.cloudflare.com` and its basemap from `basemaps.cartocdn.com`, so it
+  does not render offline. Passing an `EPSG:3301` GeoDataFrame triggered a
   warning and auto-reprojection (`Lonboard is only able to render data in EPSG:4326 projection`).
 
 ### Traps observed
 
 1. **`pyarrow` not pulled by default:** GeoPandas interop fails until `pyarrow`
    is installed alongside `lonboard`.
-2. **EPSG:4326 rendering only:** projected GeoDataFrames are silently
-   reprojected on the fly with a warning.
-3. **Exploratory surface only:** `to_html()` embeds the JS bundle (~4.6 MB even
-   for 25 features) and is not a substitute for a canonical MapLibre + PMTiles
-   project dashboard.
+2. **EPSG:4326 rendering only:** projected GeoDataFrames are reprojected
+   automatically, with a warning.
+3. **Exploratory surface only:** `to_html()` writes several megabytes even for a
+   few features, still needs the network to render, and is not a substitute for
+   a canonical MapLibre + PMTiles project dashboard.
 
 ---
 
@@ -109,38 +137,32 @@ dependency pins.
 - Verified that calling `way.get_nodes(resolve_missing=False)` on a way whose
   member nodes were omitted from the Overpass response raises
   `overpy.exception.DataIncomplete`.
+- Read the `Overpass()` signature: `max_retry_count` and `retry_timeout` exist,
+  and `max_retry_count` is 0 unless set. No live Overpass query was made.
 
 ### Traps observed
 
 1. **Live Overpass only & quiet upstream:** queries hit live Overpass API
-   endpoints (rate-limited, unpinned); upstream has had no release since
+   endpoints (rate-limited, unpinned), and `query()` returns parsed objects
+   only, so a run keeps no copy of the response unless the caller fetches and
+   saves it and parses the saved bytes. Upstream has had no release since
    2023-12-04 and no commit since 2025-02-17 (>1 year quiet).
-2. **`Decimal` coordinates & incomplete ways:** coordinates arrive as `Decimal`
+2. **Retries are opt-in:** one attempt per query unless `max_retry_count` is set.
+3. **`Decimal` coordinates & incomplete ways:** coordinates arrive as `Decimal`
    (cast to `float` for geometry/JSON serializers), and queries that omit
    `>; out skel qt;` trigger `DataIncomplete` or extra network fetches unless
    `resolve_missing=False` is guarded.
 
 ---
 
-## Apache Sedona (`apache-sedona` 1.9.1 — `situational`)
+## Apache Sedona (`apache-sedona` 1.9.1 — `unreviewed`)
 
-### What was run
-
-- Installed `apache-sedona 1.9.1` from PyPI and inspected module layout and
-  runtime entry points.
-- Verified top-level `sedona` imports cleanly but exposes no `__version__`
-  attribute (`importlib.metadata.version("apache-sedona") == "1.9.1"`), while
-  `from sedona.spark import SedonaContext` immediately raises
-  `ImportError: Apache Sedona requires PySpark. Please install PySpark before using Sedona spark.`
-
-### Traps observed
-
-1. **Heavy distributed runtime required:** `apache-sedona` does not bundle
-   `pyspark`, a JVM, or the matching Spark/Sedona JARs. Do not reach for Sedona
-   below ~100M features where DuckDB Spatial or PostGIS runs in-process without
-   cluster overhead.
-2. **Version introspection:** `sedona` has no top-level `__version__`; query
-   `importlib.metadata.version("apache-sedona")`.
+Not reviewed. `apache-sedona 1.9.1` was installed from PyPI: the top-level
+`sedona` module imports but has no `__version__`, and
+`from sedona.spark import SedonaContext` raises `ImportError` without PySpark.
+That shows how the package is installed, not how Sedona performs on a task the
+skills cover, so the entry stays `unreviewed`. The hands-on review, with a local
+Spark run and a comparison with SedonaDB, is #95.
 
 ---
 
@@ -168,16 +190,19 @@ dependency pins.
 
 ### What was run
 
-- Constructed a directed street toy graph with distinct `length_m` and `time_s`
-  edge attributes. Verified `nx.shortest_path(G, "A", "C")` returned the 1-hop
-  unweighted edge `["A", "C"]`, `weight="length_m"` returned `["A", "C"]`
-  (150 m), and `weight="time_s"` switched to the faster 2-hop corridor
-  `["A", "B", "C"]` (20 s vs 50 s).
+- A directed toy graph whose edge costs are stored as `length`, as OSMnx
+  stores them: the direct edge A→C is one hop of 500, the route A→B→C two hops
+  of 100. `nx.shortest_path(G, "A", "C")`, `nx.dijkstra_path(G, "A", "C")` and
+  `nx.astar_path(G, "A", "C")` all returned `["A", "C"]`; with
+  `weight="length"` both `shortest_path` and `dijkstra_path` returned
+  `["A", "B", "C"]`.
 
 ### Traps observed
 
-1. **Unweighted default:** `shortest_path` / `dijkstra_path` ignore edge
-   attributes unless `weight=` is passed explicitly.
+1. **The cost must be named:** `shortest_path` counts hops unless `weight=` is
+   passed. `dijkstra_path` and `astar_path` default to `weight="weight"`, and an
+   edge without that attribute costs 1, so on a graph whose costs have another
+   name they also return the fewest hops, with no warning.
 2. **In-memory Python objects:** pure-Python dict-of-dicts graphs consume high
    RAM and CPU on large regional/country road networks; prefer Valhalla, OSRM,
    `pandana`, or `r5py` for large routing workloads.
@@ -188,17 +213,26 @@ dependency pins.
 
 ### What was run
 
-- Tested pandas 3.1.2 string inference and Copy-on-Write (CoW) behavior:
-  `df = pd.DataFrame({"a": ["x", "y"], "b": [1, 2]})` inferred dedicated `str`
-  dtype (no longer `object`), and mutating a filtered slice `sub["b"] = 99`
-  left parent `df["b"] == [1, 2]` untouched under pandas 3's always-on CoW.
+Compared pandas 3.1.2 with 2.3.3 on Python 3.12:
+
+| Check | 3.1.2 | 2.3.3 |
+|---|---|---|
+| dtype of `["x", "y"]` | `str` | `object` |
+| `col = df["b"]; col.iloc[0] = 42` | `df` unchanged | `df` changed, `SettingWithCopyWarning` |
+| `df[df["b"] > 0]["b"] = 99` | `df` unchanged, `ChainedAssignmentError` warning | `df` unchanged, no warning |
+| `sub = df[df["b"] > 0]; sub["b"] = 99` | `df` unchanged | `df` unchanged |
+
+The last row was the first draft's Copy-on-Write test; it gives the same result
+on both versions, so it showed nothing about pandas 3. The test now checks the
+first three rows, each of which fails on 2.3.3.
 
 ### Traps observed
 
-1. **pandas 3.x Copy-on-Write & string dtype breaks:** chained assignment
-   (`df[mask]["col"] = val`) never mutates the parent frame in pandas 3.x (use
-   `df.loc[mask, "col"] = val`), and code checking `dtype == object` for string
-   columns fails on the default `str` dtype.
+1. **Copy-on-Write always on:** a Series or frame taken from another never
+   writes back to it, and chained assignment leaves the parent unchanged with
+   only a `ChainedAssignmentError` warning; use `df.loc[mask, "col"] = val`.
+2. **String dtype:** code checking `dtype == object` for string columns fails
+   on the default `str` dtype.
 
 ---
 
@@ -210,19 +244,28 @@ dependency pins.
   via `uv pip install prettymaps` and inspected `prettymaps 1.4.2` PyPI
   metadata (`https://pypi.org/pypi/prettymaps/1.4.2/json`) and GitHub repo
   metadata (`marceloprates/prettymaps`).
-- `prettymaps 1.4.2` declared `requires_python: >=3.11` alongside
+- `prettymaps 1.4.2` declares `requires_python: >=3.11` alongside
   `numpy<1.25,>=1.20`, `matplotlib>=3.9.0`, `scikit-learn>=1.6.1`,
   `scikit-image>=0.25.2`, `osmnx<2.0,>=1.9.3`, `opencv-python>=4.11.0.86`,
   `streamlit>=1.42.2`, and `vsketch>=1.0.0`.
-- Resolver backtracked to `prettymaps 1.3.2` and failed to build
-  `numpy==1.24.4` on Python 3.12 (`ModuleNotFoundError: No module named 'distutils'`).
+- On Python 3.12 the resolver backtracked to `prettymaps 1.3.2` and failed to
+  build `numpy==1.24.4` (`ModuleNotFoundError: No module named 'distutils'`).
+  numpy 1.24 publishes no Python 3.12 wheel, and a second attempt on 2026-12-30
+  could not import its build backend.
+- On Python 3.12 the resolve already fails before any build: `uv pip compile
+  --python-version 3.12` reports the requirements unsatisfiable, because the
+  required `opencv-python>=4.11.0.86` needs `numpy>=1.26` on 3.12 (and later
+  releases need `numpy>=2`).
+- The pins are consistent on Python 3.11: `uv pip compile` for 3.11
+  resolves 1.4.2 cleanly (`numpy 1.24.4`, `matplotlib 3.10.9`,
+  `scikit-learn 1.9.1`, `osmnx 1.9.3`). Not installed or run on 3.11.
 
 ### Traps observed
 
-1. **Unsatisfiable pins on Python 3.12+:** `numpy<1.25` conflicts both with
-   Python 3.12 (no `distutils`) and with its own `matplotlib>=3.9` /
-   `scikit-learn>=1.6` / `scikit-image>=0.25` lower bounds, and forces legacy
-   `osmnx<2.0`.
+1. **Python 3.11 only:** `numpy<1.25` cannot be installed on Python 3.12 or
+   later; on 3.12 the resolve already fails, because its required
+   `opencv-python>=4.11` needs `numpy>=1.26` there. 1.4.2 installs only on
+   3.11; it also holds `osmnx<2.0`.
 2. **Bloated unrelated dependency tree:** pulls `streamlit`, `opencv-python`,
    `ipykernel`, and `vsketch` for static map plots.
 3. **License discrepancy:** GitHub repository declares `AGPL-3.0`, whereas

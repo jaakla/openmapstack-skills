@@ -22,11 +22,14 @@ containerized `qgis/qgis:3.44-trixie` CI suite (`qgis-layer-tree.yml`, run
 
 - **Tested:** GeoParquet write/read round-trip (`EPSG:3301`, 25 polygons,
   preserving CRS), plus geographic `.area` check on `EPSG:4326` (emitted 1
-  `UserWarning` while still returning square-degree numbers).
+  `UserWarning` while still returning square-degree numbers), plus `sjoin` of an
+  `EPSG:4326` point that lies inside an `EPSG:3301` polygon: it warned
+  `CRS mismatch` and returned no rows, and one row after `to_crs()`.
 - **Traps:** `.area`/`.length`/`.buffer` on geographic CRS do not raise — they
-  silently compute planar degree units behind a `UserWarning`; `sjoin` requires
-  matching CRSs; GeoParquet I/O requires `pyarrow`; in-memory DataFrame model
-  hits RAM limits well before DuckDB Spatial or PostGIS.
+  compute planar degree units behind a `UserWarning`; `sjoin` across two CRSs
+  does not fail either — it warns and compares raw coordinates, so it can find
+  nothing; GeoParquet I/O requires `pyarrow`; in-memory DataFrame model hits RAM
+  limits well before DuckDB Spatial or PostGIS.
 
 ## Shapely 2.2.0 (`recommended`)
 
@@ -53,10 +56,12 @@ containerized `qgis/qgis:3.44-trixie` CI suite (`qgis-layer-tree.yml`, run
 
 ## scikit-learn 1.10.0 (`recommended`)
 
-- **Tested:** Executed 5-fold `GroupKFold` over 10 spatial blocks wrapped in
-  `Pipeline([StandardScaler, RandomForestClassifier])`, asserting strict group
-  disjointness across every train/test fold (`mean_acc = 1.000 ± 0.000` on
-  linearly separable synthetic test features).
+- **Tested:** 20 synthetic spatial blocks of 10 nearby samples each, the label
+  set per block, scored with a `RandomForestClassifier`: a random 5-fold `KFold`
+  gave 0.98 mean accuracy and a 5-fold `GroupKFold` on the blocks 0.50, so the
+  random split leaks block neighbours into training. Every `GroupKFold` fold
+  keeps its blocks disjoint. (The first draft asserted only `score >= 0.0`,
+  which cannot fail.)
 - **Traps:** Standard `train_test_split` and `KFold` leak nearby spatial
   observations across folds and inflate metrics; always split by spatial block
   (`GroupKFold` / `StratifiedGroupKFold`) and fit scalers/imputers inside
@@ -75,8 +80,11 @@ containerized `qgis/qgis:3.44-trixie` CI suite (`qgis-layer-tree.yml`, run
 
 ## requests 2.34.2 (`recommended`)
 
-- **Tested:** Verified `requests.Session.request` signature confirms
-  `timeout=None` by default, and checked `Request.prepare()`.
+- **Tested:** not run against a server; the verdict rests on reading the
+  library. The `requests.Session.request` signature defaults `timeout` to
+  `None`, and an offline `Response` with status 503 reads without raising until
+  `raise_for_status()` is called. Retries were read in the urllib3 `Retry` and
+  `HTTPAdapter` documentation, not run.
 - **Traps:** `timeout` defaults to `None` (network calls can hang forever —
   always pass an explicit `timeout=`); HTTP 4xx/5xx responses do not raise
   unless `raise_for_status()` is called; no built-in retry/backoff for 429/5xx
@@ -84,13 +92,23 @@ containerized `qgis/qgis:3.44-trixie` CI suite (`qgis-layer-tree.yml`, run
 
 ## QGIS 3.44.17 LTS (`recommended`; upstream latest `4.4.1`)
 
-- **Tested:** Verified continuously via `.github/workflows/qgis-layer-tree.yml`
-  running `qgis/qgis:3.44-trixie` (`3.44.17` LTS) against
-  `tests/test_qgis_layer_ids.py` and `tests/test_qgis_layers_created.py` (CI
-  run `52764837564`, 27 PyQGIS tests passed on 2026-12-30), plus
-  `tests/evals/test_qgis_assertions.py` and `openmapstack/checks/qgis.py`.
-  Upstream also ships QGIS `4.4.1` (`final-4_4_1`, 2026-12-18); CI tracks the
-  `3.44` LTR line until QGIS 4 stabilizes across Linux packaging.
+- **Tested:** Run continuously by `.github/workflows/qgis-layer-tree.yml` in
+  `qgis/qgis:3.44-trixie` (`3.44.17` LTS) with `tests/test_qgis_layer_ids.py`
+  and `tests/test_qgis_layers_created.py` (CI run `52764837564`, 27 PyQGIS tests
+  passed on 2026-12-30): projects are loaded, written and reloaded, and layer
+  IDs and the layer tree must survive. `tests/evals/test_qgis_assertions.py`
+  and `openmapstack/checks/qgis.py` were read.
+- **Not run:** print layouts and Processing; the entry's `use_when` names only
+  what the run covers. The shipped advice that names the QGIS print composer for
+  print output (`web-delivery.md`, static cartography) and the Processing
+  examples in `qgis.md` (`processing.run`, `qgis_process`) were read, not run:
+  this review does not cover them. The relative-path and CARTO basemap traps come from the shipped
+  `qgis.md` and `project-spec.md`, not from this run.
+- **Version watch:** upstream also ships QGIS `4.4.1` (`final-4_4_1`,
+  2026-12-18); CI tracks the `3.44` LTR line, and `registry/watch.yaml` watches
+  that line (`github:qgis/QGIS@3.44`), so a new 3.44 release opens a `pins`
+  issue and 4.x does not. On 2026-12-30 the newest 3.44 tag was
+  `final-3_44_17`.
 - **Traps:** Short or hand-edited layer IDs can be replaced by QGIS on project
   load (`qgis.layer_ids_survive_load`); relative `./data/...` paths must be
   verified by reopening `.qgz` from another working directory; check

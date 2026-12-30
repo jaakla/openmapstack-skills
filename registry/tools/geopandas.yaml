@@ -31,14 +31,18 @@ review:
   date: "2026-12-30"
   version: "1.2.1"
   tested: >-
-    Verified GeoParquet write/read CRS preservation (EPSG:3301, 25 polygons)
-    and confirmed calling .area on an EPSG:4326 GeoDataFrame emits a
-    UserWarning while still returning planar degree-squared numbers.
+    Verified GeoParquet write/read CRS preservation (EPSG:3301, 25 polygons),
+    that .area on an EPSG:4326 GeoDataFrame emits a UserWarning while still
+    returning planar degree-squared numbers, and that sjoin between an
+    EPSG:4326 point inside an EPSG:3301 polygon warns "CRS mismatch" and
+    returns no rows (one row after to_crs).
   evidence:
     - registry/reviews/core-foundational-stack.md
-    - tests/test_workstream_d_tools.py
+    - tests/test_python_analysis_tools.py
+    - .github/workflows/python-analysis-tools.yml
   traps:
     - .area, .length, and .buffer on a geographic CRS (e.g. EPSG:4326) emit only a UserWarning and silently compute square degrees or degree buffers; always reproject to a metric CRS first.
     - Reading and writing GeoParquet requires pyarrow; default vector I/O uses pyogrio.
-    - Spatial joins (sjoin) require both GeoDataFrames to carry the exact same CRS; in-memory frames exhaust RAM far earlier than DuckDB Spatial.
+    - 'sjoin across two different CRSs does not fail: it warns "CRS mismatch" and compares raw coordinates, so it can return no rows. Reproject one side with to_crs() first.'
+    - In-memory frames exhaust RAM far earlier than DuckDB Spatial.
   next_review: "2027-06-30"

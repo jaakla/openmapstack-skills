@@ -495,7 +495,7 @@ Not all maps go on the web. For PNG/PDF print output:
 * **QGIS print composer** — the production cartographic tool (see `qgis.md`)
 * **matplotlib + contextily** — scientific figures with basemaps (pass `crs=` explicitly; `contextily` defaults to Web Mercator `EPSG:3857` and fetches live tiles)
 * **MapLibre Native** + headless rendering — for repeatable web-style output as raster
-* **Avoid `PrettyMaps`** in modern Python environments: its pinned dependency ceilings conflict with current NumPy and OSMnx releases and fail to install on Python 3.12+, and its upstream repository carries an AGPL-3.0 license while its package metadata still lists MIT. Use QGIS print composer or `matplotlib` + `osmnx` + `contextily` directly.
+* **Avoid `PrettyMaps`** in modern Python environments: its dependency ceilings (an old NumPy, OSMnx before 2.0) keep it from installing on current Python versions. Use QGIS print composer or `matplotlib` + `osmnx` + `contextily` directly.
 
 ## Common end-to-end pipeline
 

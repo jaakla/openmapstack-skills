@@ -245,14 +245,29 @@ That is one observation, not a promise; check the live listing when you pin.
 ### Overpass via Python
 
 ```python
+import hashlib
+from pathlib import Path
+
 import overpy
-api = overpy.Overpass()
-result = api.query("""
+import requests
+
+query = """
 [out:json][timeout:60];
 area["ISO3166-1"="EE"]->.searchArea;
 node(area.searchArea)["amenity"="cafe"];
 out body;
-""")
+"""
+# overpy's own query() parses the response and keeps no copy, so every rerun would ask
+# the live server again. Fetch the response once, save it, and parse the saved file;
+# a rerun reads the file. Delete it on purpose to fetch a new snapshot.
+raw = Path("overpass-cafes.json")
+if not raw.exists():
+    endpoint = overpy.Overpass.default_url.replace("http://", "https://", 1)  # or your own instance
+    response = requests.post(endpoint, data=query.encode("utf-8"), timeout=120)
+    response.raise_for_status()
+    raw.write_bytes(response.content)
+sha256 = hashlib.sha256(raw.read_bytes()).hexdigest()  # record with the endpoint, query and date
+result = overpy.Overpass().parse_json(raw.read_bytes())
 ```
 
 > [!WARNING]

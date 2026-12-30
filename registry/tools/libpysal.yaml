@@ -29,7 +29,8 @@ review:
     index [25] with a UserWarning while KNN connected all units with zero islands.
   evidence:
     - registry/reviews/gis-analysis-and-viz-tools.md
-    - tests/test_workstream_d_tools.py
+    - tests/test_python_analysis_tools.py
+    - .github/workflows/python-analysis-tools.yml
   traps:
     - Contiguity weights (Queen/Rook) allow disconnected islands with only a UserWarning; inspect w.islands and either switch to KNN or document exclusions explicitly.
     - Requires Python >= 3.12 on current 4.15.x releases.

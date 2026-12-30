@@ -24,14 +24,17 @@ review:
   date: "2026-12-30"
   version: "3.7"
   tested: >-
-    Constructed a directed weighted graph with distinct length_m and time_s
-    edge costs and verified unweighted vs length-weighted vs time-weighted
-    shortest_path routing on Python 3.12.
+    On Python 3.12, a directed graph whose edge costs are stored as `length`
+    (as OSMnx stores them): shortest_path without weight= and dijkstra_path
+    and astar_path with their default weight="weight" all return the one-hop
+    route of length 500, not the two-hop route of 200; with weight="length"
+    shortest_path and dijkstra_path return the two-hop route.
   evidence:
     - registry/reviews/gis-analysis-and-viz-tools.md
-    - tests/test_workstream_d_tools.py
+    - tests/test_python_analysis_tools.py
+    - .github/workflows/python-analysis-tools.yml
   traps:
-    - shortest_path() and related path functions default to unweighted hop counts unless weight="<attr>" is passed explicitly.
+    - shortest_path() counts hops unless weight= is passed; dijkstra_path() and astar_path() default to the edge attribute "weight", and an edge without it costs 1, so on a graph whose costs have another name (OSMnx uses "length") they also return the fewest hops, without a warning. Always pass weight= with the cost attribute.
     - Pure-Python dict-of-dicts graph storage uses substantial memory and CPU on large regional road networks.
     - Street graphs built by OSMnx are MultiDiGraphs; algorithms that assume simple graphs require explicit parallel-edge aggregation or conversion.
   next_review: "2027-06-30"

@@ -29,7 +29,8 @@ review:
     whereas shifting before scaling yields exact 0.0).
   evidence:
     - registry/reviews/core-foundational-stack.md
-    - tests/test_workstream_d_tools.py
+    - tests/test_python_analysis_tools.py
+    - .github/workflows/python-analysis-tools.yml
   traps:
     - float32 scale-then-offset arithmetic introduces tiny negative values at zero reflectance (e.g. -7.45e-9 for DN 1000 at -0.1 offset); shift before scaling or promote to float64.
     - Standard reductions (mean, max, std) propagate NaN; mask NoData explicitly and use nan-aware reductions when NaN marks missing pixels.

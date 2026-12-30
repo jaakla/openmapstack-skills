@@ -23,12 +23,15 @@ review:
   date: "2026-12-30"
   version: "1.10.0"
   tested: >-
-    Ran 5-fold GroupKFold across 10 spatial blocks wrapped in a Pipeline
-    (StandardScaler + RandomForestClassifier), asserting zero block leakage
-    between every train and test fold.
+    On 20 synthetic spatial blocks of 10 nearby samples each, with the label
+    set per block, a random 5-fold KFold scored 0.98 mean accuracy with a
+    RandomForestClassifier and a 5-fold GroupKFold on the blocks scored 0.50:
+    the random split leaks block neighbours into training. Asserted zero
+    block overlap between every GroupKFold train and test fold.
   evidence:
     - registry/reviews/core-foundational-stack.md
-    - tests/test_workstream_d_tools.py
+    - tests/test_python_analysis_tools.py
+    - .github/workflows/python-analysis-tools.yml
   traps:
     - Standard train_test_split and KFold leak spatially autocorrelated neighbors across train and test sets and inflate accuracy/IoU; use GroupKFold or StratifiedGroupKFold on spatial blocks.
     - Fit all scalers, encoders, and imputers inside a Pipeline on train folds only so test statistics never leak.

@@ -29,7 +29,8 @@ review:
     repaired to a valid MultiPolygon via shapely.make_valid().
   evidence:
     - registry/reviews/core-foundational-stack.md
-    - tests/test_workstream_d_tools.py
+    - tests/test_python_analysis_tools.py
+    - .github/workflows/python-analysis-tools.yml
   traps:
     - Shapely is completely CRS-unaware and assumes planar Cartesian coordinates; never buffer or compute areas on lon/lat geometries.
     - Self-intersecting rings and invalid geometries raise GEOSException during overlays unless cleaned with make_valid().

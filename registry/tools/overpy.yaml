@@ -25,12 +25,16 @@ review:
     Verified offline Overpass JSON parsing via Overpass().parse_json(str),
     confirming Decimal coordinate types, TypeError on raw dict input, and
     DataIncomplete when calling way.get_nodes(resolve_missing=False) on a way
-    whose member nodes were omitted from the response.
+    whose member nodes were omitted from the response; read the Overpass()
+    signature: retries are off (max_retry_count 0) unless max_retry_count is set.
+    No live Overpass query was made.
   evidence:
     - registry/reviews/gis-analysis-and-viz-tools.md
-    - tests/test_workstream_d_tools.py
+    - tests/test_python_analysis_tools.py
+    - .github/workflows/python-analysis-tools.yml
   traps:
-    - Queries live public Overpass endpoints with no built-in snapshot pinning or rate-limit backoff; save and checksum the raw response under data/source/ for reproducibility.
+    - Queries live public Overpass endpoints and keeps no copy of the response; Overpass().query() returns parsed objects only. To reproduce a run, fetch the raw response yourself, save and checksum it, then parse the saved bytes with parse_json() or parse_xml().
+    - 'Retries are opt-in: a failed or rate-limited request is not retried unless Overpass(max_retry_count=..., retry_timeout=...) is set.'
     - Coordinates parse as decimal.Decimal rather than float; cast explicitly before passing to JSON or geometry libraries.
     - Ways without member nodes in the query response (missing `>; out skel qt;`) raise DataIncomplete with resolve_missing=False or trigger unexpected extra Overpass requests.
     - Upstream has been quiet for over a year (last release 2023-12-04, last commit 2025-02-17).

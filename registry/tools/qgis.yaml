@@ -5,7 +5,7 @@ homepage: https://github.com/qgis/QGIS
 license: GPL-2.0-or-later
 purpose: Open-source desktop GIS, PyQGIS scripting API, print composer, and OGC server for inspecting, styling, and packaging reproducible .qgz companion projects and publication cartography.
 verdict: recommended
-use_when: Generating or auditing inspectable .qgz desktop companion projects, producing publication print layouts, or running PyQGIS/Processing checks.
+use_when: Generating or auditing inspectable .qgz desktop companion projects with PyQGIS, where the layer tree and layer IDs must survive saving and reloading the project.
 avoid_when: Running headless high-throughput vector analytics where DuckDB Spatial, PostGIS, or GDAL CLI avoids desktop runtime overhead.
 overlaps: [gdal-raster]
 aliases: [QGIS, PyQGIS]
@@ -34,12 +34,16 @@ review:
   date: "2026-12-30"
   version: "3.44.17"
   tested: >-
-    Verified continuously via .github/workflows/qgis-layer-tree.yml running
-    qgis/qgis:3.44-trixie (3.44.17 LTR, CI run 52764837564 on 2026-12-30,
-    27 PyQGIS tests passed) against tests/test_qgis_layer_ids.py and
-    tests/test_qgis_layers_created.py, plus offline static checks in
-    tests/evals/test_qgis_assertions.py. Upstream also ships 4.4.1; CI tracks
-    the 3.44 LTR line.
+    Run continuously by .github/workflows/qgis-layer-tree.yml in
+    qgis/qgis:3.44-trixie (3.44.17 LTR; CI run 52764837564 on 2026-12-30,
+    27 PyQGIS tests passed): tests/test_qgis_layer_ids.py and
+    tests/test_qgis_layers_created.py load, write and reload projects and
+    check that layer IDs and the layer tree survive. Print layouts and
+    Processing were not run: the print-composer advice in web-delivery.md and
+    the Processing examples in qgis.md were read, not run, and use_when does
+    not cover them. The relative-path and basemap traps are taken from
+    the shipped qgis.md and project-spec.md, not from this run. Upstream
+    also ships 4.4.1; the version watch follows the 3.44 line that CI uses.
   evidence:
     - registry/reviews/core-foundational-stack.md
     - .github/workflows/qgis-layer-tree.yml

@@ -138,6 +138,40 @@ class LookupTests(unittest.TestCase):
         latest = vw.latest_github(fetch, "qgis/QGIS")
         self.assertEqual((str(latest.version), latest.label), ("4.4.1", "final-4_4_1"))
 
+    def qgis_with_two_lines(self):
+        api = "https://api.github.com/repos/qgis/QGIS"
+        fetch = FakeFetch().add(
+            f"{api}/releases/latest",
+            reply("", {"tag_name": "final-4_4_1", "name": "4.4.1", "published_at": "2026-12-18T12:00:00Z",
+                       "html_url": "https://github.com/qgis/QGIS/releases/tag/final-4_4_1"}),
+        )
+        fetch.add(f"{api}/git/matching-refs/tags", reply("", [
+            {"ref": "refs/tags/final-3_4_2"}, {"ref": "refs/tags/final-3_44_9"}, {"ref": "refs/tags/final-3_44_17"},
+            {"ref": "refs/tags/final-4_4_1"}]))
+        return fetch
+
+    def test_a_release_line_counts_only_the_versions_on_it(self):
+        self.assertEqual(vw.split_source("github:qgis/QGIS@3.44"), ("github", "qgis/QGIS", "3.44"))
+        self.assertEqual(vw.split_source("pypi:osmium"), ("pypi", "osmium", None))
+        latest = vw.lookup(self.qgis_with_two_lines(), "github:qgis/QGIS@3.44")
+        self.assertEqual((str(latest.version), latest.label), ("3.44.17", "final-3_44_17"))
+        # A line compares release numbers, not text: 3.4 does not hold 3.44.
+        self.assertEqual(str(vw.lookup(self.qgis_with_two_lines(), "github:qgis/QGIS@3.4").version), "3.4.2")
+        self.assertEqual(str(vw.lookup(self.qgis_with_two_lines(), "github:qgis/QGIS").version), "4.4.1")
+        with self.assertRaisesRegex(vw.WatchError, "on the 3.46 line"):
+            vw.lookup(self.qgis_with_two_lines(), "github:qgis/QGIS@3.46")
+        with self.assertRaises(ValueError):
+            vw.lookup(FakeFetch(), "pypi:osmium@4.4")
+
+    def test_a_review_on_its_long_term_line_is_current_and_opens_nothing(self):
+        qgis = entry("qgis", "cli", "https://github.com/qgis/QGIS", reviewed="3.44.17", latest="4.4.1")
+        for source, status in (("github:qgis/QGIS@3.44", "current"), ("github:qgis/QGIS", "newer upstream")):
+            with self.subTest(source=source):
+                report = vw.run(self.qgis_with_two_lines(), entries={"qgis": qgis}, overrides={"qgis": source},
+                                sources=[], dry_run=True)
+                self.assertEqual(report.tools[0][4], status)
+                self.assertEqual(bool(report.actions), status == "newer upstream")
+
 
 class SourceTests(unittest.TestCase):
     def check(self, response_or_error, url="https://stac.example.org/v1"):
@@ -393,6 +427,23 @@ class WatchFileTests(unittest.TestCase):
                                             "sources": [{"id": "a", "name": "A", "url": "u"}, {"id": "a", "url": "v"}]}))
             _, _, problems = vw.load_watch(path, entries={"rasterio": {}})
         self.assertEqual(len(problems), 4, problems)
+
+    def test_a_release_line_is_only_for_a_github_source(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "watch.yaml"
+            path.write_text(yaml.safe_dump({"tools": {"a": "pypi:a@1.2", "b": "github:o/b@x", "c": "github:o/c@3.44"}}))
+            _, _, problems = vw.load_watch(path, entries={"a": {}, "b": {}, "c": {}})
+        self.assertEqual([p.split(":")[1].strip() for p in problems], ["tools.a", "tools.b"], problems)
+
+    def test_qgis_is_watched_on_the_line_that_ci_runs_and_was_reviewed_on(self):
+        import re
+        import tool_registry
+        entries, _ = tool_registry.load_entries()
+        overrides, _, _ = vw.load_watch(entries=entries)
+        _, _, line = vw.split_source(overrides["qgis"])
+        workflow = (ROOT / ".github/workflows/qgis-layer-tree.yml").read_text(encoding="utf-8")
+        self.assertEqual(re.findall(r"qgis/qgis:(\d+\.\d+)-", workflow), [line])
+        self.assertTrue(vw.on_line(vw.stable_version(entries["qgis"]["review"]["version"]), line))
 
     def test_workflow_runs_on_monday_by_hand_and_writes_only_issues(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/version-watch.yml").read_text())

@@ -27,7 +27,8 @@ review:
     reprojection via warp_tiles() from EPSG:3857 to EPSG:3301.
   evidence:
     - registry/reviews/gis-analysis-and-viz-tools.md
-    - tests/test_workstream_d_tools.py
+    - tests/test_python_analysis_tools.py
+    - .github/workflows/python-analysis-tools.yml
   traps:
     - add_basemap() defaults crs=None (assuming EPSG:3857 Web Mercator); plotting EPSG:4326 or a national grid without passing crs=gdf.crs misplaces tiles or fails.
     - Fetches live remote raster tiles at render time, breaking offline reruns; verify provider usage terms and API key requirements (some bundled providers now watermark or require keys).

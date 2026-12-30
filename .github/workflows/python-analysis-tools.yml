@@ -1,0 +1,54 @@
+name: Optional Python analysis tool reviews
+
+# Runs the offline checks behind the registry entries of the Python analysis
+# libraries (tests/test_python_analysis_tools.py) with the reviewed versions.
+# The requirements file pins every package, dependencies included, and is
+# installed with --no-deps, so the job installs nothing that is not listed.
+
+on:
+  pull_request:
+    paths:
+      - 'registry/tools/libpysal.yaml'
+      - 'registry/tools/esda.yaml'
+      - 'registry/tools/lonboard.yaml'
+      - 'registry/tools/overpy.yaml'
+      - 'registry/tools/contextily.yaml'
+      - 'registry/tools/networkx.yaml'
+      - 'registry/tools/pandas.yaml'
+      - 'registry/tools/geopandas.yaml'
+      - 'registry/tools/shapely.yaml'
+      - 'registry/tools/pyproj.yaml'
+      - 'registry/tools/scikit-learn.yaml'
+      - 'registry/tools/numpy.yaml'
+      - 'registry/tools/requests.yaml'
+      - 'tests/test_python_analysis_tools.py'
+      - 'evals/requirements-python-analysis.txt'
+      - '.github/workflows/python-analysis-tools.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python-analysis-tools:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Install the reviewed tool versions
+        run: |
+          python -m pip install --no-deps -r evals/requirements-python-analysis.txt
+          python -m pip check
+      - name: Record resolved dependency versions
+        run: python -m pip freeze
+      # The test classes skip when their package is missing; a failed import
+      # must fail this job instead of turning the evidence into skips.
+      - name: Import every reviewed package
+        run: python -c "import libpysal, esda, lonboard, overpy, contextily, networkx, pandas, geopandas, shapely, pyproj, sklearn, numpy, requests, pyarrow"
+      - name: Check the registry evidence
+        run: python -m unittest -v tests.test_python_analysis_tools

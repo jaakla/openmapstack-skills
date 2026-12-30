@@ -11,6 +11,7 @@ aliases: [import requests, requests.get, requests.post]
 modules: [requests]
 guidance:
   - skills/open-map-stack/references/analytics.md
+  - skills/open-map-stack/references/data-sources.md
 upstream:
   checked: "2026-12-30"
   latest_version: "2.34.2"
@@ -21,11 +22,15 @@ review:
   date: "2026-12-30"
   version: "2.34.2"
   tested: >-
-    Verified requests 2.34.2 Session.request signature confirms timeout defaults
-    to None and checked Request preparation in offline tests.
+    Not run against a server: the verdict rests on reading requests 2.34.2.
+    Its Session.request signature defaults timeout to None, and an offline
+    Response with status 503 reads without raising until raise_for_status()
+    is called. Retries were read in the urllib3 Retry and HTTPAdapter
+    documentation, not run.
   evidence:
     - registry/reviews/core-foundational-stack.md
-    - tests/test_workstream_d_tools.py
+    - tests/test_python_analysis_tools.py
+    - .github/workflows/python-analysis-tools.yml
   traps:
     - timeout defaults to None so hung endpoints can block pipelines indefinitely; always pass an explicit timeout=(connect, read) or timeout=seconds.
     - HTTP 4xx and 5xx responses do not raise by default; always call response.raise_for_status().

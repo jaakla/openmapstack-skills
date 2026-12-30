@@ -23,13 +23,17 @@ review:
   date: "2026-12-30"
   version: "3.1.2"
   tested: >-
-    Verified pandas 3.1.2 default string dtype inference (str rather than
-    object) and always-on Copy-on-Write semantics (mutating a filtered slice
-    leaves the parent DataFrame unchanged).
+    Compared pandas 3.1.2 with 2.3.3 on Python 3.12. In 3.1.2 strings get the
+    str dtype (object in 2.3.3); a column Series taken from a frame and changed
+    with iloc leaves the frame unchanged (2.3.3 writes through, with a
+    SettingWithCopyWarning); chained assignment df[mask]["col"] = val leaves
+    the frame unchanged and emits ChainedAssignmentError (no warning in 2.3.3);
+    df.loc[mask, "col"] = val updates it. Each of these checks fails on 2.3.3.
   evidence:
     - registry/reviews/gis-analysis-and-viz-tools.md
-    - tests/test_workstream_d_tools.py
+    - tests/test_python_analysis_tools.py
+    - .github/workflows/python-analysis-tools.yml
   traps:
-    - pandas 3.x enforces Copy-on-Write by default; chained assignment (df[mask]["col"] = val) silently fails to mutate the parent frame (use df.loc[mask, "col"] = val).
+    - pandas 3.x always uses Copy-on-Write; a Series or frame taken from another never writes back to it, and chained assignment (df[mask]["col"] = val) leaves the parent unchanged with only a ChainedAssignmentError warning. Use df.loc[mask, "col"] = val.
     - Default string columns now use dedicated str dtype instead of object; dtype == object checks break on pandas 3.x.
   next_review: "2027-06-30"

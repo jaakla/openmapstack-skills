@@ -1085,5 +1085,80 @@ class MethodologySpecAndParityTests(GuidanceCase):
                         self.assertShips(text, needle, path)
 
 
+HTTP_VERBS = {"get", "post", "put", "patch", "delete", "head", "request"}
+BODY_READS = {"json", "content", "text", "iter_content", "iter_lines", "raw"}
+
+
+def requests_call_problems(code: str):
+    """(line, problems) for each requests.<verb>(...) call in a Python block.
+
+    A call must pass timeout=, keep its response in a name, and call
+    <name>.raise_for_status() after the call and before the first read of
+    <name>.json/.content/.text/.iter_content/.iter_lines/.raw, up to the next
+    assignment of that name."""
+    import ast
+
+    tree = ast.parse(code)
+    calls, assigned = [], {}
+    for node in ast.walk(tree):
+        func = getattr(node, "func", None)
+        if (isinstance(node, ast.Call) and isinstance(func, ast.Attribute) and func.attr in HTTP_VERBS
+                and isinstance(func.value, ast.Name) and func.value.id == "requests"):
+            calls.append(node)
+        if (isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)):
+            assigned[id(node.value)] = node.targets[0].id
+    name_lines: dict[str, list[int]] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    name_lines.setdefault(target.id, []).append(node.lineno)
+    for call in sorted(calls, key=lambda node: node.lineno):
+        problems = []
+        if not any(k.arg == "timeout" for k in call.keywords):
+            problems.append("requests call without timeout=")
+        name = assigned.get(id(call))
+        if name is None:
+            problems.append("response not kept in a name, so its status is never checked")
+            yield call.lineno, problems
+            continue
+        after = call.end_lineno
+        until = min([line for line in name_lines.get(name, []) if line > call.lineno], default=10**9)
+        checks, reads = [], []
+        for node in ast.walk(tree):
+            if (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == name
+                    and after < node.lineno < until):
+                if node.attr == "raise_for_status":
+                    checks.append(node.lineno)
+                elif node.attr in BODY_READS:
+                    reads.append(node.lineno)
+        if not checks:
+            problems.append(f"no {name}.raise_for_status() after the call")
+        elif reads and min(reads) <= min(checks):
+            problems.append(f"{name} is read on line {min(reads)} before {name}.raise_for_status()")
+        yield call.lineno, problems
+
+
+class RequestsExampleTests(unittest.TestCase):
+    """registry/tools/requests.yaml: requests waits forever without a timeout, and an HTTP
+    error status does not raise by itself. Every requests call in a shipped example passes
+    a timeout, keeps its response, and calls raise_for_status() on it before reading the body."""
+
+    def test_every_requests_call_has_a_timeout_and_a_status_check(self) -> None:
+        fence = re.compile(r"```python\n(.*?)```", re.S)
+        calls = 0
+        for path in sorted(SKILLS_ROOT.glob("*/SKILL.md")) + sorted(SKILLS_ROOT.glob("*/references/*.md")):
+            text = path.read_text(encoding="utf-8")
+            for block in fence.findall(text):
+                if "requests." not in block:
+                    continue
+                for line, problems in requests_call_problems(block):
+                    calls += 1
+                    where = f"{path.relative_to(REPO_ROOT)}: block line {line}"
+                    with self.subTest(call=where):
+                        self.assertEqual(problems, [], where)
+        self.assertGreaterEqual(calls, 3, "the shipped requests examples were not found")
+
+
 if __name__ == "__main__":  # pragma: no cover
     unittest.main()

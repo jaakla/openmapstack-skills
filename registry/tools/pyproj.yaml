@@ -31,7 +31,8 @@ review:
     Geod(ellps="WGS84").inv Tallinn-to-Tartu geodesic distance (163.92 km).
   evidence:
     - registry/reviews/core-foundational-stack.md
-    - tests/test_workstream_d_tools.py
+    - tests/test_python_analysis_tools.py
+    - .github/workflows/python-analysis-tools.yml
   traps:
     - "Transformer.from_crs defaults to always_xy=False (EPSG authority axis order: lat/lon for EPSG:4326 and Northing/Easting for grids like EPSG:3301); pass always_xy=True whenever supplying (lon/x, lat/y) tuples."
     - High-precision datum or vertical geoid transformations may require PROJ transformation grids to be installed locally or PROJ_NETWORK enabled.
