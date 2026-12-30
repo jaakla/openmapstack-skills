@@ -883,6 +883,15 @@ class MethodologySpecAndParityTests(GuidanceCase):
                 self.assertShips(flat, "`harmonized: true` switches off **both** the sensor and the baseline checks", path)
                 self.assertShips(flat, "scenes inside one source (a time series behind a single source key) are never compared", path)
                 self.assertShips(flat, "`not_testable` when a GeoTIFF header must be read without rasterio installed", path)
+                self.assertShips(flat, "when a LAS or LAZ header must be read without `pdal` (`pdal_unavailable`)", path)
+                # A PROJJSON compound CRS from PROJ has no top-level id, so the JSON object form is the one to write.
+                self.assertShips(flat, "Write the sidecar as a JSON object with `vertical_crs`, `compound_crs` or `crs`", path)
+                self.assertShips(flat, "top-level `id`, so it fails as `vertical_datum_mismatch`", path)
+                # Only the first recognised cluster column is read, in the check's order.
+                self.assertShips(flat, "Only the first one found is read", path)
+                clusters = flat[flat.index("The recognised cluster columns are, in the order they are looked for,"):]
+                clusters = clusters[:clusters.index("(case ignored)")]
+                self.assertEqual(re.findall(r"`([^`]+)`", clusters), list(methodology._CLUSTER_CANDIDATES), path)
                 self.assertShips(flat, "`openmapstack verify --fast` skips four of these checks", path)
                 # The levels the text calls recognised are the check's, and the HLS names it calls unrecognised are not.
                 levels = flat[flat.index("The recognised levels, case ignored, are"):]
@@ -891,6 +900,75 @@ class MethodologySpecAndParityTests(GuidanceCase):
                 self.assertEqual(sorted({level.lower() for level in named}), sorted(methodology._PROCESSING_FAMILIES), path)
                 for level in ("L30", "S30", "L2SR"):
                     self.assertNotIn(level.lower(), methodology._PROCESSING_FAMILIES, level)
+
+    @staticmethod
+    def _eo_verdict(first: dict, second: dict) -> tuple[str, list[str]]:
+        """Status and break codes of methodology.eo_scenes_comparable for two declared scenes."""
+        import tempfile
+
+        import yaml
+
+        from openmapstack.checks.methodology import eo_scenes_comparable
+
+        with tempfile.TemporaryDirectory() as tmp:
+            sources = {"first": {"observation": first}, "second": {"observation": second}}
+            (Path(tmp) / "project.yaml").write_text(yaml.safe_dump({"sources": sources}), encoding="utf-8")
+            result = eo_scenes_comparable(Path(tmp))
+        return result.status, sorted(item["code"] for item in result.data.get("breaks", ()))
+
+    SUMMER = {"sensor": "landsat-8", "processing_level": "SR", "acquired_at": "2021-07-15"}
+    # Two Sentinel-2 surface-reflectance scenes in one season, either side of Baseline 04.00 (2022-01-25).
+    S2_BEFORE = {"sensor": "sentinel-2", "processing_level": "SR", "acquired_at": "2021-07-15"}
+    S2_AFTER = {**S2_BEFORE, "acquired_at": "2022-07-15"}
+
+    def test_an_opt_out_holds_only_when_both_scenes_declare_it(self) -> None:
+        for path, text in _shipped_copies("project-spec.md").items():
+            with self.subTest(path=path):
+                self.assertShips(_flat(text), "Each opt-out holds only when both scenes of a pair declare it.", path)
+        winter = {**self.SUMMER, "acquired_at": "2021-01-15"}
+        other_sensor = {**self.SUMMER, "sensor": "sentinel-2"}
+        for flag, first, other, code in (
+            ("allow_cross_season", self.SUMMER, winter, "eo_season_mismatch"),
+            ("allow_cross_sensor", self.SUMMER, other_sensor, "eo_sensor_mismatch"),
+            ("harmonized", self.SUMMER, other_sensor, "eo_sensor_mismatch"),
+            ("offset_handled", self.S2_BEFORE, self.S2_AFTER, "eo_baseline_mismatch"),
+            ("harmonized", self.S2_BEFORE, self.S2_AFTER, "eo_baseline_mismatch"),
+        ):
+            with self.subTest(flag=flag, code=code):
+                self.assertEqual(self._eo_verdict({**first, flag: True}, other), ("failed", [code]))
+                self.assertEqual(self._eo_verdict(first, {**other, flag: True}), ("failed", [code]))
+                self.assertEqual(self._eo_verdict({**first, flag: True}, {**other, flag: True}), ("passed", []))
+
+    def test_allow_cross_season_switches_off_only_the_season_check(self) -> None:
+        for path, text in _shipped_copies("project-spec.md").items():
+            with self.subTest(path=path):
+                self.assertShips(_flat(text), "`allow_cross_season: true` switches off the season check;", path)
+        both = {**self.SUMMER, "allow_cross_season": True}
+        winter = {**both, "acquired_at": "2021-01-15"}
+        self.assertEqual(self._eo_verdict(both, winter), ("passed", []))
+        self.assertEqual(self._eo_verdict(both, {**winter, "sensor": "sentinel-2"}), ("failed", ["eo_sensor_mismatch"]))
+        self.assertEqual(self._eo_verdict(both, {**winter, "processing_level": "TOA"}), ("failed", ["eo_level_mismatch"]))
+        # Nor the Sentinel-2 baseline check: July 2021 against February 2022 (another season) crosses 04.00.
+        s2_both = {**self.S2_BEFORE, "allow_cross_season": True}
+        self.assertEqual(
+            self._eo_verdict(s2_both, {**s2_both, "acquired_at": "2022-02-15"}), ("failed", ["eo_baseline_mismatch"])
+        )
+
+    def test_hls_is_declared_with_a_recognised_surface_reflectance_level(self) -> None:
+        from openmapstack.checks import methodology
+
+        for path, text in _shipped_copies("project-spec.md").items():
+            flat = _flat(text)
+            with self.subTest(path=path):
+                self.assertShips(flat, "the HLS product names `L30` and `S30`, is unrecognised and makes the check `not_testable`", path)
+                level = re.search(r"declare an HLS scene as `([^`]+)`", flat)
+                self.assertIsNotNone(level, path)
+                self.assertEqual(methodology._processing_family(level.group(1)), "surface", path)
+                landsat = {**self.SUMMER, "processing_level": level.group(1), "harmonized": True}
+                sentinel = {**landsat, "sensor": "sentinel-2"}
+                self.assertEqual(self._eo_verdict(landsat, sentinel), ("passed", []), path)
+        product = {**self.SUMMER, "processing_level": "L30", "harmonized": True}
+        self.assertEqual(self._eo_verdict(product, {**product, "processing_level": "S30"}), ("not_testable", []))
 
     def test_ml_rules_ship_as_rules(self) -> None:
         rules = (
@@ -901,8 +979,10 @@ class MethodologySpecAndParityTests(GuidanceCase):
             "**Leakage audit, overlap:** verify zero spatial overlap between train and test chips or polygons",
             "keep the overlap inside one split, never across the train/validation/test boundary",
             "**Split by group, not at random:** split by geographic block, scene or region (`GroupKFold` / `StratifiedGroupKFold`)",
-            # Paired comparison, not uplift against fold spread.
+            # Paired comparison, not uplift against fold spread, and its criterion.
             "score both models on the same folds and seeds and take the difference (model − baseline) in each fold",
+            'If those differences do not consistently favor one model (their CI includes zero, or the sign changes), '
+            'report "no clear difference"',
             "Do not compare the mean uplift with the fold-to-fold spread",
             # Training logs are not run records.
             "write them under `runs/training/<experiment-id>/`, never as JSON directly in `runs/`",

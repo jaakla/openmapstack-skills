@@ -687,7 +687,7 @@ outputs:
     vertical_datum:
       crs: "EPSG:3301+9663"                    # compound or vertical CRS code: EST97 + EH2000 height
       geoid_model: "EST-GEOID2017"             # optional; geoid model name/version
-      sidecar_path: data/derived/dtm.crs.json  # optional; JSON or PROJJSON sidecar
+      sidecar_path: data/derived/dtm.crs.json  # optional; JSON object sidecar (see below)
   lisa_clusters:
     path: data/derived/lisa-clusters.parquet
     format: GeoParquet
@@ -731,17 +731,28 @@ outputs:
 
 - **`vertical_datum`** (elevation DEM/DTM/DSM/CHM rasters and point-cloud
   derivatives): auto-plans `methodology.<output>.vertical_datum_recorded`. It
-  reads the declared `sidecar_path` (a PROJJSON `CompoundCRS`/`VerticalCRS`, or
-  a JSON object with `vertical_crs`/`compound_crs`/`crs` and `geoid_model`, such
-  as `{"compound_crs": "EPSG:3301+9663", "geoid_model": "EST-GEOID2017"}`).
+  reads the declared `sidecar_path`. Write the sidecar as a JSON object with
+  `vertical_crs`, `compound_crs` or `crs` (the first present is read) and
+  `geoid_model`, such as
+  `{"compound_crs": "EPSG:3301+9663", "geoid_model": "EST-GEOID2017"}`.
   Without `sidecar_path` it uses `<file>.projjson`, `<stem>.vertical.json` or
   `<stem>.projjson` beside the output if one exists, and else the output header
   (GeoTIFF compound/vertical WKT, or LAS/LAZ/COPC metadata through `pdal info`).
+- A PROJJSON `CompoundCRS` or `VerticalCRS` sidecar is matched by its top-level
+  `id` (`AUTHORITY:code`), or by its `name` when it has no `id`: one of the
+  declared `crs` and that value must contain the other, ignoring case. PROJ
+  writes the PROJJSON of a compound CRS such as `EPSG:3301+9663` without a
+  top-level `id`, so it fails as `vertical_datum_mismatch`.
+- A declared `geoid_model` must also appear, ignoring case, in the sidecar's
+  first top-level `geoid_model`, `geoid` or `transformation_geoid` text; write
+  it as `geoid_model`.
 - It fails when the datum is absent (`vertical_datum_missing`), contradicts
   the manifest (`vertical_datum_mismatch`), or omits a declared geoid
   (`geoid_model_missing`). It returns `not_testable` (`vertical_datum_unverified`)
-  when the header cannot confirm a declared compound CRS, and `not_testable`
-  when a GeoTIFF header must be read without rasterio installed.
+  when the header cannot confirm a declared compound CRS.
+- It also returns `not_testable` when a GeoTIFF header must be read without
+  rasterio installed (`rasterio_unavailable`), and when a LAS or LAZ header
+  must be read without `pdal` (`pdal_unavailable`).
 - **`analysis_type: local_spatial_stats`**: auto-plans
   `methodology.<output>.local_stats_multiplicity_corrected`. Through DuckDB it
   looks for an adjusted p-value column named `p_fdr`, `lisa_p_fdr`, `p_adj`,
@@ -750,14 +761,16 @@ outputs:
   (`adjusted_p_column_missing`), and fails values outside `[0, 1]` or below the
   raw p-value in `p_sim`, `lisa_p`, `p_val`, `p_value` or `pval`
   (`adjusted_p_invalid`). Names are matched ignoring case.
-- The significance threshold is fixed at 0.05: every row that a cluster column
-  marks significant needs an adjusted p-value below 0.05
+- The significance threshold is fixed at 0.05: every row that the cluster
+  column marks significant needs an adjusted p-value below 0.05
   (`uncorrected_multiplicity`).
-- The recognised cluster columns are `lisa_q`, `cluster`, `cluster_id`,
-  `hotspot`, `sig`, `is_significant` and `significant`; a row counts as
-  significant unless its value is null, `0`, `false`, or a text such as `ns`,
-  `none` or `not significant`. Without a recognised cluster column, only the
-  adjusted p-values are checked.
+- The recognised cluster columns are, in the order they are looked for,
+  `lisa_q`, `cluster`, `cluster_id`, `hotspot`, `sig`, `is_significant` and
+  `significant` (case ignored). Only the first one found is read; a later one,
+  such as `significant` beside `lisa_q`, is not checked.
+- A row counts as significant unless its cluster value is null, `0`, `false`,
+  or a text such as `ns`, `none` or `not significant`. Without a recognised
+  cluster column, only the adjusted p-values are checked.
 - **`analysis_type: interpolation`**: auto-plans
   `methodology.<output>.interpolation_uncertainty_paired`; without
   `uncertainty_output` it fails (`uncertainty_surface_missing`). It verifies
