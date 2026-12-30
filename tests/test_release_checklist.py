@@ -56,6 +56,30 @@ def current_version():
     return re.search(r'^version = "([^"]+)"', text, re.M).group(1)
 
 
+def excluded_requirement_patterns(text):
+    """The requirements-file pathspecs that step 2's old-version grep excludes."""
+    command = shlex.split(re.search(r"`(git grep -nE '[^`]+)`", bump_step(text)).group(1))
+    return [arg[2:] for arg in command if arg.startswith(":!") and "requirements" in arg]
+
+
+def project_name():
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    return re.search(r'^name = "([^"]+)"', text, re.M).group(1)
+
+
+def names_the_project(text, name):
+    """Requirement lines (comments dropped) that install the project or name it."""
+    found = []
+    for line in text.splitlines():
+        line = line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        spec = re.split(r"[\s;\[<>=!~@]", line, maxsplit=1)[0].lower().replace("_", "-")
+        if spec == name.lower() or line.startswith(("-e", "--editable", ".", "file:")) or name.lower() in line.lower():
+            found.append(line)
+    return found
+
+
 SHORT_BODY_SECTIONS = ["Highlights", "Corrected guidance", "Security", "Tool registry", "Upgrade notes"]
 SHORT_BODY_LIMIT = 7000  # step 7 asks for about 6000 characters
 
@@ -99,6 +123,30 @@ class ReleaseChecklistTests(unittest.TestCase):
         for row in rows:
             with self.subTest(row=row[:40]):
                 self.assertRegex(row, r"\[#\d+\]\(https://github\.com/jaakla/openmapstack-skills/issues/\d+\) \|$")
+
+    def test_excluded_requirement_files_hold_only_third_party_pins(self):
+        # The old-version grep skips these files because a third-party pin can equal our version by
+        # chance; that is safe only while none of them installs or names the project itself.
+        if not in_git_work_tree():
+            self.skipTest("needs git and a git work tree")
+        patterns = excluded_requirement_patterns(CHECKLIST.read_text(encoding="utf-8"))
+        self.assertEqual(patterns, ["evals/requirements*.txt", "security/*/requirements.txt"])
+        name = project_name()
+        for pattern in patterns:
+            files = subprocess.run(["git", "ls-files", "--", pattern], cwd=ROOT, capture_output=True,
+                                   text=True, check=True).stdout.split()
+            with self.subTest(pattern=pattern):
+                self.assertTrue(files, "the exclusion matches no tracked file")
+            for path in files:
+                with self.subTest(path=path):
+                    self.assertEqual(names_the_project((ROOT / path).read_text(encoding="utf-8"), name), [])
+
+    def test_names_the_project_reads_requirement_lines_only(self):
+        self.assertEqual(names_the_project("# set OPENMAPSTACK_X=1\nnumpy==2.0  # not openmapstack\n", "openmapstack"), [])
+        for line in ("openmapstack==9.9.9", "OpenMapStack[eo]>=9.9", "openmapstack @ file:///x",
+                     "-e .", "--editable ./", "./dist/openmapstack-9.9.9-py3-none-any.whl", "file:../x"):
+            with self.subTest(line=line):
+                self.assertEqual(len(names_the_project(line + "\n", "openmapstack")), 1)
 
     def test_old_version_grep_matches_only_the_listed_bump_sites(self):
         if not in_git_work_tree():
