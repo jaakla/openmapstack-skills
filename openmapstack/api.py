@@ -329,7 +329,7 @@ _CHECK_GUIDANCE: dict[str, tuple[str, str]] = {
     ),
     "presentation.layers_reference_outputs": (
         "Check from the manifest alone that every map layer's source names an output, a format variant of one, or an override layer.",
-        "Point the layer's `source` at an `outputs` key (with or without a format suffix such as `_geojson`) or at the `layer` of an override that has a `geometry_file`, not at a `sources` key. For context data such as roads or POIs, have the pipeline write a copy and declare it under `outputs`. A browser-local draft layer (`persistence: local_storage`) names no file.",
+        "Point the layer's `source` at an `outputs` key, that key with one of the suffixes `_geojson`, `_parquet`, `_gpkg`, `_geoparquet`, `_fgb`, `_csv`, `_pmtiles` or `_json` added or removed, or the `layer` of an override that has a `geometry_file`; any other name must match an output key exactly, and a `sources` key does not resolve. For context data such as roads or POIs, have the pipeline write a copy and declare it under `outputs`. Declare a remote tile or WMS background as `presentation.map.basemap`, not as a layer. A browser-local draft layer (`persistence: local_storage`, `session_storage` or `browser_local`) names no file.",
     ),
     "presentation.layers_use_semantic_roles": (
         "Check that every layer in presentation.map.layers declares a semantic_role.",

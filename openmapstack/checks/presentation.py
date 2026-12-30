@@ -107,7 +107,10 @@ def layers_reference_outputs(workspace: Path, project_dir: str = ".") -> Asserti
         if not isinstance(layer, dict):
             errors.append("layer must be a mapping")
         elif not _is_client_local(layer) and not _acceptable_files(resolved, layer.get("source")):
-            errors.append(f"layer source {layer.get('source')!r} names no output or override geometry")
+            errors.append(
+                f"layer source {layer.get('source')!r} names no output or override geometry; "
+                "point it at an `outputs` key written by the pipeline"
+            )
     if errors:
         return failed("; ".join(errors), code="presentation_source_unresolved")
     return passed("all persistent presentation layers resolve to outputs or override geometry")

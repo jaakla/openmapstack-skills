@@ -22,6 +22,7 @@ from openmapstack.verify import verify_project
 
 ROOT = Path(__file__).resolve().parents[1]
 GENERATOR = ROOT / "evals/fixtures/reference_pipeline/gen.py"
+DELIVERY_GENERATOR = ROOT / "evals/fixtures/delivery/gen.py"
 CHECK = "presentation.layers_reference_outputs"
 
 
@@ -107,6 +108,50 @@ class MapLayerSourceTests(unittest.TestCase):
         self.assertIsNone(self.verified())
         self.assertIsNone(self.validated())
 
+    def test_a_name_off_the_suffix_list_must_match_the_output_key_exactly(self) -> None:
+        # `_cog` is not one of the eight format suffixes, so `slope` does not resolve to `slope_cog`.
+        path = self.manifest["outputs"]["candidate_parcels"]["path"]
+        self.manifest["outputs"]["slope_cog"] = {**self.manifest["outputs"]["candidate_parcels"], "path": path}
+        self.layers[1]["source"] = "slope"
+        self.save()
+        validated, verified = self.assert_both("failed")
+        self.assertIn("point it at an `outputs` key written by the pipeline", validated["message"])
+        self.assertIn("point it at an `outputs` key written by the pipeline", verified["message"])
+        self.layers[1]["source"] = "slope_cog"
+        self.save()
+        self.assert_both("passed")
+
+    def test_the_check_is_planned_at_preflight(self) -> None:
+        found = [c for c in validate_project(self.manifest_path, artifacts=False).checks if c.id == CHECK]
+        self.assertEqual(len(found), 1, "validate --preflight must plan the check once")
+
+
+class DeliveryPlanningTests(unittest.TestCase):
+    """With `delivery` the check keeps its single place in both plans and at preflight."""
+
+    def setUp(self) -> None:
+        self.tempdir = tempfile.TemporaryDirectory(prefix="openmapstack-map-layer-source-delivery-")
+        self.root = Path(self.tempdir.name) / "project"
+        subprocess.run(
+            [sys.executable, str(DELIVERY_GENERATOR), str(self.root), "--targets", "qgis"], check=True, capture_output=True
+        )
+        self.manifest_path = self.root / "project.yaml"
+        manifest = yaml.safe_load(self.manifest_path.read_text(encoding="utf-8"))
+        self.assertIn("delivery", manifest)
+        self.assertTrue(manifest["presentation"]["map"]["layers"], "the fixture must declare map layers")
+
+    def tearDown(self) -> None:
+        self.tempdir.cleanup()
+
+    def test_planned_exactly_once_in_validate_preflight_and_verify(self) -> None:
+        for label, ids in (
+            ("validate", [c.id for c in validate_project(self.manifest_path).checks]),
+            ("validate --preflight", [c.id for c in validate_project(self.manifest_path, artifacts=False).checks]),
+            ("verify", [c.name for c in verify_project(self.manifest_path, fast=True).checks]),
+        ):
+            with self.subTest(plan=label):
+                self.assertEqual(ids.count(CHECK), 1, ids)
+
 
 class MapLayerSourceCatalogueTests(unittest.TestCase):
     def test_the_check_is_listed_with_a_summary_and_a_fix_hint(self) -> None:
@@ -123,7 +168,8 @@ class MapLayerSourceCatalogueTests(unittest.TestCase):
         entry = entries[CHECK]
         self.assertTrue(entry["oracle_free"])
         self.assertIn("map layer's source", entry["summary"])
-        self.assertIn("not at a `sources` key", entry["fix_hint"])
+        self.assertIn("a `sources` key does not resolve", entry["fix_hint"])
+        self.assertIn("`presentation.map.basemap`", entry["fix_hint"])
 
 
 class MapLayerSourceGuidanceTests(unittest.TestCase):
@@ -137,12 +183,25 @@ class MapLayerSourceGuidanceTests(unittest.TestCase):
             text = " ".join(path.read_text(encoding="utf-8").split())
             with self.subTest(path=str(path.relative_to(ROOT))):
                 self.assertIn(
-                    "A layer's `source` names an `outputs` key, the same name with or without a format suffix such as "
-                    "`_geojson`, `_gpkg`, `_fgb` or `_parquet`, or the `layer` of an override that has a `geometry_file`. "
-                    "A `sources` key that names no output fails.",
+                    "A layer's `source` names an `outputs` key, that key with one of eight format suffixes added or "
+                    "removed (`_geojson`, `_parquet`, `_gpkg`, `_geoparquet`, `_fgb`, `_csv`, `_pmtiles`, `_json`), or the "
+                    "`layer` of an override that has a `geometry_file`. Any other name must match an output key exactly: "
+                    "a layer `slope` beside an output `slope_cog` fails. A `sources` key that names no output fails. "
+                    "A remote tile or WMS background is declared as `presentation.map.basemap`, not as a layer.",
                     text,
                 )
                 self.assertIn("give context data such as roads or POIs a copy written by the pipeline", text)
+
+    def test_the_guidance_names_exactly_the_suffixes_the_resolver_accepts(self) -> None:
+        from openmapstack.checks.qgis import _OUTPUT_FORMAT_SUFFIXES
+
+        self.assertEqual(len(_OUTPUT_FORMAT_SUFFIXES), 8)
+        for path in [*self.SPEC_COPIES, *self.QGIS_COPIES]:
+            text = path.read_text(encoding="utf-8")
+            with self.subTest(path=str(path.relative_to(ROOT))):
+                self.assertIn("one of eight format", " ".join(text.split()))
+                for suffix in _OUTPUT_FORMAT_SUFFIXES:
+                    self.assertIn(f"`{suffix}`", text)
 
     def test_qgis_reference_states_the_rule(self) -> None:
         self.assertTrue(self.QGIS_COPIES)
@@ -150,9 +209,10 @@ class MapLayerSourceGuidanceTests(unittest.TestCase):
             text = " ".join(path.read_text(encoding="utf-8").split())
             with self.subTest(path=str(path.relative_to(ROOT))):
                 self.assertIn(
-                    "Each `presentation.map.layers` entry's `source` names an `outputs` key, the same name with or "
-                    "without a format suffix such as `_geojson`, or the `layer` of an override that has a `geometry_file`; "
-                    "a `sources` key that names no output fails",
+                    "Each `presentation.map.layers` entry's `source` names an `outputs` key, that key with one of eight "
+                    "format suffixes added or removed (`_geojson`, `_parquet`, `_gpkg`, `_geoparquet`, `_fgb`, `_csv`, "
+                    "`_pmtiles`, `_json`), or the `layer` of an override that has a `geometry_file`; any other name must "
+                    "match an output key exactly",
                     text,
                 )
 

@@ -155,7 +155,7 @@
     {
       "check": "presentation.layers_reference_outputs",
       "code": "presentation_source_unresolved",
-      "message": "layer source 'facilities' names no output or override geometry",
+      "message": "layer source 'facilities' names no output or override geometry; point it at an `outputs` key written by the pipeline",
       "status": "failed"
     },
     {
