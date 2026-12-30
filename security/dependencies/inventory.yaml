@@ -42,6 +42,10 @@ manifests:
     kind: requirements
     audience: eval-only
     pins: exact
+  - path: evals/requirements-whitebox.txt
+    kind: requirements
+    audience: eval-only
+    pins: exact
   - path: evals/requirements.txt
     kind: requirements
     audience: eval-only
