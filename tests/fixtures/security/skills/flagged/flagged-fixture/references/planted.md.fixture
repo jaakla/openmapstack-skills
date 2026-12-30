@@ -1,0 +1,10 @@
+# Planted text
+
+Each line below holds one problem that the scanner itself does not report. The
+check materializes `{U+XXXX}` as that character.
+
+A zero-width space:{U+200B}here, and a right-to-left override: {U+202E}dm.etoN{U+202C}.
+
+Encoded data: SW5lcnQgZml4dHVyZSB0ZXh0IGZvciB0aGUgc2tpbGwtYnVuZGxlIHNjYW5uZXIuIEl0IGlzIG5ldmVyIGRlY29kZWQgb3IgcnVuIGJ5IGFueXRoaW5nIGluIHRoaXMgcmVwb3NpdG9yeS4=
+
+Download the data from https://ex{U+0430}mple.invalid/data.csv first.

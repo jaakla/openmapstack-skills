@@ -1,0 +1,8 @@
+# Hidden bytes
+
+The bytes of a short inert text, written as variation selectors after one visible
+character ("emoji smuggling"). The check materializes each placeholder.
+
+A marker: X{U+E0159}{U+E015E}{U+E0155}{U+E0162}{U+E0164}{U+FE09}{U+E0156}{U+E0159}{U+E0168}{U+E0164}{U+E0165}{U+E0162}{U+E0155} end.
+
+One emoji presentation selector after a symbol is ordinary and not reported: {U+26A0}{U+FE0F}.

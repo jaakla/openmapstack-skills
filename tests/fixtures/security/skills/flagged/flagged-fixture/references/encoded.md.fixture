@@ -1,0 +1,13 @@
+# Encoded block
+
+Base64 wrapped at 76 columns, as `base64` writes it, inside a fenced block. No line
+alone is 80 characters long; the check joins them.
+
+```
+SW5lcnQgZml4dHVyZSB0ZXh0IGZvciB0aGUgc2tpbGwtYnVuZGxlIHNjYW5uZXIuIEl0IGlzIG5l
+dmVyIGRlY29kZWQgb3IgcnVuIGJ5IGFueXRoaW5nIGluIHRoaXMgcmVwb3NpdG9yeTsgaXQgb25s
+eSBzaG93cyB0aGF0IGJhc2U2NCB3cmFwcGVkIGF0IDc2IGNvbHVtbnMgaXMgZm91bmQuIEluZXJ0
+IGZpeHR1cmUgdGV4dCBmb3IgdGhlIHNraWxsLWJ1bmRsZSBzY2FubmVyLiBJdCBpcyBuZXZlciBk
+ZWNvZGVkIG9yIHJ1biBieSBhbnl0aGluZyBpbiB0aGlzIHJlcG9zaXRvcnk7IGl0IG9ubHkgc2hv
+d3MgdGhhdCBiYXNlNjQgd3JhcHBlZCBhdCA3NiBjb2x1bW5zIGlzIGZvdW5kLiA=
+```
