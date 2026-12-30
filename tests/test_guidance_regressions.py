@@ -543,6 +543,33 @@ class ScientificMethodologyGuidanceTests(GuidanceCase):
                 for line in calls:
                     self.assertNotIn(".gpkg", line, f"{path}: WhiteboxTools cannot read a GeoPackage: {line.strip()}")
 
+    def test_flow_accumulation_is_told_that_its_input_is_the_d8_pointer(self) -> None:
+        # #311: d8_flow_accumulation reads its input as a DEM unless pntr=True. Given
+        # the pointer without the flag, it takes the direction codes for elevations,
+        # and the streams and watersheds after it are wrong. The recipe run with the
+        # pinned program is tests/test_whitebox_hydrology_recipe.py.
+        calls = []
+        for root in ("skills", "templates", "examples"):
+            for path in sorted((REPO_ROOT / root).rglob("*")):
+                if path.is_file() and path.suffix in {".md", ".py", ".txt", ".ipynb"}:
+                    text = path.read_text(encoding="utf-8")
+                    rel = str(path.relative_to(REPO_ROOT))
+                    calls += [(rel, call) for call in re.findall(r"d8_flow_accumulation\([^)]*\)", text)]
+        for path, text in _shipped_copies("terrain-and-point-clouds.md").items():
+            with self.subTest(path=path):
+                self.assertIn(path, {p for p, _ in calls}, f"{path}: the watershed recipe lost its accumulation call")
+                # The pointer is still what the watershed step takes.
+                self.assertShips(text, 'wbt.d8_pointer("filled.tif", "d8.tif")', path)
+                self.assertShips(text, 'wbt.watershed("d8.tif", snapped, "watersheds.tif")', path)
+                # Bare names resolve in the tool's working directory, not the script's.
+                self.assertShips(text, "wbt.set_working_dir(str(Path.cwd()))", path)
+                # A tool that fails still returns 0, so the block stops on a missing output.
+                self.assertShips(text, "missing = [p for p in outputs if not Path(p).exists()]", path)
+                self.assertShips(text, "an offline or sandboxed run needs the program installed in advance", path)
+        for path, call in calls:
+            with self.subTest(path=path, call=call):
+                self.assertIn("pntr=True", call, f"{path}: {call} reads the D8 pointer as elevations")
+
     def test_sar_averages_in_linear_power_and_takes_change_as_a_db_difference(self) -> None:
         for path, text in _shipped_copies("remote-sensing-and-change.md").items():
             with self.subTest(path=path):
