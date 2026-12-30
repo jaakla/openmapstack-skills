@@ -283,6 +283,7 @@ class ForeignProjectVerifyTests(unittest.TestCase):
         self.assertEqual(statuses["project.parameters_match_steps"], "passed")
         self.assertEqual(statuses["validation.run_record_matches"], "passed")
         self.assertEqual(statuses["credits.declaration_valid"], "warning")
+        self.assertEqual(statuses["presentation.layers_reference_outputs"], "passed")
         self._assert_golden("river-crossings", text, payload)
 
     def test_district_facilities_project_reports_stably(self) -> None:
@@ -291,7 +292,11 @@ class ForeignProjectVerifyTests(unittest.TestCase):
         self.assertEqual(statuses["expectation.d1-count"], "warning")
         self.assertEqual(statuses["credits.declaration_valid"], "warning")
         self.assertEqual(statuses["validation.warning_or_failed_propagates_to_status"], "passed")
-        self.assertEqual(payload["status"], "warning")
+        # Its `facilities` map layer names a source, not an output or override layer.
+        # The project has no `delivery` and no QGIS project; since #67 the static
+        # check still runs, so the report fails where it warned before.
+        self.assertEqual(statuses["presentation.layers_reference_outputs"], "failed")
+        self.assertEqual(payload["status"], "failed")
         self._assert_golden("district-facilities", text, payload)
 
 

@@ -275,6 +275,8 @@ For a clean baseline, every new project should:
 
 For generated projects, use a single canonical generator called by every entrypoint. Datasources must be project-relative, and every declared local source must exist after a clean-room run. A successful QGIS/container process exit is insufficient: inspect layer-tree/project ID parity and, when PyQGIS is available, reload the written project and require every layer `isValid()`. Validate categorized renderer values against actual field domains. Pin container tags and mount the project root at the exact path used inside generated scripts. If PyQGIS is unavailable, emit a `not_testable` runtime check instead of a pass.
 
+Each `presentation.map.layers` entry's `source` names an `outputs` key, the same name with or without a format suffix such as `_geojson`, or the `layer` of an override that has a `geometry_file`; a `sources` key that names no output fails, because every QGIS datasource comes from the canonical run. Write a copy of context data such as roads or POIs in the pipeline and point the layer at that output. `openmapstack validate` and `verify` check the top-level layers without PyQGIS as `presentation.layers_reference_outputs`.
+
 ## QGIS Server
 
 A QGIS project (`.qgz`) becomes a WMS / WFS / WMTS / OGC API Features service via QGIS Server. Lightweight (FastCGI), no separate publishing step — the styled project IS the service.

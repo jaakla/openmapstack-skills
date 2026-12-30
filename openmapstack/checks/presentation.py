@@ -91,7 +91,10 @@ SEMANTIC_ROLES = {
 
 
 def layers_reference_outputs(workspace: Path, project_dir: str = ".") -> AssertionResult:
-    """Static presentation lineage; no QGIS/browser runtime is required."""
+    """Check from the manifest alone that every map layer's source names an output (with or without a format suffix) or override geometry.
+
+    Static presentation lineage; no QGIS or browser runtime is required.
+    """
     proj = load_project_yaml(workspace, project_dir)
     if proj is None:
         return failed("project.yaml missing", code="manifest_missing")

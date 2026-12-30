@@ -153,6 +153,12 @@
       "status": "warning"
     },
     {
+      "check": "presentation.layers_reference_outputs",
+      "code": "presentation_source_unresolved",
+      "message": "layer source 'facilities' names no output or override geometry",
+      "status": "failed"
+    },
+    {
       "check": "presentation.layers_use_semantic_roles",
       "message": "all 2 layers declare a semantic_role",
       "status": "passed"
@@ -174,18 +180,18 @@
     }
   ],
   "counts": {
-    "failed": 0,
+    "failed": 1,
     "not_testable": 1,
     "passed": 25,
     "warning": 3
   },
   "coverage": {
-    "applicable": 29,
-    "executed": 28,
-    "execution_rate": 0.9655172413793104,
+    "applicable": 30,
+    "executed": 29,
+    "execution_rate": 0.9666666666666667,
     "not_testable": 1
   },
   "project_file": "$PROJECT/project.yaml",
   "schema": "openmapstack-verify-result/v1",
-  "status": "warning"
+  "status": "failed"
 }

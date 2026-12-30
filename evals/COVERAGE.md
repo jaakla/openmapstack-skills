@@ -156,7 +156,7 @@ The alternatives in the table were measured on the same versions.
 | Complete Observable bundles without evidence hashing cycles | synthetic bundle controls; unit tests for changed/missing JS, CSS and data | 945 missing required bundle; 946 receipt inside bundle |
 | Hosted-export configuration/retrieval evidence | 023 (fictional URL, local export; no service operation) | unit tests: missing configuration and stale retrieval declaration |
 | Core provenance/CRS independent of selected view | 019–023 | 937 unpinned source; 938 forbidden metric CRS |
-| Static presentation source ownership without a GIS runtime | 020, 022 | 939 unresolved layer source |
+| Static presentation source ownership without a GIS runtime | 001, 020, 022 | 939 unresolved layer source (with `delivery`); 939 map layer names a source, in the manifest shape without `delivery` (the checker; `tests/test_map_layer_sources.py` proves `validate` and `verify` plan it without `delivery`) |
 | Legacy v1 interpretation remains unchanged | existing legacy contract fixtures; unit tests | unit tests: legacy missing-companion warning |
 
 Runtime capability gaps remain explicit. These fixture results do not prove live
