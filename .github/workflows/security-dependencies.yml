@@ -19,7 +19,11 @@ name: Security / dependency advisories
 # installs and runs nothing but the standard-library script.
 #
 # Both fixtures run first on every run: the clean one must pass and the flagged one must fail at
-# its source with its copies marked, so a scanner that stops detecting fails the job.
+# its sources (a requirements file and an npm lockfile) with their copies marked, so a scanner
+# that stops detecting fails the job. When the install or the fixtures fail, or the scan step
+# leaves no readable result, the step before the upload writes a not_run result naming the failed
+# step, so a later gate always finds the artifact; a result the scan step wrote is kept. The result
+# names the pull request's head commit (head_sha), not the merge commit that is checked out.
 
 on:
   pull_request:
@@ -37,6 +41,7 @@ permissions:
 
 jobs:
   scan:
+    name: Dependency advisory scan
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -51,27 +56,46 @@ jobs:
           python-version: "3.12"
 
       - name: Install the pinned scanner and the script's hash-pinned dependencies
+        id: install
         run: |
           bash scripts/ci/install-osv-scanner.sh "${RUNNER_TEMP}/bin/osv-scanner"
           python -m venv "${RUNNER_TEMP}/venv"
           "${RUNNER_TEMP}/venv/bin/python" -m pip install --disable-pip-version-check --no-deps \
             --only-binary :all: --require-hashes -r scripts/security/requirements-dependencies.txt
 
-      - name: Fixtures (clean passes; flagged fails once, at its source)
+      - name: Fixtures (clean passes; flagged fails once, at each source)
+        id: selftest
         run: '"${RUNNER_TEMP}/venv/bin/python" scripts/security/dependencies.py selftest --osv "${RUNNER_TEMP}/bin/osv-scanner"'
 
       - name: Scan the inventoried manifests
+        id: scan
         env:
           EVENT: ${{ github.event_name }}
-        run: '"${RUNNER_TEMP}/venv/bin/python" scripts/security/dependencies.py scan --event "$EVENT" --osv "${RUNNER_TEMP}/bin/osv-scanner" --out security-result.json'
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: '"${RUNNER_TEMP}/venv/bin/python" scripts/security/dependencies.py scan --event "$EVENT" --head-sha "$HEAD_SHA" --osv "${RUNNER_TEMP}/bin/osv-scanner" --out "${RUNNER_TEMP}/security-result.json"'
+
+      - name: Write a not_run result if the scan left none
+        id: ensure
+        # Runs whatever happened before: when the install or the fixtures failed, the scan step is
+        # skipped, and this step writes the not_run result that names the failed step. Standard
+        # library only, so it works when the venv was never made. The result lives in RUNNER_TEMP,
+        # outside the checkout, so a file committed in the pull request cannot stand in for it.
+        if: always()
+        env:
+          EVENT: ${{ github.event_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          INSTALL: ${{ steps.install.outcome }}
+          SELFTEST: ${{ steps.selftest.outcome }}
+          SCAN: ${{ steps.scan.outcome }}
+        run: python3 scripts/security/dependencies.py ensure-result --out "${RUNNER_TEMP}/security-result.json" --event "$EVENT" --head-sha "$HEAD_SHA" --step "install=$INSTALL" --step "selftest=$SELFTEST" --step "scan=$SCAN"
 
       - name: Keep the result for a later gate
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: security-dependencies-result
-          path: security-result.json
-          if-no-files-found: warn
+          path: ${{ runner.temp }}/security-result.json
+          if-no-files-found: error
           retention-days: 30
 
   track-weekly-scan:

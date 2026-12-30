@@ -2,9 +2,12 @@
 """Check the dependency manifests of this repository against published advisories.
 
 Usage:
-  dependencies.py scan --osv PATH [--event NAME] [--base REV] [--out FILE]
+  dependencies.py scan --osv PATH [--event NAME] [--base REV] [--head-sha SHA] [--out FILE]
   dependencies.py selftest --osv PATH
+  dependencies.py ensure-result --out FILE --step NAME=OUTCOME ... [--event NAME] [--head-sha SHA]
   dependencies.py issue --result FILE --status RESULT --run-url URL [--dry-run]
+
+`scan` exits 0 when the verdict is passed, 1 when it is failed and 2 when it is not_run.
 
 `scan` reads `security/dependencies/inventory.yaml`, which lists every dependency manifest in
 the repository, and gives the scanner what each one pins: a requirements file without its
@@ -23,18 +26,34 @@ pull request changed (with their sources and copies) are gated; the exception fi
 the base commit, so an exception added in the same change does not count; and the inventory is
 compared with the base commit, so a shipped manifest cannot leave it while the file stays, and a
 `not_dependencies` entry added in the change does not hide a manifest. Only paths under evals/,
-scripts/, tests/ and .github/ can be eval-only. An exception that expired on the base commit
-fails a pull request until a change removes or renews it; the change that does is not failed for
-the expiry. Inventory and exception changes are listed in the result.
+scripts/, tests/ and .github/ can be eval-only. Inventory and exception changes are listed in
+the result.
+
+Dates: the scan reads the exceptions against today's date (the unit tests pass a fixed one). An
+expired exception fails the scan, and the failure says that it is not the contributor's change
+and what the maintainer does. An exception that expired on the base commit fails a pull request
+until a change removes or renews it; the change that does is not failed for the expiry. An
+exception that expires within EXPIRY_WARNING_DAYS (30) days is a warning in the result, the job
+summary and the weekly issue.
+
+Not run: a missing or foreign scanner, a scanner exit other than 0 or 1, unreadable output, a
+file or a declared package missing from the output, an unreadable manifest and nothing to scan
+all end `not_run`, never `passed`.
 
 `selftest` runs the scanner on the clean and the flagged fixture under
-`tests/fixtures/security/dependencies/` and checks that each ends as it must.
+`tests/fixtures/security/dependencies/` (a requirements file and an npm lockfile, each with
+generated copies) and checks that each ends as it must.
+
+`ensure-result` runs after the scan job's other steps and writes a not_run result naming the
+step that failed when the scan step left no result (standard library only).
 
 `issue` opens, updates or closes the one issue that tracks the weekly scan. It needs only the
 standard library, GITHUB_TOKEN with issues: write and GITHUB_REPOSITORY.
 
 The result is written as `security-result.json` (schema openmapstack-security-result/v1):
-paths, package names, advisory ids, severities and dispositions only.
+paths, package names, advisory ids, severities, fixed versions and dispositions only. Its
+`head_sha` is the commit the result is about (on a pull request, the pull request's head commit);
+`checkout_sha` is the commit that was checked out (on a pull request, GitHub's merge commit).
 """
 from __future__ import annotations
 
@@ -80,22 +99,30 @@ PIN_STYLES = ("exact", "ranges", "mixed", "placeholder", "none")
 
 # The paths pip users give requirements files: requirements.txt, requirements-dev.txt,
 # dev-requirements.txt, constraints.txt, and any .txt or .in file in a requirements/ folder.
+# Case is ignored: pip reads `Requirements.txt` as readily, and a case-insensitive file system
+# (macOS, Windows) opens `requirements.txt` under any spelling.
 REQUIREMENTS_PATH = re.compile(
-    r"(^|/)([^/]*requirements[^/]*\.(txt|in)|[^/]*constraints[^/]*\.txt|requirements/[^/]+\.(txt|in))$")
+    r"(^|/)([^/]*requirements[^/]*\.(txt|in)|[^/]*constraints[^/]*\.txt|requirements/[^/]+\.(txt|in))$", re.IGNORECASE)
 # Every other file name that declares dependencies in an ecosystem we know. A tracked file with
 # one of these paths or names and no inventory row fails the inventory check.
 MANIFEST_NAME = re.compile(
     r"^(pyproject\.toml|setup\.(py|cfg)|Pipfile(\.lock)?"
     r"|poetry\.lock|uv\.lock|pdm\.lock|pylock(\.[^/]+)?\.toml|environment\.ya?ml|conda-lock\.ya?ml"
     r"|package(-lock)?\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|deno\.(json|lock)"
-    r"|project\.ya?ml|go\.(mod|sum)|Cargo\.(toml|lock)|Gemfile(\.lock)?|composer\.(json|lock))$"
+    r"|project\.ya?ml|go\.(mod|sum)|Cargo\.(toml|lock)|Gemfile(\.lock)?|composer\.(json|lock))$",
+    re.IGNORECASE,
 )
 RULE_ID = re.compile(r"^[A-Z][A-Z0-9]*-[0-9A-Za-z][0-9A-Za-z._:-]*$")
 EXCEPTION_ID = re.compile(r"^dep-[a-z0-9][a-z0-9-]*$")
 # Only CI and eval tooling can be eval-only; any other manifest is shipped with the package, a
 # skill, an example or a template.
 EVAL_ONLY_PREFIXES = ("evals/", "scripts/", "tests/", ".github/")
-EXPIRY_WARNING_DAYS = 14
+# On a pull_request run actions/checkout checks out GitHub's merge commit with fetch-depth 2; its
+# first parent is the tip of the base branch, which the change is compared with.
+DEFAULT_BASE = "HEAD^1"
+# An exception that expires within this many days is a warning in the result, the job summary
+# and the weekly issue, so that a maintainer renews it before it fails every pull request.
+EXPIRY_WARNING_DAYS = 30
 
 
 class NotRun(Exception):
@@ -115,7 +142,7 @@ def sha256_file(path: Path) -> str:
 
 
 def kind_of(path: str) -> str:
-    name = path.rsplit("/", 1)[-1]
+    name = path.rsplit("/", 1)[-1].lower()
     if REQUIREMENTS_PATH.search(path):
         return "requirements"
     if name == "pyproject.toml":
@@ -286,10 +313,51 @@ def npm_pin_style(text: str) -> str:
 
 @dataclass
 class Target:
-    """One file given to the scanner, and the inventory row its findings belong to."""
+    """One file given to the scanner, and the inventory row its findings belong to.
+
+    `names`: the packages the file declares (canonical names). The scanner must list each of them
+    for this file, so a scanner that reads a file and reports no packages is not a clean result.
+    """
 
     row: str
     scanned: Path
+    names: frozenset[str] = frozenset()
+    ecosystem: str = "PyPI"
+
+
+def requirement_names(values: list[str]) -> frozenset[str]:
+    """The canonical names of the requirements osv-scanner can look up (no URL or path requirements)."""
+    from packaging.requirements import InvalidRequirement, Requirement
+
+    names = set()
+    for value in values:
+        try:
+            requirement = Requirement(value)
+        except InvalidRequirement:
+            continue
+        if not requirement.url:
+            names.add(canonical(requirement.name))
+    return frozenset(names)
+
+
+def lockfile_names(text: str) -> frozenset[str]:
+    """The packages an npm lockfile installs (lockfileVersion 2/3 `packages`, or v1 `dependencies`)."""
+    data = json.loads(text)
+    names = set()
+    for key, entry in (data.get("packages") or {}).items():
+        if "node_modules/" in key and isinstance(entry, dict) and not entry.get("link") and entry.get("version"):
+            # An aliased install (`"x-cjs": "npm:x@4"`) sits at node_modules/x-cjs with name: x.
+            names.add(canonical(str(entry.get("name") or key.rsplit("node_modules/", 1)[1]), "npm"))
+
+    def walk(dependencies: dict) -> None:
+        for name, entry in (dependencies or {}).items():
+            if isinstance(entry, dict) and entry.get("version"):
+                names.add(canonical(name, "npm"))
+                walk(entry.get("dependencies") or {})
+
+    if not data.get("packages"):
+        walk(data.get("dependencies") or {})
+    return frozenset(names)
 
 
 def pins_and_target(row: dict, root: Path, work: Path, index: int) -> tuple[str, Target | None]:
@@ -306,14 +374,14 @@ def pins_and_target(row: dict, root: Path, work: Path, index: int) -> tuple[str,
         # Includes are left out: each included file is scanned at its own row, so a package is
         # reported once, at the file that pins it.
         (folder / "requirements.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
-        return pin_style_of(lines), Target(row["path"], folder / "requirements.txt")
+        return pin_style_of(lines), Target(row["path"], folder / "requirements.txt", requirement_names(lines))
     if kind == "pyproject":
         values = pyproject_requirements(text)
         if not values:
             return "none", None
         folder.mkdir(parents=True)
         (folder / "requirements.txt").write_text("\n".join(values) + "\n", encoding="utf-8")
-        return pin_style_of(values), Target(row["path"], folder / "requirements.txt")
+        return pin_style_of(values), Target(row["path"], folder / "requirements.txt", requirement_names(values))
     if kind == "project-runtime-environment":
         state, values = project_requirements(path, root)
         if state == "placeholder":
@@ -322,11 +390,12 @@ def pins_and_target(row: dict, root: Path, work: Path, index: int) -> tuple[str,
             return "none", None
         folder.mkdir(parents=True)
         (folder / "requirements.txt").write_text("\n".join(values) + "\n", encoding="utf-8")
-        return pin_style_of(values), Target(row["path"], folder / "requirements.txt")
+        return pin_style_of(values), Target(row["path"], folder / "requirements.txt", requirement_names(values))
     if kind == "npm-lockfile":
+        names = lockfile_names(text)  # also: a lockfile that is not JSON ends the scan not_run
         folder.mkdir(parents=True)
         shutil.copyfile(path, folder / path.name)
-        return "exact", Target(row["path"], folder / path.name)
+        return "exact", Target(row["path"], folder / path.name, names, "npm")
     if kind == "npm-manifest":
         return npm_pin_style(text), None  # read through its lockfile row
     if row.get("scan") == "direct":
@@ -417,7 +486,12 @@ def inventory_problems(inventory: dict, tracked: list[str], root: Path, applied_
             if not lock or (by_path.get(lock) or {}).get("kind") != "npm-lockfile":
                 problems.append(f"{path}: an npm manifest names its lockfile row (lockfile:), which must exist")
         if row.get("kind") == "requirements" and path in tracked_set and (root / path).is_file():
-            for include in includes((root / path).read_text(encoding="utf-8")):
+            try:
+                text = (root / path).read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError) as error:
+                problems.append(f"{path}: cannot be read as UTF-8 text ({type(error).__name__})")
+                continue
+            for include in includes(text):
                 included = include_target(path, include)
                 if included is None:
                     problems.append(f"{path}: includes {include or 'an empty value'}, which is not a file in this "
@@ -475,6 +549,7 @@ class Exceptions:
     expired: list[str] = field(default_factory=list)
     expiring_soon: list[str] = field(default_factory=list)  # within EXPIRY_WARNING_DAYS
     ids: set[str] = field(default_factory=set)  # every id in the file, valid or not
+    expires: dict[str, dt.date] = field(default_factory=dict)  # id -> expiry date, where it is a date
 
 
 def as_date(value: Any) -> dt.date | None:
@@ -488,7 +563,13 @@ def as_date(value: Any) -> dt.date | None:
         return None
 
 
-def parse_exceptions(text: str | None, today: dt.date, sources: set[str] | None = None) -> Exceptions:
+def parse_exceptions(text: str | None, today: dt.date | None, sources: set[str] | None = None) -> Exceptions:
+    """Read the exception file as of `today`.
+
+    The scan passes today's date, so an expired entry fails it. With `today=None` only the form of
+    each entry is checked (no expiry, no six-month window): the unit suite checks the committed file
+    that way, so an old commit gives the same unit-test result on any day.
+    """
     result = Exceptions()
     if text is None:
         return result
@@ -517,6 +598,10 @@ def parse_exceptions(text: str | None, today: dt.date, sources: set[str] | None 
         expires = as_date(entry.get("expires"))
         if expires is None:
             result.problems.append(f"{ident}: expires must be a date (YYYY-MM-DD)")
+            continue
+        result.expires[ident] = expires
+        if today is None:
+            result.entries.append(entry)
             continue
         if expires < today:
             result.expired.append(ident)
@@ -595,6 +680,20 @@ def run_osv(osv: Path, targets: list[Target], work: Path, runner: Callable = sub
     missing = [target.row for target in targets if str(target.scanned) not in seen]
     if missing:
         raise NotRun(f"{TOOL_NAME} returned nothing for {len(missing)} file(s), first {missing[0]}")
+    # A file listed with no packages, or without a package it declares, was not read: a scanner
+    # that lists every file and no packages must not end passed.
+    listed: dict[str, set[str]] = {}
+    for result in data["results"]:
+        names = listed.setdefault(str(Path(result.get("source", {}).get("path", ""))), set())
+        for item in result.get("packages") or []:
+            package = item.get("package") or {}
+            names.add(canonical(str(package.get("name", "")), str(package.get("ecosystem", ""))))
+    unread = [(target, sorted(target.names - listed.get(str(target.scanned), set()))) for target in targets]
+    unread = [(target, absent) for target, absent in unread if absent]
+    if unread:
+        target, absent = unread[0]
+        raise NotRun(f"{TOOL_NAME} did not list {len(absent)} declared package(s) of {len(unread)} file(s), "
+                     f"first {target.row} ({absent[0]}), so it did not read them")
     return data
 
 
@@ -628,6 +727,25 @@ def has_fix(package: str, ecosystem: str, vulnerabilities: list[dict]) -> bool:
     return False
 
 
+def fixed_version(package: str, version: str, ecosystem: str, vulnerabilities: list[dict]) -> str:
+    """The lowest published fixed version above `version`, for the message ('' when none is known).
+
+    When the versions cannot be compared, every fixed version the advisories name is listed.
+    """
+    from packaging.version import InvalidVersion, Version
+
+    fixed = sorted({str(event["fixed"]) for vuln in vulnerabilities for affected in vuln.get("affected") or []
+                    if canonical((affected.get("package") or {}).get("name", ""), ecosystem) == canonical(package, ecosystem)
+                    for span in affected.get("ranges") or [] for event in span.get("events") or [] if "fixed" in event})
+    try:
+        current = Version(version) if version else None
+        above = sorted((Version(value), value) for value in fixed)
+    except InvalidVersion:
+        return " or ".join(fixed)
+    candidates = [value for parsed, value in above if current is None or parsed > current]
+    return candidates[0] if candidates else ""
+
+
 def rule_of(ids: list[str]) -> str:
     ghsa = sorted(item for item in ids if item.startswith("GHSA-"))
     return ghsa[0] if ghsa else sorted(ids)[0]
@@ -655,6 +773,7 @@ def raw_findings(data: dict, targets: list[Target]) -> list[dict]:
                     "ecosystem": ecosystem, "rule": rule_of(group.get("ids") or ids), "ids": ids,
                     "severity": severity, "score": score,
                     "actionable": has_fix(package.get("name", ""), ecosystem, members),
+                    "fixed_in": fixed_version(package.get("name", ""), package.get("version", ""), ecosystem, members),
                 })
     return findings
 
@@ -676,6 +795,7 @@ class Scan:
     # On a pull request: the expired entries the change still holds (expired_on_pull_request).
     # None in a full scan, where the expired entries of the scanned file count.
     expired: list[str] | None = None
+    today: dt.date | None = None  # the date the exceptions were read against
 
 
 def copy_sources(inventory: dict, root: Path) -> dict[str, str]:
@@ -729,7 +849,7 @@ def evaluate(findings: list[dict], scan: Scan, copies: dict[str, str]) -> tuple[
         record = {"path": finding["path"], "rule": finding["rule"],
                   "package": f"{finding['package']}@{finding['version']}" if finding["version"] else finding["package"],
                   "severity": finding["severity"], "audience": row.get("audience", "shipped"),
-                  "fix_published": finding["actionable"], "gated": False}
+                  "fix_published": finding["actionable"], "fixed_in": finding.get("fixed_in", ""), "gated": False}
         source = copies.get(finding["path"])
         if source is not None:
             record["disposition"] = f"copy-of:{source}"
@@ -770,24 +890,62 @@ def digest(root: Path, paths: list[str]) -> str:
     return "sha256:" + hashlib.sha256(lines.encode("utf-8")).hexdigest()
 
 
+def expiry_warnings(ids: list[str], exceptions: Exceptions, today: dt.date | None) -> list[str]:
+    """One warning per exception that expires within EXPIRY_WARNING_DAYS."""
+    warnings = []
+    for ident in sorted(ids):
+        expires = exceptions.expires.get(ident)
+        days = f" (in {(expires - today).days} days)" if expires and today else ""
+        warnings.append(f"exception {ident} expires on {expires}{days}: a maintainer renews it in its own pull request "
+                        "with a reason that is still true, or fixes the pin at its source and removes the entry, "
+                        "before that date; after it, the check fails on every pull request that keeps the entry")
+    return warnings
+
+
+def expiry_reasons(inherited: list[str], added: list[str], dates: dict[str, dt.date]) -> list[str]:
+    """The failure text for expired exceptions: whose action it needs, and what to do."""
+    reasons = []
+    if inherited:
+        listed = ", ".join(f"{ident} (expired after {dates.get(ident, 'its date')})" for ident in inherited)
+        reasons.append(f"expired exception(s): {listed}. This is not caused by the change under test: a reviewed entry "
+                       f"in {EXCEPTIONS} reached its expiry date. A maintainer renews it in its own pull request (a new "
+                       "date and a reason that is still true) or fixes the pin at its source and removes the entry; "
+                       "re-run this check once that is merged")
+    if added:
+        reasons.append(f"this change adds or edits exception(s) that are already expired: {', '.join(added)}; "
+                       "give each a date in the future")
+    return reasons
+
+
 def scan_repository(root: Path, osv: Path, scan: Scan, event: str, work: Path,
-                    runner: Callable = subprocess.run, check_binary: bool = True, plant: str | None = None) -> dict:
+                    runner: Callable = subprocess.run, check_binary: bool = True, plant: str | None = None,
+                    head: str | None = None) -> dict:
     """Scan, evaluate and return the result document. Never raises for a scanner failure.
 
     `plant`: selftest only. Text written as osv-scanner.toml beside every file given to the
     scanner, where osv-scanner looks for its per-file configuration, to prove that `--config`
     keeps such a file from ignoring advisories.
+    `head`: the commit the result is about (on a pull request, the pull request's head commit, not
+    the merge commit that was checked out); see head_sha.
     """
     expired = list(scan.exceptions.expired) if scan.expired is None else list(scan.expired)
-    expiring = scan.head_exceptions.expiring_soon if scan.head_exceptions is not None else scan.exceptions.expiring_soon
+    # An expired entry that is already on the base commit (or, in a full scan, in the file) is a
+    # maintainer's task, not the contributor's; one the change itself adds or edits is the change's.
+    inherited = [ident for ident in expired if scan.expired is None or ident in scan.exceptions.expired]
+    added = [ident for ident in expired if ident not in inherited]
+    current = scan.head_exceptions if scan.head_exceptions is not None else scan.exceptions
+    expiring = current.expiring_soon
     result: dict[str, Any] = {
         "schema": RESULT_SCHEMA, "check": "dependencies",
         "repository": os.environ.get("GITHUB_REPOSITORY", REPOSITORY),
-        "head_sha": head_sha(root), "event": event, "mode": scan.mode,
+        "head_sha": head if head is not None else head_sha(root), "checkout_sha": checkout_sha(root),
+        "event": event, "mode": scan.mode,
         "scanned": {"description": "", "paths": 0, "digest": ""},
         "tool": {"name": TOOL_NAME, "version": TOOL_VERSION, "sha256": TOOL_SHA256},
         "verdict": "not_run", "reason": "", "findings": [],
+        "warnings": expiry_warnings(expiring, current, scan.today),
         "exceptions": {"file": EXCEPTIONS, "expired": expired,
+                       "expired_not_from_this_change": inherited, "expired_added_in_this_change": added,
                        "expiring_soon": sorted(expiring),
                        "changed_in_this_change": scan.exceptions_changed,
                        # Entries added or changed in this change: listed, not applied.
@@ -798,12 +956,16 @@ def scan_repository(root: Path, osv: Path, scan: Scan, event: str, work: Path,
     if scan.mode == "pull_request":
         # Entries that expired on the base commit and that this change removes or renews.
         result["exceptions"]["expired_on_base_and_resolved"] = sorted(set(scan.exceptions.expired) - set(expired))
-    problems = inventory_problems(scan.inventory, scan.tracked, root,
-                                  applied_ignores=(scan.base_inventory.get("not_dependencies") or [])
-                                  if scan.base_inventory is not None else None)
-    if scan.base_inventory is not None:
-        problems += inventory_regressions(scan.base_inventory, scan.inventory, scan.tracked)
-        result["inventory"].update(inventory_changes(scan.base_inventory, scan.inventory))
+    try:
+        problems = inventory_problems(scan.inventory, scan.tracked, root,
+                                      applied_ignores=(scan.base_inventory.get("not_dependencies") or [])
+                                      if scan.base_inventory is not None else None)
+        if scan.base_inventory is not None:
+            problems += inventory_regressions(scan.base_inventory, scan.inventory, scan.tracked)
+            result["inventory"].update(inventory_changes(scan.base_inventory, scan.inventory))
+    except Exception as error:  # a malformed inventory is a scan that did not run, not a pass
+        result["reason"] = f"could not read the inventory: {type(error).__name__}: {str(error)[:200]}"
+        return result
     problems += scan.exceptions.problems
     if scan.head_exceptions is not None:
         problems += [problem for problem in scan.head_exceptions.problems if problem not in scan.exceptions.problems]
@@ -816,10 +978,12 @@ def scan_repository(root: Path, osv: Path, scan: Scan, event: str, work: Path,
         if check_binary:
             check_tool(osv)
         for index, row in enumerate(scan.inventory.get("manifests") or []):
-            if not isinstance(row, dict) or row.get("path") not in tracked or not (root / row["path"]).is_file():
-                continue
-            if row.get("kind") not in KINDS:
-                continue
+            if not isinstance(row, dict) or row.get("path") not in tracked or row.get("kind") not in KINDS:
+                continue  # inventory_problems reports these rows
+            path = root / row["path"]
+            if path.is_symlink() or not path.is_file():
+                # A tracked manifest that cannot be read is a scan that did not run, not a pass.
+                raise NotRun(f"{row['path']}: an inventoried manifest is not a regular file here and cannot be read")
             read.append(row["path"])
             pins, target = pins_and_target(row, root, work, index)
             if pins != row.get("pins"):
@@ -854,13 +1018,14 @@ def scan_repository(root: Path, osv: Path, scan: Scan, event: str, work: Path,
                         f"{counts['nothing_installable']} without installable pins"),
         "paths": len(targets), "digest": digest(root, read),
     }
-    reasons = []
+    # Expired entries first: their findings count as new from that day, so they explain the rest.
+    reasons = expiry_reasons(inherited, added, {**current.expires, **scan.exceptions.expires})
     if summary["new_gated"]:
         first = next(item for item in findings if item["gated"])
+        fixed = f", fixed in {first['fixed_in']}" if first.get("fixed_in") else ""
         reasons.append(f"{summary['new_gated']} new advisory finding(s) of high, critical or unknown severity with a "
-                       f"published fix in shipped manifests, first {first['path']} {first['rule']}")
-    if expired:
-        reasons.append(f"expired exception(s): {', '.join(expired)}")
+                       f"published fix in shipped manifests, first {first['path']} {first['package']} {first['rule']}"
+                       f"{fixed}: upgrade the pin at its source")
     if problems:
         reasons.append(f"{len(problems)} inventory or exception problem(s), first: {problems[0]}")
     result["verdict"] = "failed" if reasons else "passed"
@@ -870,11 +1035,36 @@ def scan_repository(root: Path, osv: Path, scan: Scan, event: str, work: Path,
     return result
 
 
-def head_sha(root: Path) -> str:
+def checkout_sha(root: Path) -> str:
+    """The commit that was checked out and scanned (on a pull request, GitHub's merge commit)."""
     if os.environ.get("GITHUB_SHA"):
         return os.environ["GITHUB_SHA"]
-    done = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True)
+    try:
+        done = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True)
+    except OSError:
+        return ""
     return done.stdout.strip() if done.returncode == 0 else ""
+
+
+def head_sha(root: Path, explicit: str | None = None) -> str:
+    """The commit the result is about.
+
+    On a pull_request run GitHub checks out a merge commit (GITHUB_SHA); the result names the pull
+    request's head commit instead (github.event.pull_request.head.sha), which the workflow passes
+    as --head-sha and which is also read from the event file. Otherwise the checked-out commit.
+    """
+    if explicit:
+        return explicit
+    event_path = os.environ.get("GITHUB_EVENT_PATH")
+    if event_path:
+        try:
+            event = json.loads(Path(event_path).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            event = {}
+        sha = ((event.get("pull_request") or {}).get("head") or {}).get("sha") if isinstance(event, dict) else None
+        if sha:
+            return str(sha)
+    return checkout_sha(root)
 
 
 def source_paths(inventory: dict) -> set[str]:
@@ -887,8 +1077,8 @@ def build_scan(root: Path, event: str, base: str | None, today: dt.date, tracked
     sources = source_paths(head_inventory)
     head_text = (root / EXCEPTIONS).read_text(encoding="utf-8") if (root / EXCEPTIONS).is_file() else None
     if event != "pull_request":
-        return Scan("full", head_inventory, tracked, parse_exceptions(head_text, today, sources))
-    base = base or "HEAD^1"
+        return Scan("full", head_inventory, tracked, parse_exceptions(head_text, today, sources), today=today)
+    base = base or DEFAULT_BASE
     base_text = git_show(root, base, EXCEPTIONS)
     base_inventory_text = git_show(root, base, INVENTORY)
     base_inventory = parse_inventory(base_inventory_text)
@@ -899,7 +1089,7 @@ def build_scan(root: Path, event: str, base: str | None, today: dt.date, tracked
     return Scan("pull_request", head_inventory, tracked, base_exceptions,
                 head_exceptions=head_exceptions, changed=changed_files(root, base),
                 base_inventory=base_inventory, exceptions_changed=(base_text != head_text),
-                expired=expired_on_pull_request(base_exceptions, head_exceptions))
+                expired=expired_on_pull_request(base_exceptions, head_exceptions), today=today)
 
 
 # --------------------------------------------------------------------------------------------
@@ -915,9 +1105,17 @@ def markdown(result: dict, limit: int = 200, only_new: bool = False) -> str:
         lines += ["", "Inventory and exception problems:"] + [f"- {problem}" for problem in problems]
     if result["exceptions"].get("expired"):
         lines += ["", "Expired exceptions: " + ", ".join(f"`{item}`" for item in result["exceptions"]["expired"])]
-    if result["exceptions"].get("expiring_soon"):
-        lines += ["", f"Exceptions that expire within {EXPIRY_WARNING_DAYS} days (renew with a reason, or fix the pin): "
-                  + ", ".join(f"`{item}`" for item in result["exceptions"]["expiring_soon"])]
+        if result["exceptions"].get("expired_not_from_this_change"):
+            lines += ["", "**Not caused by the change under test:** "
+                      + ", ".join(f"`{item}`" for item in result["exceptions"]["expired_not_from_this_change"])
+                      + f" reached the expiry date set when it was reviewed. A maintainer renews it in `{EXCEPTIONS}` "
+                      "in its own pull request (a new date, a reason that is still true) or fixes the pin and removes "
+                      "the entry; then re-run this check."]
+    warnings = result.get("warnings") or [f"exception {item} expires within {EXPIRY_WARNING_DAYS} days"
+                                           for item in result["exceptions"].get("expiring_soon") or []]
+    if warnings:
+        lines += ["", f"Warnings (exceptions that expire within {EXPIRY_WARNING_DAYS} days):"] + [
+            f"- {warning}" for warning in warnings]
     if result["exceptions"].get("changed_in_this_change"):
         lines += ["", "The exception file is changed in this change; proposed entries (not applied): "
                   + (", ".join(f"`{item}`" for item in result["exceptions"].get("proposed") or []) or "none")]
@@ -932,13 +1130,15 @@ def markdown(result: dict, limit: int = 200, only_new: bool = False) -> str:
     shown = [item for item in result.get("findings") or [] if not item["disposition"].startswith("copy-of:")
              and (item["disposition"] == "new" or not only_new)]
     if shown:
-        lines += ["", "| Manifest | Package | Advisory | Severity | Audience | Disposition | Gated |", "|---|---|---|---|---|---|---|"]
+        lines += ["", "| Manifest | Package | Advisory | Severity | Fixed in | Audience | Disposition | Gated |",
+                  "|---|---|---|---|---|---|---|---|"]
         for item in shown[:limit]:
-            lines.append(f"| `{item['path']}` | `{item['package']}` | {item['rule']} | {item['severity']} | {item['audience']} | "
+            lines.append(f"| `{item['path']}` | `{item['package']}` | {item['rule']} | {item['severity']} | "
+                         f"{item.get('fixed_in') or '-'} | {item['audience']} | "
                          f"{item['disposition']}{' (' + item['exception_id'] + ')' if item.get('exception_id') else ''} | "
                          f"{'yes' if item['gated'] else 'no'} |")
         if len(shown) > limit:
-            lines.append(f"| ... | {len(shown) - limit} more in the result artifact | | | | | |")
+            lines.append(f"| ... | {len(shown) - limit} more in the result artifact | | | | | | |")
     copies = sum(1 for item in result.get("findings") or [] if item["disposition"].startswith("copy-of:"))
     if copies:
         lines += ["", f"{copies} further finding(s) are in generated copies and are reported at their source."]
@@ -1012,19 +1212,30 @@ def issue_report(request, repo: str, result: dict | None, status: str, run_url: 
 # Self-test on the two fixtures
 
 
+def lockfile_text(packages: list[dict]) -> str:
+    """An npm lockfile (lockfileVersion 3) that installs exactly these packages."""
+    return json.dumps({
+        "name": "fixture", "version": "1.0.0", "lockfileVersion": 3, "requires": True,
+        "packages": {"": {"name": "fixture", "version": "1.0.0",
+                          "dependencies": {item["name"]: item["version"] for item in packages}},
+                     **{f"node_modules/{item['name']}": {"version": item["version"]} for item in packages}},
+    }, indent=1) + "\n"
+
+
 def build_fixture(spec: dict, into: Path) -> list[str]:
     """Write a fixture tree from its JSON description. Pins are assembled here, not committed."""
     files: dict[str, str] = {}
-    for path, packages in spec["manifests"].items():
-        files[path] = "".join(f"{item['name']}=={item['version']}\n" for item in packages)
-        for copy in spec.get("copies", {}).get(path, []):
-            files[copy] = files[path]
-    files.update(spec.get("other_files", {}))
     rows = []
-    for path, packages in spec["manifests"].items():
-        rows.append({"path": path, "kind": "requirements", "audience": spec["audience"], "pins": "exact"})
-        rows += [{"path": copy, "kind": "requirements", "audience": spec["audience"], "pins": "exact", "copy_of": path}
-                 for copy in spec.get("copies", {}).get(path, [])]
+    sources = [(path, "requirements", "".join(f"{item['name']}=={item['version']}\n" for item in packages))
+               for path, packages in spec["manifests"].items()]
+    sources += [(path, "npm-lockfile", lockfile_text(packages)) for path, packages in spec.get("npm_lockfiles", {}).items()]
+    for path, kind, text in sources:
+        files[path] = text
+        rows.append({"path": path, "kind": kind, "audience": spec["audience"], "pins": "exact"})
+        for copy in spec.get("copies", {}).get(path, []):
+            files[copy] = text
+            rows.append({"path": copy, "kind": kind, "audience": spec["audience"], "pins": "exact", "copy_of": path})
+    files.update(spec.get("other_files", {}))
     files[INVENTORY] = json.dumps({"schema": INVENTORY_SCHEMA, "manifests": rows}, indent=1)
     for path, text in files.items():
         (into / path).parent.mkdir(parents=True, exist_ok=True)
@@ -1034,7 +1245,7 @@ def build_fixture(spec: dict, into: Path) -> list[str]:
 
 def selftest(osv: Path, root: Path = ROOT, today: dt.date | None = None, runner: Callable = subprocess.run,
              check_binary: bool = True, out=print) -> int:
-    today = today or dt.date.today()
+    """Run the scan on both fixtures; 0 when each ends as its `expect` says, 1 otherwise."""
     failures = []
     for name in ("clean", "flagged"):
         spec = json.loads((root / FIXTURES / name / "fixture.json").read_text(encoding="utf-8"))
@@ -1042,40 +1253,46 @@ def selftest(osv: Path, root: Path = ROOT, today: dt.date | None = None, runner:
             folder = Path(folder).resolve()
             tree = folder / "tree"
             tracked = build_fixture(spec, tree)
-            scan = Scan("full", parse_inventory((tree / INVENTORY).read_text()), tracked, Exceptions())
+            scan = Scan("full", parse_inventory((tree / INVENTORY).read_text()), tracked, Exceptions(), today=today)
             work = folder / "work"
             work.mkdir()
             result = scan_repository(tree, osv, scan, "local", work, runner, check_binary,
-                                     plant=spec.get("planted_scanner_config"))
+                                     plant=spec.get("planted_scanner_config"), head="")
         expect = spec["expect"]
+        expected = expect["findings"]  # source path -> the advisory ids it must report
         primary = [item for item in result["findings"] if not item["disposition"].startswith("copy-of:")]
         copies = [item for item in result["findings"] if item["disposition"].startswith("copy-of:")]
         out(f"{name}: verdict {result['verdict']}; {result['reason']}")
         for item in primary:
-            out(f"  {item['path']} {item['rule']} {item['severity']} {item['disposition']} gated={item['gated']}")
+            out(f"  {item['path']} {item['package']} {item['rule']} {item['severity']} fixed in {item.get('fixed_in') or '-'} "
+                f"{item['disposition']} gated={item['gated']}")
         out(f"  {len(copies)} finding(s) in copies, marked copy-of")
         if result["verdict"] != expect["verdict"]:
             failures.append(f"{name}: verdict {result['verdict']}, expected {expect['verdict']}")
         if result["scanned"]["paths"] != expect["scanned_paths"]:
             failures.append(f"{name}: scanned {result['scanned']['paths']} files, expected {expect['scanned_paths']}")
-        rules = {item["rule"] for item in primary}
-        for rule in expect.get("rules", []):
-            if rule not in rules:
-                failures.append(f"{name}: {rule} not reported")
-        if expect.get("rules") is not None and not expect["rules"] and primary:
+        if not expected and primary:
             failures.append(f"{name}: expected no finding, got {len(primary)}")
+        for source, rules in expected.items():
+            reported = {item["rule"] for item in primary if item["path"] == source}
+            for rule in rules:
+                if rule not in reported:
+                    failures.append(f"{name}: {rule} not reported at {source}")
         for item in primary:
-            if item["path"] != expect.get("source", item["path"]):
-                failures.append(f"{name}: a finding is reported at {item['path']}, not at the source")
-        keys = [(item["rule"], item["package"]) for item in primary]
+            if item["path"] not in expected:
+                failures.append(f"{name}: a finding is reported at {item['path']}, not at a source")
+            if item["gated"] and not item.get("fixed_in"):
+                failures.append(f"{name}: {item['rule']} is gated but names no fixed version")
+        keys = [(item["path"], item["rule"], item["package"]) for item in primary]
         if len(keys) != len(set(keys)):
             failures.append(f"{name}: an advisory is reported more than once at the source")
-        copy_count = len(spec.get("copies", {}).get(expect.get("source", ""), []))
-        if expect.get("rules") and len(copies) != copy_count * len(primary):
-            failures.append(f"{name}: {len(copies)} copy findings, expected {copy_count * len(primary)}")
-        if expect["verdict"] == "failed" and not (expect["source"] in result["reason"]
-                                                  and any(rule in result["reason"] for rule in rules)):
-            failures.append(f"{name}: the reason does not name the path and the rule")
+        want = sum(len(spec.get("copies", {}).get(item["path"], [])) for item in primary)
+        if len(copies) != want:
+            failures.append(f"{name}: {len(copies)} copy findings, expected {want}")
+        if expect["verdict"] == "failed" and not (any(source in result["reason"] for source in expected)
+                                                  and any(item["rule"] in result["reason"] for item in primary)
+                                                  and "fixed in " in result["reason"]):
+            failures.append(f"{name}: the reason does not name the path, the rule and the fixed version")
     with tempfile.TemporaryDirectory() as folder:
         missing = scan_repository(root, Path(folder) / "no-such-scanner",
                                   Scan("full", {"schema": INVENTORY_SCHEMA, "manifests": []}, [], Exceptions()),
@@ -1092,18 +1309,80 @@ def selftest(osv: Path, root: Path = ROOT, today: dt.date | None = None, runner:
 # Command line
 
 
+def not_run_result(reason: str, event: str, head: str, root: Path = ROOT) -> dict:
+    """A result that says the scan did not run, and why. Standard library only."""
+    return {"schema": RESULT_SCHEMA, "check": "dependencies", "repository": os.environ.get("GITHUB_REPOSITORY", REPOSITORY),
+            "head_sha": head, "checkout_sha": checkout_sha(root), "event": event, "mode": "",
+            "scanned": {"description": "", "paths": 0, "digest": ""},
+            "tool": {"name": TOOL_NAME, "version": TOOL_VERSION, "sha256": TOOL_SHA256},
+            "verdict": "not_run", "reason": reason, "findings": [], "warnings": [],
+            "exceptions": {"file": EXCEPTIONS, "expired": [], "expiring_soon": [], "changed_in_this_change": False},
+            "inventory": {"file": INVENTORY, "problems": []}}
+
+
+EXIT_CODES = {"passed": 0, "failed": 1}  # anything else, not_run included, exits 2
+
+
+def report(result: dict, out: Path) -> int:
+    """Write the result and the job summary; return the exit code of the verdict."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    text = markdown(result)
+    print(text)
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        for warning in result.get("warnings") or []:
+            print(f"::warning title=Dependency advisory exception::{warning}")
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
+            handle.write(text)
+    return EXIT_CODES.get(result.get("verdict"), 2)
+
+
+def ensure_result(out: Path, steps: list[tuple[str, str]], event: str, head: str) -> int:
+    """After the scan job's steps: keep the scan's result, or write a not_run result saying why.
+
+    The scan step writes the result only when it runs. When an earlier step (installing the
+    scanner, the fixture self-test) failed, or the scan step ended without a readable result,
+    this writes a not_run result naming the step, so a later gate never finds no artifact.
+    """
+    outcomes = dict(steps)
+    if outcomes.get("scan") in {"success", "failure"}:
+        try:
+            kept = json.loads(out.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            kept = None
+        if isinstance(kept, dict) and kept.get("verdict") in {"passed", "failed", "not_run"}:
+            print(f"kept the scan's result: verdict {kept['verdict']}")
+            return 0
+    failed = [(name, outcome or "not reported") for name, outcome in steps if outcome != "success"]
+    if failed:
+        reason = (f"the scan did not run to a result: step {failed[0][0]} ended {failed[0][1]}"
+                  + "".join(f", step {name} ended {outcome}" for name, outcome in failed[1:])
+                  + "; a missing or broken scanner or a failed fixture self-test is never a pass")
+    else:
+        reason = "the scan step succeeded but left no readable result"
+    return report(not_run_result(reason, event, head), out)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
     scan_cmd = commands.add_parser("scan")
     scan_cmd.add_argument("--osv", required=True, type=Path)
     scan_cmd.add_argument("--event", default="local")
-    scan_cmd.add_argument("--base", help="base revision on a pull request (default HEAD^1, the merge commit's base)")
+    scan_cmd.add_argument("--base", help=f"base revision on a pull request (default {DEFAULT_BASE}, the merge commit's base)")
+    scan_cmd.add_argument("--head-sha", default="", help="the commit the result is about (on a pull request, its head commit)")
     scan_cmd.add_argument("--out", type=Path, default=Path("security-result.json"))
     scan_cmd.add_argument("--root", type=Path, default=ROOT)
     scan_cmd.add_argument("--today", type=dt.date.fromisoformat)
     test_cmd = commands.add_parser("selftest")
     test_cmd.add_argument("--osv", required=True, type=Path)
+    ensure_cmd = commands.add_parser("ensure-result", help="write a not_run result when the scan step left none")
+    ensure_cmd.add_argument("--out", type=Path, required=True)
+    ensure_cmd.add_argument("--step", action="append", default=[], metavar="NAME=OUTCOME",
+                            help="a step of the scan job and its outcome, in order (install, selftest, scan)")
+    ensure_cmd.add_argument("--event", default="local")
+    ensure_cmd.add_argument("--head-sha", default="")
     issue_cmd = commands.add_parser("issue")
     issue_cmd.add_argument("--result", type=Path, required=True)
     issue_cmd.add_argument("--status", required=True)
@@ -1113,6 +1392,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "selftest":
         return selftest(args.osv.resolve())
+
+    if args.command == "ensure-result":
+        steps = [tuple(item.split("=", 1)) if "=" in item else (item, "") for item in args.step]
+        return ensure_result(args.out, steps, args.event, head_sha(ROOT, args.head_sha))
 
     if args.command == "issue":
         try:
@@ -1135,27 +1418,17 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     root = args.root.resolve()
-    today = args.today or dt.date.today()
+    today = args.today or dt.date.today()  # the check uses today's date; the unit tests pass a fixed one
+    head = head_sha(root, args.head_sha)
     with tempfile.TemporaryDirectory() as folder:
         try:
             scan = build_scan(root, args.event, args.base, today)
-        except NotRun as error:
-            scan = None
-            result = {"schema": RESULT_SCHEMA, "check": "dependencies", "repository": os.environ.get("GITHUB_REPOSITORY", REPOSITORY),
-                      "head_sha": head_sha(root), "event": args.event,
-                      "scanned": {"description": "", "paths": 0, "digest": ""},
-                      "tool": {"name": TOOL_NAME, "version": TOOL_VERSION, "sha256": TOOL_SHA256},
-                      "verdict": "not_run", "reason": str(error), "findings": [],
-                      "exceptions": {"file": EXCEPTIONS, "expired": [], "changed_in_this_change": False}}
-        if scan is not None:
-            result = scan_repository(root, args.osv.resolve(), scan, args.event, Path(folder).resolve())
-    args.out.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
-    text = markdown(result)
-    print(text)
-    if os.environ.get("GITHUB_STEP_SUMMARY"):
-        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
-            handle.write(text)
-    return {"passed": 0, "failed": 1}.get(result["verdict"], 2)
+        except Exception as error:  # no inventory, no base commit, no git: not a pass
+            result = not_run_result(f"could not read the inventory, the exceptions or the base commit: "
+                                    f"{type(error).__name__}: {str(error)[:200]}", args.event, head, root)
+        else:
+            result = scan_repository(root, args.osv.resolve(), scan, args.event, Path(folder).resolve(), head=head)
+    return report(result, args.out)
 
 
 if __name__ == "__main__":

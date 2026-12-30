@@ -2,8 +2,9 @@
 #
 # Each entry accepts named advisories (rules: advisory ids one by one, no patterns) for one package
 # in one SOURCE manifest; findings in generated copies follow their source. Every entry has a reason
-# and an expiry date at most six months ahead. An expired entry fails the scan until it is renewed
-# with a fresh reason or removed. baseline: true marks the triage of the advisories that existed when
+# and an expiry date at most six months ahead. The scan reads this file against today's date: an
+# expired entry fails it (the failure says this is a maintainer's task, not the contributor's)
+# until it is renewed with a fresh reason or removed. baseline: true marks the triage of the advisories that existed when
 # the check was introduced (2026-12-30); they are reported with disposition baseline, not excepted.
 #
 # On a pull request the scan applies this file as it is on the base commit: an entry added or
@@ -11,7 +12,8 @@
 # exception in its own reviewed pull request first. An entry that expired on the base commit fails
 # every pull request that keeps it; the pull request that renews it (a new date; the reviewer
 # checks that the reason is still true) or removes it is not failed for the expiry. Entries
-# within 14 days of expiry open the weekly issue.
+# within 30 days of expiry are a warning in the result and the job summary, and open the weekly
+# issue.
 schema: openmapstack-security-exceptions/v1
 check: dependencies
 exceptions:

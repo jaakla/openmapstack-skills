@@ -88,7 +88,7 @@ of `AGENTS.md`. `X.Y.Z` is the new version, `P` the previous one and `vP` its ta
      - `plugin.yml` runs `validate-manifests` and `skills-cli-install`, which installs all skills and one skill with the pinned `skills` CLI;
      - `raster-examples.yml` runs `raster-integration`, because the bump touches `pyproject.toml`;
      - `pages.yml` runs the homepage `build`, because the bump touches `site/index.html`.
-     - `security-dependencies.yml` runs the dependency advisory `scan`. If its weekly issue is open, name it in the notes.
+     - `security-dependencies.yml` runs `Dependency advisory scan`, which must pass ([note](security-dependencies.md)). A warning about an exception that expires within 30 days does not block; name it in the notes, with the weekly issue if it is open.
    - Local check: `python evals/run.py --mode fixture`.
    - Evidence: the run links in the notes.
 7. **Release notes.** Write two files:
@@ -130,6 +130,7 @@ until it is fixed, or until it is added here with its issue.
 | Check | Why it does not block | Tracked in |
 |---|---|---|
 | `example.yml`, scheduled (worked example against live sources) | the drift is in third-party data; the PR leg of the same job gates the code | [#164](https://github.com/jaakla/openmapstack-skills/issues/164) |
+| `security-dependencies.yml`, scheduled (weekly dependency advisory scan) | a new advisory in a manifest the release does not change is news about a third-party package, not a regression; the release pull request's own `Dependency advisory scan` gates the manifests it changes, and the weekly issue lists the rest for a fix or a dated exception | [#314](https://github.com/jaakla/openmapstack-skills/issues/314) |
 
 Remove a row in the same pull request that closes its issue.
 
