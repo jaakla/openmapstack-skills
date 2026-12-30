@@ -20,10 +20,15 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import shutil
 import unittest
 from unittest import mock
 
 import yaml
+
+# The offline eval image (evals/Dockerfile.offline) has no Git; the runner's
+# unit-test step, which has Git, runs these tests.
+needs_git = unittest.skipUnless(shutil.which("git"), "needs Git, which the offline eval image does not have")
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github/workflows"
@@ -145,6 +150,7 @@ class WorkflowCoverageTests(unittest.TestCase):
                     out.append(path)
         return sorted(out)
 
+    @needs_git
     def test_every_tracked_python_file_outside_the_stated_exclusions_is_analysed(self):
         tracked = tracked_python(ROOT)
         if tracked is None:
@@ -162,6 +168,7 @@ class WorkflowCoverageTests(unittest.TestCase):
         self.assertEqual(self.unanalysed_python(list(heads), SCOPE, heads.get),
                          ["scripts/ci/noext_helper", "tools/new_helper.py"])
 
+    @needs_git
     def test_the_check_reads_the_tracked_files_not_a_list_in_the_pull_request(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -185,6 +192,7 @@ class PathFilterTests(unittest.TestCase):
         git(root, "commit", "-q", "--allow-empty", "-am", "narrow the scope")
         return base
 
+    @needs_git
     def test_a_scope_narrowed_in_the_pull_request_still_analyses_the_base_scope(self):
         narrowed = 'python: ["openmapstack/*.py"]\nactions: [".github/workflows/none-*.yml"]\n'
         with tempfile.TemporaryDirectory() as directory:
@@ -202,6 +210,7 @@ class PathFilterTests(unittest.TestCase):
             self.assertNotIn("scripts/helper.py", py)
             self.assertEqual(actions, [])
 
+    @needs_git
     def test_a_base_ref_that_is_not_in_the_checkout_is_not_run(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -367,6 +376,7 @@ def exception_entry(ident, path, rule, count=1, expires="2027-03-01", kind="base
             f"    reason: reviewed\n    expires: {expires}\n")
 
 
+@needs_git
 class ScanTests(unittest.TestCase):
     """The repository scan in a small git repository, with stand-in tools."""
 
