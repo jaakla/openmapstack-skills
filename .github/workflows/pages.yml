@@ -7,6 +7,9 @@ on:
       - .github/workflows/pages.yml
       - site/**
       - scripts/build_project_pages.py
+      - scripts/security/secrets.py
+      - scripts/ci/install-gitleaks.sh
+      - security/secrets/**
       - tests/test_project_pages.py
       - tests/site_analytics.test.mjs
       - tests/site_build_banner.test.mjs
@@ -19,6 +22,9 @@ on:
       - site/**
       - scripts/build_project_pages.py
       - scripts/build-claude-skill-package.sh
+      - scripts/security/secrets.py
+      - scripts/ci/install-gitleaks.sh
+      - security/secrets/**
       - scripts/sync_skill_assets.py
       - collection.json
       - skills/**
@@ -87,6 +93,32 @@ jobs:
         run: |
           python3 -m unittest -v tests.test_project_pages tests.test_observable_cities
           python3 scripts/build_project_pages.py --output _site
+      # Scan the assembled site, archives unpacked, before anything uploads it.
+      # On a pull request the scanner policy comes from the base commit.
+      # This scan runs after the job built and tested the site, so it guards
+      # the deploy; security-secrets.yml is the gate no code of a change runs before.
+      - name: Install the pinned secret scanner
+        run: |
+          bash scripts/ci/install-gitleaks.sh "$RUNNER_TEMP/gitleaks/gitleaks"
+          python3 -m pip install --require-hashes --only-binary :all: -r security/secrets/requirements.txt
+      - name: Scan the site for secrets
+        env:
+          OPENMAPSTACK_GITLEAKS: ${{ runner.temp }}/gitleaks/gitleaks
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          policy=()
+          if [ -n "$BASE_SHA" ]; then
+            git fetch --no-tags --depth=1 origin "$BASE_SHA"
+            policy=(--policy-ref "$BASE_SHA")
+          fi
+          python3 scripts/security/secrets.py scan --payload _site=_site --source-root . "${policy[@]}" \
+            --out "$RUNNER_TEMP/security-secrets/security-result.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: security-secrets-result
+          path: ${{ runner.temp }}/security-secrets/security-result.json
+          if-no-files-found: error
       - uses: actions/upload-pages-artifact@v4
         if: github.ref == 'refs/heads/main'
         with:

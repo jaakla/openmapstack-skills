@@ -149,6 +149,11 @@ manifests:
     audience: eval-only
     pins: exact
     note: "The hash-pinned tooling of this dependency scan in CI."
+  - path: security/secrets/requirements.txt
+    kind: requirements
+    audience: shipped
+    pins: exact
+    note: "The hash-pinned Python dependency of the secret scan in CI; outside scripts/, so it gates as shipped."
   - path: security/static/requirements.txt
     kind: requirements
     audience: shipped
