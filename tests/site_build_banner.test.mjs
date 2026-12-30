@@ -202,12 +202,12 @@ test('a delay attribute is seconds from 0 up, and anything else is the default',
   assert.match(script, /milliseconds\(script\.dataset\.fallbackDelay, 30\)/);
 });
 
-test('data-top is whole pixels from 0 to 400, and anything else keeps the default places', () => {
+test('data-top is whole pixels from 0 to 240, and anything else keeps the default places', () => {
   assert.equal(pixels(undefined), null, 'no attribute');
-  for (const [value, expected] of [['96', 96], [' 96 ', 96], ['0', 0], ['400', 400], ['007', 7]]) {
+  for (const [value, expected] of [['96', 96], [' 96 ', 96], ['0', 0], ['240', 240], ['007', 7]]) {
     assert.equal(pixels(value), expected, JSON.stringify(value));
   }
-  for (const value of ['', ' ', '401', '-1', '-0', '96px', '9.5', '1e2', '0x10', '+96', 'top', 'NaN', '٩٦', '96 96', null]) {
+  for (const value of ['', ' ', '241', '400', '-1', '-0', '96px', '9.5', '1e2', '0x10', '+96', 'top', 'NaN', '٩٦', '96 96', null]) {
     assert.equal(pixels(value), null, JSON.stringify(value));
   }
   // One value for the card and the tab; without it, the places as before: 12 px and the top edge.
@@ -216,7 +216,8 @@ test('data-top is whole pixels from 0 to 400, and anything else keeps the defaul
   assert.match(script, /\n\.tab \{ top: \$\{offset \?\? 0\}px; /);
   // The check that draws nothing when the page's styles moved the card or the tab expects the same place,
   // within half a pixel (Firefox rounds a top under a page zoom), so a shift of 1 px still removes it.
-  assert.match(script, /Math\.abs\(parseFloat\(top\) - \(offset \?\? \(small \? 0 : 12\)\)\) > \.5\) unmount\(\);/);
+  // Written as !(… <= .5), so a top that is not a number (auto: NaN) removes it too.
+  assert.match(script, /!\(Math\.abs\(parseFloat\(top\) - \(offset \?\? \(small \? 0 : 12\)\)\) <= \.5\)\) unmount\(\);/);
 });
 
 test('the banner names agents in text; its icons are its own inline paths, with no image, logo or font loaded', () => {

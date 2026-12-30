@@ -435,9 +435,9 @@ class BannerBrowserTests(unittest.TestCase):
         self.assertTrue(self.visible(page, ".tab"))
         self.assertEqual(self.shadow(page, ".tab").bounding_box()["y"], 96)
         self.assertEqual(self.errors, [])
-        # 0 is a value: the card at the top edge. Not a whole number from 0 to 400: the default
+        # 0 is a value: the card at the top edge. Not a whole number from 0 to 240: the default
         # places, the card 12 px below the top edge and the tab at it.
-        for value, card_y, tab_y in (("0", 0, 0), ("401", 12, 0), ("96px", 12, 0)):
+        for value, card_y, tab_y in (("0", 0, 0), ("241", 12, 0), ("96px", 12, 0), ("9.5", 12, 0), ("-1", 12, 0)):
             with self.subTest(value=value):
                 page = self.open_page(self.write_host(f"top-{value}.html", self.tag("tallinn-transit", top=value)))
                 self.wait_drawn(page)
@@ -448,17 +448,21 @@ class BannerBrowserTests(unittest.TestCase):
 
     def test_a_card_or_tab_that_is_not_at_its_place_is_not_drawn(self) -> None:
         # Page CSS cannot reach the shadow tree, so the page's script changes the banner's style
-        # sheet as it is made: fixed, but 1 px off the offset of data-top.
+        # sheet as it is made: fixed, but 1 px off the offset of data-top, or with a top that reads
+        # as no number (auto, which display: contents leaves unresolved).
         shift = """CSSStyleSheet.prototype.replaceSync = ((original) => function (css) {
-          return original.call(this, css.replaceAll('top: 96px;', 'top: 97px;')); })(CSSStyleSheet.prototype.replaceSync);"""
+          return original.call(this, css.CHANGE); })(CSSStyleSheet.prototype.replaceSync);"""
+        changes = {"1px": "replaceAll('top: 96px;', 'top: 97px;')",
+                   "auto": "replace(/top: 96px; display: [a-z-]+;/g, 'top: auto; display: contents;')"}
         # Counts each time the banner's host was put on the page, even if it was removed at once.
         count = """window.hostMounts = 0; new MutationObserver((records) => { for (const record of records) {
           window.hostMounts += [...record.addedNodes].filter((node) => node.localName === 'openmapstack-build').length; } })
           .observe(document, { childList: true, subtree: true });"""
         minimised = "localStorage.setItem('omsBuildMinimised:tallinn-transit', '1');"
-        for name, script in (("card", shift + count), ("tab", shift + count + minimised)):
-            with self.subTest(shown=name):
-                page = self.open_page(self.write_host(f"top-shifted-{name}.html", self.tag("tallinn-transit", top="96")),
+        for top, name, script in ((top, name, shift.replace("CHANGE", change) + count + extra) for top, change in changes.items()
+                                  for name, extra in (("card", ""), ("tab", minimised))):
+            with self.subTest(top=top, shown=name):
+                page = self.open_page(self.write_host(f"top-{top}-{name}.html", self.tag("tallinn-transit", top="96")),
                                       setup=lambda page, script=script: page.add_init_script(script))
                 page.wait_for_function("() => window.hostMounts > 0")
                 self.assertEqual(page.locator("openmapstack-build, openmapstack-build-dialog").count(), 0)

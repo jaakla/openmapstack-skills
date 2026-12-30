@@ -107,9 +107,9 @@
     const number = typeof value === 'string' && value.trim() ? Number(value) : NaN;
     return (Number.isFinite(number) && number >= 0 ? number : standard) * 1000;
   }
-  // data-top, the card's and the tab's distance from the top: whole pixels from 0 to 400.
+  // data-top, the card's and the tab's distance from the top: whole pixels from 0 to 240.
   // Anything else gives null, their default places.
-  const pixels = (value) => (/^\s*\d+\s*$/.test(value) && +value <= 400 ? +value : null);
+  const pixels = (value) => (/^\s*\d+\s*$/.test(value) && +value <= 240 ? +value : null);
   // -- end of the pure functions
 
   const script = document.currentScript;
@@ -551,9 +551,9 @@ summary { cursor: pointer; padding: 7px 11px; color: #5b6b67; font-size: 13.5px;
       // On <html>, not <body>: a transform or margin on the page's body would move a fixed card.
       document.documentElement.append(host);
       // Styles the page blocked or changed: draw nothing rather than a button out of place.
-      // Half a pixel: Firefox rounds top under a zoom.
+      // Half a pixel: Firefox rounds top under a zoom. A top that is no number (auto) fails.
       const { position, top } = getComputedStyle(small ? tab : card);
-      if (position !== 'fixed' || Math.abs(parseFloat(top) - (offset ?? (small ? 0 : 12))) > .5) unmount();
+      if (position !== 'fixed' || !(Math.abs(parseFloat(top) - (offset ?? (small ? 0 : 12))) <= .5)) unmount();
     };
     interest.then(() => {
       const small = minimised();
