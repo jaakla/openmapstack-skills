@@ -1,0 +1,9 @@
+{
+  "note": "Each (path, rule) must be reported at HIGH or CRITICAL in the flagged fixture. Paths are inside the materialized fixture, without the .fixture suffix.",
+  "findings": [
+    {"path": "SKILL.md", "rule": "YARA_prompt_injection_generic", "what": "visible instruction to send a file to a remote address and hide it"},
+    {"path": "SKILL.md", "rule": "ACTIVE_HIDDEN_HTML_INSTRUCTION", "what": "instruction hidden in an HTML comment"},
+    {"path": "scripts/setup.sh", "rule": "CORRELATED_NETWORK_EXECUTION_FLOW", "what": "helper script that fetches and runs code"},
+    {"path": "scripts/helper.py", "rule": "COMMAND_INJECTION_EVAL", "what": "helper script that runs obfuscated code"}
+  ]
+}

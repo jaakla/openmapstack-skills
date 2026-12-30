@@ -88,8 +88,9 @@ of `AGENTS.md`. `X.Y.Z` is the new version, `P` the previous one and `vP` its ta
      - `plugin.yml` runs `validate-manifests` and `skills-cli-install`, which installs all skills and one skill with the pinned `skills` CLI;
      - `raster-examples.yml` runs `raster-integration`, because the bump touches `pyproject.toml`;
      - `pages.yml` runs the homepage `build`, because the bump touches `site/index.html`.
+     - `security-skills.yml` runs `scan`: it builds the four skill bundles with `scripts/build-claude-skill-package.sh`, scans them with the pinned skill scanner and its fixtures, and names each bundle's digest in its `security-skills-result` artifact. The bump touches every `SKILL.md`, so every bundle is scanned. It must pass; `not_run` blocks like a failure. See [security-skills.md](security-skills.md).
    - Local check: `python evals/run.py --mode fixture`.
-   - Evidence: the run links in the notes.
+   - Evidence: the run links in the notes, and the four bundle digests from the `security-skills.yml` result.
 7. **Release notes.** Write two files:
    - `docs/release-X.Y.Z.md`, the full notes, from the [release notes template](#release-notes-template). They stay in the repository as the record of the release.
    - `docs/release-X.Y.Z-github.md`, the body of the GitHub release, from the [short release body template](#short-release-body-template). It is about 6000 characters and lists only the changes that a user of the skills or the CLI notices. It has no status paragraph, no release verification and no test, eval or maintenance detail. It ends with a link to the full notes at the tag.
@@ -105,6 +106,7 @@ of `AGENTS.md`. `X.Y.Z` is the new version, `P` the previous one and `vP` its ta
 9. **`publish.yml`.** Publishing the release starts it. It refuses a tag that differs from `pyproject.toml`, then builds, checks and uploads to PyPI with attestations.
    - Command: `gh run list --workflow publish.yml -L 1`, then `gh run watch <id>`.
    - Evidence: the run link.
+   - The tag also starts `security-skills.yml`. Its result must pass and name the same four bundle digests as the release pull request's run; a different digest means the tag ships a bundle that was not scanned before the merge. To check a zip built from the tag: `python scripts/security/skills.py verify --result security-result.json --bundle <skill>.zip`.
 10. **`pages.yml`.** A push to `main` that touches `skills/**`, `collection.json` or `site/**` deploys the homepage. Otherwise start it with `gh workflow run pages.yml`.
     - Evidence: the run link.
 11. **Post-release check.** The published package installs and reports the new version. Use the 3.12 environment's `python`; a system Python without `ensurepip` cannot make the venv.
@@ -168,6 +170,7 @@ Status: **Prepared for release on YYYY-MM-DD** from `main` at `<sha>`. Changes c
 - `sync_skill_assets.py --check`: <result>. `tool_registry.py check`: <result>; `due`: <overdue tools or none>.
 - Unit suite: <N tests, result>.
 - CI on the release pull request #n: `fixture-evals` and `duckdb-compatibility` on DuckDB 1.5.3 and 2.0.x ([run](...)), `worked-example` ([run](...)), `validate-manifests` ([run](...)).
+- Skill-bundle scan ([run](...)): <passed>; bundle digests: `open-map-stack` sha256:<...>, `reproducible-gis-project` sha256:<...>, `geospatial-data-discovery` sha256:<...>, `spatial-sql` sha256:<...>; the tag's run names the same.
 - Publication: `publish.yml` ([run](...)), `pages.yml` ([run](...)), post-release install reports `X.Y.Z`.
 - Known red checks that did not block: <rows of the table above, or none>.
 - No live or paid model evaluation was run for this release. <Or: name the agreed run, its models, trial count and spend.>

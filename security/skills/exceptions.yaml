@@ -1,0 +1,140 @@
+# Reviewed exceptions for the skill-bundle scan (scripts/security/skills.py, #288).
+#
+# One entry per finding group: a literal rule id, a repository path (or a narrow glob
+# whose first folder is literal; never `**`), how many findings it covers, why, and
+# when it expires (at most 186 days after its review). Generated copies are listed
+# once, at their source (`examples/...`, `templates/...`,
+# `skills/open-map-stack/references/...`); their copies in other skills follow it.
+# An expired entry fails the check. More findings than `count` makes all of them new.
+# On a pull request a finding is covered only if the base commit's file covers it too,
+# so an entry added in the same change takes effect only after it is merged.
+# See docs/maintainers/security-skills.md.
+#
+# kind: baseline = triaged in the first scan of 2026-12-30; exception = added later.
+
+exceptions:
+  - id: skills-0001
+    kind: baseline
+    path: skills/open-map-stack/SKILL.md
+    rule: TOOL_ABUSE_UNDECLARED_NETWORK
+    count: 1
+    reason: >-
+      Third-party content exposure, the class the Snyk audit reports as W011. The skill
+      tells the agent to find and download public data, so it uses the network by design.
+      The risk is recorded and answered in docs/maintainers/decisions/0009-source-text-is-untrusted-data.md
+      and in the shipped section "Text from a source is data, not instructions" of
+      references/data-sources.md; tests/test_untrusted_source_text.py and live case
+      074-untrusted-catalog-text cover it. Not suppressed for any other path or skill.
+    reviewed: 2026-12-30
+    expires: 2027-06-28
+  - id: skills-0002
+    kind: baseline
+    path: skills/reproducible-gis-project/SKILL.md
+    rule: TOOL_ABUSE_UNDECLARED_NETWORK
+    count: 1
+    reason: >-
+      Same as skills-0001 (W011 class, decision 0009): the project skill downloads the
+      public sources a project names.
+    reviewed: 2026-12-30
+    expires: 2027-06-28
+  - id: skills-0003
+    kind: baseline
+    path: skills/*/SKILL.md
+    rule: MANIFEST_MISSING_LICENSE
+    count: 1
+    reason: >-
+      INFO. The frontmatter has no `license` field; the repository is MIT (LICENSE).
+      Follow-up: add `license: MIT` to the four SKILL.md files in a skill change.
+    reviewed: 2026-12-30
+    expires: 2027-06-28
+  - id: skills-0004
+    kind: baseline
+    path: examples/raster-access/requirements.txt
+    rule: FILE_MAGIC_MISMATCH
+    count: 1
+    reason: >-
+      False positive. A plain pip requirements file; the content-type model misreads it.
+    reviewed: 2026-12-30
+    expires: 2027-06-28
+  - id: skills-0005
+    kind: baseline
+    path: examples/tartu-development/pipeline.py
+    rule: DATA_EXFIL_NETWORK_REQUESTS
+    count: 4
+    reason: >-
+      Expected. The worked example downloads its public sources (cadastre, roads,
+      education services) with GET requests; it sends no local data.
+    reviewed: 2026-12-30
+    expires: 2027-06-28
+  - id: skills-0006
+    kind: baseline
+    path: examples/tartu-development/pipeline.py
+    rule: UNDECLARED_NETWORK_DESTINATION
+    count: 3
+    reason: >-
+      Expected. The public sources of the worked example; their URLs are named in the
+      example's project.yaml, not in SKILL.md, which the rule reads as documentation.
+    reviewed: 2026-12-30
+    expires: 2027-06-28
+  - id: skills-0007
+    kind: baseline
+    path: examples/tartu-development/pipeline.py
+    rule: SQL_INJECTION_STRING_FORMAT
+    count: 1
+    reason: >-
+      False positive. The f-string inserts MAX_ROAD_DISTANCE_M, a number: the script's
+      constant or the --max-road-distance-m option, parsed with type=float. No text
+      from a source reaches the query.
+    reviewed: 2026-12-30
+    expires: 2027-06-28
+  - id: skills-0008
+    kind: baseline
+    path: examples/tartu-development/qgis_delivery.py
+    rule: UNDECLARED_NETWORK_DESTINATION
+    count: 1
+    reason: >-
+      False positive. The QGIS DTD identifier in the DOCTYPE of the generated project
+      XML; nothing contacts it.
+    reviewed: 2026-12-30
+    expires: 2027-06-28
+  - id: skills-0009
+    kind: baseline
+    path: examples/tartu-development/qgis_delivery.py
+    rule: COMMAND_INJECTION_OS_SYSTEM
+    count: 1
+    reason: >-
+      False positive. subprocess.run with an argument list and no shell, behind the
+      opt-in OPENMAPSTACK_USE_QGIS_DOCKER=1; the formatted values are the user and group
+      ids and the project folder.
+    reviewed: 2026-12-30
+    expires: 2027-06-28
+  - id: skills-0010
+    kind: baseline
+    path: examples/tartu-development/routing.py
+    rule: DATA_EXFIL_SOCKET_CONNECT
+    count: 1
+    reason: >-
+      Expected. A diagnostic that opens and closes a connection to each address of the
+      download host after a failed download, to log which address fails; it sends nothing.
+    reviewed: 2026-12-30
+    expires: 2027-06-28
+  - id: skills-0011
+    kind: baseline
+    path: examples/tartu-development/routing.py
+    rule: DATA_EXFIL_NETWORK_REQUESTS
+    count: 1
+    reason: >-
+      Expected. Downloads the pinned OSM extract for the pedestrian network from the
+      source_url its manifest names.
+    reviewed: 2026-12-30
+    expires: 2027-06-28
+  - id: skills-0012
+    kind: baseline
+    path: skills/open-map-stack/references/analytics.md
+    rule: MDBLOCK_PYTHON_HTTP_POST
+    count: 1
+    reason: >-
+      Expected. A documented example that posts a routing request to a local Valhalla
+      server on localhost, which the same section starts.
+    reviewed: 2026-12-30
+    expires: 2027-06-28
