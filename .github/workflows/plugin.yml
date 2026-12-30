@@ -62,3 +62,43 @@ jobs:
         env:
           OPENMAPSTACK_INSTALL_SMOKE: "1"
         run: python -m unittest -v tests.test_install_smoke
+
+  secret-scan:
+    runs-on: ubuntu-latest
+    # The plugin (source "./") and the skills CLI install from the repository
+    # tree, so its payload is every tracked file at this commit. Scan them,
+    # archives unpacked, for secrets; the files are read, never run. On a pull
+    # request the scanner policy comes from the base commit.
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Install the pinned secret scanner
+        run: |
+          bash scripts/ci/install-gitleaks.sh "$RUNNER_TEMP/gitleaks/gitleaks"
+          python -m pip install --require-hashes --only-binary :all: -r security/secrets/requirements.txt
+
+      - name: Scan the plugin payload for secrets
+        env:
+          OPENMAPSTACK_GITLEAKS: ${{ runner.temp }}/gitleaks/gitleaks
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          policy=()
+          if [ -n "$BASE_SHA" ]; then policy=(--policy-ref "$BASE_SHA"); fi
+          python scripts/security/secrets.py scan --tree plugin=. "${policy[@]}" \
+            --out "$RUNNER_TEMP/security-secrets/security-result.json"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: security-secrets-result
+          path: ${{ runner.temp }}/security-secrets/security-result.json
+          if-no-files-found: error
