@@ -9,7 +9,7 @@ on:
   pull_request:
   push:
     branches: [main]
-  # Weekly, so that an exception reaching its expiry date fails here too.
+  # Weekly, so that an exception reaching its expiry date fails here too (and warns 30 days before).
   schedule:
     - cron: "23 5 * * 1"
   workflow_dispatch:
@@ -38,7 +38,7 @@ jobs:
       - name: Install the pinned tools (versions and sha256 in security/static/requirements.txt)
         run: bash scripts/ci/install-static-tools.sh "$RUNNER_TEMP/static-tools"
 
-      - name: Fetch the base commit, whose scope the analysis keeps
+      - name: Fetch the base commit, whose scope and exceptions the analysis uses
         if: github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}

@@ -11,7 +11,9 @@ The result is written as security-result.json; docs/maintainers/security-static.
   self-test  analyse tests/fixtures/security/static only: the clean fixture must pass and the
              flagged fixture must fail with the expected paths and rules; exit 0 when both hold
 
-Reports carry path, line, rule and disposition only, never source text.
+Exceptions (security/static/exceptions.yaml) name the fingerprint of each reviewed finding; on a
+pull request they are read from the base commit. Reports carry path, line, rule, disposition and
+fingerprint (a one-way hash), never source text.
 """
 from __future__ import annotations
 
@@ -41,6 +43,14 @@ EXCEPTIONS_FILE = "security/static/exceptions.yaml"
 REQUIREMENTS_FILE = "security/static/requirements.txt"
 FIXTURES = "tests/fixtures/security/static"
 MAX_EXCEPTION_DAYS = 186
+# An exception this close to its expiry is a warning: from the day after, every run fails.
+EXPIRY_WARNING_DAYS = 30
+# On a pull request, problems of the change's own exceptions file start with this.
+CHANGE_COPY = "in this change's copy: "
+FINGERPRINT = re.compile(r"[0-9a-f]{64}")
+# A zizmor span longer than this (a whole job or workflow, for excessive-permissions) is
+# fingerprinted by its first line, so that an edit elsewhere in the job is not a new finding.
+MAX_SPAN_LINES = 6
 
 # Gate: only these findings can fail the check. Everything else is counted under below_gate.
 BANDIT_GATE_SEVERITY = {"MEDIUM", "HIGH"}
@@ -192,6 +202,72 @@ def normal(path: str) -> str:
     return PurePosixPath(os.path.normpath(path)).as_posix()
 
 
+# ---------------------------------------------------------------- fingerprints
+
+def fingerprint(rule: str, text: bytes | None, route: str = "", annotation: str = "", rating: str = "") -> str | None:
+    """sha256 over what was reviewed: the rule, the flagged text, the tool's rating of it and, for
+    zizmor, where and why.
+
+    An exception lists these, so it covers the reviewed finding and nothing else: another
+    `uses:` value, trigger, expression or Python line under the same rule gives another
+    fingerprint and is new. The rating (severity, confidence and, for zizmor, persona) is part of
+    it because an edit elsewhere can change what the same text does: a matrix value set to
+    `github.event.pull_request.title` leaves `${{ matrix.x }}` in `run:` as it was, but zizmor
+    then rates that expansion higher. A one-way hash, never the text; None when the text cannot
+    be read (then no exception applies).
+    """
+    if text is None:
+        return None
+    text = b"\n".join(line.rstrip() for line in text.split(b"\n")).strip()
+    if not text:
+        return None
+    return hashlib.sha256(b"openmapstack-static-finding/v2\0" + rule.encode() + b"\0" + route.encode() + b"\0"
+                          + annotation.encode() + b"\0" + rating.encode() + b"\0" + text).hexdigest()
+
+
+def rating(*values) -> str:
+    return "/".join(str(value) for value in values)
+
+
+def line_text(data: bytes, first: int, last: int) -> bytes | None:
+    """Lines first..last (1-based) of the file, or None when they are not in it."""
+    lines = data.split(b"\n")
+    if first < 1 or last < first or last > len(lines):
+        return None
+    return b"\n".join(line.rstrip(b"\r") for line in lines[first - 1:last])
+
+
+def span_text(data: bytes, location: dict) -> bytes | None:
+    """The text zizmor points at: its byte span, else its rows; the first line of a long span."""
+    span = location.get("offset_span") or {}
+    start, end = span.get("start"), span.get("end")
+    if isinstance(start, int) and isinstance(end, int) and 0 <= start < end <= len(data):
+        text = data[start:end]
+    else:
+        first = int(location["start_point"]["row"]) + 1
+        last = int((location.get("end_point") or location["start_point"])["row"]) + 1
+        text = line_text(data, first, last)
+        if text is None:
+            return None
+    lines = text.split(b"\n")
+    return lines[0] if len(lines) > MAX_SPAN_LINES else text
+
+
+class Sources:
+    """File bytes read once per scan, relative to the scanned root."""
+
+    def __init__(self, root: Path):
+        self.root, self.cache = root, {}
+
+    def __call__(self, path: str) -> bytes:
+        if path not in self.cache:
+            try:
+                self.cache[path] = (self.root / path).read_bytes()
+            except OSError:
+                self.cache[path] = b""
+        return self.cache[path]
+
+
 def run_bandit(executable: Path, root: Path, files) -> list[dict]:
     """All Bandit findings in the files; NotRun unless every file was parsed and analysed.
 
@@ -222,16 +298,24 @@ def run_bandit(executable: Path, root: Path, files) -> list[dict]:
     missing = sorted(set(files) - analysed)
     if missing:
         raise NotRun(f"bandit did not report on {len(missing)} file(s): {', '.join(missing)}")
-    findings = []
+    findings, source = [], Sources(root)
     for item in results:
+        path, line, rule = normal(item["filename"]), int(item["line_number"]), f"bandit:{item['test_id']}"
+        lines = item.get("line_range") or [line]
+        try:
+            first, last = int(min(lines)), int(max(lines))
+        except (TypeError, ValueError):
+            first = last = line
         findings.append({
             "tool": "bandit",
-            "path": normal(item["filename"]),
-            "line": int(item["line_number"]),
-            "rule": f"bandit:{item['test_id']}",
+            "path": path,
+            "line": line,
+            "rule": rule,
             "name": item["test_name"],
             "severity": item["issue_severity"],
             "confidence": item["issue_confidence"],
+            "fingerprint": fingerprint(rule, line_text(source(path), first, last),
+                                       rating=rating(item["issue_severity"], item["issue_confidence"])),
         })
     return findings
 
@@ -246,7 +330,7 @@ def run_zizmor(executable: Path, root: Path, files) -> list[dict]:
     """
     if not files:
         raise NotRun("zizmor had 0 workflow or action files to audit")
-    findings = []
+    findings, source = [], Sources(root)
     for path in files:
         command = [str(executable), "--offline", "--no-config", "--no-ignores", "--no-progress",
                    "--strict-collection", "--persona", "auditor", "--format", "json", path]
@@ -269,16 +353,27 @@ def run_zizmor(executable: Path, root: Path, files) -> list[dict]:
             try:
                 primary = next(loc for loc in item["locations"] if loc["symbolic"]["kind"] == "Primary")
                 found_in = normal(primary["symbolic"]["key"]["Local"]["verbatim_path"])
-                line = int(primary["concrete"]["location"]["start_point"]["row"]) + 1
+                location = primary["concrete"]["location"]
+                line = int(location["start_point"]["row"]) + 1
+                rule = f"zizmor:{item['ident']}"
+                # The YAML keys down to the finding (list positions left out, so that adding a
+                # step does not renumber the others) and zizmor's note on it, e.g. "issues: write
+                # is overly broad at the workflow level".
+                steps = (primary["symbolic"].get("route") or {}).get("route") or []
+                route = "/".join(str(step["Key"]) for step in steps if isinstance(step, dict) and "Key" in step)
+                annotation = str(primary["symbolic"].get("annotation") or "")
+                rated = item["determinations"]
                 findings.append({
                     "tool": "zizmor",
                     "path": found_in,
                     "line": line,
-                    "rule": f"zizmor:{item['ident']}",
+                    "rule": rule,
                     "name": item["ident"],
-                    "severity": item["determinations"]["severity"],
-                    "confidence": item["determinations"]["confidence"],
-                    "persona": item["determinations"]["persona"],
+                    "severity": rated["severity"],
+                    "confidence": rated["confidence"],
+                    "persona": rated["persona"],
+                    "fingerprint": fingerprint(rule, span_text(source(found_in), location), route, annotation,
+                                               rating(rated["severity"], rated["confidence"], rated["persona"])),
                 })
             except (StopIteration, KeyError, TypeError, ValueError):
                 raise NotRun(f"zizmor reported a finding for {path} in a shape this check cannot read") from None
@@ -296,11 +391,20 @@ def gated(finding: dict) -> bool:
 
 # ---------------------------------------------------------------- exceptions
 
-EXCEPTION_KEYS = {"id", "path", "rule", "count", "kind", "reason", "expires"}
+EXCEPTION_KEYS = {"id", "path", "rule", "fingerprints", "kind", "reason", "expires"}
 
 
-def parse_exceptions(text, today: dt.date):
-    """(entries, problems): problems are malformed, expired or too-distant entries."""
+def expired_problem(label: str, expires: dt.date) -> str:
+    return f"{label}: expired on {expires.isoformat()}"
+
+
+def parse_exceptions(text, today: dt.date, keep_expired: bool = False):
+    """(entries, problems): problems are malformed, expired or too-distant entries.
+
+    An expired entry is a problem and covers nothing. keep_expired returns it among the entries
+    instead, without a problem, and the caller tells it by its date (load_exceptions() does, so
+    that it reads expired ids from the entries, never back from the problem text).
+    """
     if text is None:
         return [], [f"{EXCEPTIONS_FILE} is missing"]
     try:
@@ -333,8 +437,11 @@ def parse_exceptions(text, today: dt.date):
         if not isinstance(expires, dt.date):
             problems.append(f"{label}: expires must be a date YYYY-MM-DD")
             continue
-        if not isinstance(entry["count"], int) or entry["count"] < 1:
-            problems.append(f"{label}: count must be a positive integer")
+        prints = entry["fingerprints"]
+        if not isinstance(prints, list) or not prints or not all(
+                isinstance(p, str) and FINGERPRINT.fullmatch(p) for p in prints):
+            problems.append(f"{label}: fingerprints must list one 64-hex fingerprint per reviewed finding "
+                            "(the result and the job summary print them)")
             continue
         if entry["kind"] not in ("baseline", "exception"):
             problems.append(f"{label}: kind must be baseline or exception")
@@ -342,12 +449,20 @@ def parse_exceptions(text, today: dt.date):
         if not str(entry["reason"]).strip():
             problems.append(f"{label}: reason is empty")
             continue
-        if expires < today:
-            problems.append(f"{label}: expired on {expires.isoformat()}")
-        elif expires > latest:
+        if expires < today and not keep_expired:
+            problems.append(expired_problem(label, expires))
+            continue
+        if expires > latest:
             problems.append(f"{label}: expires {expires.isoformat()}, more than {MAX_EXCEPTION_DAYS} days ahead")
         valid.append(dict(entry, expires=expires))
     return valid, problems
+
+
+def expiring_soon(exceptions, today: dt.date) -> list[dict]:
+    """Entries that expire within EXPIRY_WARNING_DAYS, soonest first: a warning, not a failure."""
+    soon = [{"id": e["id"], "expires": e["expires"].isoformat()} for e in exceptions
+            if 0 <= (e["expires"] - today).days <= EXPIRY_WARNING_DAYS]
+    return sorted(soon, key=lambda item: (item["expires"], item["id"]))
 
 
 def changed_exceptions(head_text, base_text_value) -> list[str]:
@@ -362,23 +477,62 @@ def changed_exceptions(head_text, base_text_value) -> list[str]:
     return sorted(str(k) for k, v in head.items() if base.get(k) != v)
 
 
-def dispose(findings, copies: dict, exceptions) -> list[dict]:
-    """Give every gated finding a disposition: copy-of, baseline, excepted or new."""
-    budget = {e["id"]: e["count"] for e in exceptions}
+def narrowed(base_entries, head_entries) -> list[dict]:
+    """The base's entries as the change's copy narrows them.
+
+    An entry applies only when both copies list its id, with the base's path and rule, and covers
+    only the fingerprints that both list (each as often as both do), so the change can remove or
+    narrow what was reviewed but not widen it. Kind, reason and expiry date are the change's: a
+    renewal of reviewed fingerprints applies in the change that makes it, also after the base's
+    date has passed, and an entry the change removes no longer warns or fails.
+    """
+    head = {e["id"]: e for e in head_entries}
+    out = []
+    for entry in base_entries:
+        change = head.get(entry["id"])
+        if change is None:
+            continue
+        left, prints = list(entry["fingerprints"]), []
+        for mark in change["fingerprints"]:
+            if mark in left:
+                left.remove(mark)
+                prints.append(mark)
+        if prints:
+            out.append(dict(change, path=entry["path"], rule=entry["rule"], fingerprints=prints))
+    return out
+
+
+def dispose(findings, copies: dict, exceptions, expired=()) -> list[dict]:
+    """Give every gated finding a disposition: copy-of, baseline, excepted, expired:<id> or new.
+
+    An entry covers a finding only when rule, path and fingerprint match, and each listed
+    fingerprint covers one finding: a changed value is new, and so is one more of the same value.
+    An expired entry covers nothing; a finding that only it would cover is `expired:<id>`, not
+    `new`, so that it is told apart from a finding the change brings.
+    """
+    def cover(finding, entries, budget):
+        mark = finding.get("fingerprint")
+        match = next((e for e in entries if mark and e["rule"] == finding["rule"]
+                      and fnmatchcase(finding["path"], e["path"]) and mark in budget[e["id"]]), None)
+        if match:
+            budget[match["id"]].remove(mark)
+        return match
+
+    budget = {e["id"]: list(e["fingerprints"]) for e in exceptions}
+    lapsed = {e["id"]: list(e["fingerprints"]) for e in expired}
     out = []
     for finding in sorted(findings, key=lambda f: (f["path"], f["rule"], f["line"])):
-        record = {k: finding[k] for k in ("path", "line", "rule", "severity", "confidence", "persona") if k in finding}
+        record = {k: finding[k] for k in ("path", "line", "rule", "severity", "confidence", "persona", "fingerprint")
+                  if k in finding}
         if finding["path"] in copies:
             record["disposition"] = f"copy-of:{copies[finding['path']]}"
+        elif match := cover(finding, exceptions, budget):
+            record["disposition"] = "baseline" if match["kind"] == "baseline" else "excepted"
+            record["exception_id"] = match["id"]
+        elif match := cover(finding, expired, lapsed):
+            record["disposition"] = f"expired:{match['id']}"
         else:
-            match = next((e for e in exceptions if e["rule"] == finding["rule"]
-                          and fnmatchcase(finding["path"], e["path"]) and budget[e["id"]] > 0), None)
-            if match:
-                budget[match["id"]] -= 1
-                record["disposition"] = "baseline" if match["kind"] == "baseline" else "excepted"
-                record["exception_id"] = match["id"]
-            else:
-                record["disposition"] = "new"
+            record["disposition"] = "new"
         out.append(record)
     return out
 
@@ -412,9 +566,57 @@ def base_result(event: str, head_sha: str, scanned_commit: str) -> dict:
         "scanned_commit": scanned_commit, "event": event,
         "scanned": {"description": "", "paths": 0, "digest": ""},
         "tool": tool_record(None), "verdict": "not_run", "reason": "", "findings": [],
-        "exceptions": {"file": EXCEPTIONS_FILE, "expired": [], "problems": [], "unused": [],
+        "exceptions": {"file": EXCEPTIONS_FILE, "read_from": "", "expired": [], "expired_dated_by_this_change": [],
+                       "expiring_soon": [], "problems": [], "unused": [], "unused_fingerprints": {},
                        "changed_in_this_change": False, "changed_ids": []},
+        "warnings": [],
     }
+
+
+def load_exceptions(root: Path, base_ref: str | None, today: dt.date) -> dict:
+    """The exceptions that apply to this scan, as a dict.
+
+    On a pull request (base_ref given) they are read from the base commit, as the secret scan
+    (#287) reads its policy, so a change cannot except its own findings: an entry or fingerprint
+    it adds takes effect once merged. The change's copy can only narrow the base's entries (see
+    narrowed()). Only when the base has no exceptions file yet (the change that introduces this
+    check) is the change's own copy used, and read_from says so. The problems are those of the
+    change's copy, the file main will hold after the merge: a malformed, too-distant or expired
+    entry in it fails here, and an entry of the base that the change removes does not.
+
+    Keys: entries (those that apply), lapsed (those that would apply but have expired: they cover
+    nothing), problems, read_from, changed (ids added or changed), expired (ids of the change's copy
+    whose date has passed, one problem each, last) and dated_here (of those, the ids whose date the
+    change wrote: the base lists no entry with that id, or another date; any other expired entry
+    expired because the date passed, whatever else the change did to it).
+    """
+    path = root / EXCEPTIONS_FILE
+    head = path.read_text(encoding="utf-8") if path.is_file() else None
+    base = base_text(root, base_ref, EXCEPTIONS_FILE) if base_ref is not None else None
+    head_entries, problems = parse_exceptions(head, today, keep_expired=True)
+    applying, prefix, changed = head_entries, "", []
+    if base_ref is None:
+        read_from, dated_here = "working tree", set()
+    elif base is None:
+        read_from, changed = "working tree (the base has none)", changed_exceptions(head, None)
+        dated_here = {e["id"] for e in head_entries}
+    else:
+        base_entries, _ = parse_exceptions(base, today, keep_expired=True)
+        base_dates = {e["id"]: e["expires"] for e in base_entries}
+        read_from, changed = f"base {base_ref}, narrowed by this change's copy", changed_exceptions(head, base)
+        applying, prefix = narrowed(base_entries, head_entries), CHANGE_COPY
+        dated_here = {e["id"] for e in head_entries if base_dates.get(e["id"]) != e["expires"]}
+    expired = [e for e in head_entries if e["expires"] < today]
+    problems = [f"{prefix}{p}" for p in problems] + [f"{prefix}{expired_problem(e['id'], e['expires'])}"
+                                                      for e in expired]
+    return {
+        "entries": [e for e in applying if e["expires"] >= today],
+        "lapsed": [e for e in applying if e["expires"] < today],
+        "problems": problems, "read_from": read_from, "changed": changed,
+        "expired": [e["id"] for e in expired],
+        "dated_here": [e["id"] for e in expired if e["id"] in dated_here],
+    }
+
 
 
 def scan_repository(root: Path, tools_bin: Path, base_ref: str | None, today: dt.date, event: str,
@@ -424,11 +626,10 @@ def scan_repository(root: Path, tools_bin: Path, base_ref: str | None, today: dt
     try:
         files = tracked_files(root)
         head_scope = parse_scope((root / SCOPE_FILE).read_text(encoding="utf-8"), SCOPE_FILE)
-        base_scope, base_exceptions, compared = None, None, base_ref is not None
+        base_scope = None
         if base_ref:
             text = base_text(root, base_ref, SCOPE_FILE)
             base_scope = parse_scope(text, f"{SCOPE_FILE} at the base") if text is not None else None
-            base_exceptions = base_text(root, base_ref, EXCEPTIONS_FILE)
         py_files, action_files, narrowed = select(files, head_scope, base_scope)
         result["scope"] = {"file": SCOPE_FILE, "base_ref": base_ref,
                            "base_scope": "read" if base_scope else ("absent" if base_ref else "not compared"),
@@ -442,16 +643,21 @@ def scan_repository(root: Path, tools_bin: Path, base_ref: str | None, today: dt
             "paths": len(scanned), "python": len(py_files), "actions": len(action_files), "copies": len(copies),
             "digest": manifest_digest(root, scanned),
         }
-        head_exceptions_text = (root / EXCEPTIONS_FILE).read_text(encoding="utf-8") \
-            if (root / EXCEPTIONS_FILE).is_file() else None
-        exceptions, problems = parse_exceptions(head_exceptions_text, today)
-        changed = changed_exceptions(head_exceptions_text, base_exceptions) if compared else []
+        loaded = load_exceptions(root, base_ref, today)
+        exceptions, problems = loaded["entries"], loaded["problems"]
+        soon = expiring_soon(exceptions, today)
         result["exceptions"].update({
-            "expired": [p.split(":")[0] for p in problems if ": expired on " in p],
+            "read_from": loaded["read_from"],
+            "expired": loaded["expired"],
+            "expired_dated_by_this_change": loaded["dated_here"],
+            "expiring_soon": soon,
             "problems": problems,
-            "changed_in_this_change": bool(changed),
-            "changed_ids": changed,
+            "changed_in_this_change": bool(loaded["changed"]),
+            "changed_ids": loaded["changed"],
         })
+        result["warnings"] = [f"exception {item['id']} expires on {item['expires']}: from the day after, every "
+                              f"run fails until it is reviewed and its date moved, or it is removed"
+                              for item in soon]
         tools, raw = analyse(root, tools_bin, py_files, action_files)
         result["tool"] = tool_record(tools)
     except NotRun as reason:
@@ -460,25 +666,65 @@ def scan_repository(root: Path, tools_bin: Path, base_ref: str | None, today: dt
     except OSError as error:
         result["verdict"], result["reason"] = "not_run", f"could not read {error.filename or 'a file'}"
         return result
-    return finish(result, raw, copies, exceptions, problems)
+    return finish(result, raw, copies, exceptions, problems, loaded["lapsed"])
 
 
-def finish(result: dict, raw, copies, exceptions, problems) -> dict:
+def expiry_guidance(expired, dated_here, other_failures: bool) -> str:
+    """Who acts on a failure that an expired exception causes, and how.
+
+    An entry whose date the change did not write expired because the date passed, not because of
+    the change: the contributor is told so, of that entry alone. That updating from main then
+    passes is said only when nothing else fails (other_failures: a new finding, another
+    exception problem, or a past date the change wrote). An entry the change itself gave a past
+    date is the change's.
+    """
+    inherited = [i for i in expired if i not in dated_here]
+    edited = [i for i in expired if i in dated_here]
+    out = []
+    if inherited:
+        text = (f"exception(s) {', '.join(inherited)} expired because the date passed, not because of the change "
+                f"under test. A maintainer reviews each again and renews it (moves its date) or removes it, in a "
+                f"pull request of its own, or the finding is fixed; ")
+        out.append(text + ("that does not clear the other failures reported here, which are this change's own"
+                           if other_failures else
+                           "once that is merged, a pull request branch updated from main passes this again"))
+    if edited:
+        out.append(f"this change lists exception(s) {', '.join(edited)} with a date that has passed: give each a "
+                   f"date at most {MAX_EXCEPTION_DAYS} days ahead after a new review, or remove it")
+    return "; ".join(out)
+
+
+def finish(result: dict, raw, copies, exceptions, problems, lapsed=()) -> dict:
     gate = [f for f in raw if gated(f)]
     below = {}
     for f in raw:
         if not gated(f):
             below[f["rule"]] = below.get(f["rule"], 0) + 1
     result["below_gate"] = dict(sorted(below.items()))
-    result["findings"] = dispose(gate, copies, exceptions)
-    used = {f.get("exception_id") for f in result["findings"]}
+    result["findings"] = dispose(gate, copies, exceptions, lapsed)
+    used = {}
+    for f in result["findings"]:
+        if f.get("exception_id"):
+            used[f["exception_id"]] = used.get(f["exception_id"], 0) + 1
     result["exceptions"]["unused"] = sorted(e["id"] for e in exceptions if e["id"] not in used)
+    # Fingerprints that matched no finding: a fixed or changed finding whose entry still lists it.
+    result["exceptions"]["unused_fingerprints"] = {
+        e["id"]: len(e["fingerprints"]) - used[e["id"]] for e in exceptions
+        if e["id"] in used and len(e["fingerprints"]) > used[e["id"]]}
     new = [f for f in result["findings"] if f["disposition"] == "new"]
+    uncovered = [f for f in result["findings"] if f["disposition"].startswith("expired:")]
     reasons = []
     if new:
         reasons.append(f"{len(new)} new finding(s) at or above the gate")
+    if uncovered:
+        reasons.append(f"{len(uncovered)} finding(s) at or above the gate whose exception expired")
     if problems:
         reasons.append(f"{len(problems)} exception problem(s): " + "; ".join(problems))
+    ex = result["exceptions"]
+    if ex["expired"]:
+        # load_exceptions() gives each expired id exactly one problem, so any more are other problems.
+        other = bool(new) or len(problems) > len(ex["expired"]) or bool(ex["expired_dated_by_this_change"])
+        reasons.append(expiry_guidance(ex["expired"], ex["expired_dated_by_this_change"], other))
     result["verdict"] = "failed" if reasons else "passed"
     result["reason"] = "; ".join(reasons) if reasons else (
         f"no new finding at or above the gate in {result['scanned']['paths']} files")
@@ -532,15 +778,20 @@ def fixture_check(tools_bin: Path) -> tuple[dict, list[str]]:
     for path, rule in missing:
         problems.append(f"expected {rule} in {path} was not reported")
     lines += [f"FAIL: {p}" for p in problems]
+    # A fixture that could not be analysed (a tool missing, of another version, crashing) is
+    # reported by that reason alone, the tool first, not by the list of rules it then missed.
+    not_run = next((r["reason"] for r in (clean, flagged) if r["verdict"] == "not_run"), "")
     record = {
         "fixtures": FIXTURES,
         "verdict": "failed" if problems else "passed",
         "clean": clean["verdict"],
         "flagged": flagged["verdict"],
         "missing": [{"path": path, "rule": rule} for path, rule in missing],
-        "reason": "; ".join(problems) if problems else "the clean fixture passed and the flagged fixture "
-                                                       f"failed with all {len(want)} expected rules",
+        "reason": (f"the fixtures were not analysed: {not_run}" if not_run else "; ".join(problems)) if problems
+        else f"the clean fixture passed and the flagged fixture failed with all {len(want)} expected rules",
     }
+    if not_run:
+        record["not_run_reason"] = not_run
     return record, lines
 
 
@@ -552,7 +803,14 @@ def self_test(tools_bin: Path) -> tuple[int, list[str]]:
 def apply_self_test(result: dict, record: dict) -> dict:
     """Record the fixture self-test in the result; when it did not hold, the result is not_run."""
     result["self_test"] = record
-    if record["verdict"] != "passed":
+    if record["verdict"] != "passed" and result["verdict"] == "not_run":
+        # The repository scan names what is missing (the tool first); the fixtures add nothing new
+        # when they stopped for the same reason.
+        if record.get("not_run_reason") == result["reason"]:
+            result["reason"] += "; the fixture self-test could not run either"
+        else:
+            result["reason"] += f"; the fixture self-test did not hold either ({record['reason']})"
+    elif record["verdict"] != "passed":
         result["reason"] = (f"the fixture self-test did not hold ({record['reason']}), so this result cannot show "
                             f"that the tools still detect what they should; the repository scan alone was "
                             f"{result['verdict']}: {result['reason']}")
@@ -567,15 +825,29 @@ def summary(result: dict) -> str:
            f"Scanned: {result['scanned'].get('description', '')} ({result['scanned'].get('digest', '')})", ""]
     if "self_test" in result:
         out += [f"Fixture self-test: {result['self_test']['verdict']} ({result['self_test']['reason']})", ""]
+    out += [f"Warning: {w}" for w in result.get("warnings", [])] + ([""] if result.get("warnings") else [])
     if result["findings"]:
-        out += ["| path | line | rule | disposition |", "| --- | --- | --- | --- |"]
-        out += [f"| {f['path']} | {f['line']} | {f['rule']} | {f['disposition']} |" for f in result["findings"]]
+        # The fingerprint of a new finding is what an exception for it would list.
+        out += ["| path | line | rule | disposition | fingerprint |", "| --- | --- | --- | --- | --- |"]
+        out += [f"| {f['path']} | {f['line']} | {f['rule']} | {f['disposition']} | "
+                f"{(f.get('fingerprint') or '') if f['disposition'] == 'new' else ''} |" for f in result["findings"]]
     ex = result["exceptions"]
+    if ex.get("read_from"):
+        out += ["", f"Exceptions read from: {ex['read_from']}"]
     if ex.get("changed_ids"):
-        out += ["", f"Exceptions added or changed in this change: {', '.join(ex['changed_ids'])}"]
+        out += ["", f"Exceptions added or changed in this change (an added entry or fingerprint applies once "
+                    f"merged; a removal, a narrowing or a new date applies now): {', '.join(ex['changed_ids'])}"]
     if ex.get("unused"):
         out += ["", f"Exceptions that matched nothing: {', '.join(ex['unused'])}"]
+    if ex.get("unused_fingerprints"):
+        out += ["", "Exceptions with fingerprints that matched nothing: "
+                + ", ".join(f"{k} ({v})" for k, v in sorted(ex["unused_fingerprints"].items()))]
     return "\n".join(out) + "\n"
+
+
+def real_today() -> dt.date:
+    """The only read of the real date: main() uses it when no --today is given."""
+    return dt.datetime.now(dt.timezone.utc).date()
 
 
 def main(argv=None) -> int:
@@ -584,12 +856,16 @@ def main(argv=None) -> int:
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--tools-bin", type=Path, default=Path(sys.executable).parent,
                         help="directory holding the pinned bandit and zizmor (default: this Python's bin)")
-    parser.add_argument("--base-ref", help="on a pull request: the base commit whose scope is kept")
+    parser.add_argument("--base-ref",
+                        help="on a pull request: the base commit whose scope is kept and whose exceptions apply")
     parser.add_argument("--head-sha", help="the commit the result is about (default: HEAD)")
     parser.add_argument("--event", default=os.environ.get("GITHUB_EVENT_NAME", "local"))
     parser.add_argument("--output", type=Path, default=Path("security-result.json"))
-    parser.add_argument("--today", type=dt.date.fromisoformat, default=dt.datetime.now(dt.timezone.utc).date())
+    parser.add_argument("--today", type=dt.date.fromisoformat,
+                        help="the date exceptions expire against (default: today in UTC; tests pass a fixed one)")
     args = parser.parse_args(argv)
+    if args.today is None:
+        args.today = real_today()
     args.tools_bin = args.tools_bin.absolute()
     if yaml is None:
         result = base_result(args.event, args.head_sha or "unknown", "unknown")
@@ -615,6 +891,11 @@ def main(argv=None) -> int:
     args.output.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     text = summary(result)
     print(text)
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        for warning in result["warnings"]:
+            # Escaped as GitHub's workflow commands require, so an id cannot start a command of its own.
+            message = warning.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+            print(f"::warning title=Static check exception expires soon::{message}")
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
             handle.write(text)
