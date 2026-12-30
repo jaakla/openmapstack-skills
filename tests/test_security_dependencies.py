@@ -13,8 +13,13 @@ import re
 import subprocess
 import sys
 import tempfile
+import shutil
 import unittest
 from pathlib import Path
+
+# The offline eval image (evals/Dockerfile.offline) has no Git; the runner's
+# unit-test step, which has Git, runs these tests.
+needs_git = unittest.skipUnless(shutil.which("git"), "needs Git, which the offline eval image does not have")
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -180,6 +185,7 @@ def primary(result: dict) -> list[dict]:
     return [item for item in result["findings"] if not item["disposition"].startswith("copy-of:")]
 
 
+@needs_git
 class RepositoryInventoryTests(unittest.TestCase):
     """The committed inventory lists every manifest, and every row is a real file."""
 
@@ -320,6 +326,7 @@ class GateTests(unittest.TestCase):
         self.addCleanup(tree.close)
         return tree
 
+    @needs_git
     def test_the_clean_tree_passes_and_names_what_was_scanned(self):
         result = self.tree().full_scan()
         self.assertEqual(result["verdict"], "passed", result["reason"])
@@ -327,6 +334,7 @@ class GateTests(unittest.TestCase):
         self.assertTrue(result["scanned"]["digest"].startswith("sha256:"))
         self.assertIn("6 given to osv-scanner", result["scanned"]["description"])
 
+    @needs_git
     def test_a_critical_pin_with_a_fix_in_a_shipped_source_fails_once_at_the_source(self):
         result = self.tree(demo="vulnpkg==1.0\n").full_scan()
         self.assertEqual(result["verdict"], "failed")
@@ -337,11 +345,13 @@ class GateTests(unittest.TestCase):
         copies = sorted(item["path"] for item in result["findings"] if item["disposition"] == "copy-of:examples/demo/requirements.txt")
         self.assertEqual(copies, [f"skills/{name}/examples/demo/requirements.txt" for name in ("one", "three", "two")])
 
+    @needs_git
     def test_a_copy_that_drifted_from_its_source_is_reported_on_its_own(self):
         result = self.tree(copies={"two": "vulnpkg==1.0\n"}).full_scan()
         self.assertEqual([(item["path"], item["disposition"]) for item in primary(result)],
                          [("skills/two/examples/demo/requirements.txt", "new")])
 
+    @needs_git
     def test_eval_only_tooling_is_reported_not_gated(self):
         result = self.tree(evals="vulnpkg==1.0\n").full_scan()
         self.assertEqual(result["verdict"], "passed")
@@ -349,6 +359,7 @@ class GateTests(unittest.TestCase):
         self.assertEqual((finding["audience"], finding["disposition"], finding["gated"]), ("eval-only", "new", False))
         self.assertEqual(result["summary"]["new_reported"], 1)
 
+    @needs_git
     def test_unknown_severity_with_a_fix_is_gated_and_moderate_or_unfixed_is_reported(self):
         self.assertEqual(self.tree(demo="unscored==3.0\n").full_scan()["verdict"], "failed")
         for pin, severity in (("moderate==4.0\n", "MEDIUM"), ("nofixpkg==2.0\n", "HIGH")):
@@ -357,6 +368,7 @@ class GateTests(unittest.TestCase):
                 self.assertEqual(result["verdict"], "passed")
                 self.assertEqual([(item["severity"], item["gated"]) for item in primary(result)], [(severity, False)])
 
+    @needs_git
     def test_a_baseline_or_excepted_advisory_passes_and_says_which(self):
         for baseline, disposition in ((True, "baseline"), (False, "excepted")):
             with self.subTest(disposition=disposition):
@@ -365,15 +377,18 @@ class GateTests(unittest.TestCase):
                 self.assertEqual([(item["disposition"], item.get("exception_id")) for item in primary(result)],
                                  [(disposition, "dep-vulnpkg")])
 
+    @needs_git
     def test_an_exception_matches_an_alias_of_the_advisory(self):
         result = self.tree(demo="vulnpkg==1.0\n", exceptions=exceptions_text(exception(rules=["CVE-2020-0001"]))).full_scan()
         self.assertEqual(primary(result)[0]["disposition"], "excepted")
 
+    @needs_git
     def test_an_exception_for_another_advisory_does_not_hide_this_one(self):
         result = self.tree(demo="vulnpkg==1.0\n", exceptions=exceptions_text(exception(rules=["GHSA-zzzz-zzzz-zzzz"]))).full_scan()
         self.assertEqual(result["verdict"], "failed")
         self.assertEqual(result["summary"]["unused_exceptions"], ["dep-vulnpkg"])
 
+    @needs_git
     def test_an_expired_exception_fails_and_no_longer_hides_the_finding(self):
         result = self.tree(demo="vulnpkg==1.0\n", exceptions=exceptions_text(exception(expires="2026-12-29"))).full_scan()
         self.assertEqual(result["verdict"], "failed")
@@ -384,6 +399,7 @@ class GateTests(unittest.TestCase):
         alone = self.tree(exceptions=exceptions_text(exception(expires="2026-12-29"))).full_scan()
         self.assertEqual(alone["verdict"], "failed")
 
+    @needs_git
     def test_an_exception_that_expires_soon_is_listed_and_still_applies(self):
         result = self.tree(demo="vulnpkg==1.0\n", exceptions=exceptions_text(exception(expires="2027-01-10"))).full_scan()
         self.assertEqual(result["verdict"], "passed", result["reason"])
@@ -407,6 +423,7 @@ class GateTests(unittest.TestCase):
         self.assertEqual(deps.parse_exceptions(exceptions_text(exception()), TODAY, sources).problems, [])
 
 
+@needs_git
 class IncludeTests(unittest.TestCase):
     """A requirements file cannot pull in an unscanned file through -r or -c (issue #289 review F1)."""
 
@@ -440,6 +457,7 @@ class IncludeTests(unittest.TestCase):
         self.assertEqual(result["verdict"], "failed")
 
 
+@needs_git
 class NotRunTests(unittest.TestCase):
     def setUp(self):
         self.tree = Tree()
@@ -515,6 +533,7 @@ class NotRunTests(unittest.TestCase):
         self.assertTrue(any("flagged: verdict passed, expected failed" in line for line in lines), lines)
 
 
+@needs_git
 class PullRequestTests(unittest.TestCase):
     """A pull request cannot accept its own advisory or drop a shipped manifest from the inventory."""
 
