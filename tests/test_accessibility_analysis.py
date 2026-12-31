@@ -52,6 +52,9 @@ SERVICE_ROUTING_SENTENCE = ("Routing offered by an MCP server or a hosted servic
 HANDOFF_SENTENCE = ("Destinations handed over from an OSM extraction keep their provenance record and tag filter: "
                     "do not decide the tags again.")
 RESULT_LIMIT_SENTENCE = "A walking-access result holds only for its pinned extract, preset, speed and time limit."
+# The same licence and credit links as osm-data-analysis's response format (#338 review, item 7).
+SHIPPED_ATTRIBUTION = ("ODbL-1.0, https://opendatacommons.org/licenses/odbl/1-0/; "
+                       "© OpenStreetMap contributors, https://www.openstreetmap.org/copyright")
 # pandana's silent errors, and the refusal to report an unchecked pandana result (#338 review, blocker 2).
 PANDANA_SENTENCES = ("Use pandana only through the pandana block in `references/walking-access.md`.",
                      "Its no-path length, its fill value and its snapping give wrong results without an error, so "
@@ -231,6 +234,10 @@ class SkillTextTests(unittest.TestCase):
                        "snapping is a straight line that can cross a river, railway or fence"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, response)
+
+    def test_the_response_format_carries_the_licence_and_credit_urls(self) -> None:
+        self.assertIn(f"- Provenance & attribution: <provenance record path; {SHIPPED_ATTRIBUTION}>",
+                      flat(self.sections[RESPONSE_HEADING]))
 
     def test_the_caller_layout_rule_ships(self) -> None:
         rule = flat(self.sections["## Caller layout"])

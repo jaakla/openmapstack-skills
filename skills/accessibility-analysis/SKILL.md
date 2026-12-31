@@ -65,7 +65,7 @@ For a bounded request, this rule wins over any project workflow.
 - Preset, speed & time limit: <preset label, walking speed, time limit; every override>
 - Snapping: <maximum distance; unsnapped count>
 - Result: <reachable fraction = covered/snapped; unreachable and beyond-limit destinations; output directory with access.geojson and destinations-access.geojson>
-- Provenance & attribution: <provenance record path; ODbL-1.0, © OpenStreetMap contributors>
+- Provenance & attribution: <provenance record path; ODbL-1.0, https://opendatacommons.org/licenses/odbl/1-0/; © OpenStreetMap contributors, https://www.openstreetmap.org/copyright>
 - Limits: <holds only for the pinned extract, preset, speed and time limit; snapping is a straight line that can cross a river, railway or fence>
 ```
 
