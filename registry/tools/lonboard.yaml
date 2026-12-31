@@ -1,0 +1,39 @@
+id: lonboard
+name: Lonboard
+kind: python-package
+homepage: https://github.com/developmentseed/lonboard
+license: MIT
+purpose: Fast GPU-accelerated interactive map visualization for GeoPandas, GeoArrow, GeoParquet, and DuckDB datasets inside Jupyter notebooks using deck.gl.
+verdict: situational
+use_when: Performing interactive exploratory inspection of large vector datasets (tens of thousands to millions of features) inside a Python notebook.
+avoid_when: Shipping a canonical reproducible project dashboard or static low-weight web deliverable (use MapLibre + PMTiles instead).
+overlaps: [folium]
+aliases: [lonboard]
+modules: [lonboard]
+guidance:
+  - skills/open-map-stack/SKILL.md
+  - skills/open-map-stack/references/web-delivery.md
+upstream:
+  checked: "2026-12-30"
+  latest_version: "0.17.0"
+  latest_release: "2026-10-01"
+  last_commit: "2026-12-16"
+  archived: false
+review:
+  date: "2026-12-30"
+  version: "0.17.0"
+  tested: >-
+    Tested lonboard.viz() and PolygonLayer.from_geopandas() on EPSG:4326 and
+    EPSG:3301 GeoDataFrames with and without pyarrow, plus Map.to_html()
+    export: a 4.64 MB HTML file that still loads its scripts from two CDNs
+    (cdn.jsdelivr.net, cdnjs.cloudflare.com) and a hosted CARTO basemap, so it
+    does not render offline.
+  evidence:
+    - registry/reviews/gis-analysis-and-viz-tools.md
+    - tests/test_python_analysis_tools.py
+    - .github/workflows/python-analysis-tools.yml
+  traps:
+    - Installing lonboard alone does not install pyarrow; viz(gdf) raises ImportError until pyarrow is installed separately.
+    - Renders in EPSG:4326 only; projected GeoDataFrames are reprojected automatically, with a warning.
+    - 'Map.to_html() writes several megabytes even for tiny layers, yet is not self-contained: it loads scripts from CDNs and a hosted basemap, so it needs network access to render. It is an exploratory snapshot, not a canonical project dashboard.'
+  next_review: "2027-06-30"

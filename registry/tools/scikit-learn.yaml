@@ -1,0 +1,39 @@
+id: scikit-learn
+name: scikit-learn
+kind: python-package
+homepage: https://github.com/scikit-learn/scikit-learn
+license: BSD-3-Clause
+purpose: General-purpose Python machine learning library providing spatial-block cross-validation primitives (GroupKFold, StratifiedGroupKFold), clustering (DBSCAN, KMeans), preprocessing pipelines, and tabular baselines.
+verdict: recommended
+use_when: Building baseline tabular/spectral spatial classifiers or regressors, clustering projected coordinates (DBSCAN/KMeans), and enforcing leakage-free spatial block cross-validation with Pipeline.
+avoid_when: Training large spatial vision models on multi-band imagery chips (use dedicated EO deep-learning frameworks after establishing a scikit-learn baseline).
+overlaps: [esda]
+aliases: [scikit-learn, sklearn]
+modules: [sklearn]
+guidance:
+  - skills/open-map-stack/references/analytics.md
+  - skills/open-map-stack/references/spatial-statistics-and-ml.md
+upstream:
+  checked: "2026-12-30"
+  latest_version: "1.10.0"
+  latest_release: "2026-12-09"
+  last_commit: "2026-12-30"
+  archived: false
+review:
+  date: "2026-12-30"
+  version: "1.10.0"
+  tested: >-
+    On 20 synthetic spatial blocks of 10 nearby samples each, with the label
+    set per block, a random 5-fold KFold scored 0.98 mean accuracy with a
+    RandomForestClassifier and a 5-fold GroupKFold on the blocks scored 0.50:
+    the random split leaks block neighbours into training. Asserted zero
+    block overlap between every GroupKFold train and test fold.
+  evidence:
+    - registry/reviews/core-foundational-stack.md
+    - tests/test_python_analysis_tools.py
+    - .github/workflows/python-analysis-tools.yml
+  traps:
+    - Standard train_test_split and KFold leak spatially autocorrelated neighbors across train and test sets and inflate accuracy/IoU; use GroupKFold or StratifiedGroupKFold on spatial blocks.
+    - Fit all scalers, encoders, and imputers inside a Pipeline on train folds only so test statistics never leak.
+    - DBSCAN with metric="haversine" expects coordinates in radians in (lat, lon) order; for local/regional work, project to a metric CRS and use Euclidean metres.
+  next_review: "2027-06-30"

@@ -31,11 +31,11 @@ review:
     PyPI 0.9.2 wheel, whose decompressed tiles matched the release binary's.
     The web-delivery.md command (`tiles --min-zoom 4 --max-zoom 14
     --layer-name features`, default flags) was run on 400 adjoining small
-    polygons, 20 lines and 300 points, and compared with the 0.8.0 release
-    binary. Read with the MVT protobuf: 0.9.2 wrote no feature id, 0.8.0 wrote
-    tile-local ids, and `--feature-id id` wrote the source ids. Lines at the
-    max zoom had no `coalesced_count` (0.8.0: on every line). Polygons
-    covered the source fully from z10 (0.8.0: none below z10, 64% at
+    polygons, 20 lines and 300 points, and compared with the first 0.8
+    release binary. Read with the MVT protobuf: 0.9.2 wrote no feature id, 0.8
+    wrote tile-local ids, and `--feature-id id` wrote the source ids. Lines at the
+    max zoom had no `coalesced_count` (0.8: on every line). Polygons
+    covered the source fully from z10 (0.8: none below z10, 64% at
     z10-z13), but at z6-z9 small polygons became placeholder squares and
     covered 34-84% of the source, with 212 of 400 values left at z9;
     `--verbatim` kept all 400 values from z8 and covered 96-99% from z5.

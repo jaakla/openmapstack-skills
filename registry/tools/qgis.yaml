@@ -1,0 +1,57 @@
+id: qgis
+name: QGIS
+kind: cli
+homepage: https://github.com/qgis/QGIS
+license: GPL-2.0-or-later
+purpose: Open-source desktop GIS, PyQGIS scripting API, print composer, and OGC server for inspecting, styling, and packaging reproducible .qgz companion projects and publication cartography.
+verdict: recommended
+use_when: Generating or auditing inspectable .qgz desktop companion projects with PyQGIS, where the layer tree and layer IDs must survive saving and reloading the project.
+avoid_when: Running headless high-throughput vector analytics where DuckDB Spatial, PostGIS, or GDAL CLI avoids desktop runtime overhead.
+overlaps: [gdal-raster]
+aliases: [QGIS, PyQGIS]
+modules: [qgis]
+guidance:
+  - skills/geospatial-data-discovery/SKILL.md
+  - skills/open-map-stack/SKILL.md
+  - skills/open-map-stack/references/established-stack.md
+  - skills/open-map-stack/references/processing.md
+  - skills/open-map-stack/references/project-spec.md
+  - skills/open-map-stack/references/project-workflow.md
+  - skills/open-map-stack/references/qgis.md
+  - skills/open-map-stack/references/quickstart.md
+  - skills/open-map-stack/references/services-and-scale.md
+  - skills/open-map-stack/references/validation-and-ops.md
+  - skills/open-map-stack/references/web-delivery.md
+  - skills/reproducible-gis-project/SKILL.md
+  - skills/spatial-sql/SKILL.md
+upstream:
+  checked: "2026-12-30"
+  latest_version: "4.4.1"
+  latest_release: "2026-12-18"
+  last_commit: "2026-12-24"
+  archived: false
+review:
+  date: "2026-12-30"
+  version: "3.44.17"
+  tested: >-
+    Run continuously by .github/workflows/qgis-layer-tree.yml in
+    qgis/qgis:3.44-trixie (3.44.17 LTR; CI run 52764837564 on 2026-12-30,
+    27 PyQGIS tests passed): tests/test_qgis_layer_ids.py and
+    tests/test_qgis_layers_created.py load, write and reload projects and
+    check that layer IDs and the layer tree survive. Print layouts and
+    Processing were not run: the print-composer advice in web-delivery.md and
+    the Processing examples in qgis.md were read, not run, and use_when does
+    not cover them. The relative-path and basemap traps are taken from
+    the shipped qgis.md and project-spec.md, not from this run. Upstream
+    also ships 4.4.1; the version watch follows the 3.44 line that CI uses.
+  evidence:
+    - registry/reviews/core-foundational-stack.md
+    - .github/workflows/qgis-layer-tree.yml
+    - tests/test_qgis_layer_ids.py
+    - tests/test_qgis_layers_created.py
+  traps:
+    - Hand-written layer IDs shorter than QGIS's kept length or with invalid structure are silently replaced on load, breaking layer-tree references (checked by qgis.layer_ids_survive_load).
+    - Relative ./data/... paths must be verified by reopening the saved .qgz from a different working directory, and QgsProject.write()'s boolean return value must be checked.
+    - CARTO raster XYZ basemaps now return an API-key watermark; configure an unauthenticated regional or open raster basemap in the Basemaps group.
+    - Reusing QgsProject.instance() across tests or projects without clearing leaves stale layers unless cleared through openmapstack.checks.qgis._clear_project.
+  next_review: "2027-06-30"

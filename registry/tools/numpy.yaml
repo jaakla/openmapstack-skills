@@ -1,0 +1,38 @@
+id: numpy
+name: NumPy
+kind: python-package
+homepage: https://github.com/numpy/numpy
+license: BSD-3-Clause
+purpose: Core N-dimensional numerical array library underlying Python raster processing, spatial statistics, coordinate transforms, and machine learning.
+verdict: recommended
+use_when: Performing vectorized array math, raster pixel/NoData arithmetic, ranking/FDR calculations, and numeric preprocessing in Python pipelines.
+avoid_when: Materializing huge Dask/xarray rasters into RAM via .values when chunked lazy execution is required.
+aliases: [numpy]
+modules: [numpy]
+guidance:
+  - skills/open-map-stack/references/analytics.md
+  - skills/open-map-stack/references/processing.md
+  - skills/open-map-stack/references/spatial-statistics-and-ml.md
+  - skills/open-map-stack/references/web-delivery.md
+upstream:
+  checked: "2026-12-30"
+  latest_version: "2.6.0"
+  latest_release: "2026-12-28"
+  last_commit: "2026-12-30"
+  archived: false
+review:
+  date: "2026-12-30"
+  version: "2.6.0"
+  tested: >-
+    Verified NaN propagation (mean vs nanmean) and float32 Sentinel-2 BOA
+    offset rounding (np.float32(1000.0) * 1e-4 + (-0.1) yields -7.45e-9
+    whereas shifting before scaling yields exact 0.0).
+  evidence:
+    - registry/reviews/core-foundational-stack.md
+    - tests/test_python_analysis_tools.py
+    - .github/workflows/python-analysis-tools.yml
+  traps:
+    - float32 scale-then-offset arithmetic introduces tiny negative values at zero reflectance (e.g. -7.45e-9 for DN 1000 at -0.1 offset); shift before scaling or promote to float64.
+    - Standard reductions (mean, max, std) propagate NaN; mask NoData explicitly and use nan-aware reductions when NaN marks missing pixels.
+    - Integer dtypes cannot hold NaN; convert to float or use a masked array before masking NoData.
+  next_review: "2027-06-30"

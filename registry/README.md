@@ -76,7 +76,9 @@ looks up the live latest release of every tool: a `python-package` on PyPI
 under its id, anything else in the GitHub repository of its homepage, unless
 `watch.yaml` names another source. A tool that is not a Python package and
 whose homepage is not on GitHub needs a line there; a test fails until it has
-one. It also checks that the catalogue and service roots listed in
+one. A GitHub source can name a release line (`github:qgis/QGIS@3.44`): a tool
+reviewed on a long-term line is then compared with that line's newest release,
+not with a newer major version. It also checks that the catalogue and service roots listed in
 `watch.yaml` still answer, do not move, and do not announce deprecation. For
 each change it opens one `pins` issue, or updates the open one for that tool
 or source. A failed lookup is listed in the run summary and opens nothing.
