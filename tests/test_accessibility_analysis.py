@@ -73,9 +73,11 @@ GENERALIST_ROUTE = {
                       "with `open-map-stack`."),
 }
 ENGINE_OR_TRANSIT = re.compile(r"(?i)engine-scale|transit")
-# Engine-scale and transit routers, and DuckDB plain-graph routing (record 0013): no registry
-# entries, so the skill's own text names none of them.
-ENGINES = re.compile(r"(?i)valhalla|osrm|graphhopper|openrouteservice|pgrouting|r5py|plain[- ]graph")
+# Engine-scale and transit routers, DuckDB plain-graph routing (record 0013), and hosted distance-matrix
+# APIs (#338 review, item 8): no registry entries, so the skill's own text names none of them.
+ENGINES = re.compile(r"(?i)valhalla|osrm|graphhopper|openrouteservice|pgrouting|r5py|plain[- ]graph"
+                     r"|open ?trip ?planner|\botp\b|brouter"
+                     r"|distance[- ]?matrix|routes? ?matrix|mapbox[- ]matrix|matrix[- ](?:api|service)")
 # The shipped files this skill owns or shares only with walking access. data-sources.md and
 # formats-and-crs.md are shared whole with other skills and are not checked here.
 ENGINE_FREE = ("SKILL.md", "agents/openai.yaml", "references/walking-access.md", "references/mobility-analysis.md")
@@ -364,6 +366,18 @@ class EngineCheckTests(unittest.TestCase):
     def test_the_engine_check_names_plain_graph_routing(self) -> None:
         self.assertEqual(engine_names({"SKILL.md": "Use DuckDB plain-graph routing or a plain graph.\n"}),
                          ["SKILL.md:1: plain-graph", "SKILL.md:1: plain graph"])
+
+    def test_the_engine_check_names_trip_planners_and_matrix_apis(self) -> None:
+        text = ("Use OpenTripPlanner, an OTP server or BRouter.\n"
+                "Call a distance-matrix API, the Google Distance Matrix API or the Mapbox Matrix API.\n"
+                "A routing matrix service, a hosted matrix API or computeRouteMatrix.\n")
+        self.assertEqual(engine_names({"SKILL.md": text}),
+                         ["SKILL.md:1: OpenTripPlanner", "SKILL.md:1: OTP", "SKILL.md:1: BRouter",
+                          "SKILL.md:2: distance-matrix", "SKILL.md:2: Distance Matrix", "SKILL.md:2: Mapbox Matrix",
+                          "SKILL.md:3: matrix service", "SKILL.md:3: matrix API", "SKILL.md:3: RouteMatrix"])
+
+    def test_the_engine_check_leaves_words_that_contain_otp_alone(self) -> None:
+        self.assertEqual(engine_names({"SKILL.md": "A footpath, hotpot or OTPx is not a router.\n"}), [])
 
 
 if __name__ == "__main__":
