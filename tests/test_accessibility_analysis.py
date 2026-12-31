@@ -3,7 +3,8 @@
 It installs alone and next to open-map-stack with only its own payload: SKILL.md,
 the agent card and the references that collection.json shares with it, copied
 unchanged from the canonical files. Its SKILL.md stays thin: sibling skill
-names appear only in the description and in `## When the task expands`, the
+names appear only in the description and in `## When the task expands`, both
+of which send engine-scale routing and transit to open-map-stack, the
 workflow states the limits of a walking-access result, and no shipped text of
 its own names an engine-scale router or a transit router. Those tools have no
 registry entries and stay with the generalist. The worked example in
@@ -50,6 +51,17 @@ RESULT_LIMIT_SENTENCE = "A walking-access result holds only for its pinned extra
 # Each task the skill refuses and hands to the generalist (record 0013, Refusals).
 REFUSED = ("Engine-scale routing", "transit", "population-raster weighting", "GPS trajectories and privacy",
            "hosted routing", "spatial ML", "any full project, delivery or multi-method task")
+# The one sentence in the description and the one in the routing section that name engine-scale
+# routing or transit: both send them, with the other refused tasks, to the generalist.
+GENERALIST_ROUTE = {
+    "description": ("Route engine-scale routing, transit, population-raster weighting, GPS trajectories and "
+                    "privacy, hosted routing, spatial ML, or a full project, delivery or multi-method task to "
+                    "open-map-stack."),
+    ROUTING_HEADING: ("Engine-scale routing, transit, population-raster weighting, GPS trajectories and privacy, "
+                      "hosted routing, spatial ML, and any full project, delivery or multi-method task belong "
+                      "with `open-map-stack`."),
+}
+ENGINE_OR_TRANSIT = re.compile(r"(?i)engine-scale|transit")
 # Engine-scale and transit routers, and DuckDB plain-graph routing (record 0013): no registry
 # entries, so the skill's own text names none of them.
 ENGINES = re.compile(r"(?i)valhalla|osrm|graphhopper|openrouteservice|pgrouting|r5py|plain[- ]graph")
@@ -84,6 +96,11 @@ def sections(text: str) -> dict[str, list[tuple[int, str]]]:
 
 def flat(lines: list[tuple[int, str]]) -> str:
     return " ".join(" ".join(line for _, line in lines).split())
+
+
+def sentences(text: str) -> list[str]:
+    """The sentences of ``text``, whitespace normalized, split after each full stop."""
+    return re.split(r"(?<=\.)\s+", " ".join(text.split()))
 
 
 def engine_names(texts: dict[str, str]) -> list[str]:
@@ -179,6 +196,14 @@ class SkillTextTests(unittest.TestCase):
         missing = [item for item in REFUSED if item not in routing]
         self.assertEqual(missing, [], "a refused task is not handed to open-map-stack")
         self.assertIn("multi-method task belong with `open-map-stack`", routing)
+
+    def test_engine_scale_routing_and_transit_go_only_to_the_generalist(self) -> None:
+        # The description is always loaded and the routing section is read on a hand-off: in both, the only
+        # sentence that names engine-scale routing or transit sends them to open-map-stack.
+        for where, text in (("description", self.description), (ROUTING_HEADING, flat(self.sections[ROUTING_HEADING]))):
+            with self.subTest(where=where):
+                naming = [sentence for sentence in sentences(text) if ENGINE_OR_TRANSIT.search(sentence)]
+                self.assertEqual(naming, [GENERALIST_ROUTE[where]])
 
     def test_the_workflow_states_the_method_and_its_limits(self) -> None:
         workflow = flat(self.sections["## Workflow"])
