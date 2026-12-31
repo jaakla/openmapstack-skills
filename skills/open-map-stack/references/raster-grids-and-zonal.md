@@ -95,7 +95,14 @@ by half a cell has the same shape, and combining the arrays gives wrong values
 without an error. Measure a transform difference in cells, never in CRS units:
 a fixed tolerance such as 1e-5 is a whole cell on a grid of 1e-5 degree cells.
 `same_grid` accepts two transforms when each corner of one grid lies within a
-millionth of a cell of the other's. When the grids differ, warp the raster onto
+millionth of a cell of the other's. Compare two CRSs as definitions, not as
+text. An ESRI `.prj` or `.aux.xml` beside a raster writes EPSG:4326 or
+EPSG:3301 in another form than GeoTIFF keys do, and rasterio's `==` then says
+they differ. `same_crs` accepts two CRSs that are equal except for axis order,
+or that PROJ identifies as one EPSG code with a confidence of at least 90. A
+PROJ string has no datum name: PROJ matches the string of EPSG:3301 to
+EPSG:3300 with a confidence of only 70, so `same_crs` refuses that raster.
+When the grids differ, warp the raster onto
 one explicit grid with a method from the
 [table above](#resampling-method-selection), and record the grid and the method
 with the results. Otherwise stop and report the mismatch. A target cell that
@@ -108,15 +115,24 @@ import math
 
 import numpy as np
 import rasterio
+from rasterio.crs import CRS
 from rasterio.warp import Resampling, reproject
 
 def grid_of(src):
     """The grid of an open raster: CRS, transform and shape."""
     return {"crs": src.crs, "transform": src.transform, "shape": (src.height, src.width)}
 
+def same_crs(a, b):
+    """One CRS however it is written: equal except for axis order, or one EPSG code PROJ is sure of."""
+    a, b = CRS.from_user_input(a), CRS.from_user_input(b)
+    if a.equals(b, ignore_axis_order=True):
+        return True
+    code = a.to_epsg(confidence_threshold=90)  # the default, 70, matches PROJ strings to the wrong code
+    return code is not None and code == b.to_epsg(confidence_threshold=90)
+
 def same_grid(a, b, tolerance=1e-6):
     """Same CRS and shape, and each corner of one grid within tolerance cells of the other's."""
-    if a["crs"] != b["crs"] or a["shape"] != b["shape"]:
+    if not same_crs(a["crs"], b["crs"]) or tuple(a["shape"]) != tuple(b["shape"]):  # JSON gives lists
         return False
     rows, cols = a["shape"]
     ta, tb = a["transform"], b["transform"]

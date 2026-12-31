@@ -20,6 +20,11 @@ regression before: a shift of 0.3 cell (a tolerance of 0.4 cell takes it), half
 a cell of 1e-7 degree (a tolerance of 1e-6 in CRS units is ten such cells), and
 the same transform and shape in ETRS89 (EPSG:4258), not WGS 84 (a check without
 the CRS takes it).
+
+The other direction: one CRS written two ways (ESRI WKT of EPSG:4326 and EPSG:3301
+in an ASCII grid's .prj) and a grid read back from JSON, with a list for its shape,
+are the same grid; a PROJ string, which PROJ matches to the wrong code at the default
+confidence, is not.
 """
 
 from __future__ import annotations
@@ -39,9 +44,10 @@ ALIGN = "Align rasters to one explicit grid"
 X0, Y0, CELL, SHIFT = 650000.0, 6470040.0, 10.0, 5.0
 NODATA = -9999.0
 NODATA_CELL = (2, 2)  # in b.tif
+SAME_CRS_CONDITION = 'if not same_crs(a["crs"], b["crs"]) or tuple(a["shape"]) != tuple(b["shape"]):  # JSON gives lists'
 SAME_GRID = '''def same_grid(a, b, tolerance=1e-6):
     """Same CRS and shape, and each corner of one grid within tolerance cells of the other's."""
-    if a["crs"] != b["crs"] or a["shape"] != b["shape"]:
+    ''' + SAME_CRS_CONDITION + '''
         return False
     rows, cols = a["shape"]
     ta, tb = a["transform"], b["transform"]
@@ -313,7 +319,7 @@ class FineGeographicGridTests(unittest.TestCase):
             "the origin only": ("corners = [(0, 0), (cols, 0), (0, rows), (cols, rows)]", "corners = [(0, 0)]"),
             "a tolerance of 1e-6 in CRS units": ("<= tolerance * cell", "<= tolerance"),
             "a tolerance of 0.4 cell": ("tolerance=1e-6", "tolerance=0.4"),
-            "no CRS comparison": ('if a["crs"] != b["crs"] or a["shape"] != b["shape"]:', 'if a["shape"] != b["shape"]:'),
+            "no CRS comparison": (SAME_CRS_CONDITION, 'if tuple(a["shape"]) != tuple(b["shape"]):'),
         }
         for name, change in mutations.items():
             with self.subTest(mutation=name):
@@ -322,11 +328,101 @@ class FineGeographicGridTests(unittest.TestCase):
                     self.assert_fine_grids_refused_or_warped(namespace)
 
 
+SAME_CRS = '''def same_crs(a, b):
+    """One CRS however it is written: equal except for axis order, or one EPSG code PROJ is sure of."""
+    a, b = CRS.from_user_input(a), CRS.from_user_input(b)
+    if a.equals(b, ignore_axis_order=True):
+        return True
+    code = a.to_epsg(confidence_threshold=90)  # the default, 70, matches PROJ strings to the wrong code
+    return code is not None and code == b.to_epsg(confidence_threshold=90)'''
+EPSG_CODE = "code = a.to_epsg(confidence_threshold=90)"
+EPSG_MATCH = "return code is not None and code == b.to_epsg(confidence_threshold=90)"
+# EPSG:3301 as PROJ writes it: no datum name, so PROJ matches it to EPSG:3300 at a confidence of 70.
+LOSSY_3301 = ("+proj=lcc +lat_0=57.5175539305556 +lon_0=24 +lat_1=59.3333333333333 +lat_2=58 "
+              "+x_0=500000 +y_0=6375000 +ellps=GRS80 +units=m +no_defs")
+
+
+@raster_tests
+class CrsSpellingTests(unittest.TestCase):
+    """One grid whose CRS is written two ways is the same grid; a lossy or another CRS is not.
+
+    GDAL writes an ASCII grid's CRS as ESRI WKT in a .prj, as ArcGIS writes it in a
+    .aux.xml. Read back, EPSG:4326 differs from the GeoTIFF's CRS in axis order only, and
+    EPSG:3301 in names that only PROJ's identification resolves: rasterio's == refuses both.
+    A PROJ string has no datum name; PROJ matches the one of EPSG:3301 to EPSG:3300 at a
+    confidence of 70, the default threshold of to_epsg.
+    """
+
+    def setUp(self):
+        from rasterio.shutil import copy
+
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        cwd = os.getcwd()
+        os.chdir(temp.name)
+        self.addCleanup(os.chdir, cwd)
+        write("a.tif", plane(X0), X0)  # the block's own example reads a.tif and b.tif
+        write("b.tif", plane(X0 + SHIFT), X0 + SHIFT)
+        write_geo("geo.tif")
+        for name in ("a", "geo"):
+            copy(f"{name}.tif", f"{name}.asc", driver="AAIGrid")
+
+    def run_block(self, replace=()):
+        namespace = {"__name__": "__alignment_reference__"}
+        exec(compile(alignment_block(replace), f"{GUIDE}:align", "exec"), namespace)
+        return namespace
+
+    def assert_spellings(self, namespace):
+        import numpy as np
+        import rasterio
+
+        for name in ("a", "geo"):
+            with rasterio.open(f"{name}.tif") as src:
+                grid = namespace["grid_of"](src)
+            with rasterio.open(f"{name}.asc") as src:
+                self.assertNotEqual(src.crs, grid["crs"], f"{name}.asc: the fixture no longer spells the CRS "
+                                    "another way; find another spelling")
+                as_read = np.ma.filled(src.read(1, masked=True).astype("float64"), np.nan)
+            try:
+                values = namespace["on_grid"](f"{name}.asc", grid)
+            except ValueError as error:
+                self.fail(f"{name}.asc: one CRS written two ways refused: {str(error)[:80]}")
+            self.assertTrue(np.array_equal(values, as_read), f"{name}.asc: one CRS written two ways warped")
+        with rasterio.open("a.tif") as src:
+            grid = namespace["grid_of"](src)
+        for code in ("EPSG:3301", "EPSG:3300"):
+            self.assertFalse(namespace["same_grid"](dict(grid, crs=LOSSY_3301), dict(grid, crs=code)),
+                             f"EPSG:3301 as a PROJ string, with no datum name, counted as {code}")
+        recorded = {"crs": "EPSG:3301", "transform": grid["transform"], "shape": list(grid["shape"])}
+        self.assertTrue(namespace["same_grid"](grid, recorded), "a grid read back from JSON refused")
+
+    def test_one_crs_written_two_ways_is_the_same_grid(self):
+        self.assert_spellings(self.run_block())
+
+    def test_each_mutation_fails(self):
+        mutations = {
+            "rasterio ==, as f2b51b3 shipped": (
+                (SAME_CRS_CONDITION, 'if a["crs"] != b["crs"] or a["shape"] != b["shape"]:'),),
+            "axis order counts": (("ignore_axis_order=True", "ignore_axis_order=False"),),
+            "no EPSG identification": ((EPSG_MATCH, "return False"),),
+            "to_epsg's default confidence, 70": (
+                (EPSG_CODE, "code = a.to_epsg()"), (EPSG_MATCH, "return code is not None and code == b.to_epsg()")),
+            "shapes compared as given": (
+                ('tuple(a["shape"]) != tuple(b["shape"])', 'a["shape"] != b["shape"]'),),
+        }
+        for name, changes in mutations.items():
+            with self.subTest(mutation=name):
+                namespace = self.run_block(changes)
+                with self.assertRaises(AssertionError):
+                    self.assert_spellings(namespace)
+
+
 class GridAlignmentStructureTests(unittest.TestCase):
     """Run without raster dependencies."""
 
     def test_the_block_compares_crs_transform_and_shape(self):
         block = alignment_block()
+        self.assertIn(SAME_CRS, block)
         self.assertIn(SAME_GRID, block)
         self.assertIn(MASKED_READ, block)
         self.assertLess(block.index("if resampling is None:"), block.index("reproject(values"),
@@ -342,6 +438,8 @@ class GridAlignmentStructureTests(unittest.TestCase):
         for needle in ("Two rasters share a grid only when their CRS, transform and shape are all equal.",
                        "Equal shapes are not evidence of alignment",
                        "Measure a transform difference in cells, never in CRS units:",
+                       "Compare two CRSs as definitions, not as text.",
+                       "or that PROJ identifies as one EPSG code with a confidence of at least 90.",
                        "Otherwise stop and report the mismatch.",
                        "`on_grid` sets such cells to NaN"):
             with self.subTest(needle=needle):
