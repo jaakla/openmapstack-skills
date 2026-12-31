@@ -622,6 +622,9 @@ class CompanionSiblingListTests(GuidanceCase):
         "once Sentinel-2 is chosen |",
         "| `osm-data-analysis` | OSM features, tag mapping, counts and a pinned extract once OSM is the chosen or "
         "named source |",
+        # 0013: walking access at city scale from a pinned extract, not engine-scale routing or transit.
+        "| `accessibility-analysis` | Walking access at city scale on a walk network from a pinned OSM extract: "
+        "snapping, reachable destinations, coverage and unsnapped origins |",
     )
 
 
