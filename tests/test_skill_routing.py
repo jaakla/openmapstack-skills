@@ -73,6 +73,99 @@ class SkillRoutingTests(unittest.TestCase):
         self.assertIn("AGENTS.md", data_sources)
 
 
+class SpecialistRoutingTests(unittest.TestCase):
+    """Records 0012 and 0013: the generalist routes to every skill in `collection.json`.
+
+    The shared routing PR gives the generalist its routing table, triage and bounded
+    exemption for the specialists. The lists are read from `collection.json`, so a
+    skill added to the collection must be routed in the same change. A content
+    assertion only: whether an agent follows it is the routing cases' job."""
+
+    def setUp(self) -> None:
+        import json
+
+        self.skill = (SKILL_ROOT / "SKILL.md").read_text(encoding="utf-8")
+        skills = json.loads((REPO_ROOT / "collection.json").read_text(encoding="utf-8"))["skills"]
+        self.names = {skill["name"] for skill in skills}
+        self.specialists = {skill["name"] for skill in skills if not skill.get("project_assets")}
+
+    def _section(self, heading: str) -> str:
+        start = self.skill.index(f"\n{heading}\n")
+        end = self.skill.find("\n## ", start + 1)
+        return self.skill[start:end if end != -1 else len(self.skill)]
+
+    def test_the_primary_skill_table_names_every_collection_skill(self) -> None:
+        rows = [line for line in self._section("## Choose a primary skill").splitlines() if line.startswith("| ")]
+        owners = [re.fullmatch(r"`([a-z0-9-]+)`", row.rstrip(" |").rsplit("| ", 1)[1]) for row in rows[1:]]
+        self.assertEqual(sorted(match.group(1) for match in owners if match), sorted(self.names))
+
+    def test_the_table_gives_scenes_to_the_imagery_skill_and_named_osm_to_the_osm_skill(self) -> None:
+        """0012 gives `sentinel-2-analysis` the collection and scenes once Sentinel-2 is named;
+        0013 starts `osm-data-analysis` when OSM is the chosen or named source."""
+        table = self._section("## Choose a primary skill")
+        for row in (
+            "| Pick the collection and scenes of Sentinel-2 L2A imagery, then mask, index or composite them, once "
+            "Sentinel-2 is chosen | `sentinel-2-analysis` |",
+            "| OSM features, tag mapping, counts or a pinned extract once OSM is the chosen or named source | "
+            "`osm-data-analysis` |",
+        ):
+            with self.subTest(row=row[:40]):
+                self.assertIn(row, table)
+
+    def test_the_description_prefers_every_other_installed_skill(self) -> None:
+        description = re.search(r'^description: "(.*)"$', self.skill, re.MULTILINE).group(1)
+        preferred = re.search(r"prefer installed (.*?) for their bounded tasks\.", description)
+        self.assertIsNotNone(preferred, "the description no longer prefers installed skills for their bounded tasks")
+        named = set(re.split(r", (?:or )?| or ", preferred.group(1)))
+        self.assertEqual(named, self.names - {"open-map-stack"})
+
+    def test_triage_routes_each_bounded_specialist_with_a_local_fallback(self) -> None:
+        triage = " ".join(self._section("## Quick triage — recognize the request type").split())
+        for name in sorted(self.specialists):
+            with self.subTest(skill=name):
+                match = re.search(rf"→ an installed `{re.escape(name)}`[^.]*; otherwise (?:start with )?`([a-z0-9-]+\.md)`", triage)
+                self.assertIsNotNone(match, f"triage does not route {name} with a local fallback")
+                # The fallback is named bare, so the `references/x.md` existence test does not see it.
+                self.assertTrue((SKILL_ROOT / "references" / match.group(1)).is_file(),
+                                f"triage falls back to missing references/{match.group(1)} for {name}")
+
+    def test_the_bounded_exemption_covers_a_request_one_specialist_covers(self) -> None:
+        text = " ".join(self.skill.split())
+        for sentence in (
+            "The same holds for a bounded request that one specialist covers: a masked Sentinel-2 composite or "
+            "index, alignment, regridding or zonal statistics of rasters, or OSM features, counts or a pinned "
+            "extract. When that specialist is installed, it takes the request; otherwise use the matching "
+            "reference below.",
+            "A bounded request that one installed specialist covers goes to that specialist.",
+            # 0012: refuse-seasonal-forest-loss stays with the generalist; the imagery specialist is support only.
+            "a changed-area claim from imagery stays here, because it needs error-adjusted area; an installed "
+            "specialist then supports its bounded step only.",
+        ):
+            with self.subTest(sentence=sentence[:40]):
+                self.assertIn(sentence, text)
+
+
+    def test_triage_sends_sensor_scaling_and_sql_zonal_statistics_to_their_owner(self) -> None:
+        """0012: `raster-analysis` applies the declared scale and offset of another sensor's
+        product (its description names Landsat Collection 2 Level-2); zonal statistics written
+        as SQL go to `spatial-sql`, and the generalist keeps the PostGIS query as the fallback."""
+        triage = " ".join(self._section("## Quick triage — recognize the request type").split())
+        for sentence in (
+            "The declared scale and offset of another sensor's product, such as Landsat Collection 2 Level-2, "
+            "go with raster grids (item 9).",
+            "Landsat and other sensors' calibration and cloud masks, SAR, Sentinel-2 L1C and change claims → "
+            "`remote-sensing-and-change.md`.",
+            "zonal stats (\"what's the average elevation in…\") in Python → `raster-grids-and-zonal.md`, and as SQL "
+            "in a database such as PostGIS → an installed `spatial-sql`, otherwise the PostGIS query under "
+            "\"Zonal statistics\" in `remote-sensing-and-change.md`;",
+        ):
+            with self.subTest(sentence=sentence[:40]):
+                self.assertIn(sentence, triage)
+        self.assertNotIn("Landsat, SAR, Sentinel-2 L1C and change claims", triage)
+        rs = (SKILL_ROOT / "references/remote-sensing-and-change.md").read_text(encoding="utf-8")
+        zonal = rs[rs.index("\n### Zonal statistics\n"):]
+        self.assertIn("ST_SummaryStats(ST_Clip(", zonal)
+
 class RoutingMatrixTests(unittest.TestCase):
     def test_routing_cases_yaml_loads_with_non_annexation_and_refusal_probes(self) -> None:
         import importlib.util
@@ -107,6 +200,40 @@ class RoutingMatrixTests(unittest.TestCase):
         self.assertIn("open-map-stack", by_id["bounded-portolan-lookup"]["expectations"]["collection"]["forbidden"])
         self.assertIsNone(by_id["non-spatial-python-coding"]["expectations"]["collection"]["primary"])
         self.assertEqual(by_id["refuse-seasonal-forest-loss"]["expectations"]["collection"]["primary"], "open-map-stack")
+        # 0012: the forest-loss answer needs error-adjusted area, so it stays with the
+        # generalist; the shared routing PR adds the imagery specialist as support only.
+        self.assertIn("sentinel-2-analysis", by_id["refuse-seasonal-forest-loss"]["expectations"]["collection"]["support"])
+
+        # 0012 and 0013: one non-annexation probe per new specialist, and the SQL
+        # specialist keeps SQL tuning over OSM tables.
+        for case_id, owner in (("bounded-sentinel-2-composite", "sentinel-2-analysis"),
+                               ("bounded-raster-zonal", "raster-analysis"),
+                               ("bounded-osm-tag-extract", "osm-data-analysis"),
+                               ("osm-table-sql-tuning", "spatial-sql")):
+            with self.subTest(case=case_id):
+                collection = by_id[case_id]["expectations"]["collection"]
+                self.assertEqual(collection["primary"], owner)
+                self.assertIn("open-map-stack", collection["forbidden"])
+        self.assertIn("osm-data-analysis", by_id["osm-table-sql-tuning"]["expectations"]["collection"]["forbidden"])
+        self.assertIn("geospatial-data-discovery", by_id["bounded-osm-tag-extract"]["expectations"]["collection"]["forbidden"])
+        # 0012 refusals: SQL zonal statistics go to the SQL specialist, and which imagery suits,
+        # when none is chosen, to discovery; the raster and imagery specialists are forbidden there.
+        for case_id, owner, refusing in (("raster-zonal-postgis-sql", "spatial-sql", ("raster-analysis",)),
+                                         ("imagery-source-choice", "geospatial-data-discovery",
+                                          ("sentinel-2-analysis", "raster-analysis"))):
+            with self.subTest(case=case_id):
+                collection = by_id[case_id]["expectations"]["collection"]
+                self.assertEqual(collection["primary"], owner)
+                for name in refusing:
+                    self.assertIn(name, collection["forbidden"])
+        # 0013: population-weighted access, transit and engine-scale routing are one generalist case each.
+        for case_id in ("population-weighted-walking-access", "scheduled-transit-access", "engine-scale-drive-routing"):
+            with self.subTest(case=case_id):
+                self.assertEqual(by_id[case_id]["expectations"]["collection"]["primary"], "open-map-stack")
+        # 0012: once Sentinel-2 is chosen, its collection and scenes belong to the imagery specialist.
+        scenes = by_id["bounded-sentinel-2-scene-selection"]["expectations"]["collection"]
+        self.assertEqual(scenes["primary"], "sentinel-2-analysis")
+        self.assertIn("geospatial-data-discovery", scenes["forbidden"])
 
 
 if __name__ == "__main__":  # pragma: no cover

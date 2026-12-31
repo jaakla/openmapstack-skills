@@ -351,7 +351,7 @@ The rule that prevents the whole class of failures:
    ST_Transform(geom, 'OGC:CRS84', 'EPSG:3301', always_xy := true)
    ```
    or use the two-argument form, `ST_Transform(geom, 'EPSG:3301', always_xy := true)`, which takes the source from the geometry's label and refuses an unlabelled geometry. `always_xy := true` is critical for the same reason it is in pyproj — Estonia's `EPSG:3301` reprojection silently goes wrong without it.
-3. **Label the result.** `ST_Transform` returns a `GEOMETRY` with no CRS label. Spatial predicates still accept it, but a GeoParquet file written from it records no CRS and reads back as `GEOMETRY('OGC:CRS84')` with projected coordinates. Set the target label before writing:
+3. **Label the result.** The four-argument `ST_Transform` returns a `GEOMETRY` with no CRS label; the two-argument form labels its result with the target CRS. Spatial predicates still accept it, but a GeoParquet file written from it records no CRS and reads back as `GEOMETRY('OGC:CRS84')` with projected coordinates. Set the target label before writing:
    ```sql
    SELECT ST_SetCRS(ST_Transform(geom, 'OGC:CRS84', 'EPSG:3301', always_xy := true), 'EPSG:3301') AS geom FROM layer;
    ```

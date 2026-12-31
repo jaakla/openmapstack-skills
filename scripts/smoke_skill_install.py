@@ -11,6 +11,8 @@ The check passes only when:
   byte-for-byte copy of `skills/<name>/` in the checkout;
 * nothing else is added apart from the installer's `skills-lock.json`, and no
   pre-existing file is changed or removed;
+* with skills installed first (`preinstalled`), they stay byte-identical and the
+  lock file records them next to the new one;
 * running the same command again leaves an identical tree.
 
 The installer is fetched with `npx`, so the first run needs network access to
@@ -119,8 +121,12 @@ def _run(command: list[str], sandbox: Path) -> str:
 
 def check_install(sandbox: Path, before: dict[str, str], after: dict[str, str],
                   expected: list[str], checkout: Path) -> list[str]:
-    """Return the installed skill directories, or raise SmokeFailure."""
-    changed = sorted(path for path, value in before.items() if after.get(path) != value)
+    """Return the installed skill directories, or raise SmokeFailure.
+
+    A lock file that existed before may change: its content is checked separately.
+    """
+    changed = sorted(path for path, value in before.items() if after.get(path) != value
+                     and not (path.rsplit("/", 1)[-1] in LOCK_NAMES and path in after))
     if changed:
         raise SmokeFailure(f"pre-existing paths changed or removed: {changed}")
     added = sorted(set(after) - set(before))
@@ -157,18 +163,30 @@ def check_install(sandbox: Path, before: dict[str, str], after: dict[str, str],
 
 
 def smoke(agent: str, selection: str, *, version: str = SKILLS_CLI_VERSION, checkout: Path = ROOT,
-          installer: list[str] | None = None, copy: bool = False, global_: bool = False) -> dict:
-    """Install one documented choice for one agent twice and check both results."""
+          installer: list[str] | None = None, copy: bool = False, global_: bool = False,
+          preinstalled: tuple[str, ...] = ()) -> dict:
+    """Install one documented choice for one agent twice and check both results.
+
+    ``preinstalled`` skills are installed first with the same command, so the
+    check covers an install next to them.
+    """
     expected = collection_names(checkout) if selection == "*" else [selection]
-    command = list(installer or ["npx", "-y", f"skills@{version}"])
-    command += ["add", str(checkout), "--skill", selection, "-a", agent, "-y"]
-    if copy:
-        command.append("--copy")
-    if global_:
-        command.append("-g")
+
+    def add(skill: str) -> list[str]:
+        command = list(installer or ["npx", "-y", f"skills@{version}"])
+        command += ["add", str(checkout), "--skill", skill, "-a", agent, "-y"]
+        if copy:
+            command.append("--copy")
+        if global_:
+            command.append("-g")
+        return command
+
+    command = add(selection)
     with tempfile.TemporaryDirectory(prefix="oms-install-smoke-") as temporary:
         sandbox = Path(temporary)
         _seed(sandbox)
+        for skill in preinstalled:
+            _run(add(skill), sandbox)
         before = snapshot(sandbox)
         output = _run(command, sandbox)
         after = snapshot(sandbox)
@@ -178,7 +196,7 @@ def smoke(agent: str, selection: str, *, version: str = SKILLS_CLI_VERSION, chec
             raise SmokeFailure(f"a project install wrote no {LOCK_FILE}")
         for lock_path in locks:
             recorded = sorted(json.loads(lock_path.read_text(encoding="utf-8")).get("skills", {}))
-            if recorded != sorted(expected):
+            if recorded != sorted(set(expected) | set(preinstalled)):
                 raise SmokeFailure(f"{lock_path.relative_to(sandbox)} records {recorded}")
         if any(path.startswith("project/") for path in installed) == global_:
             raise SmokeFailure(f"{'global' if global_ else 'project'} install went to {installed}")
@@ -187,7 +205,7 @@ def smoke(agent: str, selection: str, *, version: str = SKILLS_CLI_VERSION, chec
         if again != after:
             difference = sorted(path for path in set(after) | set(again) if after.get(path) != again.get(path))
             raise SmokeFailure(f"repeat install changed {difference[:10]}")
-    return {"agent": agent, "selection": selection, "installed": installed,
+    return {"agent": agent, "selection": selection, "preinstalled": list(preinstalled), "installed": installed,
             "command": " ".join("'*'" if part == "*" else part for part in command),
             "output_tail": output.strip().splitlines()[-1:] if output.strip() else []}
 

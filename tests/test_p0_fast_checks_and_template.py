@@ -180,14 +180,17 @@ class TemplateAndStaticHooksTests(unittest.TestCase):
         self.assertIn('kind === "raster-xyz" || kind === "raster-wms"', html)
         self.assertIn('type: "raster"', html)
         self.assertIn("buildStyle()", html)
-        # Also verify the shipped guidance does not hardcode volatile Overture index filenames.
-        for rel in (
-            "skills/open-map-stack/references/data-sources.md",
-            "skills/open-map-stack/references/quickstart.md",
-            "skills/reproducible-gis-project/references/data-sources.md",
-            "skills/reproducible-gis-project/references/quickstart.md",
-            "skills/geospatial-data-discovery/references/data-sources.md",
-        ):
+        # Also verify the shipped guidance does not hardcode volatile Overture index filenames,
+        # in every installed copy: each skill whose shared_references include the file.
+        names = ("data-sources.md", "quickstart.md")
+        skills = json.loads((REPO_ROOT / "collection.json").read_text(encoding="utf-8"))["skills"]
+        copies = [f"skills/open-map-stack/references/{name}" for name in names]
+        copies += [f"{skill['path']}/references/{name}" for skill in skills for name in names
+                   if name in skill["shared_references"]]
+        on_disk = sorted(str(path.relative_to(REPO_ROOT)) for name in names
+                         for path in (REPO_ROOT / "skills").glob(f"*/references/{name}"))
+        self.assertEqual(sorted(copies), on_disk)
+        for rel in copies:
             self.assertNotIn("collections.parquet", (REPO_ROOT / rel).read_text(encoding="utf-8"), rel)
 
     def _render_findings_dashboard(

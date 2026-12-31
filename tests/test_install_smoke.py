@@ -44,9 +44,17 @@ FAKE_INSTALLER = textwrap.dedent('''
             handle.write("replaced\\n")
     if mode == "outside":
         (project / "notes.txt").write_text("not a skill\\n")
+    if mode == "evict":
+        for other in target.iterdir():
+            if other.name not in names and other.name != "existing-unrelated-skill":
+                shutil.rmtree(other)
     lock = project / "skills-lock.json"
-    runs = json.loads(lock.read_text()).get("runs", 0) if lock.exists() else 0
-    record = {"version": 1, "skills": {name: {"sourceType": "local"} for name in names}}
+    old = json.loads(lock.read_text()) if lock.exists() else {}
+    runs = old.get("runs", 0)
+    record = {"version": 1, "skills": {**old.get("skills", {}),
+                                       **{name: {"sourceType": "local"} for name in names}}}
+    if mode == "evict":
+        record["skills"] = {name: {"sourceType": "local"} for name in names}
     if mode == "lock":
         record["skills"] = {}
     if mode == "drift":
@@ -90,6 +98,15 @@ class SmokeCheckTests(unittest.TestCase):
             with self.subTest(mode=mode), self.assertRaisesRegex(SmokeFailure, message):
                 self.run_fake(mode)
 
+    def test_an_install_next_to_another_skill(self):
+        specialist = next(name for name in collection_names() if name != ONE_SKILL)
+        result = smoke("codex", specialist, installer=[sys.executable, str(self.fake), "good"],
+                       preinstalled=(ONE_SKILL,))
+        self.assertEqual(result["installed"], [f"project/.agents/skills/{specialist}"])
+        with self.assertRaisesRegex(SmokeFailure, f"pre-existing paths changed or removed: .*{ONE_SKILL}"):
+            smoke("codex", specialist, installer=[sys.executable, str(self.fake), "evict"],
+                  preinstalled=(ONE_SKILL,))
+
     def test_a_changed_copy_fails(self):
         installer = Path(self.fake.parent / "changed.py")
         installer.write_text(FAKE_INSTALLER + textwrap.dedent('''
@@ -117,6 +134,15 @@ class SkillsCliInstallTests(unittest.TestCase):
                     expected = collection_names() if selection == "*" else [ONE_SKILL]
                     self.assertEqual(sorted(path.rsplit("/", 1)[1] for path in result["installed"]),
                                      sorted(expected))
+
+    def test_each_other_skill_alone_and_next_to_the_generalist(self):
+        for name in collection_names():
+            if name == ONE_SKILL:
+                continue
+            for preinstalled in ((), (ONE_SKILL,)):
+                with self.subTest(skill=name, preinstalled=preinstalled):
+                    result = smoke("codex", name, checkout=ROOT, preinstalled=preinstalled)
+                    self.assertEqual(result["installed"], [f"project/.agents/skills/{name}"])
 
 
 if __name__ == "__main__":

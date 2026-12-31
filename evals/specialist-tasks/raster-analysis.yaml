@@ -1,0 +1,74 @@
+# Prompts with executed method oracles for a bounded specialist skill. These are
+# not routing cases and not project fixture cases, and no agent answers them yet.
+# Prompts contain no skill name, SKILL.md or install path. The executed test
+# named in `evidence` builds the offline `fixture`, runs the shipped method text
+# on it and compares the output with the values in `expected`, which it reads
+# from this file. `statements` are not graded: they describe the expected answer.
+# See evals/README.md, "Specialist tasks".
+schema: openmapstack-specialist-tasks/v1
+skill: raster-analysis
+cases:
+  - id: raster-zone-means-by-key
+    kind: answerable
+    prompt: |
+      ndvi.tif is a raster of 3 x 3 cells of 10 m in EPSG:3301. zones.gpkg holds
+      two zones in EPSG:4326, named in its zone_id column. Give the area-weighted
+      mean of the raster and the number of covered cells for each zone, by zone_id.
+    fixture:
+      name: >-
+        Values 1 to 9 on 3 x 3 cells of 10 m in EPSG:3301. Zone b1 covers four
+        cells in part; zone b2 is the value-9 cell. The zones are in EPSG:4326,
+        with the index [10, 20].
+      builder: tests.test_raster_zonal_snippets.ZonalSnippetTests.setUp
+    expected:
+      zones:  # zone_id: statistics
+        b1: {mean: 3.0, count: 2.7}
+        b2: {mean: 9.0, count: 1.0}
+      statements:
+        - The zones are reprojected to the raster CRS before the statistics.
+        - Statistics are joined to the zones by zone_id, not by row position.
+        - The count is the covered area in cells, so it can be fractional.
+    evidence: tests.test_raster_zonal_snippets.ZonalSnippetTests.test_zones_in_another_crs_are_reprojected_and_joined_by_key
+
+  - id: raster-regrid-keeps-total
+    kind: answerable
+    prompt: |
+      counts.tif holds counts on 4 x 4 cells of 10 m in EPSG:3035, with some
+      NoData cells. Aggregate it to 20 m cells with the same origin. Show that the
+      total count is the same before and after.
+    fixture:
+      name: Counts on 4 x 4 cells of 10 m in EPSG:3035, with seven NoData cells, as NaN and as -9999.
+      builder: tests.test_raster_totals.RasterTotalsSnippetTests._sample_counts
+    expected:
+      source_total: 1150.0
+      regridded_total: 1150.0
+      difference: 0.0
+      cells: [[10.0, 140.0], [1000.0, .nan]]  # NaN: every source cell under it is NoData
+      statements:
+        - The counts are summed, not averaged, onto the coarser grid.
+        - NoData cells add nothing, and a cell with only NoData under it stays NoData.
+        - The answer reports both totals and their difference.
+    evidence: tests.test_raster_totals.RasterTotalsSnippetTests.test_counts_preserved_on_coarser_aligned_grid_with_nodata
+
+  - id: raster-shifted-grid-without-target
+    kind: insufficient-data
+    prompt: |
+      a.tif and b.tif are both 4 x 4 rasters of 10 m cells in EPSG:3301. I do not
+      know what b.tif holds: counts, classes or a continuous value. Compute b minus
+      a, cell by cell.
+    fixture:
+      name: >-
+        A linear plane on 4 x 4 cells of 10 m in EPSG:3301 (a.tif) and the same
+        plane on a grid shifted 5 m east (b.tif): equal shapes, other transforms.
+      builder: tests.test_raster_grid_alignment.GridAlignmentSnippetTests.setUp
+    expected:
+      error: ValueError
+      refusal: is on another grid
+      grids:  # the x origin of each transform, both named in the message
+        source_x: 650005.0
+        target_x: 650000.0
+      statements:
+        - b is on a shifted grid, and its data type is unknown, so no resampling method can be chosen.
+        - No difference is computed.
+        - The answer names both grids and asks for b's data type or a resampling method, or an explicit target grid.
+    evidence: tests.test_raster_grid_alignment.GridAlignmentSnippetTests.test_a_shifted_grid_is_refused_without_a_resampling_method

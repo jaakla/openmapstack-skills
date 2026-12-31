@@ -140,6 +140,12 @@ class ShippedSnippetTests(unittest.TestCase):
         with self.assertRaisesRegex(Exception, "must have a coordinate reference system"):
             self.one(f"SELECT ST_Transform(ST_Point({LON}, {LAT}), 'EPSG:3301', always_xy := true)")
         self.assertIn("`ST_Transform(geom, 'EPSG:3301', always_xy := true)`", GUIDE.read_text(encoding="utf-8"))
+        # Unlike the four-argument form (rule 3), it labels its result with the target.
+        labelled, = self.one(f"SELECT typeof(ST_Transform(ST_SetCRS(ST_Point({LON}, {LAT}), 'OGC:CRS84'), "
+                             f"'EPSG:3301', always_xy := true))")
+        self.assertEqual(labelled, "GEOMETRY('EPSG:3301')")
+        self.assertIn("The four-argument `ST_Transform` returns a `GEOMETRY` with no CRS label; the two-argument "
+                      "form labels its result with the target CRS.", GUIDE.read_text(encoding="utf-8"))
 
     def test_a_transformed_column_needs_its_label_before_it_is_written(self) -> None:
         """Rule 3, as shipped: without ST_SetCRS the file reads back as CRS84 with projected numbers."""

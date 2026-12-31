@@ -14,6 +14,7 @@
 # Genuinely binary formats.
 *.gpkg     binary
 *.parquet  binary
+*.pbf      binary
 *.qgz      binary
 *.png      binary
 *.pyc      binary

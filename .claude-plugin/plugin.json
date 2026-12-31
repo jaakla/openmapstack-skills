@@ -1,7 +1,7 @@
 {
   "name": "open-map-stack",
   "displayName": "OpenMapStack",
-  "description": "Agentic GIS / geospatial workflows: source discovery and provenance (from open data sources first), vector/raster/point-cloud pipelines, CRS and metric analysis, spatial SQL, QGIS projects, tile generation, and web maps — compiled into reproducible projects.",
+  "description": "Agentic GIS / geospatial workflows: source discovery and provenance (from open data sources first), vector/raster/point-cloud pipelines, Sentinel-2 imagery, OpenStreetMap extracts, CRS and metric analysis, spatial SQL, QGIS projects, tile generation, and web maps: bounded tasks answered directly, multi-stage analyses compiled into reproducible projects.",
   "version": "0.7.0",
   "author": {
     "name": "Jaak Laineste",

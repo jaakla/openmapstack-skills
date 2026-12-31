@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<osm version="0.6" generator="openmapstack-test">
+  <!-- Synthetic test data, not OpenStreetMap data. Built in EPSG:3301. -->
+  <bounds minlat="58.3770000" minlon="26.7180000" maxlat="58.3800000" maxlon="26.7460000"/>
+  <node id="1" version="1" lat="58.3772075" lon="26.7185603"/>
+  <node id="2" version="1" lat="58.3771856" lon="26.7195850"/>
+  <node id="3" version="1" lat="58.3777239" lon="26.7196266"/>
+  <node id="4" version="1" lat="58.3777457" lon="26.7186019"/>
+  <node id="5" version="1" lat="58.3773796" lon="26.7189157"/>
+  <node id="6" version="1" lat="58.3773723" lon="26.7192573"/>
+  <node id="7" version="1" lat="58.3775518" lon="26.7192712"/>
+  <node id="8" version="1" lat="58.3775590" lon="26.7189296"/>
+  <node id="9" version="1" lat="58.3776524" lon="26.7187657">
+    <tag k="amenity" v="school"/>
+    <tag k="name" v="School A"/>
+  </node>
+  <node id="11" version="1" lat="58.3773896" lon="26.7192928"/>
+  <node id="12" version="1" lat="58.3773845" lon="26.7195319"/>
+  <node id="13" version="1" lat="58.3775280" lon="26.7195430"/>
+  <node id="14" version="1" lat="58.3775331" lon="26.7193039"/>
+  <node id="30" version="1" lat="58.3796086" lon="26.7449201">
+    <tag k="amenity" v="school"/>
+    <tag k="name" v="School B"/>
+  </node>
+  <node id="40" version="1" lat="58.3772396" lon="26.7191615">
+    <tag k="amenity" v="pharmacy"/>
+    <tag k="name" v="Pharmacy C"/>
+  </node>
+  <way id="110" version="1">
+    <nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/><nd ref="1"/>
+  </way>
+  <way id="111" version="1">
+    <nd ref="5"/><nd ref="6"/><nd ref="7"/><nd ref="8"/><nd ref="5"/>
+  </way>
+  <way id="120" version="1">
+    <nd ref="11"/><nd ref="12"/><nd ref="13"/><nd ref="14"/><nd ref="11"/>
+    <tag k="building" v="yes"/>
+    <tag k="amenity" v="school"/>
+  </way>
+  <relation id="200" version="1">
+    <member type="way" ref="110" role="outer"/>
+    <member type="way" ref="111" role="inner"/>
+    <tag k="type" v="multipolygon"/>
+    <tag k="amenity" v="school"/>
+    <tag k="name" v="School A campus"/>
+  </relation>
+</osm>

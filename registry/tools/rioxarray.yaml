@@ -16,7 +16,9 @@ guidance:
   - skills/open-map-stack/references/data-sources.md
   - skills/open-map-stack/references/formats-and-crs.md
   - skills/open-map-stack/references/processing.md
+  - skills/open-map-stack/references/raster-grids-and-zonal.md
   - skills/open-map-stack/references/remote-sensing-and-change.md
+  - skills/open-map-stack/references/sentinel-2-imagery.md
 upstream:
   checked: "2026-12-28"
   latest_version: "0.25.3"

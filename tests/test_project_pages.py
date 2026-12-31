@@ -235,6 +235,16 @@ class ProjectPagesTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "plain revision"):
                     build(root / "site", observable_projects=projects)
 
+    def test_analytics_allows_exactly_the_collection_skills(self) -> None:
+        # The allowlist stays a literal: the static page has no build step that could read collection.json.
+        source = (ROOT / "site/analytics.js").read_text(encoding="utf-8")
+        match = re.search(r"const skills = \[([^\]]*)\];", source)
+        self.assertIsNotNone(match, "site/analytics.js has no `const skills = [...]` allowlist")
+        allowed = re.findall(r"'([^']*)'", match.group(1))
+        collection = json.loads((ROOT / "collection.json").read_text(encoding="utf-8"))
+        self.assertCountEqual(allowed, [skill["name"] for skill in collection["skills"]],
+                              "site/analytics.js `skills` must list exactly the collection.json skills")
+
     def test_build_refuses_to_write_into_source_directories(self) -> None:
         for destination in (ROOT, ROOT / "site", ROOT / "examples" / "nyc-private-mobility",
                             ROOT / "examples/observable-cities", ROOT / "site/nested"):

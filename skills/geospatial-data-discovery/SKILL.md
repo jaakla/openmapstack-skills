@@ -1,6 +1,6 @@
 ---
 name: geospatial-data-discovery
-description: "Find and assess authoritative geospatial datasets or catalogs against known requirements: coverage, feature meaning, access, license, completeness, versions and reproducible pinning. Use for public sources, STAC/Portolan catalogs and read-only discovery of user data. Route joint source/compute/storage/delivery architecture to open-map-stack; do not turn a bounded lookup into a full analysis project."
+description: "Find and assess authoritative geospatial datasets or catalogs against known requirements: coverage, feature meaning, access, license, completeness, versions and reproducible pinning. Use for public sources, STAC/Portolan catalogs and read-only discovery of user data. Route joint source/compute/storage/delivery architecture to open-map-stack. Once OSM is the named source and the deliverable is OSM features, a tag mapping or a pinned extract, route it to osm-data-analysis when it is installed; route the choice of collection and scenes, masking, indices and composites of chosen Sentinel-2 L2A imagery to sentinel-2-analysis when it is installed. Do not turn a bounded lookup into a full analysis project."
 metadata:
   version: "0.7.0"
 ---
@@ -82,6 +82,16 @@ team concurrency or delivery architecture, keep those coupled decisions with
 `open-map-stack`. Do not choose an engine merely because a dataset is easy to
 query with it. If the task expands into a project, hand off the source
 assessment to an installed `open-map-stack` or `reproducible-gis-project`.
+
+Once OSM is the named source and the user wants OSM features, a tag-to-meaning
+mapping, counts or a pinned extract, hand the work to an installed
+`osm-data-analysis`. Once the user has chosen Sentinel-2 L2A imagery, its
+collection and scenes, masking, indices and composites go to an installed
+`sentinel-2-analysis`. Hand over the source assessment with the work. If the
+skill for that work is not installed, answer the source part (meaning, pin
+strategy, license) and name the extraction or imagery processing as the next
+step. Choosing between providers, including OSM against another provider, stays
+here, and so does which imagery suits when none is chosen.
 
 For optional product expertise, read `references/companion-skills.md`.
 Keep GIS correctness and the task boundaries above when using a companion.
