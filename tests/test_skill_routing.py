@@ -128,6 +128,27 @@ class SpecialistRoutingTests(unittest.TestCase):
                 self.assertIn(sentence, text)
 
 
+    def test_triage_sends_sensor_scaling_and_sql_zonal_statistics_to_their_owner(self) -> None:
+        """0012: `raster-analysis` applies the declared scale and offset of another sensor's
+        product (its description names Landsat Collection 2 Level-2); zonal statistics written
+        as SQL go to `spatial-sql`, and the generalist keeps the PostGIS query as the fallback."""
+        triage = " ".join(self._section("## Quick triage — recognize the request type").split())
+        for sentence in (
+            "The declared scale and offset of another sensor's product, such as Landsat Collection 2 Level-2, "
+            "go with raster grids (item 9).",
+            "Landsat and other sensors' calibration and cloud masks, SAR, Sentinel-2 L1C and change claims → "
+            "`remote-sensing-and-change.md`.",
+            "zonal stats (\"what's the average elevation in…\") in Python → `raster-grids-and-zonal.md`, and as SQL "
+            "in a database such as PostGIS → an installed `spatial-sql`, otherwise the PostGIS query under "
+            "\"Zonal statistics\" in `remote-sensing-and-change.md`;",
+        ):
+            with self.subTest(sentence=sentence[:40]):
+                self.assertIn(sentence, triage)
+        self.assertNotIn("Landsat, SAR, Sentinel-2 L1C and change claims", triage)
+        rs = (SKILL_ROOT / "references/remote-sensing-and-change.md").read_text(encoding="utf-8")
+        zonal = rs[rs.index("\n### Zonal statistics\n"):]
+        self.assertIn("ST_SummaryStats(ST_Clip(", zonal)
+
 class RoutingMatrixTests(unittest.TestCase):
     def test_routing_cases_yaml_loads_with_non_annexation_and_refusal_probes(self) -> None:
         import importlib.util

@@ -21,7 +21,7 @@ one primary skill, with focused support only where the task needs it:
 | Find and assess data against known requirements, including Portolan catalogs | `geospatial-data-discovery` |
 | Write/review/debug spatial SQL on an already chosen engine | `spatial-sql` |
 | Mask, index or composite Sentinel-2 L2A imagery once Sentinel-2 is chosen | `sentinel-2-analysis` |
-| Align, regrid or summarize existing rasters: one grid, NoData, regridded totals, class area, zonal statistics in Python | `raster-analysis` |
+| Align, regrid or summarize existing rasters: one grid, NoData, regridded totals, class area, zonal statistics in Python, another sensor's declared scale and offset | `raster-analysis` |
 | OSM features, tag mapping, counts or a pinned extract once OSM is the chosen source | `osm-data-analysis` |
 
 A bounded request that one installed specialist covers goes to that specialist.
@@ -165,18 +165,18 @@ Before diving into a task, classify it:
 a) Use cases
 1. **Discovery** ("what data exists for…?", "is there a dataset of…?", "read this catalog") → an installed `geospatial-data-discovery` for a bounded source assessment; otherwise start with `data-sources.md`. STAC search if raster; Overture or OSM if vector basemap; for a Portolan catalog read its `AGENTS.md` before querying. Many analysis pipelines start with a discovery step, but not all discovery tasks require a full project artifact.
 2. **Conversion / CRS** ("convert this to…", "reproject to…", "the projection looks wrong") → `formats-and-crs.md`. Usually one `ogr2ogr` or `gdalwarp` call. Often needed as implicit intermediate step of analyses.
-3. **Analysis** ("how many buildings within 500m of…", "15-minute walk isochrones") → `analytics.md` and likely `processing.md`. Push to DuckDB/PostGIS first. Imagery or change detection → `remote-sensing-and-change.md`; zonal stats ("what's the average elevation in…") → `raster-grids-and-zonal.md`; hotspots, kriging, MCDA or spatial ML ("where are the hotspots?") → `spatial-statistics-and-ml.md`; DEMs, watersheds or LiDAR → `terrain-and-point-clouds.md`.
+3. **Analysis** ("how many buildings within 500m of…", "15-minute walk isochrones") → `analytics.md` and likely `processing.md`. Push to DuckDB/PostGIS first. Imagery or change detection → `remote-sensing-and-change.md`; zonal stats ("what's the average elevation in…") in Python → `raster-grids-and-zonal.md`, and as SQL in a database such as PostGIS → an installed `spatial-sql`, otherwise the PostGIS query under "Zonal statistics" in `remote-sensing-and-change.md`; hotspots, kriging, MCDA or spatial ML ("where are the hotspots?") → `spatial-statistics-and-ml.md`; DEMs, watersheds or LiDAR → `terrain-and-point-clouds.md`.
 4. **Delivery** ("publish this as a web map", "generate tiles for…") → `web-delivery.md`. PMTiles + Martin + MapLibre is the default.
 5. **Desktop / cartography** ("style this in QGIS", "make a print map", "automate this in QGIS") → `qgis.md`. Consider QGIS MCP for agentic workflows.
 
 b) Specialist operations
 6. **Project compilation** ("make a reproducible project", "rerun this analysis") → `project-spec.md` + `templates/`. Finish with `openmapstack verify --rerun`.
 7. **Spatial SQL** ("write this spatial query", "optimize this join") → an installed `spatial-sql`; otherwise `spatial-sql.md`.
-8. **Sentinel-2 imagery** ("a cloud-masked Sentinel-2 composite", "NDVI from these L2A scenes") → an installed `sentinel-2-analysis`; otherwise `sentinel-2-imagery.md`. Landsat, SAR, Sentinel-2 L1C and change claims → `remote-sensing-and-change.md`.
-9. **Raster grids & zonal** ("put these rasters on one grid", "forest area per municipality from this raster") → an installed `raster-analysis`; otherwise `raster-grids-and-zonal.md`.
+8. **Sentinel-2 imagery** ("a cloud-masked Sentinel-2 composite", "NDVI from these L2A scenes") → an installed `sentinel-2-analysis`; otherwise `sentinel-2-imagery.md`. The declared scale and offset of another sensor's product, such as Landsat Collection 2 Level-2, go with raster grids (item 9). Landsat and other sensors' calibration and cloud masks, SAR, Sentinel-2 L1C and change claims → `remote-sensing-and-change.md`.
+9. **Raster grids & zonal** ("put these rasters on one grid", "forest area per municipality from this raster", "apply the Landsat Level-2 scale and offset") → an installed `raster-analysis`; otherwise `raster-grids-and-zonal.md`.
 10. **OSM features** ("which OSM tags mean pharmacy, and pin an extract", "count the schools in this OSM extract") → an installed `osm-data-analysis`; otherwise `osm-features.md` + `data-sources.md`.
 11. **Graph / GeoAI** ("build a graph from these features", "convert to NetworkX or PyG") → `spatial-graphs.md`.
-12. **Raster / point cloud** ("analyze this DEM", "process this LiDAR") → `processing.md` + `terrain-and-point-clouds.md`, or `remote-sensing-and-change.md` for imagery.
+12. **Raster / point cloud** ("analyze this DEM", "process this LiDAR") → `processing.md` + `terrain-and-point-clouds.md`. Imagery follows items 8 and 9.
 13. **Spatial embeddings / ML** ("analyze locations using embeddings", "compute embeddings for these features", "train a model on this spatial data") → `spatial-statistics-and-ml.md`.
 
 When a specialist operation is a step of a material analysis, it belongs to the compiled project, and that project's `openmapstack verify --rerun` covers it. A bounded one-shot question, such as reviewing one spatial SQL query, needs no project and no rerun (see the bounded one-shot exemption above).
