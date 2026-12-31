@@ -1,0 +1,38 @@
+id: esda
+name: esda
+kind: python-package
+homepage: https://github.com/pysal/esda
+license: BSD-3-Clause
+purpose: Exploratory Spatial Data Analysis in PySAL providing permutation-based global Moran's I, local Moran's I (LISA), Getis-Ord Gi*, and Geary's C statistics.
+verdict: recommended
+use_when: Testing global spatial autocorrelation and detecting statistically significant local hotspots or coldspots with permutation inference and multiple-testing control.
+avoid_when: A geometric density aggregation (H3 hexbin) or coordinate clustering (DBSCAN) is what the question actually needs.
+overlaps: [libpysal]
+aliases: [esda]
+modules: [esda]
+guidance:
+  - skills/open-map-stack/references/spatial-graphs.md
+  - skills/open-map-stack/references/spatial-statistics-and-ml.md
+upstream:
+  checked: "2026-12-30"
+  latest_version: "2.10.0"
+  latest_release: "2026-06-19"
+  last_commit: "2026-12-09"
+  archived: false
+review:
+  date: "2026-12-30"
+  version: "2.10.0"
+  tested: >-
+    Ran global Moran (permutations=999, I=0.7493, p_sim=0.0010) and local
+    Moran_Local (permutations=999, seed=42) on a 5x5 metric gradient grid:
+    16 cells have p_sim < 0.05 and 13 remain after Benjamini-Hochberg FDR, so
+    p_sim is unadjusted; the test asserts that the correction removes cells.
+  evidence:
+    - registry/reviews/gis-analysis-and-viz-tools.md
+    - tests/test_python_analysis_tools.py
+    - .github/workflows/python-analysis-tools.yml
+  traps:
+    - Moran_Local.p_sim is an unadjusted per-feature p-value; always apply Benjamini-Hochberg FDR (or Bonferroni/Holm) before mapping local clusters.
+    - Zero-variance neighborhoods or islands emit divide-by-zero RuntimeWarnings in standardized z_sim calculations.
+    - Requires Python >= 3.12 on current 2.10.x releases.
+  next_review: "2027-06-30"

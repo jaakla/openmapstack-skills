@@ -1,18 +1,5 @@
 # Modules that shipped code examples import but that have no registry entry yet.
 # This list may only shrink: give a tool an entry, then delete its line here.
-esda
-geopandas
-libpysal
-lonboard
-numpy
-overpy
-pyproj
-qgis
-requests
-sedona
-shapely
-sklearn
-whitebox
 
 # Not third-party tools: the project's own pipeline module and QGIS's bundled Processing.
 pipeline

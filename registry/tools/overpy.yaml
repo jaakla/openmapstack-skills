@@ -1,0 +1,53 @@
+id: overpy
+name: overpy
+kind: python-package
+homepage: https://github.com/DinoTools/python-overpy
+license: MIT
+purpose: Lightweight Python wrapper for querying OpenStreetMap Overpass API endpoints and parsing XML/JSON responses into Python node, way, and relation objects.
+verdict: situational
+use_when: Running a small ad-hoc Overpass query for targeted OSM tags in a small area where saving and pinning the raw response locally is handled by the caller.
+avoid_when: Building reproducible regional/country OSM pipelines or extracting full road networks (prefer pinned PBF extracts with osmium-tool, pyosmium, or quackosm).
+overlaps: [osmnx, osmpythontools, osm2geojson, pyosmium]
+aliases: [overpy]
+modules: [overpy]
+guidance:
+  - skills/open-map-stack/references/data-sources.md
+upstream:
+  checked: "2026-12-30"
+  latest_version: "0.7"
+  latest_release: "2023-12-04"
+  last_commit: "2025-02-17"
+  archived: false
+review:
+  date: "2026-12-30"
+  version: "0.7"
+  tested: >-
+    Verified offline Overpass JSON parsing via Overpass().parse_json(str),
+    confirming Decimal coordinate types, TypeError on raw dict input, and
+    DataIncomplete from way.get_nodes() on a way whose member nodes were
+    omitted from the response: resolve_missing defaults to False and then no
+    request is made; only resolve_missing=True sends one (urlopen stubbed).
+    Read the Overpass() signature: retries are off (max_retry_count 0) unless
+    max_retry_count is set, and there is no header option; query() hands
+    urlopen a bare URL, so urllib's default User-Agent is sent unless a
+    process-wide opener is installed (an opener's User-Agent reached query()
+    with a capturing handler, nothing sent). Ran the
+    shipped data-sources.md block with requests.post stubbed: an HTTP 200
+    answer with a runtime-error remark raises in parse_json() and is not
+    saved. One live check, on 2026-12-30 from one host: two POSTs of a one-node
+    query to overpass-api.de with requests 2.34.2 (not overpy) returned
+    HTTP 406 with the default python-requests User-Agent and HTTP 200 with an
+    identifying one. overpy's own query() was not sent live.
+  evidence:
+    - registry/reviews/gis-analysis-and-viz-tools.md
+    - tests/test_python_analysis_tools.py
+    - .github/workflows/python-analysis-tools.yml
+  traps:
+    - Queries live public Overpass endpoints and keeps no copy of the response; Overpass().query() returns parsed objects only. To reproduce a run, fetch the raw response yourself, save and checksum it, then parse the saved bytes with parse_json() or parse_xml().
+    - 'Retries are opt-in: a failed or rate-limited request is not retried unless Overpass(max_retry_count=..., retry_timeout=...) is set.'
+    - Coordinates parse as decimal.Decimal rather than float; cast explicitly before passing to JSON or geometry libraries.
+    - Ways without member nodes in the query response (missing `>; out skel qt;`) raise DataIncomplete from get_nodes(); resolve_missing=False is the default and makes no request. Only resolve_missing=True asks the server, one extra query() per way, with urllib's default User-Agent.
+    - 'query() sends urllib''s default User-Agent: overpy has no option of its own for it, and only a process-wide urllib opener (install_opener) changes it. On 2026-12-30, seen from one host, overpass-api.de refused the default client name of requests with HTTP 406 and answered an identifying User-Agent with 200. Fetch with your own client and User-Agent, then parse the bytes with parse_json().'
+    - Overpass can report a failed query (such as a timeout) as HTTP 200 with a remark; parse_json() raises on it. Parse before saving the response, or a failed answer is kept as the pinned copy.
+    - Upstream has been quiet for over a year (last release 2023-12-04, last commit 2025-02-17).
+  next_review: "2027-06-30"

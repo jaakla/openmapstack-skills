@@ -1,15 +1,43 @@
 id: prettymaps
-name: prettymaps
+name: PrettyMaps
 kind: python-package
 homepage: https://github.com/marceloprates/prettymaps
-purpose: Draws stylized static city maps from OSM data with matplotlib.
-verdict: unreviewed
-aliases: [prettymaps]
+license: AGPL-3.0
+purpose: Opinionated generative Python library for drawing stylized static city maps from OpenStreetMap data with matplotlib.
+verdict: not_recommended
+use_when: Artistic poster prototypes in a dedicated legacy Python 3.11 environment where AGPL-3.0 terms are acceptable.
+avoid_when: Modern Python 3.12+ environments, reproducible GIS workflows, or production cartography (use QGIS print composer or matplotlib + osmnx + contextily directly).
+overlaps: [contextily, osmnx]
+aliases: [prettymaps, PrettyMaps]
 modules: [prettymaps]
 guidance:
   - skills/open-map-stack/references/web-delivery.md
 upstream:
-  checked: "2026-12-04"
+  checked: "2026-12-30"
   latest_version: "1.4.2"
   latest_release: "2025-03-03"
   last_commit: "2026-07-30"
+  archived: false
+review:
+  date: "2026-12-30"
+  version: "1.4.2"
+  tested: >-
+    Attempted installation on Python 3.12.14 and inspected the PyPI 1.4.2
+    metadata and the upstream licence. 1.4.2 requires numpy>=1.20,<1.25. On
+    Python 3.12 the resolve already fails, because its required
+    opencv-python>=4.11 needs numpy>=1.26 there (uv pip compile on
+    2026-12-30); numpy 1.24 also has no Python 3.12 wheel and does not build
+    from source on 3.12 (one install attempt failed building numpy 1.24.4
+    without distutils, another could not import its build backend). The pins
+    are consistent on Python 3.11: 1.4.2 resolves cleanly (numpy 1.24.4,
+    matplotlib 3.10.9, osmnx 1.9.3, uv pip compile on 2026-12-30). Not run on
+    3.11. osmnx<2.0,>=1.9.3 alone resolves on Python 3.12 (osmnx 1.9.4 with
+    numpy 1.26.4, uv pip compile on 2026-12-30), so the OSMnx ceiling is not
+    what blocks 3.12.
+  evidence:
+    - registry/reviews/gis-analysis-and-viz-tools.md
+  traps:
+    - Requires numpy below 1.25, which cannot be installed on Python 3.12 or later (no wheel, and the source build fails); on 3.12 the resolve already fails, because its required opencv-python>=4.11 needs numpy>=1.26 there. prettymaps 1.4.2 resolves only on Python 3.11 (resolved, not installed, in this review). It also holds OSMnx below 2.0, but that is not the cause; osmnx<2.0 alone resolves on 3.12 (osmnx 1.9.4, numpy 1.26.4).
+    - Pulls a heavy unrelated dependency tree (streamlit, opencv-python, vsketch, ipykernel) for static plotting.
+    - License discrepancy between upstream repository (AGPL-3.0) and PyPI metadata (MIT License).
+  next_review: "2027-06-30"

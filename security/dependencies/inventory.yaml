@@ -30,6 +30,10 @@ manifests:
     kind: requirements
     audience: eval-only
     pins: exact
+  - path: evals/requirements-python-analysis.txt
+    kind: requirements
+    audience: eval-only
+    pins: exact
   - path: evals/requirements-raster-stack.txt
     kind: requirements
     audience: eval-only

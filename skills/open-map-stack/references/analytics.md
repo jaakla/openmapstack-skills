@@ -152,10 +152,13 @@ For one-off small jobs, the public Nominatim web service is fine but rate-limite
 ```python
 # Self-hosted Nominatim
 import requests
-r = requests.get(
+response = requests.get(
     "http://localhost:8080/search",
     params={"q": "Tartu mnt 25, Tallinn", "format": "json", "limit": 1},
-).json()
+    timeout=30,  # requests waits forever without one
+)
+response.raise_for_status()  # an HTTP error status does not raise by itself
+hits = response.json()
 ```
 
 ### LandCheck
@@ -268,13 +271,15 @@ docker run -dt --name valhalla -p 8002:8002 \
 
 ```python
 import requests
-r = requests.post("http://localhost:8002/route", json={
+response = requests.post("http://localhost:8002/route", json={
     "locations": [
         {"lat": 59.437, "lon": 24.754},  # Tallinn
         {"lat": 58.378, "lon": 26.729},  # Tartu
     ],
     "costing": "auto",
-}).json()
+}, timeout=60)
+response.raise_for_status()
+route = response.json()
 ```
 
 ### Valhalla matrix limits — read this before sizing batches
@@ -319,6 +324,9 @@ Reserve the matrix when you need the actual time/distance values (nearest-school
 
 ```python
 import osmnx as ox
+# This geocodes with Nominatim and downloads from Overpass. Both public services expect a
+# User-Agent that identifies your application; OSMnx sends its own library name unless told.
+ox.settings.http_user_agent = "your-app/1.0 (+https://example.org/your-app)"  # replace
 G = ox.graph_from_place("Tallinn, Estonia", network_type="walk")
 nodes, edges = ox.graph_to_gdfs(G)
 ```

@@ -243,10 +243,10 @@ gpd.sjoin(points, polys, predicate="within")
 
 ## Apache Sedona — distributed processing
 
-When data exceeds single-machine memory (e.g. >100M features), Sedona on PySpark is the standard.
+When data exceeds one machine's memory and a Spark cluster is already available, Apache Sedona adds spatial types and SQL to Spark. Try DuckDB Spatial or PostGIS on a larger machine first. Installing the `apache-sedona` Python package does not install PySpark or set up Spark. The sketch below shows the shape of a Sedona job and is untested: check it against the Sedona documentation for your Spark and Sedona versions.
 
 ```python
-from sedona.spark import *
+from sedona.spark import SedonaContext
 
 config = SedonaContext.builder().appName("sedona-app").getOrCreate()
 sedona = SedonaContext.create(config)

@@ -1,0 +1,38 @@
+id: shapely
+name: Shapely
+kind: python-package
+homepage: https://github.com/shapely/shapely
+license: BSD-3-Clause
+purpose: Vectorized Python bindings to GEOS for planar geometry construction, predicates, overlays, buffering, simplification, and validity repair.
+verdict: recommended
+use_when: Constructing, validating, repairing, or running vectorized planar GEOS operations on geometries in Python (directly or beneath GeoPandas).
+avoid_when: Measuring geodesic distances or areas on lon/lat coordinates without projecting first (use pyproj.Geod or PostGIS geography).
+overlaps: [geopandas]
+aliases: [shapely]
+modules: [shapely]
+guidance:
+  - skills/open-map-stack/references/data-sources.md
+  - skills/open-map-stack/references/formats-and-crs.md
+  - skills/open-map-stack/references/processing.md
+  - skills/open-map-stack/references/spatial-graphs.md
+upstream:
+  checked: "2026-12-30"
+  latest_version: "2.2.0"
+  latest_release: "2026-10-07"
+  last_commit: "2026-12-21"
+  archived: false
+review:
+  date: "2026-12-30"
+  version: "2.2.0"
+  tested: >-
+    Verified self-intersecting bowtie polygon fails is_valid and is cleanly
+    repaired to a valid MultiPolygon via shapely.make_valid().
+  evidence:
+    - registry/reviews/core-foundational-stack.md
+    - tests/test_python_analysis_tools.py
+    - .github/workflows/python-analysis-tools.yml
+  traps:
+    - Shapely is completely CRS-unaware and assumes planar Cartesian coordinates; never buffer or compute areas on lon/lat geometries.
+    - Self-intersecting rings and invalid geometries raise GEOSException during overlays unless cleaned with make_valid().
+    - Prefer Shapely 2.x vectorized array operations over per-feature Python loops.
+  next_review: "2027-06-30"
