@@ -57,6 +57,6 @@ Copy and adapt `templates/project.yaml`, `templates/pipeline.py`, and `templates
 5. `openmapstack verify project.yaml --rerun` — final delivery gate: cold clean rebuild in an empty workspace.
 6. `openmapstack verify project.yaml --metamorphic` — when the result selects or measures features and has no known answer. Declare the relations that hold for this analysis in `validation.metamorphic[]` (project-spec.md section 2.6) and expose the thresholds and metric CRS they vary as `runtime.implementation.parameters`. Each relation is one more cold pipeline run. `examples/tartu-development/project.yaml` is a working declaration.
 
-Steps 2 and 5 last as long as the pipeline: run each as one blocking call with a long tool timeout, or in the background with `--json --output <file>` and read that file once after the command exits. `verify --rerun` reports progress on stderr, naming the active step when the pipeline prints `openmapstack-step: <step id>` lines.
+Steps 2 and 5 take as long as one pipeline run, and step 6 one run per relation: run each as one blocking call with a long tool timeout, or in the background with `--json --output <file>` and read that file once after the command exits. `verify --rerun` and `verify --metamorphic` report progress on stderr; `--rerun` also names the active step when the pipeline prints `openmapstack-step: <step id>` lines.
 
 Use `openmapstack checks --json` to inspect any check's requirement, parameters, and `fix_hint`.
