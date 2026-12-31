@@ -14,10 +14,21 @@ directory. A write that leaves the repository, through `../` or an absolute
 path, then shows as a new path that starts with `../`. The patched home
 directory lies outside that temporary directory, so writes there are allowed.
 
-`CALLER_LAYOUT_SKILLS` lists each skill whose shipped snippets run in such a
-repository. A new specialist with snippets adds its own entry. Its runner
-returns the tree states it took while the tool still held its caches, since a
-tool such as DuckDB removes its temporary files when it closes.
+The harness is shared, not automatic. The caller repository, the snapshots,
+`layout_problems`, `RULE_PHRASES`, `FORBIDDING_SENTENCES` and
+`caller_file_mentions` serve every skill. Nothing here finds a skill's snippets
+or knows how to run them. `CALLER_LAYOUT_SKILLS` lists the skills that are
+checked, and a skill without an entry is not checked. A new skill with
+snippets that write files does three things:
+
+* it adds an entry with its own runner. The runner runs the skill's shipped
+  snippets in a new output directory and returns the tree states it took while
+  the tool still held its caches, since a tool such as DuckDB removes its
+  temporary files when it closes;
+* the entry declares the skill's outputs, its cache directory and the rule
+  phrases that each of its references states next to its snippets;
+* its SKILL.md repeats `RULE_PHRASES` word for word, the forbidding sentences
+  included.
 
 The project-layout check is name-based: it knows the names in `LAYOUT_PARTS`
 and the QGIS suffixes. A new file with any other name inside the output
