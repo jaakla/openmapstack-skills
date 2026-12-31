@@ -18,6 +18,24 @@ dependency, supported artifact, or required declaration is `not_testable` and
 remains in the denominator. A mixture of executed and `not_testable` checks
 has aggregate status `warning`, never `passed`.
 
+The report says why its status is what it is: a `WHY` line in text, a
+`summary` object in JSON (`reason`, and one `not_testable` entry per such
+check with its `cause`). The causes are `static_limit` (the check cannot
+establish its predicate by design: `project.duckdb_axis_order_explicit` with
+code `axis_order_ambiguous`; a pipeline it could not read is `not_run_here`),
+`skipped_fast` and `not_run_here` (a dependency, supported artifact or
+declaration is missing; only these get the install advice). A `warning` with
+zero warnings and zero failures names its `not_testable` checks. When the
+axis-order check is planned, `summary.coordinate_order` keeps its static limit
+apart from runtime evidence: it lists only checks in the same result that read
+a known coordinate pair back (exactly `geodata.coordinate_pair_equals`, run
+directly or as an attested expectation's `check`) and actually executed, each
+with its own status, and says so when there is none. It never presents the static check as a runtime assertion.
+
+`--rerun` and `--metamorphic` report progress on stderr while they run; see
+the README's `openmapstack verify` section for `--progress-file`, `--quiet`
+and the `openmapstack-step: <id>` marker.
+
 ## Explicit delivery targets
 
 `delivery.schema: openmapstack-delivery/v1` makes target selection authoritative.
@@ -67,7 +85,7 @@ checker where applicable.
 | `project.parses` | always | manifest is readable YAML | none; malformed/missing manifest fails | cases 001, 007, 070–073 |
 | `project.conforms_to_schema` | always | instance conforms to packaged v1 schema | none | broad contract suite; mutations 901–921 |
 | `project.graph_resolves` | always | processing symbols form a resolvable graph | none | 003, 903 |
-| `project.duckdb_axis_order_explicit` | Python pipeline with preferred engine `duckdb` or `duckdb-spatial` | warning for literal transforms/GDAL exports with no explicit setup evidence | all other outcomes are `not_testable`, never `passed`: static analysis cannot prove axis order; the runtime coordinate-order assertion is the guarantee | 970-duckdb-axis-setting-missing (diagnostic), 971-duckdb-axis-setting-wrong (runtime mutation) |
+| `project.duckdb_axis_order_explicit` | Python pipeline with preferred engine `duckdb` or `duckdb-spatial` | warning for literal transforms/GDAL exports with no explicit setup evidence | all other outcomes are `not_testable`, never `passed`: static analysis cannot prove axis order; only a separate runtime coordinate-order assertion can confirm it | 970-duckdb-axis-setting-missing (diagnostic), 971-duckdb-axis-setting-wrong (runtime mutation) |
 | `project.one_canonical_pipeline` | always | one executable entrypoint is declared | missing declaration is a failure | 005 |
 | `project.assumptions_have_rationale` | always | assumptions are explicit and reasoned | none | 001, 070–073 |
 | `project.status_agrees_with_validation_report` | always | project status does not launder report state | missing report is `not_testable` | 004 |

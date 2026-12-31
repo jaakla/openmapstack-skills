@@ -5,11 +5,15 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shlex
+import signal
+import stat
 import subprocess
 import sys
+import threading
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 import yaml
@@ -19,9 +23,10 @@ from typing import Any
 
 from . import __version__
 from .environment import declared_tools, plan_python_environment, runtime_warnings
-from .project import ProjectError, get_in, load_json, load_project, project_path, step_outputs
+from .project import ProjectError, get_in, load_json, load_project, project_path, resolve_project_file, step_outputs
 from . import delivery
 from .sampling import Sample, SamplingError, declared_sample, resolve_sample, run_mode, run_record_errors
+from .progress import Progress, Terminated
 from .validation import ValidationResult, validate_project
 from .verify import VerifyResult, verify_project
 
@@ -55,6 +60,7 @@ def build_parser() -> argparse.ArgumentParser:
     run_parser.add_argument("--dry-run", action="store_true", help="validate preflight and print the command without executing it")
     run_parser.add_argument("--strict", action="store_true", help="return failure when post-run validation has warnings")
     run_parser.add_argument("--json", action="store_true", help="capture pipeline output and emit machine-readable JSON")
+    run_parser.add_argument("--output", type=Path, help="also write the JSON result to this path")
     run_parser.add_argument(
         "--pipeline-arg",
         action="append",
@@ -123,6 +129,19 @@ def build_parser() -> argparse.ArgumentParser:
     verify_parser.add_argument("--json", action="store_true", help="emit machine-readable JSON")
     verify_parser.add_argument("--output", type=Path, help="also write the JSON result to this path")
     verify_parser.add_argument("--verbose", action="store_true", help="show passed checks in text output")
+    progress_group = verify_parser.add_mutually_exclusive_group()
+    progress_group.add_argument(
+        "--quiet",
+        action="store_true",
+        help="no progress lines (default with --rerun or --metamorphic: progress on stderr)",
+    )
+    progress_group.add_argument(
+        "--progress-file",
+        type=Path,
+        metavar="PATH",
+        help="write progress lines to PATH instead of stderr, for a caller that blocks and reads it afterwards; "
+        "an existing file is replaced only when it is empty or an earlier progress file",
+    )
     verify_parser.set_defaults(handler=_cmd_verify)
 
     doctor_parser = subparsers.add_parser(
@@ -218,11 +237,27 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return int(args.handler(args))
+    except Terminated:
+        print("openmapstack: terminated", file=sys.stderr)
+        return 143
     except KeyboardInterrupt:
         print("openmapstack: interrupted", file=sys.stderr)
         return 130
     except BrokenPipeError:
         return 0
+
+
+def _partial_path(path: Path) -> Path:
+    """The temporary file ``--output`` is written through, then renamed."""
+    return path.with_name(f".{path.name}.partial")
+
+
+def _write_output(path: Path, payload: dict[str, Any]) -> None:
+    """Write the JSON result whole: a reader never sees half a document."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = _partial_path(path)
+    partial.write_text(_json(payload) + "\n", encoding="utf-8")
+    os.replace(partial, path)
 
 
 def _cmd_validate(args: argparse.Namespace) -> int:
@@ -233,39 +268,212 @@ def _cmd_validate(args: argparse.Namespace) -> int:
     else:
         _print_validation(result, verbose=args.verbose)
     if args.output:
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(_json(payload) + "\n", encoding="utf-8")
+        _write_output(args.output, payload)
         if not args.json:
             print(f"Wrote {args.output}")
     return 0 if result.ok(strict=args.strict) else 1
+
+
+# Every progress line, and so the first line of every progress file, starts so.
+PROGRESS_FILE_MARKER = b"openmapstack verify ["
+# A progress file holds only progress lines and the writer's dropped-lines notice.
+PROGRESS_FILE_LINE = re.compile(rb"openmapstack verify (?:\[|: [0-9]+ progress lines? dropped; )")
+
+
+def _is_progress_file(existing: Any) -> bool:
+    """Whether an open binary file holds only lines that verify's progress writes."""
+    if existing.read(len(PROGRESS_FILE_MARKER)) != PROGRESS_FILE_MARKER:
+        return False
+    existing.seek(0)
+    return all(PROGRESS_FILE_LINE.match(line) for line in existing)
+
+
+def _progress_file_refusal(path: Path, project: str) -> str | None:
+    """Why ``--progress-file PATH`` must not be written, or ``None``.
+
+    The file is opened for writing, which truncates a regular file, so it is
+    never the manifest, and an existing regular file is replaced only when it
+    is empty or an earlier progress file of this command (every line a
+    progress line; a ``2>&1`` capture is not one). A dangling link is refused:
+    writing would create its target. A pipe, terminal or device such as
+    ``/dev/null`` loses nothing when opened for writing and is never read
+    here, since reading it could block.
+    """
+    try:
+        manifest = resolve_project_file(project)
+    except (OSError, RuntimeError):
+        manifest = None
+    if manifest is not None and _same_file(path, manifest):
+        return f"--progress-file {path} is the project manifest; choose another path"
+    if not os.path.lexists(path):
+        return None
+    not_progress = (f"--progress-file {path} exists and is not a progress file of openmapstack verify; "
+                    "it is left unchanged: remove it or choose a new path")
+    try:
+        info = os.stat(path)
+    except FileNotFoundError:
+        return not_progress  # a dangling link
+    except OSError as exc:
+        return f"cannot write --progress-file {path}: {exc}"
+    if not stat.S_ISREG(info.st_mode) or info.st_size == 0:
+        return None  # a directory fails when opened for writing
+    try:
+        with path.open("rb") as existing:
+            is_progress = _is_progress_file(existing)
+    except OSError as exc:
+        return f"cannot write --progress-file {path}: {exc}"
+    return None if is_progress else not_progress
+
+
+def _verify_progress(args: argparse.Namespace) -> tuple[Progress, Any]:
+    """Progress for this verify: a file, stderr, or silent.
+
+    By default only a plan that runs the pipeline (``--rerun``,
+    ``--metamorphic``) reports progress; ``--progress-file`` always does.
+    Never stdout, so ``--json`` stays one document. An unusable
+    ``--progress-file`` raises ``OSError``; the caller has already refused a
+    path that ``_progress_file_refusal`` rejects.
+    """
+    if args.quiet:
+        return Progress(None), None
+    if args.progress_file is not None:
+        args.progress_file.parent.mkdir(parents=True, exist_ok=True)
+        handle = args.progress_file.open("w", encoding="utf-8")
+        return Progress(handle), handle
+    if args.rerun or args.metamorphic:
+        return Progress(sys.stderr), None
+    return Progress(None), None
+
+
+def _same_file(first: Path, second: Path) -> bool:
+    return os.path.abspath(first) == os.path.abspath(second) or (
+        first.exists() and second.exists() and os.path.samefile(first, second)
+    )
+
+
+def _print_flushed(write: Callable[[], Any]) -> None:
+    """Run ``write`` and flush stdout; a reader that closed early ends nothing.
+
+    When the reader of stdout has gone, the rest of stdout goes to the null
+    device, so the command still writes ``--output`` and its final progress
+    line and keeps its exit code; a failed flush at exit would make it 120.
+    """
+    try:
+        write()
+        sys.stdout.flush()
+    except BrokenPipeError:
+        try:
+            fd = sys.stdout.fileno()
+        except (AttributeError, OSError, ValueError):
+            return
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        try:
+            os.dup2(devnull, fd)
+        finally:
+            os.close(devnull)
+
+
+class _TerminateOnSigterm:
+    """Turn the first SIGTERM into ``Terminated`` while verify runs.
+
+    SIGTERM is what a tool timeout or ``kill`` sends. Raised in the main
+    thread, it takes the same path as Ctrl-C: the pipeline child is killed,
+    the rerun workspace is removed and the final progress line is written.
+    Only the main thread can install a handler; elsewhere this does nothing.
+    """
+
+    def __init__(self) -> None:
+        self._previous: Any = None
+        self._installed = False
+        self._fired = False
+
+    def _handle(self, signum: int, frame: Any) -> None:
+        if not self._fired:
+            self._fired = True
+            raise Terminated()
+
+    def install(self) -> None:
+        if hasattr(signal, "SIGTERM") and threading.current_thread() is threading.main_thread():
+            self._previous = signal.signal(signal.SIGTERM, self._handle)
+            self._installed = True
+
+    def restore(self) -> None:
+        if self._installed:
+            signal.signal(signal.SIGTERM, self._previous)
+            self._installed = False
 
 
 def _cmd_verify(args: argparse.Namespace) -> int:
     if args.fast and (args.rerun or args.metamorphic):
         print("openmapstack verify: --fast cannot be combined with --rerun or --metamorphic", file=sys.stderr)
         return 2
-    try:
-        result = verify_project(
-            args.project,
-            rerun=args.rerun,
-            rerun_timeout_s=args.rerun_timeout,
-            metamorphic=args.metamorphic,
-            fast=args.fast,
-        )
-    except ProjectError as exc:
-        print(f"openmapstack: {exc}", file=sys.stderr)
+    if args.progress_file is not None and args.output is not None and _same_file(args.progress_file, args.output):
+        print("openmapstack verify: --progress-file and --output must be different files", file=sys.stderr)
         return 2
-    payload = result.to_dict()
-    if args.json:
-        print(_json(payload))
-    else:
-        _print_verify(result, verbose=args.verbose, fast=args.fast)
-    if args.output:
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(_json(payload) + "\n", encoding="utf-8")
-        if not args.json:
-            print(f"Wrote {args.output}")
-    return 0 if result.ok(strict=args.strict) else 1
+    if (args.progress_file is not None and args.output is not None
+            and _same_file(args.progress_file, _partial_path(args.output))):
+        # The progress handle would follow that file into --output when it is renamed.
+        print(f"openmapstack verify: --progress-file {args.progress_file} is the temporary file "
+              "--output is written through; choose another path", file=sys.stderr)
+        return 2
+    if args.progress_file is not None:
+        refusal = _progress_file_refusal(args.progress_file, args.project)
+        if refusal is not None:
+            print(f"openmapstack verify: {refusal}", file=sys.stderr)
+            return 2
+    try:
+        progress, handle = _verify_progress(args)
+    except OSError as exc:
+        print(f"openmapstack verify: cannot write --progress-file {args.progress_file}: {exc}", file=sys.stderr)
+        return 2
+    sigterm = _TerminateOnSigterm()
+    try:
+        sigterm.install()
+        progress.start()
+        plan = ", ".join(
+            name for name, on in (("rerun", args.rerun), ("metamorphic", args.metamorphic), ("fast", args.fast)) if on
+        )
+        progress.phase("starting", f"{args.project}" + (f" ({plan})" if plan else ""))
+        try:
+            result = verify_project(
+                args.project,
+                rerun=args.rerun,
+                rerun_timeout_s=args.rerun_timeout,
+                metamorphic=args.metamorphic,
+                fast=args.fast,
+                progress=progress,
+            )
+        except ProjectError as exc:
+            print(f"openmapstack: {exc}", file=sys.stderr)
+            progress.finish("error", exit_code=2, detail=str(exc))
+            return 2
+        except Terminated:
+            progress.finish("terminated", exit_code=143, detail="SIGTERM")
+            raise
+        except KeyboardInterrupt:
+            progress.finish("interrupted", exit_code=130)
+            raise
+        payload = result.to_dict()
+        code = 0 if result.ok(strict=args.strict) else 1
+        # With 2>&1 stdout and progress share one stream, and no progress
+        # line may cut the report: the heartbeat stops and every queued line
+        # is written first, and each print is flushed before the final line.
+        progress.stop()
+        progress.flush()
+        _print_flushed(lambda: print(_json(payload)) if args.json
+                       else _print_verify(result, verbose=args.verbose, fast=args.fast))
+        if args.output:
+            _write_output(args.output, payload)
+            if not args.json:
+                _print_flushed(lambda: print(f"Wrote {args.output}"))
+        progress.finish(result.status + (" (strict)" if args.strict else ""), exit_code=code)
+        return code
+    finally:
+        sigterm.restore()
+        # A writer still stuck on an unread stream keeps its handle open
+        # until exit rather than writing into a reused descriptor.
+        if progress.close() and handle is not None:
+            handle.close()
 
 
 def _cmd_doctor(args: argparse.Namespace) -> int:
@@ -308,13 +516,22 @@ def _print_verify(result: VerifyResult, *, verbose: bool, fast: bool = False, st
         f"{coverage['executed']}/{coverage['applicable']} applicable checks executed)",
         file=out,
     )
+    summary = result.summary()
+    print(f"  WHY   {summary['reason']}", file=out)
+    for item in summary["not_testable"]:
+        if item["cause"] != "skipped_fast":
+            print(f"  N/A   {item['check']}: {item['explanation']}", file=out)
+    coordinate_order = summary.get("coordinate_order")
+    if coordinate_order:
+        print(f"  AXIS  {coordinate_order['static_check']} is {coordinate_order['static_status']}; "
+              f"{coordinate_order['statement']}", file=out)
     if fast:
         print(
             "  NOTE  --fast runs static pre-checks only; run full `openmapstack verify` "
             "(and `--rerun`) before delivery.",
             file=out,
         )
-    elif counts["not_testable"]:
+    elif any(item["cause"] == "not_run_here" for item in summary["not_testable"]):
         print(
             "  NOTE  some checks could not run here; install openmapstack[geo] "
             "for geodata checks, openmapstack[visual] plus `python -m playwright install chromium` "
@@ -334,12 +551,22 @@ def _with_tools(payload: dict[str, Any], tools: dict[str, str]) -> dict[str, Any
     return payload
 
 
+def _emit_run(args: argparse.Namespace, payload: dict[str, Any]) -> None:
+    """Print the run result with --json, and write it with --output (as verify does)."""
+    if args.json:
+        print(_json(payload))
+    output = getattr(args, "output", None)
+    if output:
+        _write_output(output, payload)
+        if not args.json:
+            print(f"Wrote {output}")
+
+
 def _cmd_run(args: argparse.Namespace) -> int:
     preflight = validate_project(args.project, artifacts=False)
     if not preflight.ok():
-        if args.json:
-            print(_json({"schema": "openmapstack-run-result/v1", "status": "failed", "phase": "preflight", "validation": preflight.to_dict()}))
-        else:
+        _emit_run(args, {"schema": "openmapstack-run-result/v1", "status": "failed", "phase": "preflight", "validation": preflight.to_dict()})
+        if not args.json:
             print("Preflight validation failed.", file=sys.stderr)
             _print_validation(preflight, verbose=False, stream=sys.stderr)
         return 1
@@ -354,10 +581,9 @@ def _cmd_run(args: argparse.Namespace) -> int:
         if sample is not None:
             command = command + sample.argv
     except (ProjectError, SamplingError) as exc:
-        if args.json:
-            print(_json({"schema": "openmapstack-run-result/v1", "status": "failed", "phase": "preflight", "error": str(exc)}))
-        else:
+        if not args.json:
             print(f"openmapstack run: {_shown(exc)}", file=sys.stderr)
+        _emit_run(args, {"schema": "openmapstack-run-result/v1", "status": "failed", "phase": "preflight", "error": str(exc)})
         return 2
 
     mode = "sampled" if sample is not None else "canonical"
@@ -383,9 +609,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
             payload["sample"] = sample.to_dict()
         if python_environment is not None:
             payload["environment"] = python_environment.to_dict()
-        if args.json:
-            print(_json(_with_tools(payload, tools)))
-        else:
+        if not args.json:
             print(f"Preflight: {preflight.status}")
             if python_environment is not None:
                 for setup_command in python_environment.commands:
@@ -393,6 +617,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
             if tools:
                 print(f"Tools (recorded, not installed or verified): {_tool_list(tools)}")
             print(f"Would run ({mode}): {display_command}")
+        _emit_run(args, _with_tools(payload, tools))
         return 0
 
     if python_environment is not None:
@@ -414,11 +639,10 @@ def _cmd_run(args: argparse.Namespace) -> int:
                     "environment": python_environment.to_dict(),
                     "warnings": warnings,
                 }
-                if args.json:
-                    print(_json(_with_tools(payload, tools)))
-                else:
+                if not args.json:
                     print("Python dependency setup failed; pipeline was not started.", file=sys.stderr)
                     print(setup.stdout + setup.stderr, file=sys.stderr)
+                _emit_run(args, _with_tools(payload, tools))
                 return 1
 
     environment = python_environment.subprocess_environment() if python_environment is not None else None
@@ -448,10 +672,9 @@ def _cmd_run(args: argparse.Namespace) -> int:
             env=environment,
         )
     except OSError as exc:
-        if args.json:
-            print(_json(_with_tools({"schema": "openmapstack-run-result/v1", "status": "failed", "phase": "execute", "command": command, "error": str(exc), "warnings": warnings}, tools)))
-        else:
+        if not args.json:
             print(f"openmapstack run: could not start pipeline: {exc}", file=sys.stderr)
+        _emit_run(args, _with_tools({"schema": "openmapstack-run-result/v1", "status": "failed", "phase": "execute", "command": command, "error": str(exc), "warnings": warnings}, tools))
         return 2
 
 
@@ -469,9 +692,9 @@ def _cmd_run(args: argparse.Namespace) -> int:
         if args.json:
             payload["stdout"] = completed.stdout
             payload["stderr"] = completed.stderr
-            print(_json(_with_tools(payload, tools)))
         else:
             print(f"Pipeline failed with exit code {completed.returncode}.", file=sys.stderr)
+        _emit_run(args, _with_tools(payload, tools))
         return 1
 
     if sample is not None:
@@ -494,9 +717,9 @@ def _cmd_run(args: argparse.Namespace) -> int:
     if args.json:
         payload["stdout"] = completed.stdout
         payload["stderr"] = completed.stderr
-        print(_json(payload))
     else:
         _print_validation(validation, verbose=False)
+    _emit_run(args, payload)
     return 0 if validation.ok(strict=args.strict) else 1
 
 
@@ -709,8 +932,8 @@ def _report_sampled_run(
     if args.json:
         payload["stdout"] = completed.stdout
         payload["stderr"] = completed.stderr
-        print(_json(payload))
-    else:
+    _emit_run(args, payload)
+    if not args.json:
         for problem in problems:
             print(f"FAIL runs.sample_isolation: {problem}", file=sys.stderr)
         if not problems:

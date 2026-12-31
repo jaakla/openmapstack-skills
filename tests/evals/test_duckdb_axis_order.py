@@ -24,7 +24,7 @@ class StaticAxisOrderTests(unittest.TestCase):
                     result = self.check(prefix + setup + '\ncon.execute(' + repr(operation) + ')')
                     self.assertEqual(result.status, 'not_testable')
                     self.assertIn('static analysis cannot prove axis order', result.detail)
-                    self.assertIn('runtime coordinate-order assertion is the guarantee', result.detail)
+                    self.assertIn('only a separate runtime coordinate-order assertion can confirm it', result.detail)
                     self.assertEqual(self.check(prefix + 'con.execute(' + repr(operation) + ')').status, 'warning')
 
     def test_helper_connection_alias_is_only_evidence_not_proof(self):
@@ -108,7 +108,7 @@ class StaticAxisOrderTests(unittest.TestCase):
         for path in ('absent.py', 'pipeline.sql'):
             result = project.duckdb_axis_order_explicit(workspace, pipeline_path=path)
             self.assertEqual(result.status, 'not_testable')
-            self.assertIn('runtime coordinate-order assertion is the guarantee', result.detail)
+            self.assertIn('only a separate runtime coordinate-order assertion can confirm it', result.detail)
         self.assertEqual(self.check('invalid syntax!').status, 'not_testable')
 
     def test_all_adversarial_cases_never_pass(self):
