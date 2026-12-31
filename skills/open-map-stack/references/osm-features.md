@@ -4,7 +4,7 @@ Use this reference to turn a pinned OSM extract into features, counts or a small
 
 ## Work in one output directory
 
-Write only the outputs the user asks for. Write them at the path the user names, or else in one new directory that you name in the answer. Keep the pinned extract there, or record its path and SHA-256. Keep the outputs and the provenance record there too. Make a `cache` directory inside it, and run the statements below with the output directory as the working directory. Relative paths and caches then stay inside it. Never change, move or delete files around it.
+Write only the outputs the user asks for. Write them at the path the user names, or else in one new directory that you name in the answer. Keep the provenance record there, with every input you download. Read an input that already exists where it is, and record its path and SHA-256. Make a `cache` directory inside the output directory, and run the statements below with the output directory as the working directory. Relative paths and caches then stay inside it. Never change, move or delete files around it.
 
 ## Tags, element types and geometry
 

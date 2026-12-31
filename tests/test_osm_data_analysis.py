@@ -141,6 +141,9 @@ class SkillTextTests(unittest.TestCase):
     def test_the_caller_layout_rule_ships(self) -> None:
         rule = flat(self.sections["## Caller layout"])
         for needle in ("into one new directory that you name in the answer",
+                       "Keep the provenance record there, with every input you download.",
+                       "Read an input that already exists where it is, and record its path and SHA-256.",
+                       "Run snippets with that directory as the working directory.",
                        "Keep tool caches inside it or outside the user's repository",
                        "Never change, move or delete an existing file.",
                        "`project.yaml`, `data/source/`, `data/derived/`, `data/overrides/`, `runs/`, `validation/`, "

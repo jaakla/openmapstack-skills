@@ -66,7 +66,7 @@ SNIPPET_HEADINGS = (
     DEDUP_HEADING,
     "## Count and write with provenance",
 )
-CACHE_INSTRUCTION = "Make a `cache` directory inside it"
+CACHE_INSTRUCTION = "Make a `cache` directory inside the output directory"
 OSM_CONFIG_ERROR = "Could not parse configuration file for OSM import"
 OSM_CONFIG_REMEDY = "open_options = ['CONFIG_FILE=<path to osmconf.ini>']"
 EXTRACT_DATE = "2026-01-01"

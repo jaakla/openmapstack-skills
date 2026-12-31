@@ -45,6 +45,9 @@ LAYOUT_SUFFIXES = (".qgz", ".qgs")
 RULE_PHRASES = (
     "Write only the outputs the user asks for",
     "one new directory that you name in the answer",
+    "Keep the provenance record there, with every input you download",
+    "Read an input that already exists where it is, and record its path and SHA-256",
+    "Run snippets with that directory as the working directory",
     "tool caches inside it or outside the user's repository",
     "Never change, move or delete an existing file",
     "`project.yaml`",

@@ -40,7 +40,9 @@ For a bounded request, read any file you need, and write as follows:
 
 - Write only the outputs the user asks for. Write them at the path the user
   names, or else into one new directory that you name in the answer. Keep the
-  pinned inputs and the provenance record there.
+  provenance record there, with every input you download.
+- Read an input that already exists where it is, and record its path and
+  SHA-256.
 - Run snippets with that directory as the working directory. Keep tool caches
   inside it or outside the user's repository.
 - Never change, move or delete an existing file.
