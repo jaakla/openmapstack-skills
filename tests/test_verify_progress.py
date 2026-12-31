@@ -378,10 +378,11 @@ def _assert_gone(test: unittest.TestCase, pid: int) -> None:
         except ProcessLookupError:
             return
         # A killed but unreaped child is a zombie: gone for this purpose.
+        # Without /proc (macOS) keep polling until the pid is reaped.
         try:
             state = Path(f"/proc/{pid}/stat").read_text().split(")")[-1].split()[0]
         except OSError:
-            return
+            state = None
         if state == "Z":
             return
         time.sleep(0.05)
@@ -590,6 +591,7 @@ class VerifyCliProgressTests(unittest.TestCase):
         _assert_gone(self, child_pid)
         self.assertFalse(workspace.exists(), workspace)
 
+    @unittest.skipIf(os.name == "nt", "POSIX signals")
     def test_interrupt_reports_last_phase_kills_the_pipeline_and_exits_130(self) -> None:
         code, stdout, stderr, child_pid, workspace = self._signal_mid_pipeline(signal.SIGINT)
         self.assertEqual(code, 130)
