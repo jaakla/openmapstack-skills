@@ -8,6 +8,7 @@ the extract date, ODbL attribution and a provenance record.
 from __future__ import annotations
 
 from contextlib import contextmanager
+from functools import lru_cache
 import hashlib
 import json
 import os
@@ -27,6 +28,8 @@ ROOT = Path(__file__).resolve().parents[1]
 CANONICAL = ROOT / "skills/open-map-stack/references/osm-features.md"
 ANALYTICS = ROOT / "skills/open-map-stack/references/analytics.md"
 FIXTURE = ROOT / "evals/fixtures/osm-features/schools.osm"
+# One school as a node and a building 12 m apart, on both sides of an 80 m cell edge.
+STRADDLE_FIXTURE = ROOT / "evals/fixtures/osm-features/straddle.osm"
 # GDAL's osmconf.ini, for a DuckDB Spatial build without GDAL's data files.
 OSM_CONFIG_FIXTURE = ROOT / "evals/fixtures/osm-features/gdal-data/osmconf.ini"
 DEDUP_HEADING = "### OSM POIs need spatial dedup before counting"
@@ -70,6 +73,8 @@ CACHE_INSTRUCTION = "Make a `cache` directory inside the output directory"
 CWD_INSTRUCTION = "run the statements below with the output directory as the working directory"
 OSM_CONFIG_ERROR = "Could not parse configuration file for OSM import"
 OSM_CONFIG_REMEDY = "open_options = ['CONFIG_FILE=<path to osmconf.ini>']"
+OSM_CONFIG_RECORD = "record its path and SHA-256 in `osm_config` in the provenance record"
+OSM_CONFIG_DEFAULT = "'default' AS osm_config"
 EXTRACT_DATE = "2026-01-01"
 DEFAULT_SUBSTITUTIONS = {
     "'<pinned extract file>'": "'schools.osm'",
@@ -78,6 +83,7 @@ DEFAULT_SUBSTITUTIONS = {
 }
 PROVENANCE_KEYS = {
     "source_url", "extract_date", "sha256", "tag_filter", "raw_features", "features",
+    "dedup_grid_m", "metric_crs", "osm_config",
     "duckdb_version", "spatial_version", "license", "attribution",
 }
 ATTRIBUTION = "© OpenStreetMap contributors"
@@ -171,6 +177,7 @@ except Exception as error:
 """
 
 
+@lru_cache(maxsize=None)
 def osm_driver_error() -> str:
     """The first error line of an OSM read in a fresh process, or '' if it works.
 
@@ -189,21 +196,47 @@ def osm_driver_error() -> str:
     return result.stdout.strip()
 
 
+def expected_osm_config() -> str:
+    """The `osm_config` value the provenance record should hold on this DuckDB Spatial build."""
+    if not osm_driver_error():
+        return "default"
+    digest = hashlib.sha256(OSM_CONFIG_FIXTURE.read_bytes()).hexdigest()
+    return f"{OSM_CONFIG_FIXTURE} sha256:{digest}"
+
+
 def apply_shipped_osm_config_remedy(text: str, snippets: list[str]) -> list[str]:
-    """Follow the shipped remedy when this DuckDB Spatial build lacks GDAL's data files."""
+    """Follow the shipped remedy when this DuckDB Spatial build lacks GDAL's data files.
+
+    Builds differ (see docs/maintainers/debugging.md, "Some DuckDB Spatial builds
+    cannot read an OSM file"), so the build is probed in a fresh process first.
+    """
     error = osm_driver_error()
     if not error:
         return snippets
     if OSM_CONFIG_ERROR not in error:
         raise AssertionError(f"DuckDB Spatial cannot read the OSM fixture: {error}")
-    if OSM_CONFIG_ERROR not in text or OSM_CONFIG_REMEDY not in text:
+    if OSM_CONFIG_ERROR not in text or OSM_CONFIG_REMEDY not in text or OSM_CONFIG_RECORD not in text:
         raise AssertionError(f"the shipped text does not say how to recover from: {error}")
     option = OSM_CONFIG_REMEDY.replace("<path to osmconf.ini>", str(OSM_CONFIG_FIXTURE))
     pattern = re.compile(r"(ST_Read\('[^']*', layer = '[a-z_]+')\)")
     fixed = [pattern.sub(lambda match: f"{match.group(1)}, {option})", snippet) for snippet in snippets]
     if fixed == snippets:
         raise AssertionError("no ST_Read(..., layer = ...) call to apply the remedy to")
-    return fixed
+    if not any(OSM_CONFIG_DEFAULT in snippet for snippet in fixed):
+        raise AssertionError(f"no {OSM_CONFIG_DEFAULT} in the provenance snippet to record the remedy in")
+    recorded = expected_osm_config().replace("'", "''")
+    return [snippet.replace(OSM_CONFIG_DEFAULT, f"'{recorded}' AS osm_config") for snippet in fixed]
+
+
+def dedup_parameters(text: str) -> tuple[int, str]:
+    """The grid size and the metric CRS that the shipped dedup snippets use."""
+    blocks = sql_blocks_by_heading(text)
+    divisors = set(re.findall(r"CAST\(ST_[XY]\(geom_3301\) / (\d+) AS INTEGER\)", blocks[DEDUP_HEADING][0]))
+    crs = set(re.findall(r"ST_Transform\(ST_PointOnSurface\(geom\), 'EPSG:4326', '([^']+)'",
+                         blocks["## Tags, element types and geometry"][0]))
+    if len(divisors) != 1 or len(crs) != 1:
+        raise AssertionError(f"expected one grid size and one metric CRS, found {divisors} and {crs}")
+    return int(divisors.pop()), crs.pop()
 
 
 def force_spill(connection) -> list[str]:
@@ -224,7 +257,7 @@ def force_spill(connection) -> list[str]:
 
 def run_shipped_snippets(out_dir: Path, text: str | None = None,
                          substitutions: dict[str, str] = DEFAULT_SUBSTITUTIONS,
-                         working_dir: Path | None = None, while_open=None):
+                         working_dir: Path | None = None, while_open=None, fixture: Path = FIXTURE):
     """Run the osm-features.md snippets in ``out_dir`` on the fixture extract.
 
     The fixture copied into ``out_dir`` stands in for the downloaded, pinned
@@ -246,7 +279,7 @@ def run_shipped_snippets(out_dir: Path, text: str | None = None,
         connection.execute("SET disabled_filesystems = 'HTTPFileSystem'")
         out_dir = Path(out_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(FIXTURE, out_dir / "schools.osm")
+        shutil.copyfile(fixture, out_dir / fixture.name)
         (out_dir / "cache").mkdir(exist_ok=True)
         with no_network(), working_directory(out_dir if working_dir is None else working_dir):
             for snippet in snippets:
@@ -321,6 +354,23 @@ class ExecutedSnippetTests(unittest.TestCase):
         count = self.db.execute("SELECT count(*) FROM pois").fetchone()[0]
         self.assertEqual(count, 2, "the node, way and relation of School A must count once")
 
+    def test_the_representative_has_the_longest_name(self):
+        # School A's node is named "School A", its campus relation "School A campus", its building nothing.
+        rows = set(self.db.execute("SELECT osm_id, name FROM read_parquet(?)",
+                                   [str(self.out / "schools.parquet")]).fetchall())
+        self.assertEqual(rows, {("relation/200", "School A campus"), ("node/30", "School B")})
+
+    def test_each_area_is_reduced_to_a_point_on_its_surface(self):
+        # The campus relation's centroid falls in its courtyard, outside the area.
+        outside = self.db.execute("""
+            SELECT p.osm_id FROM raw_pois p
+            JOIN raw_features f ON f.osm_type || '/' || f.osm_id = p.osm_id
+            WHERE ST_GeometryType(f.geom)::VARCHAR <> 'POINT'
+              AND NOT ST_Intersects(ST_Transform(f.geom, 'EPSG:4326', 'EPSG:3301', always_xy := true), p.geom_3301)
+            ORDER BY 1
+        """).fetchall()
+        self.assertEqual(outside, [], "the point that stands for an area lies outside it")
+
     def test_multipolygon_assembles_with_its_hole(self):
         row = self.db.execute("""
             SELECT ST_GeometryType(geom)::VARCHAR, ST_NumGeometries(geom),
@@ -360,6 +410,49 @@ class ExecutedSnippetTests(unittest.TestCase):
         self.assertEqual((record["raw_features"], record["features"]), (4, 2))
         self.assertEqual((record["license"], record["attribution"]), ("ODbL-1.0", ATTRIBUTION))
         self.assertTrue(record["duckdb_version"] and record["spatial_version"], record)
+        # The record states the dedup that produced the count, as the query ran it.
+        grid, crs = dedup_parameters(CANONICAL.read_text(encoding="utf-8"))
+        self.assertEqual((record["dedup_grid_m"], record["metric_crs"]), (grid, crs))
+        self.assertEqual(record["osm_config"], expected_osm_config())
+
+
+class KnownMethodFaultTests(unittest.TestCase):
+    """Known faults of the moved dedup method, kept as expected failures until they are fixed.
+
+    The snap-to-grid dedup splits the encodings of one POI that fall on both
+    sides of a cell edge, whatever the grid size. The main fixture puts School
+    A's encodings well inside one 80 m cell, so it cannot show this.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        out = Path(cls.temp.name) / "osm-schools"
+        substitutions = {**DEFAULT_SUBSTITUTIONS, "'<pinned extract file>'": f"'{STRADDLE_FIXTURE.name}'"}
+        try:
+            cls.db = run_shipped_snippets(out, substitutions=substitutions, fixture=STRADDLE_FIXTURE)
+        except BaseException:
+            cls.temp.cleanup()
+            raise
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+        cls.temp.cleanup()
+
+    def test_the_fixture_holds_one_school_in_two_encodings(self):
+        ids = {row[0] for row in self.db.execute("SELECT osm_id FROM raw_pois").fetchall()}
+        self.assertEqual(ids, {"node/1", "way/20"})
+        distance = self.db.execute("""
+            SELECT ST_Distance(a.geom_3301, b.geom_3301) FROM raw_pois a, raw_pois b
+            WHERE a.osm_id = 'node/1' AND b.osm_id = 'way/20'
+        """).fetchone()[0]
+        self.assertAlmostEqual(distance, 12, delta=0.5)
+
+    @unittest.expectedFailure
+    def test_duplicates_on_both_sides_of_a_cell_edge_collapse(self):
+        count = self.db.execute("SELECT count(*) FROM pois").fetchone()[0]
+        self.assertEqual(count, 1, "the node and the building of one school, 12 m apart, must count once")
 
 
 class SnippetHelperTests(unittest.TestCase):

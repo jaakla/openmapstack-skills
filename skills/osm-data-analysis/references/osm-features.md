@@ -12,7 +12,7 @@ One real feature can be a node, a closed way and a multipolygon relation at the 
 
 GDAL's OSM driver reads an extract into the layers `points`, `lines`, `multilinestrings`, `multipolygons` and `other_relations`. DuckDB reads each layer with `ST_Read`. A closed way becomes a polygon only when its tags mark an area. The driver assembles a multipolygon relation from the topology of its member ways. Keys outside the driver's default columns arrive in `other_tags`.
 
-Some DuckDB Spatial builds do not include GDAL's data files. `ST_Read` then stops with `Could not parse configuration file for OSM import`, and the session cannot open that file again. Start a new session and pass GDAL's `osmconf.ini` to each `ST_Read` call with `open_options = ['CONFIG_FILE=<path to osmconf.ini>']`. A GDAL install keeps that file in its data directory.
+Some DuckDB Spatial builds do not include GDAL's data files. `ST_Read` then stops with `Could not parse configuration file for OSM import`, and the session cannot open that file again. Start a new session and pass GDAL's `osmconf.ini` to each `ST_Read` call with `open_options = ['CONFIG_FILE=<path to osmconf.ini>']`. A GDAL install keeps that file in its data directory. The file decides which keys get their own columns, so record its path and SHA-256 in `osm_config` in the provenance record.
 
 ```sql
 LOAD spatial;
@@ -78,7 +78,7 @@ Spot-check the output: counts should match local intuition (Tartu has ~25 primar
 
 ## Count and write with provenance
 
-Save the dedup query above as table `pois` (`CREATE TABLE pois AS ...`). The count is the number of rows in `pois`, not in `raw_features`. Write the features with the extract date and the ODbL attribution, then write the provenance record:
+Save the dedup query above as table `pois` (`CREATE TABLE pois AS ...`). The count is the number of rows in `pois`, not in `raw_features`. Write the features with the extract date and the ODbL attribution, then write the provenance record. The grid size, the metric CRS and the OSM driver configuration each change the count, so the record states them:
 
 ```sql
 COPY (
@@ -102,6 +102,9 @@ COPY (
     'amenity=school' AS tag_filter,
     (SELECT count(*) FROM raw_features) AS raw_features,
     (SELECT count(*) FROM pois) AS features,
+    80 AS dedup_grid_m,
+    'EPSG:3301' AS metric_crs,
+    'default' AS osm_config,  -- or the path and SHA-256 of the osmconf.ini passed as CONFIG_FILE
     version() AS duckdb_version,
     (SELECT extension_version FROM duckdb_extensions() WHERE extension_name = 'spatial') AS spatial_version,
     'ODbL-1.0' AS license,

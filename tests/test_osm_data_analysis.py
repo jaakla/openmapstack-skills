@@ -201,6 +201,9 @@ class ExampleTests(unittest.TestCase):
                           FROM raw_features WHERE ST_GeometryType(geom)::VARCHAR = 'MULTIPOLYGON'
                         ) WHERE ST_NInteriorRings(part.geom) > 0
                     """).fetchone()[0],
+                    "rows": [list(row) for row in db.execute(
+                        "SELECT osm_id, name FROM read_parquet(?) ORDER BY osm_id",
+                        [str(out / "schools.parquet")]).fetchall()],
                     "extract_date": metadata.get("osm_extract_date"),
                     "license": metadata.get("license"),
                     "attribution": metadata.get("attribution"),

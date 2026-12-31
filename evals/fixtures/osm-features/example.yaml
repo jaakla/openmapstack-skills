@@ -21,6 +21,10 @@ expected:
   raw_features: 4
   features: 2
   multipolygons_with_holes: 1
+  # One row per school: the encoding with the longest name stands for it.
+  rows:
+    - [node/30, School B]
+    - [relation/200, School A campus]
   extract_date: "2026-01-01"
   license: ODbL-1.0
   attribution: © OpenStreetMap contributors
