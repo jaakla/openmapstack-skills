@@ -18,8 +18,12 @@ and the second in osm-network-tools.yml.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 from pathlib import Path
+import re
+import shutil
 import tempfile
 import unittest
 
@@ -28,6 +32,7 @@ from tests.caller_layout import (
     FORBIDDING_SENTENCES,
     ROOT,
     RULE_PHRASES,
+    WALKING_ACCESS_FIXTURES,
     caller_file_mentions,
     caller_state,
     isolated_home,
@@ -383,7 +388,7 @@ except ImportError:  # the core test environment has no osmnx
 WALK_OUT = "walk-access"
 WALK_SNIPPETS = ROOT / "skills/accessibility-analysis/references/walking-access.md"
 WALK_SKILL = CALLER_LAYOUT_SKILLS["accessibility-analysis"]
-PROVENANCE_WRITE = ('Path("provenance.json").write_text(json.dumps(provenance, ensure_ascii=False, indent=2), '
+PROVENANCE_WRITE = ('Path(outputs["record"]).write_text(json.dumps(provenance, ensure_ascii=False, indent=2), '
                     'encoding="utf-8")')
 GEOJSON_WRITE = 'out.to_crs("EPSG:4326").to_file(name, driver="GeoJSON")'
 GRAPHML_SAVE = 'ox.save_graphml(G, "cache/walk.graphml")'
@@ -472,11 +477,11 @@ class AccessibilityMutationTests(unittest.TestCase):
         # Path.home() reads HOME, the patched home directory; the tree taken after the OSMnx download shows them.
         mutated = self.text.replace(GEOJSON_WRITE, GEOJSON_WRITE.replace("to_file(name,", "to_file(Path.home() / name,"), 1)
         self.assertEqual(self.run_mutated(mutated), [f"{HOME_PROBLEM}~/access.geojson",
-                                                     f"{HOME_PROBLEM}~/destinations.geojson"])
+                                                     f"{HOME_PROBLEM}~/destinations-access.geojson"])
 
     def test_the_provenance_record_written_to_the_home_directory(self) -> None:
-        mutated = self.text.replace(PROVENANCE_WRITE, PROVENANCE_WRITE.replace('Path("provenance.json")',
-                                                                               'Path("~/provenance.json").expanduser()'), 1)
+        mutated = self.text.replace(PROVENANCE_WRITE, PROVENANCE_WRITE.replace('Path(outputs["record"])',
+                                                                               'Path("~", outputs["record"]).expanduser()'), 1)
         self.assertEqual(self.run_mutated(mutated), [f"{HOME_PROBLEM}~/provenance.json"])
 
     def test_the_text_without_the_working_directory_rule(self) -> None:
@@ -486,16 +491,75 @@ class AccessibilityMutationTests(unittest.TestCase):
             self.run_mutated(mutated)
 
     def test_running_from_the_caller_root(self) -> None:
-        # The rule is needed: from the caller's root the same snippets write into it, and the
-        # destinations output overwrites the input of the same name.
+        # The rule is needed: from the caller's root the same snippets write into it.
         problems = self.problems(self.runner(self.root, WALK_OUT, from_root=True))
         self.assertEqual(problems, [
-            "changed existing file: destinations.geojson",
             "new path outside the output directory: access.geojson",
             "new path outside the output directory: cache/osmnx",
             "new path outside the output directory: cache/walk.graphml",
+            "new path outside the output directory: destinations-access.geojson",
             "new path outside the output directory: provenance.json",
         ])
+
+    def kept_input_run(self, source: str, name: str, placeholder: str,
+                       text: str | None = None) -> tuple[list[str], Path]:
+        """Keep the fixture ``source`` as ``name`` in a new output directory, as an input
+        downloaded there, read it there through ``placeholder``, and run the snippets.
+
+        Returns the layout problems and the kept file. The output directory exists
+        before the snippets run, so the first problem is always that it already existed.
+        """
+        out = self.root / WALK_OUT
+        out.mkdir()
+        kept = out / name
+        shutil.copyfile(WALKING_ACCESS_FIXTURES / source, kept)
+        self.before = caller_state(self.root)
+        during = self.runner(self.root, WALK_OUT, text=self.text if text is None else text,
+                             substitutions={placeholder: f'"{name}"'})
+        return self.problems(during), kept
+
+    def test_a_kept_input_named_like_an_earlier_output_stays_unchanged(self) -> None:
+        # "Keep the provenance record there, with every input you download": destinations.geojson,
+        # downloaded into the output directory, was the destinations output's name before #338's review.
+        problems, kept = self.kept_input_run("destinations.geojson", "destinations.geojson", '"<destinations file>"')
+        self.assertEqual(problems, [f"output directory already existed: {WALK_OUT}"])
+        self.assertEqual(kept.read_bytes(), (WALKING_ACCESS_FIXTURES / "destinations.geojson").read_bytes(),
+                         "the kept input was written over")
+        record = json.loads((self.root / WALK_OUT / "provenance.json").read_text(encoding="utf-8"))
+        self.assertEqual((record["destinations_file"], record["destinations_sha256"]),
+                         (kept.name, hashlib.sha256(kept.read_bytes()).hexdigest()),
+                         "the record does not hold the kept input's SHA-256")
+
+    def test_an_output_never_overwrites_a_kept_input(self) -> None:
+        # An input kept under the name of each output: the run stops before it writes anything. A destinations
+        # record handed over from osm-data-analysis is named provenance.json, as this run's own record is.
+        for source, name, placeholder in (("origins.geojson", "access.geojson", '"<origins file>"'),
+                                          ("destinations.geojson", "destinations-access.geojson",
+                                           '"<destinations file>"'),
+                                          ("destinations-provenance.json", "provenance.json",
+                                           '"<destinations provenance file>"')):
+            with self.subTest(output=name), tempfile.TemporaryDirectory() as temp:
+                self.root = WALK_SKILL.make_repo(Path(temp) / "caller")
+                with self.assertRaisesRegex(FileExistsError,
+                                            rf"an output would overwrite an input: \['{re.escape(name)}'\]"):
+                    self.kept_input_run(source, name, placeholder)
+                out = self.root / WALK_OUT
+                self.assertEqual((out / name).read_bytes(), (WALKING_ACCESS_FIXTURES / source).read_bytes(),
+                                 "the kept input was written over")
+                self.assertEqual(sorted(path.name for path in out.iterdir()), sorted([name, "cache"]))
+
+    def test_an_output_that_is_an_input_s_file_under_another_path_stops_the_run(self) -> None:
+        # A hard link stands in for a file system that ignores case, where an input kept as Provenance.json is
+        # the file provenance.json: the paths differ, the file is the same (#338 review, F8).
+        out = self.root / WALK_OUT
+        out.mkdir()
+        os.link(self.root / "destinations-provenance.json", out / "provenance.json")
+        self.before = caller_state(self.root)
+        with self.assertRaisesRegex(FileExistsError, r"an output would overwrite an input: \['provenance\.json'\]"):
+            self.runner(self.root, WALK_OUT, text=self.text)
+        self.assertEqual((self.root / "destinations-provenance.json").read_bytes(),
+                         (WALKING_ACCESS_FIXTURES / "destinations-provenance.json").read_bytes(),
+                         "the input was written over through the output path")
 
 
 class OutputNameTests(unittest.TestCase):

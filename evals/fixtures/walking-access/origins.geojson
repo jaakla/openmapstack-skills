@@ -56,6 +56,20 @@
      58.3772135
     ]
    }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "O5",
+    "note": "10 m beside the middle of the 600 m Mill Street; its nearest junction or dead end is 300 m away"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     26.7198287,
+     58.3764044
+    ]
+   }
   }
  ]
 }

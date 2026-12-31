@@ -34,15 +34,46 @@ review:
     10,000-origin nearest_pois(k=5) in 0.054 s. Confirmed unreachable sentinel
     4294967.295, maxdist clamping, WGS84 Euclidean KDTree snapping error at
     60N, and 0.001 fixed-point weight quantization.
+    On 2026-12-31, offline, on the walking-access fixture (the walk network
+    of walk-network.osm projected to EPSG:3301, travel_time in seconds at
+    4 km/h, twoway=False): O1 to D2, across the river, returned 4294967.295
+    with two UserWarnings; nearest_pois(900, num_pois=1) gave the field-path
+    node of O4, which reaches no destination, 900.0 with poi1 NaN, so
+    t <= 900 counted it covered (reachable fraction 4/4 instead of 3/4);
+    get_node_ids without mapping_distance put O3 on node 104, 500.8 m away,
+    and with mapping_distance=100 returned 4 of 5 rows, O3 dropped without a
+    mark. The pandana block of walking-access.md (nearest_pois with POI ids,
+    shortest_path_lengths with the no-path value read as no path, the snap
+    block's nodes) gave every status, count and the unsnapped set of the
+    networkx block, times within 0.007 s.
+    On 2026-12-31, at city scale on synthetic unsimplified street networks with 5,000
+    origins (registry/reviews/walking-access-scale.md; CPU seconds, OMP_NUM_THREADS=1,
+    on a shared 8-vCPU host): the pandana block took 1.8 s on 10,190 nodes with 300
+    destinations, 3.4 s with 1,000 destinations and 5.8 s on 42,633 nodes, against
+    10.2 s, 33.6 s and 37.7 s for the networkx block, with the same statuses and
+    covered counts. With a 2-minute limit, where 3,169 origins reached nothing within
+    it, both took 9.7 s.
+    On 2026-12-31, the same 10,190-node network with 50,000 origins and 300
+    destinations: at a 15-minute limit the pandana block took 4.5 s and 825 MB peak
+    against 25.6 s and 344 MB for networkx; at a 2-minute limit, where 33,171 origins
+    reached nothing within it and their times were computed pair by pair, it took
+    89.2 s and 1,617 MB against 25.4 s and 349 MB, with the same covered counts.
   evidence:
     - registry/reviews/osmnx-overture-pyrosm-pandana.md
+    - registry/reviews/walking-access-scale.md
     - tests/test_osm_network_tools.py
+    - tests/test_walking_access.py
   traps:
     - Unreachable shortest_path_length returns the sentinel 4294967.295 (UINT32_MAX / 1000) with a UserWarning rather than inf or NaN.
     - nearest_pois fills distances beyond maxdist with maxdist (not NaN); pass include_poi_ids=True and mask where poi_id is NaN before computing summary statistics.
     - get_node_ids and set_pois snap points via a 2D Euclidean KDTree on raw (x, y) coordinates; in EPSG:4326 at high latitudes (tested at 60N) this snaps to geographically farther nodes. Project coordinates to a metric CRS first.
+    - get_node_ids and set_pois snap to the nearest node at any distance unless mapping_distance is passed, and with it they drop the farther points from the result instead of marking them; a caller that does not reindex loses them from its counts.
+    - Network joins edge_weights to edge_from and edge_to by DataFrame index; weights from a frame with a duplicate or different index are attached to the wrong edges without an error (a concatenated edge frame gave a 100 s edge the time 1 s).
     - Edge weights are quantized internally to unsigned 32-bit integers scaled by 1,000; weights below 0.001 round up to 0.001 (0.0004 + 0.0004 returned 0.002) and total path impedance saturates near 4.29e6.
+    - Above 0.001 an edge weight is cut down to a whole 0.001, never rounded up (two edges of 1.2349 returned 2.468), so path lengths run short by up to 0.001 per edge and a walk just past a time limit can count as within it.
+    - shortest_path_lengths costs about 8.5 microseconds a pair on a 10,190-node network; computed for every origin that reaches nothing within a time limit times every destination, it made the walking-access block 3.5 times slower and 4.6 times larger than networkx when two thirds of 50,000 origins reached nothing.
     - Contraction-hierarchy build stalls on large regular lattices with identical edge weights (>40 s at 70% on a uniform 100x100 grid vs 7.2 s with varied road-like weights).
+    - On a host with other load the default multi-threaded contraction-hierarchy build can be far slower than one thread; the whole walking-access block took 31.2 CPU s with 8 threads against 1.8 s with OMP_NUM_THREADS=1 on 10,190 nodes at a load average of 17-20.
     - Licensed under AGPL-3.0-or-later, which carries network-use copyleft obligations for hosted services.
     - pyrosm 0.29.1 deprecates its pandana export because "pandana is unmaintained and incompatible with NumPy 2 on Windows" and points to the pandarm fork; check pandana's maintenance state and the target platform before adopting it.
   next_review: "2027-06-21"

@@ -1,7 +1,7 @@
 {
   "source_url": "https://example.invalid/osm/walk-network.osm",
   "extract_date": "2026-01-01",
-  "sha256": "306ee5ac11f1ccd4cba37dc0c89ef5bee8265a21e9eddd7e75899c199eb0c0ef",
+  "sha256": "807623e73979c50a42cecd6c074a9b65224fd1bf0ed9d9235fa0d2cb70e89360",
   "tag_filter": "amenity=pharmacy",
   "raw_features": 4,
   "features": 4,

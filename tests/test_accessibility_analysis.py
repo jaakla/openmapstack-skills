@@ -52,6 +52,13 @@ SERVICE_ROUTING_SENTENCE = ("Routing offered by an MCP server or a hosted servic
 HANDOFF_SENTENCE = ("Destinations handed over from an OSM extraction keep their provenance record and tag filter: "
                     "do not decide the tags again.")
 RESULT_LIMIT_SENTENCE = "A walking-access result holds only for its pinned extract, preset, speed and time limit."
+# The same licence and credit links as osm-data-analysis's response format (#338 review, item 7).
+SHIPPED_ATTRIBUTION = ("ODbL-1.0, https://opendatacommons.org/licenses/odbl/1-0/; "
+                       "© OpenStreetMap contributors, https://www.openstreetmap.org/copyright")
+# pandana's silent errors, and the refusal to report an unchecked pandana result (#338 review, blocker 2).
+PANDANA_SENTENCES = ("Use pandana only through the pandana block in `references/walking-access.md`.",
+                     "Its no-path length, its fill value and its snapping give wrong results without an error, so "
+                     "never report a pandana result that was not checked against networkx.")
 # Each task the skill refuses and hands to the generalist (record 0013, Refusals).
 REFUSED = ("Engine-scale routing", "transit", "population-raster weighting", "GPS trajectories and privacy",
            "hosted routing", "spatial ML", "any full project, delivery or multi-method task")
@@ -66,9 +73,15 @@ GENERALIST_ROUTE = {
                       "with `open-map-stack`."),
 }
 ENGINE_OR_TRANSIT = re.compile(r"(?i)engine-scale|transit")
-# Engine-scale and transit routers, and DuckDB plain-graph routing (record 0013): no registry
-# entries, so the skill's own text names none of them.
-ENGINES = re.compile(r"(?i)valhalla|osrm|graphhopper|openrouteservice|pgrouting|r5py|plain[- ]graph")
+# Engine-scale and transit routers, DuckDB plain-graph routing (record 0013), and hosted distance-matrix,
+# isochrone and routing APIs (#338 review, item 8): no registry entries, so the skill's own text names none
+# of them. A distance matrix or an isochrone as such is a result, not a service: only the API, service or
+# endpoint is matched, so an origin-destination matrix built with networkx stays nameable.
+ENGINES = re.compile(r"(?i)valhalla|osrm|graphhopper|openrouteservice|\bors\b|pgrouting|\bpgr_|r5py|\br5\b|conveyal"
+                     r"|plain[- ]graph|open[- ]?trip[- ]?planner|\botp\d*\b|brouter|traveltime"
+                     r"|isochrones?[- ](?:api|service|endpoint)|isoline"
+                     r"|distance[- ]?matrix[- ](?:api|service|endpoint)|routes?[- ]?matrix|mapbox[- ]matrix"
+                     r"|matrix[- ](?:api|service|routing)|routes?[- ]api")
 # The shipped files this skill owns or shares only with walking access. data-sources.md and
 # formats-and-crs.md are shared whole with other skills and are not checked here.
 ENGINE_FREE = ("SKILL.md", "agents/openai.yaml", "references/walking-access.md", "references/mobility-analysis.md")
@@ -212,7 +225,7 @@ class SkillTextTests(unittest.TestCase):
     def test_the_workflow_states_the_method_and_its_limits(self) -> None:
         workflow = flat(self.sections["## Workflow"])
         for sentence in (EUCLIDEAN_SENTENCE, TRANSIT_SENTENCE, SERVICE_ROUTING_SENTENCE, HANDOFF_SENTENCE,
-                         RESULT_LIMIT_SENTENCE):
+                         RESULT_LIMIT_SENTENCE, *PANDANA_SENTENCES):
             with self.subTest(sentence=sentence):
                 self.assertIn(sentence, workflow)
 
@@ -222,9 +235,15 @@ class SkillTextTests(unittest.TestCase):
         response = flat(self.sections[RESPONSE_HEADING])
         for needle in ("Preset, speed & time limit", "walking speed", "time limit",
                        "reachable fraction = covered/snapped", "unsnapped count", "maximum distance",
-                       "unreachable and beyond-limit destinations"):
+                       "unreachable and beyond-limit destinations",
+                       "router: networkx, or pandana with the destinations its check recomputed",
+                       "snapping is a straight line that can cross a river, railway or fence"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, response)
+
+    def test_the_response_format_carries_the_licence_and_credit_urls(self) -> None:
+        self.assertIn(f"- Provenance & attribution: <provenance record path; {SHIPPED_ATTRIBUTION}>",
+                      flat(self.sections[RESPONSE_HEADING]))
 
     def test_the_caller_layout_rule_ships(self) -> None:
         rule = flat(self.sections["## Caller layout"])
@@ -266,6 +285,12 @@ class ExampleTests(unittest.TestCase):
             with self.subTest(file=name):
                 self.assertTrue((EXAMPLE.parent / name).is_file(), name)
 
+    def test_no_output_takes_an_input_name(self) -> None:
+        # An input kept in the output directory would be written over and its recorded SHA-256 go stale.
+        self.assertEqual(sorted(set(self.example["outputs"]) & set(self.example["inputs"])), [])
+        self.assertIn("destinations-access.geojson", flat(sections((SKILL / "SKILL.md").read_text(
+            encoding="utf-8"))[RESPONSE_HEADING]))
+
     def test_install_uses_the_tested_cli(self) -> None:
         self.assertEqual(self.example["install"], command(NAME, "codex"))
 
@@ -288,9 +313,12 @@ class ExampleTests(unittest.TestCase):
             for name in self.example["inputs"]:
                 shutil.copyfile(EXAMPLE.parent / name, repository / name)
             out = repository / self.example["output_directory"]
-            run_shipped_snippets(out, text=text, substitutions=self.example["substitutions"])
+            namespace = run_shipped_snippets(out, text=text, substitutions=self.example["substitutions"])
+            self.assertEqual(sorted(path.name for path in out.iterdir()), sorted([*self.example["outputs"], "cache"]))
+            # The overwrite guard checks the names the block writes, and they are the example's outputs.
+            self.assertEqual(sorted(namespace["outputs"].values()), sorted(self.example["outputs"]))
             provenance = json.loads((out / "provenance.json").read_text(encoding="utf-8"))
-            destinations = json.loads((out / "destinations.geojson").read_text(encoding="utf-8"))["features"]
+            destinations = json.loads((out / "destinations-access.geojson").read_text(encoding="utf-8"))["features"]
 
         def with_status(status: str) -> list[str]:
             return sorted(feature["properties"]["id"] for feature in destinations
@@ -344,6 +372,39 @@ class EngineCheckTests(unittest.TestCase):
     def test_the_engine_check_names_plain_graph_routing(self) -> None:
         self.assertEqual(engine_names({"SKILL.md": "Use DuckDB plain-graph routing or a plain graph.\n"}),
                          ["SKILL.md:1: plain-graph", "SKILL.md:1: plain graph"])
+
+    def test_the_engine_check_names_trip_planners_and_matrix_apis(self) -> None:
+        text = ("Use OpenTripPlanner, an OTP server or BRouter.\n"
+                "Call a distance-matrix API, the Google Distance Matrix API or the Mapbox Matrix API.\n"
+                "A routing matrix service, a hosted matrix API or computeRouteMatrix.\n")
+        self.assertEqual(engine_names({"SKILL.md": text}),
+                         ["SKILL.md:1: OpenTripPlanner", "SKILL.md:1: OTP", "SKILL.md:1: BRouter",
+                          "SKILL.md:2: distance-matrix API", "SKILL.md:2: Distance Matrix API",
+                          "SKILL.md:2: Mapbox Matrix",
+                          "SKILL.md:3: matrix service", "SKILL.md:3: matrix API", "SKILL.md:3: RouteMatrix"])
+
+    def test_the_engine_check_names_hosted_isochrone_and_routing_apis(self) -> None:
+        # The phrases the round-2 review passed through the check unflagged (#338 review, round 2).
+        phrases = {"Open-Trip-Planner": "Open-Trip-Planner", "OTP2": "OTP2",
+                   "the Mapbox Isochrone API": "Isochrone API", "the TravelTime API": "TravelTime",
+                   "the ORS isochrones endpoint": "ORS", "Geoapify isoline API": "isoline",
+                   "the Google Routes API": "Routes API", "the HERE Matrix Routing API": "Matrix Routing",
+                   "R5": "R5", "Conveyal": "Conveyal", "pgr_dijkstra": "pgr_"}
+        for phrase, first in phrases.items():
+            with self.subTest(phrase=phrase):
+                found = engine_names({"SKILL.md": f"Use {phrase}.\n"})
+                self.assertTrue(found, f"{phrase!r} passes the engine check")
+                self.assertEqual(found[0], f"SKILL.md:1: {first}")
+
+    def test_the_engine_check_leaves_words_that_contain_otp_alone(self) -> None:
+        self.assertEqual(engine_names({"SKILL.md": "A footpath, hotpot or OTPx is not a router.\n"}), [])
+
+    def test_the_engine_check_leaves_in_scope_results_alone(self) -> None:
+        # A matrix or an isochrone the skill computes itself is not a hosted service.
+        text = ("Build an origin-destination distance matrix with networkx.\n"
+                "Use it for probabilistic isochrones.\n"
+                "Doors, colours and R50 are not routers.\n")
+        self.assertEqual(engine_names({"SKILL.md": text}), [])
 
 
 if __name__ == "__main__":
