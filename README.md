@@ -69,7 +69,8 @@ Includes all the skills.
 - [references/user-data-sources.md](skills/open-map-stack/references/user-data-sources.md) - the user's own warehouse data: credentials by reference, read-only discovery, approval-gated snapshots, and the pin classes that make a warehouse table reproducible.
 - [references/formats-and-crs.md](skills/open-map-stack/references/formats-and-crs.md) - how to choose formats, conversions, projections, EPSG codes.
 - [references/processing.md](skills/open-map-stack/references/processing.md) - when and how to use GDAL/OGR, GeoPandas, xarray, DuckDB, PostGIS, PDAL and other open geo processing tools.
-- [references/analytics.md](skills/open-map-stack/references/analytics.md) — vector analytics, clustering, urban form, POI dedup, geocoding, network routing/isochrones, mobility & GPS trajectories.
+- [references/analytics.md](skills/open-map-stack/references/analytics.md) — vector analytics, clustering, urban form, geocoding, network routing/isochrones, mobility & GPS trajectories.
+- [references/osm-features.md](skills/open-map-stack/references/osm-features.md) — OSM features from a pinned extract: tags, element types, geometry assembly, POI dedup, counts, provenance and ODbL attribution.
 - [references/remote-sensing-and-change.md](skills/open-map-stack/references/remote-sensing-and-change.md) — Sentinel-2/Landsat reflectance calibration, cloud masking, SAR, multi-date change detection, spectral indices, time-series reductions, and zonal statistics.
 - [references/spatial-statistics-and-ml.md](skills/open-map-stack/references/spatial-statistics-and-ml.md) — spatial autocorrelation (Moran/LISA/FDR), geostatistics/kriging, multi-criteria suitability (MCDA/AHP), and spatial machine learning with block CV.
 - [references/terrain-and-point-clouds.md](skills/open-map-stack/references/terrain-and-point-clouds.md) — DEM hygiene, GDAL terrain derivatives, WhiteboxTools/GRASS hydrology, PDAL point cloud workflows, and VoxelCity models.

@@ -342,6 +342,14 @@ class MovedSectionTests(unittest.TestCase):
         self.assertLessEqual(len(body), 3, body)
         self.assertIn(f"osm-features.md#{DEDUP_ANCHOR}", "\n".join(body))
 
+    def test_only_the_osm_features_rows_claim_poi_dedup(self):
+        # The generalist routing table and the README reference list send POI dedup to one file.
+        for path in (ROOT / "skills/open-map-stack/SKILL.md", ROOT / "README.md"):
+            with self.subTest(path=path.name):
+                rows = [line for line in path.read_text(encoding="utf-8").splitlines() if "POI dedup" in line]
+                self.assertTrue(rows)
+                self.assertEqual([row for row in rows if "osm-features.md" not in row], [])
+
     def test_stub_anchor_matches_the_heading_slug(self):
         text = ANALYTICS.read_text(encoding="utf-8")
         body = "\n".join(section_body(text, DEDUP_HEADING))

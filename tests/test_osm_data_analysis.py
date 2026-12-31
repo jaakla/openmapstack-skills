@@ -133,6 +133,17 @@ class SkillTextTests(unittest.TestCase):
         self.assertIn("never installed automatically", routing)
         self.assertIn("`references/companion-skills.md`", routing)
 
+    def test_a_handoff_to_a_skill_outside_the_collection_names_a_fallback(self) -> None:
+        # The description is always loaded: it must not send an agent to a skill that may be absent.
+        description = yaml.safe_load(self.text.split("---", 2)[1])["description"]
+        listed = {skill["name"] for skill in collection()["skills"]}
+        named = set(re.findall(r"`([a-z]+(?:-[a-z]+)+)`", flat(self.sections[ROUTING_HEADING])))
+        absent = sorted(name for name in named - listed if name in description)
+        self.assertTrue(absent or "accessibility-analysis" in listed, "expected accessibility-analysis to be absent")
+        for name in absent:
+            with self.subTest(skill=name):
+                self.assertIn(f"{name} when it is installed or else to open-map-stack", description)
+
     def test_the_workflow_states_the_limits_of_an_osm_result(self) -> None:
         workflow = flat(self.sections["## Workflow"])
         self.assertIn("OSM's fit against other providers was not assessed", workflow)

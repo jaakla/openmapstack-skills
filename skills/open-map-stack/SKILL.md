@@ -60,7 +60,7 @@ Use `templates/` (including `templates/dashboard.html`) and the worked
 | Compiling a reproducible GIS project artifact (`project.yaml`, pipeline, overrides, validation, presentation) | `references/project-spec.md` + `templates/` |
 | Running GDAL/OGR, GeoPandas, xarray, DuckDB, PostGIS, or PDAL — the actual processing | `references/processing.md` |
 | Writing or reviewing spatial SQL / GeoSQL in DuckDB Spatial, PostGIS, BigQuery GIS, Snowflake, or Sedona | `references/spatial-sql.md` |
-| Vector analytics, clustering, urban form, POI dedup, geocoding, network routing & isochrones, mobility & GPS trajectories | `references/analytics.md` |
+| Vector analytics, clustering, urban form, geocoding, network routing & isochrones, mobility & GPS trajectories | `references/analytics.md` |
 | OSM features from a pinned extract: tags, element types, geometry assembly, POI dedup, counts, provenance and ODbL attribution | `references/osm-features.md` |
 | Remote sensing, Sentinel-2/Landsat reflectance & cloud masking, SAR, change detection, vegetation indices, time-series & zonal stats | `references/remote-sensing-and-change.md` |
 | Spatial statistics (Moran/LISA/FDR), geostatistics & kriging, multi-criteria suitability (MCDA/AHP), spatial ML & block CV | `references/spatial-statistics-and-ml.md` |
