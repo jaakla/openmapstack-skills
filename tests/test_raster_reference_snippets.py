@@ -238,6 +238,7 @@ ODC_NODATA = '.assign_attrs(nodata=float("nan"))'
 INDEX_NODATA = 'ndvi_max = ndvi_max.rio.write_nodata(float("nan"), encoded=False)'
 SECTIONS = (REFLECTANCE, MASKING, INDICES, REDUCTIONS)
 SHARE_FILTER = "clean = clean.isel(time=(clear_share >= MIN_CLEAR_SHARE).values)"
+ALL_BELOW = "if not (clear_share >= MIN_CLEAR_SHARE).any():"
 # The per-pixel minimum tests cloud four of nine pixels in later scenes, which leaves
 # those scenes below the minimum clear-pixel share: they keep every scene.
 KEEP_EVERY_SCENE = {MASKING: ("MIN_CLEAR_SHARE = 0.6", "MIN_CLEAR_SHARE = 0.0")}
@@ -995,6 +996,22 @@ class HandoffOutputSnippetTests(unittest.TestCase):
                     _, files = run_handoff(items, replace={section: change})
                     self.check_share(files)
 
+    def test_no_scene_above_the_minimum_stops_and_lists_the_shares(self):
+        """#331: with every scene below the minimum, the masking block names the cause and
+        each scene's share, not a reduction over an empty time axis."""
+        items, _ = handoff_items()
+        for item in items:
+            pixels(item, "scl")[0:2, :] = 9  # rows 0 and 1 cloudy: 3 of 9 clear, then 2 of 9
+        shares = "2020-07-10 0.33, 2021-07-10 0.33, 2022-07-10 0.22, 2023-07-10 0.22, 2024-07-10 0.22"
+        stopped = re.escape(f"no scene has a clear-pixel share of at least 0.6: {shares}")
+        with self.assertRaisesRegex(ValueError, f"^{stopped}$"):
+            run_snippets(items)
+        with self.subTest(mutation="no stop"):
+            with self.assertRaises(ValueError) as caught:
+                run_snippets(items, replace={MASKING: (ALL_BELOW, "if False:")})
+            self.assertNotRegex(str(caught.exception), "clear-pixel share",
+                                "without the stop the cause is not named")
+
     def test_each_mutation_fails(self):
         mutations = {
             "no NaN NoData on the composite": ((COMPOSITE_NODATA, "pass"), "composite NoData is None, not NaN"),
@@ -1269,6 +1286,12 @@ class SnippetExtractionTests(unittest.TestCase):
         masking = python_block(MASKING)
         self.assertEqual(masking.count(NOT_CLEAR_LINE), 1, "the SCL classes that are not clear")
         self.assertEqual(masking.count("NOT_CLEAR ="), 1)
+
+    def test_the_stop_below_the_minimum_clear_share_ships(self):
+        masking = python_block(MASKING)
+        self.assertLess(masking.index(ALL_BELOW), masking.index(SHARE_FILTER), "stop before the empty selection")
+        text = " ".join(GUIDE.read_text(encoding="utf-8").split())
+        self.assertIn("When no scene reaches the minimum, the block stops and lists each scene's share.", text)
 
     def test_handoff_outputs_follow_the_reductions(self):
         """#332: the handoff writes the composite, the count and the scene list, after the reductions."""

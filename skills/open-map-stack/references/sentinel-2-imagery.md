@@ -125,15 +125,21 @@ MIN_CLEAR_SHARE = 0.6  # of the grid's pixels in a scene; a choice to report, no
 # Clear-pixel share per scene: the share of the grid's pixels with every band valid
 clear_pixel = clean.notnull().to_dataarray("band").all("band")
 clear_share = clear_pixel.mean([dim for dim in clear_pixel.dims if dim != "time"]).compute()
+if not (clear_share >= MIN_CLEAR_SHARE).any():
+    shares = ", ".join(f"{str(time)[:10]} {float(share):.2f}"
+                       for time, share in zip(clear_share.time.values, clear_share.values))
+    raise ValueError(f"no scene has a clear-pixel share of at least {MIN_CLEAR_SHARE}: {shares}")
 clean = clean.isel(time=(clear_share >= MIN_CLEAR_SHARE).values)  # leave out mostly cloudy scenes
 ```
 
 The clear-pixel share of a scene is the share of the grid's pixels in which
 every band is valid after masking. Report it per scene, and leave out scenes
 below a minimum share, so that sparse fragments do not bias a composite. The
-minimum is a choice, like `MIN_OBSERVATIONS`; report it with the results. For
-snow-free vegetation work, also exclude SCL class `11` (snow/ice) when seasonal
-snow is a confounder.
+minimum is a choice, like `MIN_OBSERVATIONS`; report it with the results.
+When no scene reaches the minimum, the block stops and lists each scene's
+share. Report that, or widen the dates; do not lower the minimum until a scene
+passes. For snow-free vegetation work, also exclude SCL class `11` (snow/ice)
+when seasonal snow is a confounder.
 
 ### Comparable dates
 
