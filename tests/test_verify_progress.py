@@ -332,6 +332,29 @@ class ExecuteWithProgressTests(unittest.TestCase):
         self.assertFalse(reporter.close(timeout=0.2))
         _assert_gone(self, int(pid_file.read_text()))
 
+    def test_after_one_timed_out_flush_the_command_does_not_wait_again(self) -> None:
+        # verify flushes progress before its report and again after the
+        # final line; a reader that is gone costs flush_timeout_s once.
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        class Stuck(io.TextIOBase):
+            def write(self, text: str) -> int:
+                release.wait()
+                return len(text)
+
+        reporter = Progress(Stuck(), clock=FakeClock(), flush_timeout_s=1.0)
+        reporter.phase("comparing outputs")
+        started = time.monotonic()
+        self.assertFalse(reporter.flush())
+        self.assertGreaterEqual(time.monotonic() - started, 1.0)
+        started = time.monotonic()
+        reporter.finish("passed", exit_code=0)
+        self.assertFalse(reporter.close())
+        self.assertLess(time.monotonic() - started, 0.5)
+        release.set()  # a caller that asks for a wait still gets it
+        self.assertTrue(reporter.flush(timeout=WAIT_S))
+
     def test_a_long_line_without_newlines_is_drained_in_linear_time(self) -> None:
         # Review #139 finding 4: 32 MB without a newline took 11 s when every
         # chunk re-copied the partial line. Only the start of a line can
@@ -670,6 +693,55 @@ class VerifyCliProgressTests(unittest.TestCase):
             else:
                 self.assertTrue(lines[report[-1]].startswith("  AXIS ") or lines[report[-1]].startswith("  WHY "),
                                 lines[report[-1]])
+
+    def test_no_heartbeat_lands_inside_the_report_on_merged_streams(self) -> None:
+        # Review of the #346 push: the heartbeat kept running while a report
+        # longer than the stdout buffer went out in several writes, so with
+        # 2>&1 a heartbeat could cut the JSON. Here a heartbeat is due on every
+        # poll, stdout writes in slow 512-character pieces, like a pipe, and a
+        # progress write lands late, so a line queued before the report would
+        # land inside it unless it is written first.
+        class Merged(io.TextIOBase):
+            def __init__(self) -> None:
+                self.parts: list[str] = []
+                self.lock = threading.Lock()
+
+            def put(self, text: str) -> None:
+                with self.lock:
+                    self.parts.append(text)
+
+            def write(self, text: str) -> int:
+                time.sleep(0.003)
+                self.put(text)
+                return len(text)
+
+        class SlowStdout(io.TextIOBase):
+            def __init__(self, merged: Merged) -> None:
+                self.merged = merged
+
+            def write(self, text: str) -> int:
+                for start in range(0, len(text), 512):
+                    self.merged.put(text[start:start + 512])
+                    time.sleep(0.002)
+                return len(text)
+
+        busy = lambda stream=None, **kw: Progress(stream, **dict(kw, heartbeat_s=0.0, poll_s=0.0005))
+        for mode in (["--json"], []):
+            merged = Merged()
+            with mock.patch("openmapstack.cli.Progress", busy), \
+                    redirect_stdout(SlowStdout(merged)), redirect_stderr(merged):
+                code = main(["verify", self.manifest, "--rerun", *mode])
+            self.assertEqual(code, 0, mode)
+            lines = "".join(merged.parts).splitlines()
+            self.assertGreater(sum("] still " in line for line in lines), 0, mode)  # the heartbeat did run
+            progress = [i for i, line in enumerate(lines) if line.startswith("openmapstack verify [")]
+            report = [i for i in range(len(lines)) if i not in progress]
+            self.assertEqual(report, list(range(report[0], report[-1] + 1)), (mode, lines))
+            self.assertEqual([lines[i] for i in report if "openmapstack verify [" in lines[i]], [], mode)
+            self.assertEqual(progress[-1], len(lines) - 1, mode)
+            self.assertRegex(lines[-1], r"finished: passed \(exit 0\)")
+            if mode:
+                json.loads("\n".join(lines[i] for i in report))
 
     def test_a_reader_that_closes_merged_output_early_keeps_the_exit_code(self) -> None:
         # Review #346 item 2: a reader that takes the first line of 2>&1 and

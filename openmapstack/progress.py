@@ -196,6 +196,9 @@ class Progress:
         self.max_queued_lines = max_queued_lines
         self.flush_timeout_s = flush_timeout_s
         self._writer: _Writer | None = None
+        # Once a flush has timed out the reader is taken as gone: later
+        # flushes do not wait again, so the command never waits twice.
+        self._stalled = False
         self.label = label
         self.clock = clock
         self.heartbeat_s = heartbeat_s
@@ -238,12 +241,22 @@ class Progress:
         """Lines dropped because the stream was not being read."""
         return self._writer.dropped_total if self._writer is not None else 0
 
+    def _timeout(self, timeout: float | None) -> float:
+        if timeout is not None:
+            return timeout
+        return 0.0 if self._stalled else self.flush_timeout_s
+
     def flush(self, timeout: float | None = None) -> bool:
-        """Wait, at most ``timeout`` seconds, until every queued line is written."""
+        """Wait, at most ``timeout`` seconds, until every queued line is written.
+
+        The default is ``flush_timeout_s``, or no wait once a flush has timed out.
+        """
         writer = self._writer
         if writer is None:
             return True
-        return writer.flush(self.flush_timeout_s if timeout is None else timeout)
+        done = writer.flush(self._timeout(timeout))
+        self._stalled = not done
+        return done
 
     def close(self, timeout: float | None = None) -> bool:
         """Stop the heartbeat and the writer; ``True`` when nothing is left unwritten.
@@ -255,7 +268,7 @@ class Progress:
         writer = self._writer
         if writer is None:
             return True
-        return writer.close(self.flush_timeout_s if timeout is None else timeout)
+        return writer.close(self._timeout(timeout))
 
     # -- state changes ----------------------------------------------------
     def phase(self, name: str, detail: str | None = None) -> None:

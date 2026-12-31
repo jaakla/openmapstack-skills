@@ -444,9 +444,11 @@ def _cmd_verify(args: argparse.Namespace) -> int:
             raise
         payload = result.to_dict()
         code = 0 if result.ok(strict=args.strict) else 1
-        # Each print is flushed before the final progress line: with 2>&1
-        # stdout and progress share one stream, and the report must not be
-        # cut by that line.
+        # With 2>&1 stdout and progress share one stream, and no progress
+        # line may cut the report: the heartbeat stops and every queued line
+        # is written first, and each print is flushed before the final line.
+        progress.stop()
+        progress.flush()
         _print_flushed(lambda: print(_json(payload)) if args.json
                        else _print_verify(result, verbose=args.verbose, fast=args.fast))
         if args.output:
