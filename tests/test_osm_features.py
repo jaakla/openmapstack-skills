@@ -14,7 +14,7 @@ limits of distance grouping and the check against an independent register.
 from __future__ import annotations
 
 from contextlib import contextmanager
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from functools import lru_cache
 import functools
 import hashlib
@@ -570,7 +570,9 @@ class ReadOsmTests(unittest.TestCase):
 def osm_xml_elements(path: Path) -> list[tuple]:
     """(kind, id, tags, coordinates or refs, member roles, member types) per element of an .osm file.
 
-    Coordinates are whole units of 1e-7 degree, the precision both formats store.
+    Coordinates are whole units of 1e-7 degree, the precision a .osm.pbf file
+    stores. A coordinate with more decimals is rounded half away from zero, as
+    libosmium rounds it when it writes the .pbf.
     """
     elements = []
     for element in ElementTree.parse(path).getroot():
@@ -578,7 +580,8 @@ def osm_xml_elements(path: Path) -> list[tuple]:
             continue
         tags = {tag.get("k"): tag.get("v") for tag in element.findall("tag")}
         if element.tag == "node":
-            body = tuple(int(Decimal(element.get(axis)).scaleb(7)) for axis in ("lat", "lon"))
+            body = tuple(int(Decimal(element.get(axis)).scaleb(7).to_integral_value(ROUND_HALF_UP))
+                         for axis in ("lat", "lon"))
             roles = types = None
         elif element.tag == "way":
             body, roles, types = tuple(int(nd.get("ref")) for nd in element.findall("nd")), None, None
@@ -629,6 +632,16 @@ class PbfFixtureTests(unittest.TestCase):
 
     def test_the_pbf_holds_the_same_elements_as_the_osm_file(self):
         self.assertEqual(self.pbf, self.osm)
+
+    def test_xml_coordinates_round_as_libosmium_rounds_them(self):
+        # Values that pyosmium 4.4.0 (libosmium 2.23.1) wrote to a .pbf as 583772076, 583772077, -1 and 2.
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "round.osm"
+            path.write_text('<osm version="0.6">'
+                            '<node id="1" lat="58.37720755" lon="58.37720765"/>'
+                            '<node id="2" lat="-0.00000005" lon="0.00000015"/></osm>', encoding="utf-8")
+            bodies = [body for _, _, _, body, _, _ in osm_xml_elements(path)]
+        self.assertEqual(bodies, [(583772076, 583772077), (-1, 2)])
 
 
 class DistanceGroupingTests(unittest.TestCase):
