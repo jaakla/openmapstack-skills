@@ -326,7 +326,7 @@ def duckdb_axis_order_explicit(
     from ._axis_order import inspect_python
 
     unproven = ('static analysis cannot prove axis order; '
-                'the runtime coordinate-order assertion is the guarantee')
+                'only a separate runtime coordinate-order assertion can confirm it')
     target = project_root(workspace, project_dir) / pipeline_path
     if target.suffix != '.py':
         return not_testable(f'only Python DuckDB pipelines can be inspected; {unproven}',

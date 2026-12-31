@@ -32,9 +32,11 @@ from openmapstack import progress as progress_mod
 from openmapstack import rerun as rerun_mod
 from openmapstack.api import validate_verify_result
 from openmapstack.checks import failed, not_testable, passed, warning
+from openmapstack.checks.project import duckdb_axis_order_explicit
 from openmapstack.cli import _print_verify, main
 from openmapstack.progress import Progress, step_from_line
 from openmapstack.verify import AXIS_ORDER_CHECK, RUNTIME_COORDINATE_CHECK, CheckRun, VerifyResult
+from tests.evals.helpers import make_workspace
 from tests.test_verify_foreign import _crossings_project
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -795,19 +797,23 @@ class VerifyCliProgressTests(unittest.TestCase):
         self.assertEqual([line for line in stderr if "openmapstack verify [" in line], [])
 
 
+def _axis_order_static_limit():
+    """The real check's result on a DuckDB pipeline whose axis order it cannot prove."""
+    workspace = make_workspace()
+    (workspace / "pipeline.py").write_text(
+        'from openmapstack.checks.spatial import require_spatial\n'
+        'c = require_spatial()\nc.execute("SELECT ST_Transform(g,a,b)")', encoding="utf-8")
+    result = duckdb_axis_order_explicit(workspace)
+    assert (result.status, result.data["code"]) == ("not_testable", "axis_order_ambiguous"), result
+    return result
+
+
 def _real_shape_result() -> VerifyResult:
     """91 passed, 0 warnings, 1 not testable, 0 failed: the real project's counts."""
     result = VerifyResult(project_file=Path("/workspace/project.yaml"))
     for index in range(91):
         result.checks.append(CheckRun(f"synthetic.check_{index:02d}", passed("ok")))
-    result.checks.insert(4, CheckRun(
-        AXIS_ORDER_CHECK,
-        not_testable(
-            "static analysis cannot prove axis order; the runtime coordinate-order assertion is the guarantee",
-            code="axis_order_ambiguous", path="pipeline.py",
-        ),
-        {"pipeline_path": "pipeline.py"},
-    ))
+    result.checks.insert(4, CheckRun(AXIS_ORDER_CHECK, _axis_order_static_limit(), {"pipeline_path": "pipeline.py"}))
     return result
 
 
@@ -819,6 +825,12 @@ RUNTIME_PASS_CLAIM = re.compile(
     r"|coordinate order (is|was) (confirmed|verified|correct)",
     re.IGNORECASE,
 )
+
+
+# A sentence that presumes a runtime coordinate-order assertion exists ("the
+# ... assertion is the guarantee") where the result may hold none.
+RUNTIME_ASSERTION_PRESUMED = re.compile(r"\bthe runtime coordinate-order assertion\b|\bis the guarantee\b",
+                                        re.IGNORECASE)
 
 
 class SelfExplainingSummaryTests(unittest.TestCase):
@@ -852,8 +864,11 @@ class SelfExplainingSummaryTests(unittest.TestCase):
         text = io.StringIO()
         _print_verify(_real_shape_result(), verbose=False, stream=text)
         lines = text.getvalue().splitlines()
+        # Review #346 item 5: the per-check line said "the runtime
+        # coordinate-order assertion is the guarantee" two lines above the
+        # AXIS line saying this result holds none. It no longer names one.
         self.assertEqual(lines[0], "N/A  project.duckdb_axis_order_explicit: static analysis cannot prove axis order; "
-                                   "the runtime coordinate-order assertion is the guarantee")
+                                   "only a separate runtime coordinate-order assertion can confirm it")
         self.assertTrue(lines[1].startswith("WARNING: /workspace/project.yaml (91 passed, 0 warnings, 1 not testable, 0 failed; 91/92"))
         self.assertTrue(lines[2].startswith("  WHY   no check warned or failed, but 1 of 92 applicable checks was not testable"))
         self.assertTrue(lines[3].startswith("  N/A   project.duckdb_axis_order_explicit: static limit by design"))
@@ -863,6 +878,7 @@ class SelfExplainingSummaryTests(unittest.TestCase):
         self.assertNotIn("install openmapstack[geo]", text.getvalue())
         for line in [*lines, summary["reason"], order["statement"], order["static_limit"]]:
             self.assertIsNone(RUNTIME_PASS_CLAIM.search(line), line)
+            self.assertIsNone(RUNTIME_ASSERTION_PRESUMED.search(line), line)
 
     def test_claim_detector_catches_a_runtime_pass_claim(self) -> None:
         # The guard above is only as good as this detector.
@@ -912,6 +928,31 @@ class SelfExplainingSummaryTests(unittest.TestCase):
         result.checks.append(CheckRun(RUNTIME_COORDINATE_CHECK, passed("pair matches"), {"path": "out.geojson"}))
         self.assertEqual(result.summary()["coordinate_order"]["runtime_evidence"],
                          [{"check": f"{RUNTIME_COORDINATE_CHECK} [out.geojson]", "status": "passed"}])
+
+    def test_a_result_of_only_a_static_limit_is_not_said_to_be_unable_to_execute(self) -> None:
+        # Review #346 item 5: "none of the 1 applicable checks could execute
+        # here" described a static limit as if the environment lacked something.
+        result = VerifyResult(project_file=Path("p.yaml"))
+        result.checks.append(CheckRun(AXIS_ORDER_CHECK, _axis_order_static_limit(), {"pipeline_path": "pipeline.py"}))
+        self.assertEqual(result.status, "not_testable")
+        reason = result.summary()["reason"]
+        self.assertEqual(reason, "the only applicable check was not testable; static limit by design, "
+                                 "not a missing dependency: project.duckdb_axis_order_explicit")
+        self.assertNotIn("could", reason)
+        self.assertNotIn("execute", reason)
+        text = io.StringIO()
+        _print_verify(result, verbose=False, stream=text)
+        self.assertIn(f"  WHY   {reason}\n", text.getvalue())
+        self.assertNotIn("install openmapstack[geo]", text.getvalue())
+
+        result.checks.append(CheckRun("geodata.dataset_crs_is", not_testable("no EPSG", code="crs_undeclared"),
+                                      {"path": "x.geojson"}))
+        result.checks.append(CheckRun("presentation.browser_qa", not_testable("skipped", code="skipped_fast")))
+        self.assertEqual(result.summary()["reason"],
+                         "none of the 3 applicable checks was testable; static limit by design, not a missing "
+                         "dependency: project.duckdb_axis_order_explicit; skipped by --fast: presentation.browser_qa; "
+                         "could not run here: geodata.dataset_crs_is [x.geojson]")
+        self.assertEqual(validate_verify_result(result.to_dict()), [])
 
     def test_unreadable_pipeline_is_not_called_a_static_limit(self) -> None:
         # Review #139 finding 5: only axis_order_ambiguous is the static

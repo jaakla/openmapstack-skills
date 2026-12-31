@@ -107,6 +107,14 @@ def _not_testable_cause(run: "CheckRun") -> str:
     return "not_run_here"
 
 
+# Each cause of a not_testable result, as the summary's reason names it.
+NOT_TESTABLE_CAUSES = (
+    ("static_limit", "static limit by design, not a missing dependency"),
+    ("skipped_fast", "skipped by --fast"),
+    ("not_run_here", "could not run here"),
+)
+
+
 def _not_testable_explanation(run: "CheckRun") -> str:
     cause = _not_testable_cause(run)
     if cause == "static_limit":
@@ -224,11 +232,18 @@ class VerifyResult:
                 f"{'was' if len(nt_names) == 1 else 'were'} not testable: {', '.join(nt_names)}; "
                 "a plan that did not execute every applicable check is reported as 'warning', never 'passed'"
             )
+        elif status == "not_testable" and not applicable:
+            reason = "no check is applicable to this manifest"
         elif status == "not_testable":
-            reason = (
-                "no check is applicable to this manifest" if not applicable
-                else f"none of the {applicable} applicable checks could execute here"
-            )
+            # Grouped by cause: a static limit is not something that "could
+            # not execute here", and must not read as one.
+            reason = ("the only applicable check was not testable" if applicable == 1
+                      else f"none of the {applicable} applicable checks was testable")
+            for cause, label in NOT_TESTABLE_CAUSES:
+                found = [_label(run) for run in self.checks
+                         if run.result.status == "not_testable" and _not_testable_cause(run) == cause]
+                if found:
+                    reason += f"; {label}: {', '.join(found)}"
         else:
             reason = f"all {applicable} applicable checks executed and passed"
 
