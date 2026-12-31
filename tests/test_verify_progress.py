@@ -339,6 +339,14 @@ class _Cli:
                 return line
         raise AssertionError(f"no stderr line matched {pattern!r}; saw {self.stderr_seen}")
 
+    def kill(self) -> None:
+        if self.proc.poll() is None:
+            self.proc.kill()
+            self.proc.wait(WAIT_S)
+        for pipe in (self.proc.stdout, self.proc.stderr):
+            if pipe is not None and not pipe.closed:
+                pipe.close()
+
     def finish(self) -> tuple[int, str, list[str]]:
         assert self.proc.stdout is not None
         stdout = self.proc.stdout.read()
@@ -369,9 +377,26 @@ class VerifyCliProgressTests(unittest.TestCase):
     def setUp(self) -> None:
         self.case = Path(tempfile.mkdtemp(dir=self.base))
 
+    def cli(self, args: list[str], env: dict[str, str]) -> _Cli:
+        cli = _Cli(args, env)
+
+        def stop() -> None:
+            # A failed assertion must not leave a pipeline blocked on its
+            # gate: open the gate, let verify finish and clean up, then kill.
+            for name in ("release", "never-created"):
+                (self.case / name).write_text("go")
+            try:
+                cli.proc.wait(WAIT_S)
+            except subprocess.TimeoutExpired:
+                pass
+            cli.kill()
+
+        self.addCleanup(stop)
+        return cli
+
     def test_json_run_reports_progress_on_stderr_before_the_pipeline_exits(self) -> None:
         release = self.case / "release"
-        cli = _Cli(["verify", self.manifest, "--rerun", "--json"], {"OMS_TEST_RELEASE": str(release)})
+        cli = self.cli(["verify", self.manifest, "--rerun", "--json"], {"OMS_TEST_RELEASE": str(release)})
         cli.wait_stderr(r"\] running pipeline: .*pipeline\.py \(timeout 1800s\)")
         cli.wait_stderr(r"running pipeline: step load_trails \(1 of 3 in processing\.steps; named by the pipeline\)")
         deadline = time.monotonic() + WAIT_S
@@ -399,7 +424,7 @@ class VerifyCliProgressTests(unittest.TestCase):
 
     def test_progress_file_takes_progress_off_stderr_and_quiet_silences_it(self) -> None:
         progress_file = self.case / "logs" / "progress.txt"
-        cli = _Cli(["verify", self.manifest, "--rerun", "--json", "--progress-file", str(progress_file)], {})
+        cli = self.cli(["verify", self.manifest, "--rerun", "--json", "--progress-file", str(progress_file)], {})
         code, stdout, stderr = cli.finish()
         self.assertEqual(code, 0)
         json.loads(stdout)
@@ -408,7 +433,7 @@ class VerifyCliProgressTests(unittest.TestCase):
         self.assertIn("running pipeline: step load_trails", "\n".join(lines))
         self.assertIn("finished: passed (exit 0)", lines[-1])
 
-        quiet = _Cli(["verify", self.manifest, "--rerun", "--quiet"], {})
+        quiet = self.cli(["verify", self.manifest, "--rerun", "--quiet"], {})
         code, stdout, stderr = quiet.finish()
         self.assertEqual(code, 0)
         self.assertEqual([line for line in stderr if "openmapstack verify [" in line], [])
@@ -416,7 +441,7 @@ class VerifyCliProgressTests(unittest.TestCase):
         self.assertIn("WHY   all ", stdout)
 
     def test_failing_pipeline_reports_where_it_failed_and_keeps_exit_code_and_evidence(self) -> None:
-        cli = _Cli(["verify", self.manifest, "--rerun", "--json"], {"OMS_TEST_FAIL": "1"})
+        cli = self.cli(["verify", self.manifest, "--rerun", "--json"], {"OMS_TEST_FAIL": "1"})
         code, stdout, stderr = cli.finish()
         payload = json.loads(stdout)
         self.assertEqual(code, 1)
@@ -435,7 +460,7 @@ class VerifyCliProgressTests(unittest.TestCase):
 
     def test_timeout_reports_the_phase_and_keeps_timeout_semantics(self) -> None:
         never = self.case / "never-created"
-        cli = _Cli(["verify", self.manifest, "--rerun", "--json", "--rerun-timeout", "2"],
+        cli = self.cli(["verify", self.manifest, "--rerun", "--json", "--rerun-timeout", "2"],
                    {"OMS_TEST_RELEASE": str(never)})
         code, stdout, stderr = cli.finish()
         payload = json.loads(stdout)
@@ -450,7 +475,7 @@ class VerifyCliProgressTests(unittest.TestCase):
 
     def test_interrupt_reports_last_phase_kills_the_pipeline_and_exits_130(self) -> None:
         never = self.case / "never-created"
-        cli = _Cli(["verify", self.manifest, "--rerun", "--json"], {"OMS_TEST_RELEASE": str(never)})
+        cli = self.cli(["verify", self.manifest, "--rerun", "--json"], {"OMS_TEST_RELEASE": str(never)})
         cli.wait_stderr(r"step load_trails")
         waiting = self.case / "never-created.waiting"
         deadline = time.monotonic() + WAIT_S
@@ -469,7 +494,7 @@ class VerifyCliProgressTests(unittest.TestCase):
         _assert_gone(self, child_pid)
 
     def test_static_verify_without_rerun_prints_no_progress_by_default(self) -> None:
-        cli = _Cli(["verify", self.manifest, "--json"], {})
+        cli = self.cli(["verify", self.manifest, "--json"], {})
         code, stdout, stderr = cli.finish()
         self.assertEqual(code, 0)
         json.loads(stdout)
