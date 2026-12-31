@@ -521,6 +521,7 @@ openmapstack validate project.yaml --strict       # warnings also return non-zer
 openmapstack validate project.yaml --preflight    # skip not-yet-generated artifacts
 openmapstack run project.yaml --dry-run        # print the command, execute nothing
 openmapstack run project.yaml --json
+openmapstack run project.yaml --json --output runs/cli-run.json   # also write the JSON result
 openmapstack inspect project.yaml --json
 ```
 
@@ -600,6 +601,8 @@ openmapstack verify path/to/project.yaml --rerun     # + rebuild from source and
 openmapstack verify path/to/project.yaml --metamorphic   # + run declared no-oracle relations
 openmapstack verify path/to/project.yaml --json --output validation/verify-report.json
 openmapstack verify path/to/project.yaml --strict    # warnings and not-testable also return 1
+openmapstack verify path/to/project.yaml --rerun --progress-file verify-progress.txt   # progress to a file
+openmapstack verify path/to/project.yaml --rerun --quiet   # no progress lines
 ```
 
 `--fast` runs manifest, provenance, credit, delivery-evidence, and static
@@ -627,6 +630,38 @@ immutable inputs, and the declared dependencies, runs the one canonical
 entrypoint, re-hashes the sources, and compares the outputs semantically. A
 pipeline that cannot reproduce itself, or that mutates its own declared
 immutable inputs, is not trustworthy whatever its numbers say.
+
+A clean rerun can take as long as the pipeline. `verify --rerun` (and
+`--metamorphic`) report progress on stderr as it runs: the active phase
+(starting, checking artifacts, preparing workspace, running pipeline, checking
+inputs, validating rebuilt artifacts, comparing outputs) with the elapsed
+time, a heartbeat at least every 30 seconds in a quiet phase, and a final line
+with the outcome, the exit code, the last phase and the duration — also on a
+failure, a timeout, Ctrl-C (exit 130) or SIGTERM (exit 143); on either signal
+the pipeline is killed and the rerun workspace removed. Progress never holds
+up the run: when nothing reads it, lines are dropped rather than stall the
+pipeline or its timeout. A pipeline names its active step by printing a
+line `openmapstack-step: <step id>`; when the id is a `processing.steps` id the
+progress gives its position there. Without such lines the progress says that
+the pipeline names no step. `--progress-file PATH` writes the progress to a
+file instead (not the `--output` file, never the manifest; an existing file
+is replaced only when it is empty or an earlier progress file, and a pipe or
+device such as `/dev/null` is written as it is), and `--quiet` turns it off; `--json` on stdout stays one JSON
+document either way. With `--json`, do not merge stderr into stdout (`2>&1`):
+the merged output is not JSON. A caller that merges the streams passes
+`--progress-file` or `--quiet`. Exit codes, `--strict` and the clean-rerun evidence do not
+change. For an agent or script: run `run` and `verify --rerun` as one blocking
+call with a long timeout, or in the background with `--json --output FILE`, and
+read the file once when the command has exited.
+
+The text report ends with a `WHY` line, and the JSON with a `summary` object,
+that say why the status is what it is: which checks failed or warned, or —
+for a `warning` with zero warnings — which applicable checks were
+`not_testable` and why (a static limit by design, skipped by `--fast`, or not
+run here). `project.duckdb_axis_order_explicit` is such a static limit: its
+`not_testable` is not a missing dependency, and it never stands for a runtime
+coordinate-order assertion. The summary states separately whether the result
+holds any runtime coordinate-order evidence.
 
 The check plan is derived from the manifest rather than configured, so a
 project cannot opt out of a check by omitting it: a declared output is a

@@ -29,4 +29,6 @@ PASS presentation.controls_match_pipeline: 0 filter control(s) and 0 scenario co
 PASS presentation.edit_targets_reference_real_sources: no edit targets declared (vacuously true)
 PASS rerun.no_chat_dependency: canonical project dependencies contain no chat/transcript references
 FAILED: $PROJECT/project.yaml (25 passed, 3 warnings, 1 not testable, 1 failed; 29/30 applicable checks executed)
+  WHY   1 check failed: presentation.layers_reference_outputs
+  N/A   geodata.dataset_crs_is [data/derived/district-counts.geojson]: could not run here: output 'district_counts' declares no EPSG code in its format string, so its real CRS cannot be cross-checked
   NOTE  some checks could not run here; install openmapstack[geo] for geodata checks, openmapstack[visual] plus `python -m playwright install chromium` for browser checks, QGIS for the .qgz checks

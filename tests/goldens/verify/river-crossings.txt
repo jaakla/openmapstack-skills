@@ -31,3 +31,4 @@ PASS metamorphic.declarations_valid: 1 metamorphic relation(s) are well-formed
 PASS metamorphic.trail-order: trail-order: input_permutation_invariance holds across 1 output(s)
 PASS rerun.no_chat_dependency: canonical project dependencies contain no chat/transcript references
 WARNING: $PROJECT/project.yaml (30 passed, 2 warnings, 0 not testable, 0 failed; 32/32 applicable checks executed)
+  WHY   no check failed; 2 checks warned: credits.declaration_valid, credits.rendered_matches

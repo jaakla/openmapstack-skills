@@ -203,5 +203,16 @@
   },
   "project_file": "$PROJECT/project.yaml",
   "schema": "openmapstack-verify-result/v1",
-  "status": "warning"
+  "status": "warning",
+  "summary": {
+    "counts": {
+      "failed": 0,
+      "not_testable": 0,
+      "passed": 30,
+      "warning": 2
+    },
+    "not_testable": [],
+    "reason": "no check failed; 2 checks warned: credits.declaration_valid, credits.rendered_matches",
+    "status": "warning"
+  }
 }

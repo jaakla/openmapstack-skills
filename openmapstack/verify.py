@@ -48,6 +48,7 @@ from .checks import validation as validation_checks
 from .environment import declared_package_pins
 from .environment import flat_requirement_candidates as _flat_requirement_candidates
 from .expectations import evaluate_expectation
+from .progress import Progress, ensure
 from .project import get_in, load_project
 from .rerun import perform_clean_rerun
 
@@ -62,6 +63,65 @@ GEODATA_SUFFIXES = {".parquet", ".gpkg", ".geojson", ".json", ".fgb", ".shp"}
 RASTER_SUFFIXES = {".tif", ".tiff"}
 
 _EPSG = re.compile(r"\bEPSG:\s*(\d{4,6})\b", re.IGNORECASE)
+
+
+AXIS_ORDER_CHECK = "project.duckdb_axis_order_explicit"
+AXIS_ORDER_LIMIT = (
+    "static limit by design, not a missing dependency: reading the pipeline cannot prove "
+    "DuckDB axis order, so this check never reports passed and is not a runtime assertion"
+)
+# A runtime coordinate-order assertion reads a known coordinate pair back from
+# a produced artifact: exactly this check id, run directly or as the `check` of
+# an expectation, and only when it actually executed.
+RUNTIME_COORDINATE_CHECK = "geodata.coordinate_pair_equals"
+
+
+def _label(run: "CheckRun") -> str:
+    target = run.args.get("path") if isinstance(run.args, dict) else None
+    return f"{run.name} [{target}]" if target else run.name
+
+
+def _count(number: int, noun: str) -> str:
+    return f"{number} {noun}{'' if number == 1 else 's'}"
+
+
+def _is_runtime_coordinate_check(run: "CheckRun") -> bool:
+    """A coordinate-pair read-back that executed, matched by exact check id."""
+    if run.result.status == "not_testable":
+        return False
+    if run.name.startswith("expectation."):
+        # An expectation runs its check only when it is attested; a rejected or
+        # unattested one never read the artifact and proves nothing.
+        check = run.args.get("check") if isinstance(run.args, dict) else None
+        executed = isinstance(run.evidence, dict) and run.evidence.get("class") == "attested"
+        return check == RUNTIME_COORDINATE_CHECK and executed
+    return run.name == RUNTIME_COORDINATE_CHECK
+
+
+def _not_testable_cause(run: "CheckRun") -> str:
+    code = (run.result.data or {}).get("code")
+    if run.name == AXIS_ORDER_CHECK and code == "axis_order_ambiguous":
+        return "static_limit"
+    if code == "skipped_fast":
+        return "skipped_fast"
+    return "not_run_here"
+
+
+# Each cause of a not_testable result, as the summary's reason names it.
+NOT_TESTABLE_CAUSES = (
+    ("static_limit", "static limit by design, not a missing dependency"),
+    ("skipped_fast", "skipped by --fast"),
+    ("not_run_here", "could not run here"),
+)
+
+
+def _not_testable_explanation(run: "CheckRun") -> str:
+    cause = _not_testable_cause(run)
+    if cause == "static_limit":
+        return AXIS_ORDER_LIMIT
+    if cause == "skipped_fast":
+        return "skipped by --fast; full `openmapstack verify` runs it"
+    return f"could not run here: {run.result.detail}"
 
 
 @dataclass
@@ -143,6 +203,107 @@ class VerifyResult:
     def ok(self, *, strict: bool = False) -> bool:
         return self.status == "passed" if strict else self.status != "failed"
 
+    def summary(self) -> dict[str, Any]:
+        """Why the overall status is what it is, in words and by check id.
+
+        A ``warning`` with zero warnings is the case that needs saying: some
+        applicable check could not establish its predicate, and a partly
+        executed plan is never ``passed``. Each such check is named with its
+        cause: a static limit by design, skipped by ``--fast``, or not run
+        here (dependency, artifact or declaration missing).
+        """
+        counts = self.counts
+        status = self.status
+        applicable = len(self.checks)
+
+        def names(state: str) -> list[str]:
+            return [_label(run) for run in self.checks if run.result.status == state]
+
+        failed_names, warning_names, nt_names = names("failed"), names("warning"), names("not_testable")
+        if status == "failed":
+            reason = f"{_count(len(failed_names), 'check')} failed: {', '.join(failed_names)}"
+        elif status == "warning" and warning_names:
+            reason = f"no check failed; {_count(len(warning_names), 'check')} warned: {', '.join(warning_names)}"
+            if nt_names:
+                reason += f"; {_count(len(nt_names), 'more check')} not testable: {', '.join(nt_names)}"
+        elif status == "warning":
+            reason = (
+                f"no check warned or failed, but {len(nt_names)} of {applicable} applicable checks "
+                f"{'was' if len(nt_names) == 1 else 'were'} not testable: {', '.join(nt_names)}; "
+                "a plan that did not execute every applicable check is reported as 'warning', never 'passed'"
+            )
+        elif status == "not_testable" and not applicable:
+            reason = "no check is applicable to this manifest"
+        elif status == "not_testable":
+            # Grouped by cause: a static limit is not something that "could
+            # not execute here", and must not read as one.
+            reason = ("the only applicable check was not testable" if applicable == 1
+                      else f"none of the {applicable} applicable checks was testable")
+            for cause, label in NOT_TESTABLE_CAUSES:
+                found = [_label(run) for run in self.checks
+                         if run.result.status == "not_testable" and _not_testable_cause(run) == cause]
+                if found:
+                    reason += f"; {label}: {', '.join(found)}"
+        else:
+            reason = f"all {applicable} applicable checks executed and passed"
+
+        not_testable_runs = [
+            {
+                "check": _label(run),
+                "code": (run.result.data or {}).get("code"),
+                "cause": _not_testable_cause(run),
+                "explanation": _not_testable_explanation(run),
+            }
+            for run in self.checks
+            if run.result.status == "not_testable"
+        ]
+        summary: dict[str, Any] = {
+            "status": status,
+            "reason": reason,
+            "counts": counts,
+            "not_testable": not_testable_runs,
+        }
+        coordinate_order = self._coordinate_order()
+        if coordinate_order is not None:
+            summary["coordinate_order"] = coordinate_order
+        return summary
+
+    def _coordinate_order(self) -> dict[str, Any] | None:
+        """Keep the static axis-order check apart from runtime coordinate evidence.
+
+        The static check never passes. Only a separate runtime assertion (a
+        known coordinate pair read back from a produced artifact) can confirm
+        coordinate order, and this summary reports one only when this result
+        holds one, with that check's own status.
+        """
+        static = next((run for run in self.checks if run.name == AXIS_ORDER_CHECK), None)
+        if static is None:
+            return None
+        runtime = [
+            {"check": _label(run), "status": run.result.status}
+            for run in self.checks
+            if run is not static and _is_runtime_coordinate_check(run)
+        ]
+        if runtime:
+            evidence = (
+                "separate runtime coordinate-order evidence in this result, each with its own status: "
+                + ", ".join(f"{item['check']} {item['status']}" for item in runtime)
+                + f". It is not the result of {AXIS_ORDER_CHECK}, whose static limit stands"
+            )
+        else:
+            evidence = (
+                "this result holds no runtime coordinate-order assertion, so nothing here confirms "
+                "coordinate order; check a known asymmetric coordinate pair in a produced artifact "
+                "against its source"
+            )
+        return {
+            "static_check": AXIS_ORDER_CHECK,
+            "static_status": static.result.status,
+            "static_limit": AXIS_ORDER_LIMIT,
+            "runtime_evidence": runtime,
+            "statement": evidence,
+        }
+
     def to_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
             "schema": SCHEMA,
@@ -151,6 +312,7 @@ class VerifyResult:
             "counts": self.counts,
             "coverage": self.coverage,
             "checks": [run.to_dict() for run in self.checks],
+            "summary": self.summary(),
         }
         if self.rerun_evidence is not None:
             payload["clean_rerun"] = self.rerun_evidence
@@ -225,6 +387,7 @@ def verify_project(
     metamorphic: bool = False,
     fast: bool = False,
     forbidden_fragments: Sequence[str] = (),
+    progress: Progress | None = None,
 ) -> VerifyResult:
     """Run every applicable no-golden-answer check the environment supports.
 
@@ -235,10 +398,13 @@ def verify_project(
     and static dashboard DOM hooks) and marks heavy runtime checks (DuckDB
     geodata scans, headless browser QA, PyQGIS) as ``not_testable`` with
     ``code='skipped_fast'`` so it can never be mistaken for a full pass.
+    ``progress`` is told each phase; it changes nothing in the result.
     """
     if fast and (rerun or metamorphic):
         raise ValueError("fast=True cannot be combined with rerun=True or metamorphic=True")
+    progress = ensure(progress)
     project_file, manifest = load_project(project)
+    progress.phase("checking artifacts", "the static plan, on the produced files")
     root = project_file.parent
     result = VerifyResult(project_file=project_file)
     runs = result.checks
@@ -574,6 +740,7 @@ def verify_project(
     if relations is not None:
         _run(runs, "metamorphic.declarations_valid", metamorphic_checks.declarations_valid, root)
         if metamorphic and isinstance(relations, list):
+            progress.phase("running metamorphic relations", "one isolated pipeline run per relation")
             for raw in relations:
                 relation_id = raw.get("id") if isinstance(raw, dict) else None
                 if not isinstance(relation_id, str) or not relation_id:
@@ -596,6 +763,7 @@ def verify_project(
             manifest,
             timeout_s=rerun_timeout_s,
             forbidden_fragments=forbidden_fragments,
+            progress=progress,
         )
 
     return result
@@ -608,13 +776,18 @@ def _verify_clean_rerun(
     *,
     timeout_s: float,
     forbidden_fragments: Sequence[str],
+    progress: Progress,
 ) -> None:
     """Rebuild the project from source and compare, then discard the copy."""
     rerun_root = Path(tempfile.mkdtemp(prefix="openmapstack-verify-rerun-"))
     try:
         result.rerun_evidence = perform_clean_rerun(
-            root, rerun_root, timeout_s, forbidden_fragments=forbidden_fragments
+            root, rerun_root, timeout_s, forbidden_fragments=forbidden_fragments, progress=progress
         )
+        if result.rerun_evidence.get("status") == "passed":
+            progress.phase("comparing outputs", "the rebuilt workspace against the project")
+        else:
+            progress.phase("recording the failed rerun", f"it stopped at stage {result.rerun_evidence.get('stage')}")
         runs = result.checks
         _run(
             runs,

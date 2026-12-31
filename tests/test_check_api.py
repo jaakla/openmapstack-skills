@@ -80,7 +80,7 @@ class RunCheckTests(unittest.TestCase):
             'c = require_spatial()\nc.execute("SELECT ST_Transform(g,a,b)")')
         record = api.run_check('project.duckdb_axis_order_explicit', workspace)
         self.assertEqual((record['status'], record['code']), ('not_testable', 'axis_order_ambiguous'))
-        self.assertIn('runtime coordinate-order assertion is the guarantee', record['detail'])
+        self.assertIn('only a separate runtime coordinate-order assertion can confirm it', record['detail'])
         self.assertEqual(validation_errors(record, _schema('check-result-v1.schema.json')), [])
 
     def test_result_validates_and_carries_stable_codes(self) -> None:
