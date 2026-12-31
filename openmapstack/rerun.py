@@ -54,11 +54,18 @@ def _text_mode(data: bytes) -> str:
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
+# A step marker is a short line. Only the first _MAX_LINE_SCAN bytes of a line
+# are kept for the marker check, so a long run of output without a newline
+# costs linear time, not quadratic.
+_MAX_LINE_SCAN = 4096
+
+
 class _Drain(threading.Thread):
     """Read one pipe to EOF so the child never blocks on a full pipe.
 
     Keeps every byte for the evidence and hands each complete line to the
-    progress reporter, which picks out step markers.
+    progress reporter, which picks out step markers. A line longer than
+    ``_MAX_LINE_SCAN`` bytes is counted as output but is never a marker.
     """
 
     def __init__(self, pipe: Any, progress: Progress) -> None:
@@ -66,7 +73,27 @@ class _Drain(threading.Thread):
         self.pipe = pipe
         self.progress = progress
         self.chunks: list[bytes] = []
-        self._partial = b""
+        self._partial = bytearray()
+        self._overlong = False
+
+    def _line(self, piece: bytes) -> None:
+        """Add ``piece``, the rest of the current line, and hand the line on."""
+        self._take(piece)
+        if self._overlong:
+            self.progress.output_seen()
+        else:
+            self.progress.pipeline_line(bytes(self._partial).decode("utf-8", errors="replace"))
+        self._partial.clear()
+        self._overlong = False
+
+    def _take(self, piece: bytes) -> None:
+        if self._overlong:
+            return
+        if len(self._partial) + len(piece) > _MAX_LINE_SCAN:
+            self._overlong = True
+            self._partial.clear()
+        else:
+            self._partial += piece
 
     def run(self) -> None:
         fd = self.pipe.fileno()
@@ -79,12 +106,16 @@ class _Drain(threading.Thread):
                 break
             self.chunks.append(chunk)
             self.progress.output_seen()
-            lines = (self._partial + chunk).split(b"\n")
-            self._partial = lines.pop()
-            for line in lines:
-                self.progress.pipeline_line(line.decode("utf-8", errors="replace"))
-        if self._partial:
-            self.progress.pipeline_line(self._partial.decode("utf-8", errors="replace"))
+            start = 0
+            while True:
+                end = chunk.find(b"\n", start)
+                if end < 0:
+                    self._take(chunk[start:])
+                    break
+                self._line(chunk[start:end])
+                start = end + 1
+        if self._partial or self._overlong:
+            self._line(b"")
 
     def data(self) -> bytes:
         return b"".join(list(self.chunks))

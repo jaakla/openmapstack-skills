@@ -329,6 +329,39 @@ class ExecuteWithProgressTests(unittest.TestCase):
         self.assertFalse(reporter.close(timeout=0.2))
         _assert_gone(self, int(pid_file.read_text()))
 
+    def test_a_long_line_without_newlines_is_drained_in_linear_time(self) -> None:
+        # Review #139 finding 4: 32 MB without a newline took 11 s when every
+        # chunk re-copied the partial line. Only the start of a line can
+        # make it a step marker, so only that much is kept.
+        stream = Recorder()
+        reporter = Progress(stream, clock=FakeClock())
+        reporter.phase("running pipeline")
+        read_fd, write_fd = os.pipe()
+        payload = b"openmapstack-step: " + b"x" * (32 * 1024 * 1024) + b"\nopenmapstack-step: after_the_long_line\n"
+
+        def feed() -> None:
+            with os.fdopen(write_fd, "wb") as pipe:
+                pipe.write(payload)
+
+        with os.fdopen(read_fd, "rb") as pipe:
+            drain = rerun_mod._Drain(pipe, reporter)
+            feeder = threading.Thread(target=feed, daemon=True)
+            started = time.monotonic()
+            feeder.start()
+            drain.start()
+            drain.join(60)
+            elapsed = time.monotonic() - started
+            feeder.join(5)
+        self.assertFalse(drain.is_alive())
+        self.assertLess(elapsed, 5.0)
+        self.assertTrue(drain.data() == payload, "the evidence must keep every byte")  # no 32 MB diff
+        self.assertLessEqual(len(drain._partial), rerun_mod._MAX_LINE_SCAN)
+        self.assertTrue(reporter.flush())
+        steps = [line[:120] for line in stream.lines() if ": step " in line]
+        # The over-long line is output, never a step; the next line is one.
+        self.assertEqual(len(steps), 1, steps)
+        self.assertIn("step after_the_long_line", steps[0])
+
     def test_unstartable_command_keeps_its_record(self) -> None:
         record = rerun_mod._execute_argv([str(self.root / "missing-binary")], self.root, 5, dict(os.environ))
         self.assertIsNone(record["returncode"])
