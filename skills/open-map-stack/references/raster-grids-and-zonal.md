@@ -166,6 +166,12 @@ Two traps give wrong numbers without an error:
   key column into the result and join on that key. Each zone needs exactly one
   key value.
 
+A third trap comes from the reprojection: it moves zone edges by rounding, so a
+zone can cover a neighbouring cell by a sliver, such as 1e-10 of the cell. That
+cell then sets the zone's min or max, and a zone whose own cells are NoData gets
+the neighbour's mean. Count a cell only where the zone covers at least
+`MIN_COVERAGE` of it. The minimum is a choice; report it with the results.
+
 ```python
 from exactextract import exact_extract
 import geopandas as gpd
@@ -173,6 +179,8 @@ import rasterio
 
 RASTER = "ndvi.tif"
 ZONE_KEY = "zone_id"  # a column that names each zone exactly once
+MIN_COVERAGE = 0.001  # share of a cell the zone must cover; a choice to report, not a standard
+OPS = ["mean", "stdev", "min", "max", "count"]
 
 zones = gpd.read_file("zones.gpkg")
 if zones[ZONE_KEY].isna().any() or zones[ZONE_KEY].duplicated().any():
@@ -183,7 +191,7 @@ zones = zones.to_crs(raster_crs)  # another CRS only warns and gives wrong stati
 result = exact_extract(
     RASTER,
     zones,
-    ops=["mean", "stdev", "min", "max", "count"],
+    ops=[f"{op}(min_coverage_frac={MIN_COVERAGE})" for op in OPS],  # no slivers
     include_cols=[ZONE_KEY],
     output="pandas",
 )

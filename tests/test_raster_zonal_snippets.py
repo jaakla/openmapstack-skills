@@ -43,6 +43,9 @@ EXPECTED = task("raster-analysis", "raster-zone-means-by-key")["expected"]["zone
 CRS_WARNING = "does not exactly match"
 REFUSED = "zone_id must name each zone exactly once"
 
+COVERAGE = "MIN_COVERAGE = 0.001"
+SLIVER_OPS = '[f"{op}(min_coverage_frac={MIN_COVERAGE})" for op in OPS]'
+
 # Each mutation and the exception or oracle failure it must cause.
 MUTATIONS = {
     "zones left in their own CRS": ((REPROJECT, "pass"), AssertionError),
@@ -122,6 +125,56 @@ class ZonalSnippetTests(unittest.TestCase):
             zones["zone_id"] = keys
             with self.subTest(key=name), self.assertRaisesRegex(ValueError, REFUSED):
                 run_zonal(zones)
+
+    def sliver_statistics(self, replace=()):
+        """#329: one-cell zones drawn on the cell edges in EPSG:3301, handed over in EPSG:4326.
+
+        The round trip moves their edges by about 1e-9 m, so each covers its neighbours
+        by about 1e-10 of a cell. The raster is ndvi.tif with the centre cell NoData.
+        Returns the statistics per zone key."""
+        import geopandas as gpd
+        import numpy as np
+        import rasterio
+        from rasterio.transform import from_origin
+        import shapely
+
+        values = np.arange(1, 10, dtype="float32").reshape(3, 3)
+        values[1, 1] = np.nan
+        with rasterio.open("slivers.tif", "w", driver="GTiff", width=3, height=3, count=1, dtype="float32",
+                           nodata=np.nan, crs="EPSG:3301", transform=from_origin(0, 30, 10, 10)) as dst:
+            dst.write(values, 1)
+        native = gpd.GeoDataFrame({"zone_id": ["corner", "centre"]}, crs="EPSG:3301",
+                                  geometry=[shapely.box(0, 20, 10, 30), shapely.box(10, 10, 20, 20)])
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            zones = run_zonal(native.to_crs("EPSG:4326"), ((RASTER, 'RASTER = "slivers.tif"'), *replace))["zones"]
+        return zones.set_index("zone_id")
+
+    def assert_no_sliver(self, stats):
+        import math
+
+        corner, centre = stats.loc["corner"], stats.loc["centre"]
+        for op in ("mean", "min", "max"):
+            self.assertEqual(float(corner[op]), 1.0, f"corner {op}: a neighbour covered by a sliver counted")
+        self.assertAlmostEqual(float(corner["count"]), 1.0, places=6)
+        self.assertTrue(math.isnan(float(centre["mean"])),
+                        f"centre mean {float(centre['mean'])}: a NoData zone got its neighbours' mean")
+        self.assertEqual(float(centre["count"]), 0.0, "a NoData zone covers no valid cell")
+
+    def test_a_sliver_of_a_neighbouring_cell_does_not_count(self):
+        self.assert_no_sliver(self.sliver_statistics())
+
+    def test_without_the_minimum_coverage_slivers_count(self):
+        for name, change in (("no minimum", (SLIVER_OPS, "OPS")),
+                             ("minimum 0", (COVERAGE, "MIN_COVERAGE = 0"))):
+            with self.subTest(mutation=name):
+                stats = self.sliver_statistics((change,))
+                self.assertLess(float(stats.loc["centre", "count"]), 1e-6, "the slivers are this small")
+                with self.assertRaisesRegex(AssertionError, "a neighbour covered by a sliver counted"):
+                    self.assert_no_sliver(stats)
+                stats.loc["corner", ["mean", "min", "max"]] = 1.0
+                with self.assertRaisesRegex(AssertionError, "a NoData zone got its neighbours' mean"):
+                    self.assert_no_sliver(stats)
 
     def test_each_mutation_fails(self):
         """The shipped block passes the oracle; each mutation of it fails as stated."""
@@ -318,11 +371,18 @@ class ZonalSnippetStructureTests(unittest.TestCase):
         self.assertNotIn(".join(result)", block, "the pandas result is indexed 0..n-1: join by key")
         self.assertLess(block.index(GUARD), block.index(MERGE), "the key is checked before the join")
 
-    def test_the_prose_names_both_traps(self):
+    def test_the_prose_names_the_traps(self):
         text = " ".join(GUIDE.read_text(encoding="utf-8").split())
         self.assertIn("Zones in another CRS than the raster only raise a warning, and the statistics are wrong.",
                       text)
         self.assertIn("Carry a key column into the result and join on that key.", text)
+        self.assertIn("Count a cell only where the zone covers at least `MIN_COVERAGE` of it.", text)
+
+    def test_every_statistic_has_the_minimum_coverage(self):
+        block = zonal_block()
+        self.assertIn(COVERAGE, block)
+        self.assertIn(f"ops={SLIVER_OPS},", block)
+        self.assertEqual(block.count("ops="), 1, "every statistic comes from the one call")
 
 
 if __name__ == "__main__":

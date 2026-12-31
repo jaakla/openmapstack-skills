@@ -39,4 +39,5 @@ review:
     - Pandas output is indexed 0..n-1, so zones.join(result) misaligns silently on any other index; use include_cols.
     - frac values follow the order of unique, not sorted class codes.
     - Zones in another CRS only warn and give wrong statistics; reproject them to the raster CRS.
+    - Zones reprojected to the raster CRS can cover a neighbouring cell by a sliver of about 1e-10; that cell sets min and max, and gives a zone of NoData cells a mean. Pass min_coverage_frac to each operation.
   next_review: "2027-06-12"
