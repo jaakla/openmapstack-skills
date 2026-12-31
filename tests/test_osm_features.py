@@ -132,6 +132,7 @@ DEDUP_RULE_SENTENCES = (
     "Check the count against an independent register of the same features for the same area, such as an "
     "official register of schools, and report both counts.",
     "A large gap means the distance or the tag filter does not fit the area.",
+    "`merged_count` is the number of raw features in the group, the kept feature included.",
 )
 # Before the dedup heading: distances are measured between the features, not their points.
 DISTANCE_BASIS = ("The dedup below measures distances between the features themselves, so a building inside a "
@@ -316,11 +317,12 @@ def raw_pois_statement(text: str) -> str:
     return found[0]
 
 
-def dedup_rows(connection, text: str, raw_pois_sql: str, parameters: dict) -> list[tuple]:
-    """(osm_id, name) per group: the shipped dedup query run on a synthetic raw_pois table."""
+def dedup_rows(connection, text: str, raw_pois_sql: str, parameters: dict,
+               columns: str = "osm_id, name") -> list[tuple]:
+    """``columns`` per group: the shipped dedup query run on a synthetic raw_pois table."""
     connection.execute(f"CREATE OR REPLACE TABLE raw_pois AS {raw_pois_sql}", parameters)
     query = sql_blocks_by_heading(text)[DEDUP_HEADING][0].rstrip().rstrip(";")
-    return connection.execute(f"SELECT osm_id, name FROM ({query}) ORDER BY 1").fetchall()
+    return connection.execute(f"SELECT {columns} FROM ({query}) ORDER BY 1").fetchall()
 
 
 def table_distances(text: str) -> dict[str, int]:
@@ -469,6 +471,14 @@ class ExecutedSnippetTests(unittest.TestCase):
         rows = set(self.db.execute("SELECT osm_id, name FROM read_parquet(?)",
                                    [str(self.out / "schools.parquet")]).fetchall())
         self.assertEqual(rows, {("relation/200", "School A campus"), ("node/30", "School B")})
+
+    def test_each_kept_feature_states_how_many_raw_features_it_stands_for(self):
+        # The campus relation stands for itself, the node and the building of School A.
+        rows = dict(self.db.execute("SELECT osm_id, merged_count FROM read_parquet(?)",
+                                    [str(self.out / "schools.parquet")]).fetchall())
+        self.assertEqual(rows, {"relation/200": 3, "node/30": 1})
+        raw = self.db.execute("SELECT count(*) FROM raw_features").fetchone()[0]
+        self.assertEqual(sum(rows.values()), raw, "the merged counts must sum to the raw count")
 
     def test_each_area_is_reduced_to_a_point_on_its_surface(self):
         # The campus relation's centroid falls in its courtyard, outside the area.
@@ -683,6 +693,12 @@ class DistanceGroupingTests(unittest.TestCase):
         count = self.db.execute("SELECT count(*) FROM pois").fetchone()[0]
         self.assertEqual(count, 1, "the node and the building of one school, 12 m apart, must count once")
 
+    def test_the_kept_feature_states_both_encodings(self):
+        rows = self.db.execute("SELECT osm_id, merged_count FROM pois").fetchall()
+        self.assertEqual(rows, [("node/1", 2)], "the named node stands for itself and the building")
+        raw = self.db.execute("SELECT count(*) FROM raw_pois").fetchone()[0]
+        self.assertEqual(sum(count for _, count in rows), raw)
+
     def test_a_chain_within_the_distance_merges_as_the_text_states(self):
         # Points 0.9 d apart on a line: the ends are 2.7 d apart, and still one group. The smallest id sits
         # at one end, so its label must travel three pairs; a one-step label would leave two groups.
@@ -745,11 +761,13 @@ class DistanceGroupingTests(unittest.TestCase):
                 """, {"d": distance, "x": 659000, "y": 6474500})
                 connection.execute("COPY raw_features TO 'cache/raw-features.parquet' (FORMAT parquet)")
                 rows = dedup_rows(connection, text, raw_pois_statement(text)
-                                  .removeprefix("CREATE TABLE raw_pois AS").rstrip(";"), {})
+                                  .removeprefix("CREATE TABLE raw_pois AS").rstrip(";"), {},
+                                  columns="osm_id, name, merged_count")
         finally:
             connection.close()
-        self.assertEqual(rows, [("relation/1", "Big campus"), ("way/4", "Site"), ("way/5", "")],
+        self.assertEqual(rows, [("relation/1", "Big campus", 3), ("way/4", "Site", 1), ("way/5", "", 1)],
                          "the buildings inside the campus area must join it; separate buildings stay apart")
+        self.assertEqual(sum(row[2] for row in rows), 5, "the merged counts must sum to the five raw features")
 
 
 class GeographicCrsTests(unittest.TestCase):

@@ -101,10 +101,13 @@ SELECT
   -- prefer a representative with a non-empty name
   FIRST(osm_id ORDER BY (CASE WHEN name = '' THEN 1 ELSE 0 END), length(name) DESC, osm_id) AS osm_id,
   FIRST(name   ORDER BY (CASE WHEN name = '' THEN 1 ELSE 0 END), length(name) DESC, osm_id) AS name,
+  count(*) AS merged_count,
   ST_Centroid(ST_Union_Agg(point_3301)) AS centroid_3301
 FROM grouped
 GROUP BY group_id;
 ```
+
+Each kept feature stands for its whole group: `merged_count` is the number of raw features in the group, the kept feature included. The values sum to the raw count, and the largest is the size of the largest group.
 
 Check the count against an independent register of the same features for the same area, such as an official register of schools, and report both counts. A large gap means the distance or the tag filter does not fit the area.
 
@@ -114,7 +117,7 @@ Save the dedup query above as table `pois` (`CREATE TABLE pois AS ...`). The cou
 
 ```sql
 COPY (
-  SELECT osm_id, name,
+  SELECT osm_id, name, merged_count,
          ST_Transform(centroid_3301, 'EPSG:3301', 'EPSG:4326', always_xy := true) AS geometry
   FROM pois
 ) TO 'schools.parquet' (

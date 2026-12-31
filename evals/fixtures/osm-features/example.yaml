@@ -21,10 +21,11 @@ expected:
   raw_features: 4
   features: 2
   multipolygons_with_holes: 1
-  # One row per school: the encoding with the longest name stands for it.
+  # One row per school: the encoding with the longest name stands for it, with the
+  # number of raw features it stands for.
   rows:
-    - [node/30, School B]
-    - [relation/200, School A campus]
+    - [node/30, School B, 1]
+    - [relation/200, School A campus, 3]
   extract_date: "2026-01-01"
   license: ODbL-1.0
   license_url: https://opendatacommons.org/licenses/odbl/1-0/
