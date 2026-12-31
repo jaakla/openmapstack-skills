@@ -3,8 +3,10 @@
 It installs alone and next to open-map-stack with only its own payload: SKILL.md,
 the agent card and the references that collection.json shares with it, copied
 unchanged from the canonical files. Its SKILL.md stays thin: sibling skill
-names appear only in the description and in `## When the task expands`, and the
-workflow states the limits of an OSM result. The worked example in
+names appear only in the description and in `## When the task expands`, the
+description states the scope and every route out, the workflow pins and dates
+the extract, deduplicates and states the limits of an OSM result, and the
+response format carries both counts, the pin and the ODbL attribution. The worked example in
 evals/fixtures/osm-features/example.yaml installs with the tested CLI, has an
 unhinted prompt, matches the executed snippets and quotes the shipped limits.
 """
@@ -29,6 +31,8 @@ NAME = "osm-data-analysis"
 SKILL = ROOT / "skills" / NAME
 REFERENCES = ("osm-features.md", "data-sources.md", "formats-and-crs.md", "companion-skills.md")
 ROUTING_HEADING = "## When the task expands"
+RESPONSE_HEADING = "## Response format (bounded OSM extraction)"
+SHIPPED_ATTRIBUTION = "ODbL-1.0, © OpenStreetMap contributors"
 EXAMPLE = ROOT / "evals/fixtures/osm-features/example.yaml"
 
 
@@ -148,6 +152,45 @@ class SkillTextTests(unittest.TestCase):
         workflow = flat(self.sections["## Workflow"])
         self.assertIn("OSM's fit against other providers was not assessed", workflow)
         self.assertIn("An OSM result holds only for its pinned extract.", workflow)
+
+    def test_the_workflow_deduplicates_and_reports_both_counts(self) -> None:
+        workflow = flat(self.sections["## Workflow"])
+        for needle in ("5. Deduplicate before counting.",
+                       "One real feature can be a node, a way and a relation at the same time.",
+                       "Report the count before and after deduplication."):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, workflow)
+        self.assertIn("- Result: <count before and after deduplication, deduplication rule, output path>",
+                      flat(self.sections[RESPONSE_HEADING]))
+
+    def test_the_workflow_pins_the_extract_and_dates_every_count(self) -> None:
+        workflow = flat(self.sections["## Workflow"])
+        for needle in ("2. Pin a dated extract.",
+                       "Record the source URL, the extract date and the SHA-256 of the file.",
+                       "State the extract date with every count."):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, workflow)
+        self.assertIn("- Source & pin: <source URL, extract date, SHA-256 of the pinned file>",
+                      flat(self.sections[RESPONSE_HEADING]))
+
+    def test_the_response_format_carries_the_odbl_attribution(self) -> None:
+        self.assertIn("6. Write the output, the provenance record and the ODbL attribution",
+                      flat(self.sections["## Workflow"]))
+        self.assertIn(f"- Provenance & attribution: <provenance record path; {SHIPPED_ATTRIBUTION}>",
+                      flat(self.sections[RESPONSE_HEADING]))
+
+    def test_the_description_states_the_scope_and_every_route_out(self) -> None:
+        # The description is what an agent sees before it loads the skill: it must state when the skill
+        # applies and send every out-of-scope request to its owner.
+        description = " ".join(yaml.safe_load(self.text.split("---", 2)[1])["description"].split())
+        for needle in ("when OSM is the chosen or named source",
+                       "the deliverable is OSM features, counts or a pinned extract",
+                       "Route the choice between providers to geospatial-data-discovery",
+                       "SQL syntax or performance on a chosen engine to spatial-sql",
+                       "walking access to accessibility-analysis when it is installed or else to open-map-stack",
+                       "engine-scale routing, transit or a full project to open-map-stack"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, description)
 
     def test_the_caller_layout_rule_ships(self) -> None:
         rule = flat(self.sections["## Caller layout"])
