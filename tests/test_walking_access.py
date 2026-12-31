@@ -594,6 +594,10 @@ def producer_feature_columns(text: str) -> list[str]:
 
 # Record keys that describe the DuckDB build that ran the extraction, not the extract or the dedup.
 RUNTIME_KEYS = {"osm_config", "duckdb_version", "spatial_version"}
+# The measured floats come from PROJ, whose last digits can differ between builds and platforms: one step in a
+# transformed coordinate moves the distance in CRS units by about 4e-10 of its value. One part in ten million is
+# a few micrometres at a dedup distance of tens of metres, and still catches a wrong unit or a wrong measurement.
+FLOAT_RELATIVE_TOLERANCE = 1e-7
 
 
 def producer_text_for(text: str, tag_filter: str, distance_m: int) -> str:
@@ -663,7 +667,8 @@ class HandedOverFixtureTests(unittest.TestCase):
         for key in sorted(set(self.record) - RUNTIME_KEYS):
             with self.subTest(key=key):
                 if isinstance(self.record[key], float):
-                    self.assertAlmostEqual(produced[key], self.record[key], places=9,
+                    self.assertAlmostEqual(produced[key], self.record[key],
+                                           delta=abs(self.record[key]) * FLOAT_RELATIVE_TOLERANCE,
                                            msg=f"the extraction writes another {key}")
                 else:
                     self.assertEqual(produced[key], self.record[key], f"the extraction writes another {key}")
