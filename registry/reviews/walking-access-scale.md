@@ -138,7 +138,11 @@ idle one.
 
 ## Limits of this measurement
 
-- Synthetic networks only; no real city extract was run.
+- Synthetic networks only; no real city extract was run. A real city's walk
+  network may change every figure here: its junctions have varied degrees, not
+  three each; its shape nodes are spaced unevenly; and it falls into many
+  components, not one, so more origins can reach nothing within the limit, which
+  makes the pandana block dearer (see "What the numbers say").
 - One host, shared with other work; repeated runs varied in wall time.
 - The pandana block's cost beyond the limit was measured at two origin
   counts on one network; where between them pandana stops paying off depends
