@@ -212,10 +212,22 @@ SNIPPET_HEADINGS = (
 CACHE_INSTRUCTION = "Make a `cache` directory inside the output directory"
 CWD_INSTRUCTION = "run the snippets below with the output directory as the working directory"
 EXTRACT_DATE = "2026-01-01"
+# The pinned fixture stands in for an .osm file cut from a larger download.
+SOURCE_PIN = {
+    "source_sha256": hashlib.sha256(b"synthetic download of walk-network.osm").hexdigest(),
+    "clip_bounds": "26.71,58.36,26.74,58.39",
+    "osmium_commands": ("osmium extract -b 26.71,58.36,26.74,58.39 download.osm.pbf -o cut.osm.pbf && "
+                        "osmium cat cut.osm.pbf -o walk-network.osm"),
+    "osmium_version": "osmium version 1.16.0",
+}
 NETWORK_SUBSTITUTIONS = {
     '"<pinned extract file>"': f'"{FIXTURE.name}"',
     '"<source URL>"': '"https://example.invalid/osm/walk-network.osm"',
     '"<extract date>"': f'"{EXTRACT_DATE}"',
+    '"<SHA-256 of the download>"': f'"{SOURCE_PIN["source_sha256"]}"',
+    '"<clip bounds or polygon file>"': f'"{SOURCE_PIN["clip_bounds"]}"',
+    '"<osmium-tool commands that cut and converted it>"': f'"{SOURCE_PIN["osmium_commands"]}"',
+    '"<osmium-tool version>"': f'"{SOURCE_PIN["osmium_version"]}"',
 }
 # The origins and destinations are read where they are, as an existing input would be.
 DEFAULT_SUBSTITUTIONS = {
@@ -225,7 +237,8 @@ DEFAULT_SUBSTITUTIONS = {
     '"<destinations provenance file>"': f'"{DESTINATIONS_PROVENANCE}"',
 }
 PROVENANCE_KEYS = {
-    "source_url", "extract_date", "sha256", "walk_filter", "preset", "profile", "walking_speed_kmh",
+    "source_url", "extract_date", "source_sha256", "clip_bounds", "osmium_commands", "osmium_version",
+    "extract_file", "extract_sha256", "walk_filter", "preset", "profile", "walking_speed_kmh",
     "time_limit_min", "snap_max_m", "metric_crs", "origins_file", "origins_sha256", "destinations_file",
     "destinations_sha256", "destinations_provenance", "origins", "snapped", "unsnapped", "covered", "reachable_fraction",
     "osmnx_version", "networkx_version", "license", "attribution",
@@ -409,9 +422,13 @@ class PinnedNetworkTests(unittest.TestCase):
         cls.temp.cleanup()
 
     def test_the_pin_records_the_extract(self):
+        # The download, the cut and the file read: a rerun can download again, check and cut again.
         pin = self.ns["pin"]
-        self.assertEqual(pin["sha256"], hashlib.sha256(FIXTURE.read_bytes()).hexdigest())
+        self.assertEqual(pin["extract_file"], FIXTURE.name)
+        self.assertEqual(pin["extract_sha256"], hashlib.sha256(FIXTURE.read_bytes()).hexdigest())
         self.assertEqual(pin["extract_date"], EXTRACT_DATE)
+        self.assertEqual({key: pin.get(key) for key in SOURCE_PIN}, SOURCE_PIN,
+                         "the pin does not record the download and the cut")
 
     def test_only_walkable_ways_become_edges(self):
         # The fixture's motorway and building would join the island to the grid.
@@ -505,7 +522,8 @@ class ExecutedSnippetTests(unittest.TestCase):
     def test_provenance_record(self):
         record = self.record
         self.assertEqual(set(record), PROVENANCE_KEYS)
-        self.assertEqual(record["sha256"], hashlib.sha256(FIXTURE.read_bytes()).hexdigest())
+        self.assertEqual(record["extract_sha256"], hashlib.sha256(FIXTURE.read_bytes()).hexdigest())
+        self.assertEqual({key: record[key] for key in SOURCE_PIN}, SOURCE_PIN)
         self.assertEqual(record["origins_file"], str(ORIGINS))
         self.assertEqual(record["origins_sha256"], hashlib.sha256(ORIGINS.read_bytes()).hexdigest())
         self.assertEqual(record["destinations_file"], str(DESTINATIONS))

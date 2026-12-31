@@ -17,7 +17,7 @@ from pathlib import Path
 import networkx as nx
 import osmnx as ox
 
-EXTRACT = "<pinned extract file>"
+EXTRACT = "<pinned extract file>"  # the .osm file cut from the download
 ox.settings.cache_folder = "cache/osmnx"  # OSMnx's HTTP cache stays in the output directory
 # The walk filter reads these tags. They are not in OSMnx's default list.
 ox.settings.useful_tags_way = ox.settings.useful_tags_way + [
@@ -26,7 +26,12 @@ ox.settings.useful_tags_way = ox.settings.useful_tags_way + [
 pin = {
     "source_url": "<source URL>",
     "extract_date": "<extract date>",
-    "sha256": hashlib.sha256(Path(EXTRACT).read_bytes()).hexdigest(),
+    "source_sha256": "<SHA-256 of the download>",
+    "clip_bounds": "<clip bounds or polygon file>",  # None when the download is the .osm file
+    "osmium_commands": "<osmium-tool commands that cut and converted it>",  # None likewise
+    "osmium_version": "<osmium-tool version>",  # None likewise
+    "extract_file": EXTRACT,
+    "extract_sha256": hashlib.sha256(Path(EXTRACT).read_bytes()).hexdigest(),
 }
 G = ox.graph_from_xml(EXTRACT, bidirectional=True, simplify=False, retain_all=True)
 
@@ -60,7 +65,7 @@ ox.save_graphml(G, "cache/walk.graphml")
 > [!WARNING]
 > `osmnx` builds the graph entirely in memory, so it cannot hold a whole country. Cut a country-sized PBF to the study area with `osmium-tool` first, or stream it with `pyosmium` handlers; `pyrosm` can then read the city- or region-sized extract into GeoDataFrames or a graph.
 >
-> `graph_from_xml` reads OSM XML. Cut the dated extract to the study area, convert it to `.osm` with `osmium-tool`, and record the date and SHA-256 of the extract it came from.
+> `graph_from_xml` reads OSM XML. Cut the dated extract to the study area and convert it to `.osm` with `osmium-tool`. The `pin` records the download (URL, date and SHA-256), the cut (clip bounds or polygon, `osmium-tool` commands and version) and the `.osm` file read (path and SHA-256). Anyone can then download the extract again, check it, and repeat the cut.
 
 For many origins, use **pandana** (contraction hierarchies, very fast on a static network; it snaps points by planar distance, so pass projected coordinates, and check its licence before using it in a hosted service).
 
