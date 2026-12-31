@@ -520,17 +520,20 @@ class WorkflowWiringTests(unittest.TestCase):
     def test_the_module_imports_with_only_the_job_requirements(self):
         """The job installs evals/requirements-whitebox.txt and nothing else: a
         module this one imports at load time may need only those packages and the
-        standard library. A top-level `import yaml` broke the job once (#337)."""
+        standard library. A top-level `import yaml` broke the job once (#337).
+        An import inside a test method is not loaded here: only the job itself
+        catches that one."""
         import re
         import subprocess
 
-        root =Path(__file__).resolve().parents[1]
+        root = Path(__file__).resolve().parents[1]
         job_packages = set()
         for line in (root / "evals/requirements-whitebox.txt").read_text(encoding="utf-8").splitlines():
             name = re.split(r"[=<>!~;\[ ]", line.split("#", 1)[0].strip(), maxsplit=1)[0]
             if name:
                 name = name.lower().replace("-", "_")
-                job_packages.add({"python_dateutil": "dateutil"}.get(name, name))
+                # distribution name -> the module name it installs
+                job_packages.add({"python_dateutil": "dateutil", "pyyaml": "yaml"}.get(name, name))
         self.assertIn("whitebox", job_packages)
         self.assertNotIn("yaml", job_packages, "the test proves nothing if the job installs PyYAML")
         script = (
