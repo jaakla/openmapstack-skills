@@ -55,9 +55,9 @@ route the part on:
 ## Handoff
 
 This skill ends at files: a composite of unitless reflectance or index values
-on an explicit grid (CRS, transform and resolution) with NaN as NoData, the
-per-pixel count of clear observations, and `scenes.json` with each scene id,
-its acquisition time and the grid. `raster-analysis` starts from these files
+on an explicit grid (CRS, transform, shape and resolution) with NaN as NoData,
+the per-pixel count of clear observations, and `scenes.json` with each scene
+id, its acquisition time and the grid. `raster-analysis` starts from these files
 and does not calibrate them again. When only these two skills are installed,
 finish this part, name the next step, and do not claim the whole analysis.
 

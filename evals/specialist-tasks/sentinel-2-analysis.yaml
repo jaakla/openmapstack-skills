@@ -25,7 +25,7 @@ cases:
         pixel is clear in the first two scenes only.
       builder: tests.test_raster_reference_snippets.handoff_items
     expected:
-      grid: {crs: "EPSG:3301", resolution: 10}
+      grid: {crs: "EPSG:3301", resolution: 10, shape: [3, 3]}
       nodata: .nan
       min_observations: 3
       median:  # band role, [row, column], unitless reflectance

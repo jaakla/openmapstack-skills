@@ -208,7 +208,8 @@ again. Write:
 * the clear-observation count as its own integer file, with no NoData: 0 is a
   count;
 * `scenes.json` with each loaded item's id and acquisition time, and the grid:
-  CRS, transform and resolution.
+  CRS, transform, shape (rows, columns) and resolution. A later step rebuilds
+  the grid from this file alone.
 
 ```python
 import json
@@ -230,6 +231,7 @@ scene_list = [{"id": item.id, "datetime": item.datetime.isoformat()}
               for group in groups.values() for item in group]  # every load, not the last
 handoff = {"scenes": sorted(scene_list, key=lambda scene: scene["datetime"]),
            "grid": {"crs": str(grid["crs"]), "transform": list(composite.rio.transform())[:6],
+                    "shape": [composite.rio.height, composite.rio.width],
                     "resolution": grid["resolution"]},
            "min_observations": MIN_OBSERVATIONS}
 with open("scenes.json", "w", encoding="utf-8") as file:

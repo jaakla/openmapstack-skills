@@ -960,6 +960,8 @@ class HandoffOutputSnippetTests(unittest.TestCase):
         self.assertEqual(scenes["grid"]["crs"], "EPSG:3301")
         self.assertEqual(scenes["grid"]["resolution"], 10)
         self.assertEqual(scenes["grid"]["transform"], list(composite["transform"])[:6])
+        self.assertEqual(scenes["grid"].get("shape"), list(composite["data"].shape[1:]),
+                         "scenes.json records the grid's shape")
         self.assertEqual(scenes["min_observations"], MIN_OBSERVATIONS)
 
     def test_handoff_files_hold_the_grid_nan_nodata_count_and_scenes(self):
@@ -1006,6 +1008,7 @@ class SpecialistTaskTests(unittest.TestCase):
         self.assertEqual(composite["res"], (expected["grid"]["resolution"],) * 2)
         self.assertEqual(scenes["grid"]["crs"], expected["grid"]["crs"])
         self.assertEqual(scenes["grid"]["resolution"], expected["grid"]["resolution"])
+        self.assertEqual(scenes["grid"].get("shape"), expected["grid"]["shape"], "the grid's rows and columns")
         self.assertEqual(scenes["min_observations"], expected["min_observations"])
         data = composite["data"]
         for median in expected["median"]:

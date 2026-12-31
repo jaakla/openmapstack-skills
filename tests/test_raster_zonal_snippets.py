@@ -145,6 +145,7 @@ ALIGN = "Align rasters to one explicit grid"
 ALIGN_EXAMPLE = '\nwith rasterio.open("a.tif") as src:'  # the block's example use, after the functions
 SCENES_TRANSFORM = '"transform": list(composite.rio.transform())[:6],'
 COMPOSITE_BANDS = 'composite = median.to_dataarray("band")'
+SCENES_SHAPE = '"shape": [composite.rio.height, composite.rio.width],'
 
 
 def alignment_functions():
@@ -220,10 +221,10 @@ class HandoffTests(unittest.TestCase):
         run_snippets(items, sections=SECTIONS + (HANDOFF,), replace={HANDOFF: handoff} if handoff else None)
         with open("scenes.json", encoding="utf-8") as file:
             recorded = json.load(file)
-        with rasterio.open("clear_count.tif") as src:  # scenes.json records no shape
-            shape = (src.height, src.width)
+        # The grid from scenes.json alone: raster-analysis compares CRS, transform and shape.
+        self.assertIn("shape", recorded["grid"], "scenes.json records no shape: the grid is not explicit")
         grid = {"crs": CRS.from_user_input(recorded["grid"]["crs"]),
-                "transform": Affine(*recorded["grid"]["transform"]), "shape": shape}
+                "transform": Affine(*recorded["grid"]["transform"]), "shape": tuple(recorded["grid"]["shape"])}
         with rasterio.open("composite.tif") as src:
             as_written = np.ma.filled(src.read(1, masked=True).astype("float64"), np.nan)
             self.assertEqual(src.count, len(BANDS), "the composite holds the band roles and nothing else")
@@ -299,6 +300,9 @@ class HandoffTests(unittest.TestCase):
         with self.subTest(mutation="scenes.json records another grid than the file's"):
             with self.assertRaisesRegex(ValueError, "composite.tif is on another grid"):
                 self.run_chain(handoff=(SCENES_TRANSFORM, shifted))
+        with self.subTest(mutation="scenes.json records no shape"):
+            with self.assertRaisesRegex(AssertionError, "scenes.json records no shape"):
+                self.run_chain(handoff=(SCENES_SHAPE, ""))
 
 
 class ZonalSnippetStructureTests(unittest.TestCase):
