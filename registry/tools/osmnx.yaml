@@ -5,7 +5,7 @@ homepage: https://github.com/gboeing/osmnx
 license: MIT
 purpose: Downloads OSM street networks and features and builds in-memory routable NetworkX graphs.
 verdict: recommended
-use_when: A city- or district-scale OSM street network is needed as a simplified, projected NetworkX MultiDiGraph in Python, ideally built from a pinned local .osm XML extract or bounded Overpass query.
+use_when: A city- or district-scale OSM street network is needed as a projected NetworkX MultiDiGraph in Python (unsimplified when points are snapped to its nodes), ideally built from a pinned local .osm XML extract or bounded Overpass query.
 avoid_when: The area is regional or country-scale (in-memory NetworkX exhausts RAM), input must be read directly from .osm.pbf without XML conversion, or turn restrictions / transit schedules are required.
 overlaps: [pyrosm, pandana, momepy, osmpythontools, osm2geojson]
 aliases: [osmnx]
