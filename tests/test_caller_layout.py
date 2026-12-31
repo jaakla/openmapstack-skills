@@ -394,6 +394,15 @@ class AccessibilityMutationTests(unittest.TestCase):
         mutated = self.text.replace(OSMNX_CACHE_FOLDER, 'ox.settings.cache_folder = "../cache/osmnx"', 1)
         self.assertEqual(self.run_mutated(mutated), ["new path outside the output directory: cache/osmnx"])
 
+    def test_a_network_saved_two_levels_up(self) -> None:
+        mutated = self.text.replace(GRAPHML_SAVE, 'ox.save_graphml(G, "../../walk.graphml")', 1)
+        self.assertEqual(self.run_mutated(mutated), ["new path outside the caller repository: ../walk.graphml"])
+
+    def test_an_absolute_osmnx_cache_outside_the_repository(self) -> None:
+        outside = (self.root.parent / "osmnx").as_posix()
+        mutated = self.text.replace(OSMNX_CACHE_FOLDER, f'ox.settings.cache_folder = "{outside}"', 1)
+        self.assertEqual(self.run_mutated(mutated), ["new path outside the caller repository: ../osmnx"])
+
     def test_the_text_without_the_working_directory_rule(self) -> None:
         mutated = self.text.replace(WALK_CWD_SENTENCE, "", 1)
         with self.assertRaisesRegex(AssertionError, "the text no longer says: run the snippets below with the "

@@ -438,6 +438,15 @@ CALLER_LAYOUT_SKILLS = {
         out_name="walk-access",
         outputs=frozenset({"access.geojson", "destinations.geojson", "provenance.json",
                            "cache", "cache/walk.graphml", "cache/osmnx", "cache/osmnx/*.json"}),
+        reference_phrases={"references/walking-access.md": (
+            "Write only the outputs the user asks for",
+            "or else in one new directory that you name in the answer",
+            "Keep the provenance record there, with every input you download",
+            "Read an input that already exists where it is, and record its path and SHA-256",
+            "Make a `cache` directory inside the output directory",
+            "run the snippets below with the output directory as the working directory",
+            "Never change, move or delete files around it",
+        )},
         inputs=WALKING_ACCESS_INPUTS,
     ),
 }
