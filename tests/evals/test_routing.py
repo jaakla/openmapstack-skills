@@ -125,6 +125,12 @@ class RoutingEvidenceTests(unittest.TestCase):
         collection = json.loads((REPO_ROOT / "collection.json").read_text(encoding="utf-8"))
         specialists = {skill["name"] for skill in collection["skills"]} - {generalist}
         everyone = specialists | {generalist}
+        # Decision 0012: the raster and imagery specialists are forbidden on every
+        # generalist case until the shared routing PR decides their support. Every
+        # other specialist is support on every generalist case.
+        held_back = {"sentinel-2-analysis", "raster-analysis"}
+        self.assertLessEqual(held_back, specialists)
+        generalist_support = specialists - held_back
         # Which skill owns each case in the collection profile; None means no skill.
         owners = {
             "bounded-discovery": "geospatial-data-discovery",
@@ -169,9 +175,8 @@ class RoutingEvidenceTests(unittest.TestCase):
                 named = [collection["primary"], *collection["support"], *collection["forbidden"]]
                 self.assertCountEqual(named, sorted(everyone))
                 if owner == generalist:
-                    # Each case names its own support; every other specialist is forbidden,
-                    # so a new skill is not allowed on an unrelated generalist case by default.
-                    self.assertLessEqual(set(collection["support"]), specialists)
+                    self.assertEqual(set(collection["support"]), generalist_support)
+                    self.assertEqual(set(collection["forbidden"]), held_back)
                 else:
                     # A bounded specialist task must not be annexed by the generalist.
                     self.assertEqual(collection["support"], [])
