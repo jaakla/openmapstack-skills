@@ -27,8 +27,11 @@ preset, speed and time limit.
    access.
 8. Use pandana only through the pandana block in `references/walking-access.md`.
    Its no-path length, its fill value and its snapping give wrong results
-   without an error, so never report a pandana result that was not checked
-   against networkx.
+   without an error, so the block checks pandana against networkx before the
+   result is used: networkx recomputes every origin's walk to a sample of
+   destinations fixed by a seed, and the block stops on any disagreement. A
+   fault confined to a destination outside the sample is not caught, so report
+   the share of destinations checked with the result.
 9. Destinations handed over from an OSM extraction keep their provenance record
    and tag filter: do not decide the tags again.
 10. Use a metric CRS per `references/formats-and-crs.md`.
@@ -67,7 +70,8 @@ For a bounded request, this rule wins over any project workflow.
 ```text
 ## Walking access: <destinations & area>
 - Source & pin: <source URL, extract date, SHA-256 of the download; clip bounds; SHA-256 of the file read>
-- Network: <walk filter; components kept; router: networkx, or pandana with the destinations its check recomputed>
+- Network: <walk filter; components kept; router: networkx or pandana>
+- Router check: <pandana only: networkx on k of n snapped destinations, every snapped origin; tolerance and seed; from the provenance record's router>
 - Preset, speed & time limit: <preset label, walking speed, time limit; every override>
 - Snapping: <maximum distance; unsnapped count>
 - Result: <reachable fraction = covered/snapped; unreachable and beyond-limit destinations; output directory with access.geojson and destinations-access.geojson>

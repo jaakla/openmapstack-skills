@@ -63,9 +63,21 @@ PANDANA_WARNINGS = (
     "`get_node_ids` and `set_pois` snap a point to the nearest node at any distance, and with `mapping_distance` "
     "they drop the points beyond it without a mark: snap as [below](#snap-origins-and-destinations) and count "
     "the unsnapped points apart.",
-    "Never report a pandana result that was not checked against networkx on a sample of destinations, as the "
-    "pandana block does.",
+    "Report a pandana result only after the pandana block's check has passed, and report the share it checked: "
+    "networkx recomputes every origin's walk to a sample of destinations fixed by a seed, so a fault confined to "
+    "a destination outside the sample is not caught.",
 )
+# What the check covers, beside the block (#338 delta review, item 1): a sample, not every destination.
+# PandanaSnippetTests.test_a_fault_outside_the_sample_is_not_caught shows the limit with pandana itself.
+PANDANA_CHECK_SENTENCES = (
+    "The sample is `CHECK_DESTINATIONS` destinations drawn with the seed `CHECK_SEED`, or every destination when "
+    "there are no more.",
+    "It catches a fault that runs through pandana's results, as its no-path value and its fill value do, but not a "
+    "fault confined to a destination outside the sample, so the record states the destinations checked out of the "
+    "destinations routed, and the answer reports that share.",
+)
+# The promise the check does not keep: every pandana result checked against networkx.
+REFUTED_PANDANA_PROMISE = "never report a pandana result that was not checked against networkx"
 # What to watch at city scale and when to switch (#338 review, item 6; round 2, F3-F5). The measured sizes age
 # with hosts and versions, so they are in registry/reviews/walking-access-scale.md and the text carries no number.
 SCALE_SENTENCES = (
@@ -156,8 +168,10 @@ class MovedSectionTests(unittest.TestCase):
                 self.assertIn(EUCLIDEAN_SENTENCE, text)
                 self.assertIn(NO_SIMPLIFY_SENTENCE, flat(text))
                 self.assertIn(BARRIER_SENTENCE, flat(text))
-                for sentence in PANDANA_WARNINGS + PANDANA_PLATFORM_SENTENCES:
+                for sentence in PANDANA_WARNINGS + PANDANA_PLATFORM_SENTENCES + PANDANA_CHECK_SENTENCES:
                     self.assertIn(sentence, flat(text))
+                self.assertFalse(REFUTED_PANDANA_PROMISE in flat(text).casefold(),
+                                 f"{where} promises more than the pandana check covers")
                 self.assertEqual(len(python_blocks_by_heading(text).get(PANDANA_HEADING, [])), 1,
                                  f"{where} has no pandana block under {PANDANA_HEADING!r}")
 
@@ -1077,6 +1091,20 @@ def write_street(base: Path, spacings_m: list[float], origins: dict, destination
         (base / name).write_text(json.dumps({"type": "FeatureCollection", "features": features}), encoding="utf-8")
 
 
+# Eight destinations 100 m apart along a 900 m footway, and two origins: more destinations than the check samples.
+SAMPLE_DESTINATIONS = {f"S{k}": (100 * k, -3) for k in range(1, 9)}
+
+
+def run_sample_street(base: Path) -> tuple[dict, dict]:
+    """Run the pandana blocks on the sample street in ``base``; the namespace and the provenance record."""
+    base.mkdir(parents=True, exist_ok=True)
+    write_street(base, [10.0] * 90, {"WEST": (0, 3), "EAST": (900, 3)}, SAMPLE_DESTINATIONS)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        ns = run_shipped_snippets(base / "walk-access", headings=PANDANA_SNIPPET_HEADINGS)
+    return ns, json.loads((base / "walk-access" / "provenance.json").read_text(encoding="utf-8"))
+
+
 def written(out: Path) -> tuple:
     """The two GeoJSON outputs as {id: properties} and the provenance record, read from ``out``."""
     def features(name):
@@ -1160,9 +1188,11 @@ class PandanaSnippetTests(unittest.TestCase):
 
     def test_the_record_names_pandana_and_its_check(self):
         self.assertEqual(set(self.record), PROVENANCE_KEYS)
+        # D4 is unsnapped: the three snapped destinations are routed, and all three are checked.
         self.assertEqual(self.record["router"],
-                         {"name": "pandana", "version": pandana.__version__,
-                          "tolerance_s": self.ns["TOLERANCE_S"], "checked_destinations": ["D1", "D2", "D3"]})
+                         {"name": "pandana", "version": pandana.__version__, "tolerance_s": self.ns["TOLERANCE_S"],
+                          "seed": self.ns["CHECK_SEED"], "destinations": 3,
+                          "checked_destinations": ["D1", "D2", "D3"]})
         self.assertEqual(sorted(path.name for path in self.out.iterdir()),
                          ["access.geojson", "cache", "destinations-access.geojson", "provenance.json"])
 
@@ -1222,6 +1252,44 @@ class PandanaSnippetTests(unittest.TestCase):
             self.assertEqual(ns["ROUTER"]["checked_destinations"], ["E", "W"])
             self.assertEqual(sorted(path.name for path in (base / "walk-access").iterdir()),
                              ["access.geojson", "cache", "destinations-access.geojson", "provenance.json"])
+
+    def test_the_record_states_the_checked_share(self):
+        # Eight destinations along one street, more than the sample: the record states the five checked out of
+        # the eight routed, which the response format's router check reports (#338 delta review, item 1).
+        with tempfile.TemporaryDirectory() as temp:
+            ns, record = run_sample_street(Path(temp))
+        router = record["router"]
+        self.assertEqual(router["destinations"], len(SAMPLE_DESTINATIONS))
+        self.assertEqual(len(router["checked_destinations"]), ns["CHECK_DESTINATIONS"])
+        self.assertLess(len(router["checked_destinations"]), router["destinations"],
+                        "the street no longer has more destinations than the sample")
+        self.assertLessEqual(set(router["checked_destinations"]), set(SAMPLE_DESTINATIONS))
+        self.assertEqual((router["seed"], router["tolerance_s"]), (ns["CHECK_SEED"], ns["TOLERANCE_S"]))
+
+    def test_a_fault_outside_the_sample_is_not_caught(self):
+        # The limit SKILL.md and walking-access.md state: nearest_pois's times to one unchecked destination
+        # 20 s too long pass the check, and that destination's best time is 20 s wrong in the written output.
+        with tempfile.TemporaryDirectory() as temp:
+            ns, _ = run_sample_street(Path(temp) / "clean")
+            clean = written(Path(temp) / "clean" / "walk-access")[1]
+            checked = set(ns["ROUTER"]["checked_destinations"])
+            unchecked = next((point for point in SAMPLE_DESTINATIONS if point not in checked), None)
+            self.assertIsNotNone(unchecked, "the check covers every destination: reword the limit the text states")
+            j = list(ns["targets"]["id"]).index(unchecked)
+            real = pandana.Network.nearest_pois
+
+            def twenty_seconds_more_to_one(net, *args, **kwargs):
+                near = real(net, *args, **kwargs)
+                for rank in [column for column in near.columns if not str(column).startswith("poi")]:
+                    near.loc[near[f"poi{rank}"] == j, rank] += 20
+                return near
+
+            with mock.patch.object(pandana.Network, "nearest_pois", twenty_seconds_more_to_one):
+                run_sample_street(Path(temp) / "faulty")  # no refusal
+            faulty = written(Path(temp) / "faulty" / "walk-access")[1]
+        self.assertAlmostEqual(faulty[unchecked]["best_time_s"] - clean[unchecked]["best_time_s"], 20, delta=0.01)
+        for point in checked:
+            self.assertAlmostEqual(faulty[point]["best_time_s"], clean[point]["best_time_s"], delta=0.001)
 
     def test_an_origin_on_a_node_that_reaches_nothing_is_not_covered(self):
         # Origin and destination exactly on nodes, so no walk to or from a node is added: nearest_pois gives

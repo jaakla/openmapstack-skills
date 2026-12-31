@@ -62,10 +62,20 @@ OVERPASS_SENTENCE = ("An Overpass response, live or saved, is not a pinned extra
 # The same licence and credit links as osm-data-analysis's response format (#338 review, item 7).
 SHIPPED_ATTRIBUTION = ("ODbL-1.0, https://opendatacommons.org/licenses/odbl/1-0/; "
                        "© OpenStreetMap contributors, https://www.openstreetmap.org/copyright")
-# pandana's silent errors, and the refusal to report an unchecked pandana result (#338 review, blocker 2).
+# pandana's silent errors and the check the pandana block runs (#338 review, blocker 2), worded as what the
+# check covers: a seeded sample of destinations, not every one (#338 delta review, item 1).
 PANDANA_SENTENCES = ("Use pandana only through the pandana block in `references/walking-access.md`.",
                      "Its no-path length, its fill value and its snapping give wrong results without an error, so "
-                     "never report a pandana result that was not checked against networkx.")
+                     "the block checks pandana against networkx before the result is used: networkx recomputes "
+                     "every origin's walk to a sample of destinations fixed by a seed, and the block stops on any "
+                     "disagreement.",
+                     "A fault confined to a destination outside the sample is not caught, so report the share of "
+                     "destinations checked with the result.")
+# The promise the check does not keep (#338 delta review, item 1).
+REFUTED_PANDANA_PROMISE = "never report a pandana result that was not checked against networkx"
+# The response format reports the checked share beside the result; the pandana block records it under `router`.
+ROUTER_CHECK_LINE = ("- Router check: <pandana only: networkx on k of n snapped destinations, every snapped origin; "
+                     "tolerance and seed; from the provenance record's router>")
 # Each task the skill refuses and hands to the generalist (record 0013, Refusals).
 REFUSED = ("Engine-scale routing", "transit", "population-raster weighting", "GPS trajectories and privacy",
            "hosted routing", "spatial ML", "any full project, delivery or multi-method task")
@@ -243,10 +253,16 @@ class SkillTextTests(unittest.TestCase):
         for needle in ("Preset, speed & time limit", "walking speed", "time limit",
                        "reachable fraction = covered/snapped", "unsnapped count", "maximum distance",
                        "unreachable and beyond-limit destinations",
-                       "router: networkx, or pandana with the destinations its check recomputed",
+                       "router: networkx or pandana",
                        "snapping is a straight line that can cross a river, railway or fence"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, response)
+
+    def test_the_response_format_reports_the_checked_share(self) -> None:
+        lines = [line for _, line in self.sections[RESPONSE_HEADING]]
+        self.assertIn(ROUTER_CHECK_LINE, lines)
+        self.assertFalse(REFUTED_PANDANA_PROMISE in " ".join(self.text.split()).casefold(),
+                         "SKILL.md promises more than the pandana check covers")
 
     def test_the_response_format_carries_the_licence_and_credit_urls(self) -> None:
         self.assertIn(f"- Provenance & attribution: <provenance record path; {SHIPPED_ATTRIBUTION}>",

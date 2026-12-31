@@ -74,7 +74,7 @@ Always pass `bidirectional=True` and `retain_all=True` to `graph_from_xml`, and 
 
 For many origins, use **pandana** (contraction hierarchies, very fast on a static network; it snaps points by planar distance, so pass projected coordinates, and check its licence before using it in a hosted service).
 
-pandana gives wrong results without an error in three ways, and the [pandana block](#many-origins-with-pandana) handles each. A pair with no path gets the length 4294967.295 and only a warning: treat it as no path, never as a time. `nearest_pois` gives a node that finds no destination within the search distance that distance as its time, so with the time limit as the search distance an origin with no path counts as covered: keep only the times that come with a destination id. `get_node_ids` and `set_pois` snap a point to the nearest node at any distance, and with `mapping_distance` they drop the points beyond it without a mark: snap as [below](#snap-origins-and-destinations) and count the unsnapped points apart. Never report a pandana result that was not checked against networkx on a sample of destinations, as the pandana block does.
+pandana gives wrong results without an error in three ways, and the [pandana block](#many-origins-with-pandana) handles each. A pair with no path gets the length 4294967.295 and only a warning: treat it as no path, never as a time. `nearest_pois` gives a node that finds no destination within the search distance that distance as its time, so with the time limit as the search distance an origin with no path counts as covered: keep only the times that come with a destination id. `get_node_ids` and `set_pois` snap a point to the nearest node at any distance, and with `mapping_distance` they drop the points beyond it without a mark: snap as [below](#snap-origins-and-destinations) and count the unsnapped points apart. Report a pandana result only after the pandana block's check has passed, and report the share it checked: networkx recomputes every origin's walk to a sample of destinations fixed by a seed, so a fault confined to a destination outside the sample is not caught.
 
 ## Preset, speed and time limit
 
@@ -153,7 +153,7 @@ ROUTER = {"name": "networkx", "version": nx.__version__}
 
 ### Many origins with pandana
 
-The networkx block searches the whole network once for each destination and keeps every time it finds, so its run time and memory grow with the destinations times the nodes of `G`, and its loop over the origins adds time that grows with the origins times the destinations. Watch the node count, the destination count, the origin count and the memory of the run. pandana finds the destinations within the time limit of every node in one search. Its memory grows with the nodes times the destinations, because `nearest_pois` returns a row for every node and two columns for every destination, and with the origins times the destinations, because the block keeps a time for every pair. Exact times beyond the limit are computed pair by pair, one query for each pair: from each origin that reaches nothing within the limit to every destination, and to each destination that no origin reaches within it from every origin. So when many origins reach nothing within the limit, the block costs more time and memory than the networkx one. Run this block in the place of the networkx one when that block is too slow or too large and most origins reach a destination within the limit; when many origins reach nothing within it, keep the networkx block. pandana's maintenance is in doubt: pyrosm deprecates its pandana export, calling pandana unmaintained and incompatible with the current NumPy on Windows, so check that pandana installs and runs on the target platform before you rely on it. pandana builds its contraction hierarchy with one thread per core by default; on a busy shared host that was many times slower than one thread, so there set `OMP_NUM_THREADS` to one before pandana is first imported. The block snaps nothing itself: it routes from the nodes the snap block chose. It fills `best_origin`, `best_destination` and `reached` as the networkx block does, so the blocks after it run unchanged. pandana cuts every edge's time down to a whole millisecond, so its times run short by up to a millisecond per edge, and a walk that ends just past the limit can count as within it. Before the result is used, networkx recomputes every origin's walk to a sample of destinations on the same cut edge times, and the block stops when a time it reports or a status within the limit disagrees with networkx by more than `TOLERANCE_S`.
+The networkx block searches the whole network once for each destination and keeps every time it finds, so its run time and memory grow with the destinations times the nodes of `G`, and its loop over the origins adds time that grows with the origins times the destinations. Watch the node count, the destination count, the origin count and the memory of the run. pandana finds the destinations within the time limit of every node in one search. Its memory grows with the nodes times the destinations, because `nearest_pois` returns a row for every node and two columns for every destination, and with the origins times the destinations, because the block keeps a time for every pair. Exact times beyond the limit are computed pair by pair, one query for each pair: from each origin that reaches nothing within the limit to every destination, and to each destination that no origin reaches within it from every origin. So when many origins reach nothing within the limit, the block costs more time and memory than the networkx one. Run this block in the place of the networkx one when that block is too slow or too large and most origins reach a destination within the limit; when many origins reach nothing within it, keep the networkx block. pandana's maintenance is in doubt: pyrosm deprecates its pandana export, calling pandana unmaintained and incompatible with the current NumPy on Windows, so check that pandana installs and runs on the target platform before you rely on it. pandana builds its contraction hierarchy with one thread per core by default; on a busy shared host that was many times slower than one thread, so there set `OMP_NUM_THREADS` to one before pandana is first imported. The block snaps nothing itself: it routes from the nodes the snap block chose. It fills `best_origin`, `best_destination` and `reached` as the networkx block does, so the blocks after it run unchanged. pandana cuts every edge's time down to a whole millisecond, so its times run short by up to a millisecond per edge, and a walk that ends just past the limit can count as within it. Before the result is used, networkx recomputes every origin's walk to a sample of destinations on the same cut edge times, and the block stops when a time it reports or a status within the limit disagrees with networkx by more than `TOLERANCE_S`. The sample is `CHECK_DESTINATIONS` destinations drawn with the seed `CHECK_SEED`, or every destination when there are no more. It catches a fault that runs through pandana's results, as its no-path value and its fill value do, but not a fault confined to a destination outside the sample, so the record states the destinations checked out of the destinations routed, and the answer reports that share.
 
 ```python
 import math
@@ -165,6 +165,7 @@ import pandas as pd
 NO_PATH = 4294967.295  # pandana's length for a pair with no path (UINT32_MAX / 1000): never a time
 TOLERANCE_S = 0.01  # nearest_pois gives its times in single precision
 CHECK_DESTINATIONS = 5  # destinations whose walks networkx recomputes before the result is used
+CHECK_SEED = 0  # fixes the sample, so a rerun checks the same destinations
 LIMIT_S = TIME_LIMIT_MIN * 60
 speed = WALK_KMH / 3.6
 
@@ -209,12 +210,14 @@ far = np.nonzero(~within.any(axis=0))[0]  # destinations that no origin reaches 
 times[:, far] = (lengths(np.repeat(o_nodes, len(far)), np.tile(d_nodes[far], len(routed)))
                  .reshape(len(routed), len(far)) + o_walk[:, None] + d_walk[far])
 
-# Never report an unchecked pandana result: networkx recomputes the walks to a sample of destinations,
-# on the edge times pandana uses: cut down to a whole 0.001 s, and 0.001 s below that.
+# Check pandana before the result is used: networkx recomputes every origin's walk to a sample of destinations,
+# on the edge times pandana uses: cut down to a whole 0.001 s, and 0.001 s below that. A destination outside
+# the sample is not checked.
 for u, v, k, data in G.edges(keys=True, data=True):
     data["pandana_time"] = max(math.floor(data["travel_time"] * 1000), 1) / 1000
 reverse = G.reverse(copy=False)
-check = np.random.default_rng(0).choice(len(targets), size=min(CHECK_DESTINATIONS, len(targets)), replace=False)
+check = np.random.default_rng(CHECK_SEED).choice(len(targets), size=min(CHECK_DESTINATIONS, len(targets)),
+                                                replace=False)
 for j in check:
     exact = nx.single_source_dijkstra_path_length(reverse, int(d_nodes[j]), weight="pandana_time")
     expected = np.array([exact.get(int(n), np.inf) for n in o_nodes]) + o_walk + d_walk[j]
@@ -232,7 +235,8 @@ best_origin = {o: math.inf for o in origins["id"]} | dict(zip(routed["id"], time
 best_destination = ({d: math.inf for d in destinations["id"]}
                     | dict(zip(targets["id"], times.min(axis=0, initial=np.inf))))
 reached = {o: 0 for o in origins["id"]} | dict(zip(routed["id"], within.sum(axis=1)))
-ROUTER = {"name": "pandana", "version": pandana.__version__, "tolerance_s": TOLERANCE_S,
+ROUTER = {"name": "pandana", "version": pandana.__version__, "tolerance_s": TOLERANCE_S, "seed": CHECK_SEED,
+          "destinations": len(targets),  # the snapped destinations routed; the check covers the ones below
           "checked_destinations": sorted(targets["id"].iloc[check].tolist())}
 ```
 
@@ -314,7 +318,7 @@ provenance = {
     "osmnx_version": ox.__version__,
     "networkx_version": nx.__version__,
     "geopandas_version": gpd.__version__,
-    "router": ROUTER,  # networkx, or pandana with the destinations its check recomputed
+    "router": ROUTER,  # networkx, or pandana with its check: the destinations recomputed out of those routed
     "license": "ODbL-1.0",
     "license_url": "https://opendatacommons.org/licenses/odbl/1-0/",
     "attribution": "© OpenStreetMap contributors",
