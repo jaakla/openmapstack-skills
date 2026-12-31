@@ -143,9 +143,10 @@ installation whose stored consent names an older `schema` is treated as `off` un
 - **Observed period**: for a consenting installation, the days from its `opted_in` day up to its
   `opted_out` day, or up to the report's cut-off day. Every other day is unknown for that
   installation.
-- **Unknown day**: a day outside an installation's observed period, a day the collector records as
-  an outage, or a day on which the installation ran a version without measurement. Reports show
-  unknown days as unknown, never as zero.
+- **Unknown day**: a day outside an installation's observed period, or a day the collector records
+  as an outage. Reports show unknown days as unknown, never as zero. Days on which the installation
+  ran a version without measurement cannot be recognised and are not unknown days; see
+  [What the measurement cannot show](#what-the-measurement-cannot-show).
 - **Mature first success**: a first success at least 37 days before the report's cut-off day: the
   30-day window plus an arrival allowance of 7 days for queued events. The allowance is a reporting
   convention, not a delivery guarantee: an event that arrives later still counts in later reports,
@@ -178,7 +179,7 @@ this specification and needs the owner's approval like any other.
 | `event` | enum: `opted_in`, `verified`, `opted_out` | `verified` | `opted_in` starts the observed period and is the denominator; `verified` is a successful verification of an own project; `opted_out` ends the observed period. | Free text. |
 | `installation_id` | string, a random UUID version 4 | `00000000-0000-4000-8000-000000000000` | Counts per installation: first success, repeat use, deletion. | Anything derived from hardware, accounts, host names, network addresses, paths, browsers or time. |
 | `day` | string, `YYYY-MM-DD`, UTC | `2027-01-14` | First-success day, "a different day" and the 30-day window. | Time of day or time zone. |
-| `openmapstack_version` | string, a released version number | `1.2.3` | Separates releases and marks versions without measurement as unknown periods. | Local build tags, commit hashes or other suffixes; a version that is not a public release is sent as `unreleased`. |
+| `openmapstack_version` | string, a released version number | `1.2.3` | Separates releases, so that a change in the rates can be set against the release that came before it. | Local build tags, commit hashes or other suffixes; a version that is not a public release is sent as `unreleased`. |
 | `verify_level` | enum: `artifacts`, `rerun`; only in `verified` | `rerun` | Separates a verification of produced artifacts from one that rebuilt the project in a clean workspace. | Check names, check results or counts. |
 
 **Owner decision:** keep or drop `verify_level`. Proposal: keep. Without it the measurement
@@ -453,8 +454,11 @@ These names belong to the measurement feature. Until step 2 is approved, no code
   the analysis answers its question well.
 - **First observed, not first ever.** A person who used OpenMapStack before opting in has their
   first success after consent counted as first.
-- **Unknown periods.** Days before opt-in, after opt-out, during collector outages, on versions
-  without measurement, and events lost from a full queue are unknown.
+- **Unknown periods.** Days before opt-in, after opt-out and during collector outages, and events
+  lost from a full queue, are unknown.
+- **Versions without measurement.** A version without measurement code, older or newer, sends
+  nothing, so a day on which the installation ran one looks like a day without use. No field can
+  mark such days, and the rates count them as no use.
 - **Events that never leave the computer.** A queued event is sent only when a later `openmapstack`
   command runs with network access. If the person stops using OpenMapStack, uninstalls it or works
   offline from then on, the last events never arrive. Those are often a first success or a repeat
@@ -474,7 +478,7 @@ when:
   within the sending limit);
 - `on` refuses without a terminal, and no environment variable turns measurement on;
 - a test fails if a field outside the field table, or a forbidden field, appears in an event;
-- reports label periods without measurement unknown, never zero;
+- reports label days outside the observed period and outage days unknown, never zero;
 - the operator gives a written description of the collector and of every layer in front of it
   that shows the collector requirements hold, including that no layer keeps IP addresses, and the
   consent text names the operator, the address and the contact route with no placeholder left;
