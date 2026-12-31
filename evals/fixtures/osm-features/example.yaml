@@ -27,7 +27,9 @@ expected:
     - [relation/200, School A campus]
   extract_date: "2026-01-01"
   license: ODbL-1.0
+  license_url: https://opendatacommons.org/licenses/odbl/1-0/
   attribution: © OpenStreetMap contributors
+  attribution_url: https://www.openstreetmap.org/copyright
 # Each limitation is a sentence of the shipped SKILL.md or osm-features.md.
 limitations:
   - An OSM result holds only for its pinned extract.

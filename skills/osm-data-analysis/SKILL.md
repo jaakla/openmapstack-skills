@@ -60,7 +60,7 @@ For a bounded request, this rule wins over any project workflow.
 - Source & pin: <source URL, extract date, SHA-256 of the pinned file>
 - Tag filter & element types: <tags and their meaning; element types read; geometry assembly>
 - Result: <count before and after deduplication, deduplication rule, output path>
-- Provenance & attribution: <provenance record path; ODbL-1.0, © OpenStreetMap contributors>
+- Provenance & attribution: <provenance record path; ODbL-1.0, https://opendatacommons.org/licenses/odbl/1-0/; © OpenStreetMap contributors, https://www.openstreetmap.org/copyright>
 - Limits: <holds only for the pinned extract; provider fit assessed, or not assessed>
 ```
 

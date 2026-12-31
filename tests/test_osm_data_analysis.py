@@ -32,7 +32,8 @@ SKILL = ROOT / "skills" / NAME
 REFERENCES = ("osm-features.md", "data-sources.md", "formats-and-crs.md", "companion-skills.md")
 ROUTING_HEADING = "## When the task expands"
 RESPONSE_HEADING = "## Response format (bounded OSM extraction)"
-SHIPPED_ATTRIBUTION = "ODbL-1.0, © OpenStreetMap contributors"
+SHIPPED_ATTRIBUTION = ("ODbL-1.0, https://opendatacommons.org/licenses/odbl/1-0/; "
+                       "© OpenStreetMap contributors, https://www.openstreetmap.org/copyright")
 EXAMPLE = ROOT / "evals/fixtures/osm-features/example.yaml"
 
 
@@ -260,12 +261,15 @@ class ExampleTests(unittest.TestCase):
                         [str(out / "schools.parquet")]).fetchall()],
                     "extract_date": metadata.get("osm_extract_date"),
                     "license": metadata.get("license"),
+                    "license_url": metadata.get("license_url"),
                     "attribution": metadata.get("attribution"),
+                    "attribution_url": metadata.get("attribution_url"),
                 }
             finally:
                 db.close()
         # The provenance record agrees with the executed tables and the file metadata.
-        for key in ("raw_features", "features", "extract_date", "license", "attribution"):
+        for key in ("raw_features", "features", "extract_date", "license", "license_url", "attribution",
+                    "attribution_url"):
             with self.subTest(provenance=key):
                 self.assertEqual(provenance[key], executed[key])
         self.assertEqual(set(executed), set(self.example["expected"]))

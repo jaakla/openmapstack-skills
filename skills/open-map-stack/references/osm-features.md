@@ -92,7 +92,7 @@ Check the count against an independent register of the same features for the sam
 
 ## Count and write with provenance
 
-Save the dedup query above as table `pois` (`CREATE TABLE pois AS ...`). The count is the number of rows in `pois`, not in `raw_features`. Write the features with the extract date and the ODbL attribution, then write the provenance record. The dedup distance, the metric CRS and the OSM driver configuration each change the count, so the record states them:
+Save the dedup query above as table `pois` (`CREATE TABLE pois AS ...`). The count is the number of rows in `pois`, not in `raw_features`. Write the features with the extract date, the ODbL license and the credit to OpenStreetMap contributors, each with its URL, then write the provenance record. The dedup distance, the metric CRS and the OSM driver configuration each change the count, so the record states them:
 
 ```sql
 COPY (
@@ -104,7 +104,9 @@ COPY (
   KV_METADATA {
     osm_extract_date: '<extract date>',
     license: 'ODbL-1.0',
-    attribution: '© OpenStreetMap contributors'
+    license_url: 'https://opendatacommons.org/licenses/odbl/1-0/',
+    attribution: '© OpenStreetMap contributors',
+    attribution_url: 'https://www.openstreetmap.org/copyright'
   }
 );
 
@@ -122,8 +124,12 @@ COPY (
     version() AS duckdb_version,
     (SELECT extension_version FROM duckdb_extensions() WHERE extension_name = 'spatial') AS spatial_version,
     'ODbL-1.0' AS license,
-    '© OpenStreetMap contributors' AS attribution
+    'https://opendatacommons.org/licenses/odbl/1-0/' AS license_url,
+    '© OpenStreetMap contributors' AS attribution,
+    'https://www.openstreetmap.org/copyright' AS attribution_url
 ) TO 'provenance.json' (FORMAT json);
 ```
+
+ODbL is share-alike. A derived database that is used publicly, such as the features file, must be offered under ODbL. A produced work, such as a map or a count in a report, needs the credit; when it comes from a derived database, also offer that database or the method that made it.
 
 Features passed to another task keep this provenance record. The receiving task keeps the tag filter and does not decide the tags again.

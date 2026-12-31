@@ -4,7 +4,8 @@ The dedup section moved from analytics.md stays whole and linked, and the
 shipped SQL snippets run offline on a synthetic extract: duplicate encodings of
 one POI collapse, also across what was a grid-cell edge (#335), a multipolygon
 assembles with its hole, and the output carries the extract date, ODbL
-attribution and a provenance record. The dedup table, the snippet and the
+attribution, each with its URL, and a provenance record; the text states
+ODbL's share-alike terms. The dedup table, the snippet and the
 provenance record state one distance, and the text states the limits of
 distance grouping.
 """
@@ -96,9 +97,15 @@ DEFAULT_SUBSTITUTIONS = {
 PROVENANCE_KEYS = {
     "source_url", "extract_date", "sha256", "tag_filter", "raw_features", "features",
     "dedup_distance_m", "metric_crs", "osm_config",
-    "duckdb_version", "spatial_version", "license", "attribution",
+    "duckdb_version", "spatial_version", "license", "license_url", "attribution", "attribution_url",
 }
 ATTRIBUTION = "© OpenStreetMap contributors"
+# The ODbL 1.0 text, and the page that the credit to OpenStreetMap contributors links to.
+LICENSE_URL = "https://opendatacommons.org/licenses/odbl/1-0/"
+ATTRIBUTION_URL = "https://www.openstreetmap.org/copyright"
+SHARE_ALIKE = ("ODbL is share-alike. A derived database that is used publicly, such as the features file, "
+               "must be offered under ODbL. A produced work, such as a map or a count in a report, needs the "
+               "credit; when it comes from a derived database, also offer that database or the method that made it.")
 # The snippet's tag filter and the table row that gives its distance.
 SNIPPET_CATEGORY = ("amenity=school", "schools")
 DISTANCE_LIMITS = (
@@ -458,6 +465,8 @@ class ExecutedSnippetTests(unittest.TestCase):
         self.assertEqual(metadata.get("osm_extract_date"), EXTRACT_DATE)
         self.assertEqual(metadata.get("license"), "ODbL-1.0")
         self.assertEqual(metadata.get("attribution"), ATTRIBUTION)
+        self.assertEqual(metadata.get("license_url"), LICENSE_URL)
+        self.assertEqual(metadata.get("attribution_url"), ATTRIBUTION_URL)
         rows = self.db.execute("SELECT count(*) FROM read_parquet(?)",
                                [str(self.out / "schools.parquet")]).fetchone()[0]
         self.assertEqual(rows, 2)
@@ -472,11 +481,21 @@ class ExecutedSnippetTests(unittest.TestCase):
         self.assertEqual(record["extract_date"], EXTRACT_DATE)
         self.assertEqual((record["raw_features"], record["features"]), (4, 2))
         self.assertEqual((record["license"], record["attribution"]), ("ODbL-1.0", ATTRIBUTION))
+        self.assertEqual((record["license_url"], record["attribution_url"]), (LICENSE_URL, ATTRIBUTION_URL))
         self.assertTrue(record["duckdb_version"] and record["spatial_version"], record)
         # The record states the dedup that produced the count, as the query ran it.
         distance, crs = dedup_parameters(CANONICAL.read_text(encoding="utf-8"))
         self.assertEqual((record["dedup_distance_m"], record["metric_crs"]), (distance, crs))
         self.assertEqual(record["osm_config"], expected_osm_config())
+
+
+class LicenceTextTests(unittest.TestCase):
+    def test_every_shipped_copy_states_share_alike(self):
+        for path in sorted(ROOT.glob("skills/*/references/osm-features.md")):
+            with self.subTest(path=str(path.relative_to(ROOT))):
+                body = " ".join(" ".join(section_body(path.read_text(encoding="utf-8"),
+                                                      "## Count and write with provenance")).split())
+                self.assertIn(SHARE_ALIKE, body)
 
 
 class ReadOsmTests(unittest.TestCase):
