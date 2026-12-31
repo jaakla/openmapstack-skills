@@ -165,8 +165,10 @@ contain it.
   Proposal: option 3, because it makes the wider rate possible and keeps a first-success rate on
   `passed` alone, as a lower bound (see
   [What the measurement cannot show](#what-the-measurement-cannot-show)), for a field with two
-  values. With option 1 or 2, `verify_status` leaves the field
-  table, and this definition and the exclusion of unsuccessful runs change to match.
+  values. With option 2, `verify_status` leaves the field table, the consent text, the collector's
+  checks, the consent decision and the step-2 acceptance, and this definition and the exclusion of
+  unsuccessful runs stay as they are. With option 1, `verify_status` leaves the same places, and
+  this definition and the exclusion of unsuccessful runs change to `passed` only.
 - **Own project**: a project that none of the [exclusion rules](#exclusions) recognises.
 - **First success**: for a consenting installation, the earliest `day` of a `verified` event on or
   after the day of its `opted_in` event. It is the first success observed after consent, which is

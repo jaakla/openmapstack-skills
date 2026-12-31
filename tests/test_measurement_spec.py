@@ -129,6 +129,11 @@ PINNED_SENTENCES = (
     ("Definitions", "Proposal: option 3, because it makes the wider rate possible and keeps a first-success "
                     "rate on `passed` alone, as a lower bound (see [What the measurement cannot show]"
                     "(#what-the-measurement-cannot-show)), for a field with two values."),
+    ("Definitions", "With option 2, `verify_status` leaves the field table, the consent text, the collector's "
+                    "checks, the consent decision and the step-2 acceptance, and this definition and the "
+                    "exclusion of unsuccessful runs stay as they are. With option 1, `verify_status` leaves the "
+                    "same places, and this definition and the exclusion of unsuccessful runs change to `passed` "
+                    "only."),
     ("What the measurement cannot show", "A first success on `passed` alone, or with a clean rerun, can "
                                          "therefore show up later than it happened or not at all: those "
                                          "first-success rates are lower bounds, and their repeat-use rates "
