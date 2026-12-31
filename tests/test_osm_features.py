@@ -110,8 +110,9 @@ ATTRIBUTION = "© OpenStreetMap contributors"
 LICENSE_URL = "https://opendatacommons.org/licenses/odbl/1-0/"
 ATTRIBUTION_URL = "https://www.openstreetmap.org/copyright"
 SHARE_ALIKE = ("ODbL is share-alike. A derived database that is used publicly, such as the features file, "
-               "must be offered under ODbL. A produced work, such as a map or a count in a report, needs the "
-               "credit; when it comes from a derived database, also offer that database or the method that made it.")
+               "must be offered under ODbL or a compatible license. A produced work, such as a map or a count in "
+               "a report, needs the credit and a statement that the data is available under ODbL; when it comes "
+               "from a derived database, also offer that database or the method that made it.")
 # The snippet's tag filter and the table row that gives its distance.
 SNIPPET_CATEGORY = ("amenity=school", "schools")
 DISTANCE_LIMITS = (

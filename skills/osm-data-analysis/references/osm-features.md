@@ -131,6 +131,6 @@ COPY (
 ) TO 'provenance.json' (FORMAT json);
 ```
 
-ODbL is share-alike. A derived database that is used publicly, such as the features file, must be offered under ODbL. A produced work, such as a map or a count in a report, needs the credit; when it comes from a derived database, also offer that database or the method that made it.
+ODbL is share-alike. A derived database that is used publicly, such as the features file, must be offered under ODbL or a compatible license. A produced work, such as a map or a count in a report, needs the credit and a statement that the data is available under ODbL; when it comes from a derived database, also offer that database or the method that made it.
 
 Features passed to another task keep this provenance record. The receiving task keeps the tag filter and does not decide the tags again.
