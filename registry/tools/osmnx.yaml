@@ -51,8 +51,15 @@ review:
     remaining node, and a point beside a side street snapped 95.6 m away to its dead end
     (810 s for a walk of about 648 s at 4 km/h); without simplify_graph they snapped at
     10 m and 11.2 m (283 s and 644 s).
+    On 2026-12-31, the walking-access blocks at city scale, on synthetic unsimplified
+    street networks with 5,000 origins (registry/reviews/walking-access-scale.md; CPU
+    seconds and peak resident memory on a shared 8-vCPU host): the networkx block took
+    10.2 s and 272 MB on 10,190 nodes with 300 destinations, 33.6 s and 751 MB with
+    1,000 destinations, and 37.7 s and 980 MB on 42,633 nodes with 300 destinations;
+    the pandana block took 1.8 s, 3.4 s and 5.8 s on the same inputs.
   evidence:
     - registry/reviews/osmnx-overture-pyrosm-pandana.md
+    - registry/reviews/walking-access-scale.md
     - tests/test_osm_network_tools.py
     - tests/test_walking_access.py
   traps:

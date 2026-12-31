@@ -65,6 +65,17 @@ PANDANA_WARNINGS = (
     "Never report a pandana result that was not checked against networkx on a sample of destinations, as the "
     "pandana block does.",
 )
+# What to watch at city scale and when to switch (#338 review, item 6). The measured sizes age with hosts
+# and versions, so they are in registry/reviews/walking-access-scale.md and the text carries no number.
+SCALE_SENTENCES = (
+    "The networkx block searches the whole network once for each destination and keeps every time it finds, so "
+    "its run time and memory grow with the destinations times the nodes of `G`; the number of origins adds little.",
+    "Watch the node count, the destination count and the memory of the run.",
+    "When that block is too slow or too large, run this one in its place.",
+    "Its memory also grows with the nodes times the destinations, because `nearest_pois` returns a row for every "
+    "node and two columns for every destination.",
+    "when many origins reach nothing within the limit, the block costs about as much as the networkx one.",
+)
 # analytics.md keeps the engine-scale and population sections (record 0013).
 KEPT_ANALYTICS_HEADINGS = (
     "## Network analysis",
@@ -133,6 +144,19 @@ class MovedSectionTests(unittest.TestCase):
                     self.assertIn(sentence, flat(text))
                 self.assertEqual(len(python_blocks_by_heading(text).get(PANDANA_HEADING, [])), 1,
                                  f"{where} has no pandana block under {PANDANA_HEADING!r}")
+
+    def test_every_copy_says_what_to_watch_at_scale_without_numbers(self, texts: dict[str, str] | None = None):
+        if texts is None:
+            self.assertIn(CANONICAL, copies())
+            texts = {str(path.relative_to(ROOT)): path.read_text(encoding="utf-8") for path in copies()}
+        for where, text in texts.items():
+            with self.subTest(path=where):
+                body = section_body(text, PANDANA_HEADING)  # the prose before the block
+                prose = flat(" ".join(body[:body.index("```python")] if "```python" in body else body))
+                for sentence in SCALE_SENTENCES:
+                    self.assertIn(sentence, prose)
+                self.assertEqual(re.findall(r"\d[\d,.]*", prose), [],
+                                 f"{where}: a measured size belongs in the registry, not in the skill text")
 
     def test_analytics_keeps_a_short_stub_that_links_to_the_section(self, text: str | None = None):
         text = ANALYTICS.read_text(encoding="utf-8") if text is None else text

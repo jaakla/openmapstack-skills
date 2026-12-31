@@ -46,8 +46,16 @@ review:
     shortest_path_lengths with the no-path value read as no path, the snap
     block's nodes) gave every status, count and the unsnapped set of the
     networkx block, times within 0.007 s.
+    On 2026-12-31, at city scale on synthetic unsimplified street networks with 5,000
+    origins (registry/reviews/walking-access-scale.md; CPU seconds, OMP_NUM_THREADS=1,
+    on a shared 8-vCPU host): the pandana block took 1.8 s on 10,190 nodes with 300
+    destinations, 3.4 s with 1,000 destinations and 5.8 s on 42,633 nodes, against
+    10.2 s, 33.6 s and 37.7 s for the networkx block, with the same statuses and
+    covered counts. With a 2-minute limit, where 3,169 origins reached nothing within
+    it, both took 9.7 s.
   evidence:
     - registry/reviews/osmnx-overture-pyrosm-pandana.md
+    - registry/reviews/walking-access-scale.md
     - tests/test_osm_network_tools.py
     - tests/test_walking_access.py
   traps:
@@ -59,6 +67,7 @@ review:
     - Edge weights are quantized internally to unsigned 32-bit integers scaled by 1,000; weights below 0.001 round up to 0.001 (0.0004 + 0.0004 returned 0.002) and total path impedance saturates near 4.29e6.
     - Above 0.001 an edge weight is cut down to a whole 0.001, never rounded up (two edges of 1.2349 returned 2.468), so path lengths run short by up to 0.001 per edge and a walk just past a time limit can count as within it.
     - Contraction-hierarchy build stalls on large regular lattices with identical edge weights (>40 s at 70% on a uniform 100x100 grid vs 7.2 s with varied road-like weights).
+    - On a host with other load the default multi-threaded contraction-hierarchy build can be far slower than one thread; the whole walking-access block took 31.2 CPU s with 8 threads against 1.8 s with OMP_NUM_THREADS=1 on 10,190 nodes at a load average of 17-20.
     - Licensed under AGPL-3.0-or-later, which carries network-use copyleft obligations for hosted services.
     - pyrosm 0.29.1 deprecates its pandana export because "pandana is unmaintained and incompatible with NumPy 2 on Windows" and points to the pandarm fork; check pandana's maintenance state and the target platform before adopting it.
   next_review: "2027-06-21"
