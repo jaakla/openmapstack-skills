@@ -64,7 +64,7 @@ Specified behaviour for step 2. None of these commands exists yet.
 
 | Command | Behaviour | Network |
 |---|---|---|
-| `openmapstack measurement on` | Prints the [consent text](#consent-text) in full, then reads one line from the terminal. Only the exact answer `yes` turns measurement on: it creates a random installation id, writes the local state file and queues an `opted_in` event. Any other answer stores nothing. If standard input or standard output is not a terminal, the command prints that consent must be given by the person in a terminal, stores nothing and exits with status 2. | Sends `opted_in` once, within the [sending rules](#sending). |
+| `openmapstack measurement on` | Prints the [consent text](#consent-text) in full, then reads one line from the terminal. Only the exact answer `yes` turns measurement on: it creates a random installation id, writes the local state file and queues an `opted_in` event. Any other answer stores nothing. If standard input or standard output is not a terminal, the command prints that consent must be given by the person in a terminal, stores nothing and exits with status 2. Status 2 is the status the CLI already uses for a command it cannot carry out as asked. When measurement is already on for the current `schema`, the command prints the status, stores nothing new and sends nothing. | Sends `opted_in` once, within the [sending rules](#sending). |
 | `openmapstack measurement off` | Turns measurement off at once, works offline, and can run non-interactively. It removes the installation id and the queue from the local state file. Running it when measurement is already off changes nothing and exits 0. | **Owner decision:** proposal: one `opted_out` event, attempted within the sending rules before the id is removed, so that later days are reported as unknown rather than as no use. Alternative: send nothing; then the report must treat every silent installation as unknown after its last event. |
 | `openmapstack measurement off --delete` | As `off`, plus a [deletion request](#deletion) for the current installation id. | One deletion request. |
 | `openmapstack measurement status` | Prints the state, the installation id (if any), the day consent was given, the number of queued events, the last send failure class (for example `timeout`), the field names that are sent, and the consent text. | None. |
@@ -130,7 +130,12 @@ step 2 cannot be released while any of them remains.
 
 A change to the event fields or to this text gives the event format a new `schema` value. An
 installation whose stored consent names an older `schema` is treated as `off` until the person runs
-`openmapstack measurement on` again.
+`openmapstack measurement on` again. That consent is new: it creates a new installation id and
+queues an `opted_in` event for it, and the old id's events stay until retention ends.
+
+No command except `openmapstack measurement status` prints, logs or writes the installation id.
+Error messages, debug output, verification evidence and any diagnostic or bug-report output never
+contain it.
 
 ## Definitions
 
@@ -166,7 +171,7 @@ run is recorded or sent, and the facts used to recognise it (variables, paths, i
 | Excluded | How it is recognised |
 |---|---|
 | Unsuccessful runs | The final status is not `passed`, or the run used `--fast`. |
-| CI | Any of these environment variables is set to a non-empty value: `CI` (unless its value is `false` or `0`), `GITHUB_ACTIONS`, `GITLAB_CI`, `BUILDKITE`, `CIRCLECI`, `TF_BUILD`, `JENKINS_URL`, `TEAMCITY_VERSION`, `BITBUCKET_BUILD_NUMBER`, `TRAVIS`, `APPVEYOR`, `CODEBUILD_BUILD_ID`, `DRONE`. |
+| CI | Any of these environment variables is set to a non-empty value: `CI` (unless its value is `false` or `0`), `GITHUB_ACTIONS`, `GITLAB_CI`, `BUILDKITE`, `CIRCLECI`, `TF_BUILD`, `JENKINS_URL`, `TEAMCITY_VERSION`, `BITBUCKET_BUILD_NUMBER`, `TRAVIS`, `APPVEYOR`, `CODEBUILD_BUILD_ID`, `DRONE`. The list is a floor: step 2 may add variables without a new approval and never removes one. |
 | Fixtures | (a) `OPENMAPSTACK_MEASUREMENT=off` is set: step 2 makes the eval runner and the test suite set it for themselves and every child process, including the environment that each live-agent adapter builds for its sandbox from scratch instead of inheriting it. (b) The project file resolves inside the `evals/` or `tests/` directory of an OpenMapStack source checkout, recognised as a directory that holds both `openmapstack/__init__.py` and `evals/run.py`. (c) `OPENMAPSTACK_CLEAN_RERUN=1` is set: a verification inside a clean-rerun or variant workspace is part of an outer run, and only the outer run can count. |
 | Examples | (a) The project file resolves inside an `examples/` directory of an OpenMapStack source checkout or of an installed OpenMapStack skill. (b) The project's `project.id` equals the `project.id` of a shipped example. Step 2 generates that list from `examples/*/project.yaml` at build time and a test keeps it current, so a copied example is still recognised. |
 | Retries | At most one `verified` event per installation per UTC day. A successful verification on a day on which a `verified` event was already queued is not sent. A same-day retry therefore never counts, and repeat use needs a different day by definition. |
@@ -377,7 +382,7 @@ or when it contains one of these anywhere:
 - When the state is `off`, measurement code opens no socket and makes no name lookup.
 
 **Owner decision:** the 1-second wait, the 30-event queue and the 7-day arrival allowance are
-proposals.
+proposals (decision 6).
 
 ## Local state
 
@@ -413,7 +418,7 @@ The collector is not in this repository. Requirements on it:
   - `openmapstack_version` matches `^[0-9]+\.[0-9]+\.[0-9]+$` or is `unreleased`.
 
   It rejects, without storing, any event that fails one of these checks. Request bodies are limited
-  to 1 KiB.
+  to 1 KiB (proposal, decision 6).
 - It records the days on which it could not receive events, so that reports label them unknown.
 - It is never the website's analytics system or the service behind it, and its data is never
   joined with website data.
@@ -517,8 +522,8 @@ when:
 3. Deletion: 30 days to act on a request (proposal) and the non-public contact route.
 4. Whether `off` sends one `opted_out` event (proposal: yes).
 5. Whether `verify_level` is sent (proposal: yes).
-6. The sending limits: 1 second of waiting, 30 queued events and a 7-day arrival allowance
-   (proposal).
+6. The sending limits: 1 second of waiting, 30 queued events, a 7-day arrival allowance and a
+   1 KiB request body (proposal).
 
 ## What the step-1 guard checks
 
