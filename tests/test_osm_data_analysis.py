@@ -265,7 +265,7 @@ class ExampleTests(unittest.TestCase):
                         ) WHERE ST_NInteriorRings(part.geom) > 0
                     """).fetchone()[0],
                     "rows": [list(row) for row in db.execute(
-                        "SELECT osm_id, name FROM read_parquet(?) ORDER BY osm_id",
+                        "SELECT osm_id, name, merged_count FROM read_parquet(?) ORDER BY osm_id",
                         [str(out / "schools.parquet")]).fetchall()],
                     "extract_date": metadata.get("osm_extract_date"),
                     "license": metadata.get("license"),

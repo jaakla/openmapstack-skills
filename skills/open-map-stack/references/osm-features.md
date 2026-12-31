@@ -36,12 +36,12 @@ COPY raw_features TO 'cache/raw-features.parquet' (FORMAT parquet);
 
 CREATE TABLE raw_pois AS
 SELECT osm_type || '/' || osm_id AS osm_id, name,
-       ST_Transform(geom, 'EPSG:4326', 'EPSG:3301', always_xy := true) AS geom_3301,
-       ST_Transform(ST_PointOnSurface(geom), 'EPSG:4326', 'EPSG:3301', always_xy := true) AS point_3301
+       ST_Transform(geom, 'EPSG:3301', always_xy := true) AS geom_3301,
+       ST_Transform(ST_PointOnSurface(geom), 'EPSG:3301', always_xy := true) AS point_3301
 FROM 'cache/raw-features.parquet';
 ```
 
-The dedup below measures distances between the features themselves, so a building inside a campus area lies at distance 0 from it. Each feature also gets a point on its surface, which places the output: the centroid of an area with a courtyard can fall outside the area. Transform both to a metric CRS whose area of use holds the data. EPSG:3301 fits Estonia only; choose the CRS as in [formats-and-crs.md](formats-and-crs.md).
+The dedup below measures distances between the features themselves, so a building inside a campus area lies at distance 0 from it. Each feature also gets a point on its surface, which places the output: the centroid of an area with a courtyard can fall outside the area. Transform both to a metric CRS whose area of use holds the data. Transform with `ST_Transform(geom, '<metric CRS>', always_xy := true)`, which keeps the CRS on the geometry and reads longitude first also in a session that has not set `geometry_always_xy`, such as a rerun from the cache: the dedup reads the CRS there and stops when one unit of it is a degree or another angle, as in a geographic CRS such as EPSG:4326, where the distance would count in degrees and merge whole cities. It does not check that a unit is a metre on the ground: in a CRS in US survey feet, such as EPSG:2263, a distance of 100 is about 30 m, and in EPSG:3857 about 52 m at Tartu. The four-argument form, `ST_Transform(geom, '<source CRS>', '<metric CRS>', always_xy := true)`, returns a geometry with no CRS, which the dedup cannot read: wrap it in `ST_SetCRS(…, '<metric CRS>')`. EPSG:3301 fits Estonia only; choose the CRS as in [formats-and-crs.md](formats-and-crs.md).
 
 ### OSM POIs need spatial dedup before counting
 
@@ -64,30 +64,59 @@ DuckDB Spatial pattern (Estonia / EPSG:3301), with the distance for schools:
 
 ```sql
 WITH RECURSIVE
+  -- ST_DWithin counts the distance in units of the CRS that the features carry. In a geographic CRS,
+  -- such as EPSG:4326, a unit is a degree: 111 km of latitude. PROJ moves the first point (NULL and
+  -- empty skipped) one unit along y, toward the equator; stop when its latitude moves by more than
+  -- about 100 m, or when that cannot be measured.
+  unit AS (
+    SELECT ST_CRS(point_3301) AS crs,
+           abs(ST_Y(ST_Transform(point_3301, 'EPSG:4326', always_xy := true))
+               - ST_Y(ST_Transform(ST_Translate(point_3301, 0, CASE WHEN ST_Y(point_3301) > 0 THEN -1 ELSE 1 END),
+                                   'EPSG:4326', always_xy := true))) AS degrees
+    FROM raw_pois WHERE point_3301 IS NOT NULL AND NOT ST_IsEmpty(point_3301) LIMIT 1
+  ),
+  metric_pois AS (
+    SELECT raw_pois.* FROM raw_pois LEFT JOIN unit ON true
+    WHERE CASE WHEN unit.degrees IS NULL OR isnan(unit.degrees)
+               THEN error('dedup refused: one unit of the CRS cannot be measured: no feature has a point, or the '
+                          || 'first lies outside the area of use of the CRS; transform the features to a metric CRS '
+                          || 'whose area of use holds them')
+               WHEN unit.degrees > 0.001
+               THEN error('dedup refused: ' || unit.crs || ' is not a metric CRS: one unit spans '
+                          || round(unit.degrees, 3) || ' degrees of latitude; transform the features to a metric CRS')
+               ELSE true END
+  ),
   pairs AS (
     SELECT a.osm_id, b.osm_id AS near_id
-    FROM raw_pois a JOIN raw_pois b ON ST_DWithin(a.geom_3301, b.geom_3301, 100)
+    FROM metric_pois a JOIN metric_pois b ON ST_DWithin(a.geom_3301, b.geom_3301, 100)
   ),
   -- each feature reaches every feature of its group through the pairs
   reach(osm_id, group_id) AS (
-    SELECT osm_id, osm_id FROM raw_pois
+    SELECT osm_id, osm_id FROM metric_pois
     UNION
     SELECT pairs.near_id, reach.group_id FROM reach JOIN pairs ON pairs.osm_id = reach.osm_id
   ),
-  -- a group takes the smallest id that its features reach
+  -- a group's label: the smallest osm_id, as text, that its features reach; it only tells groups
+  -- apart, and the kept feature is chosen below
   grouped AS (
-    SELECT raw_pois.*, groups.group_id
-    FROM raw_pois
+    SELECT metric_pois.*, groups.group_id,
+           list_position(['node', 'way', 'relation'], split_part(osm_id, '/', 1)) AS type_order,
+           split_part(osm_id, '/', 2)::BIGINT AS element_id
+    FROM metric_pois
     JOIN (SELECT osm_id, min(group_id) AS group_id FROM reach GROUP BY osm_id) AS groups USING (osm_id)
   )
 SELECT
-  -- prefer a representative with a non-empty name
-  FIRST(osm_id ORDER BY (CASE WHEN name = '' THEN 1 ELSE 0 END), length(name) DESC, osm_id) AS osm_id,
-  FIRST(name   ORDER BY (CASE WHEN name = '' THEN 1 ELSE 0 END), length(name) DESC, osm_id) AS name,
+  -- the representative: a non-empty name, then the longest name, then nodes before ways before
+  -- relations, then the smallest id within the type
+  FIRST(osm_id ORDER BY (CASE WHEN name = '' THEN 1 ELSE 0 END), length(name) DESC, type_order, element_id) AS osm_id,
+  FIRST(name   ORDER BY (CASE WHEN name = '' THEN 1 ELSE 0 END), length(name) DESC, type_order, element_id) AS name,
+  count(*) AS merged_count,
   ST_Centroid(ST_Union_Agg(point_3301)) AS centroid_3301
 FROM grouped
 GROUP BY group_id;
 ```
+
+The kept feature is the one with the longest name. Among names of equal length it is the first in OSM file order: nodes before ways before relations, and within a type the smallest id, compared as a number. The id alone does not decide, because a node, a way and a relation can share one. Each kept feature stands for its whole group: `merged_count` is the number of raw features in the group, the kept feature included. The values sum to the raw count, and the largest is the size of the largest group.
 
 Check the count against an independent register of the same features for the same area, such as an official register of schools, and report both counts. A large gap means the distance or the tag filter does not fit the area.
 
@@ -97,7 +126,7 @@ Save the dedup query above as table `pois` (`CREATE TABLE pois AS ...`). The cou
 
 ```sql
 COPY (
-  SELECT osm_id, name,
+  SELECT osm_id, name, merged_count,
          ST_Transform(centroid_3301, 'EPSG:3301', 'EPSG:4326', always_xy := true) AS geometry
   FROM pois
 ) TO 'schools.parquet' (
