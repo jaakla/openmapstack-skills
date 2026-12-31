@@ -156,7 +156,8 @@ run is recorded or sent, and the facts used to recognise it (variables, paths, i
 ## Event fields
 
 Every event and every deletion request carries only fields from this table. The collector rejects
-any other field.
+any other field. The table is complete: adding a field, or changing a field's type, is a change of
+this specification and needs the owner's approval like any other.
 
 | Field | Type | Example | Reason | Never contains |
 |---|---|---|---|---|
@@ -217,7 +218,9 @@ No event or request ever has a field with one of these names:
 - `timezone`
 - `locale`
 
-A field name is also forbidden when one of its `_`-separated parts is one of these:
+A field name is also forbidden when one of its parts is one of these. Parts are separated by `_`,
+`-`, `.`, a space, or a change from a lower-case letter or digit to an upper-case letter, and
+compared in lower case:
 
 - `path`
 - `dir`
@@ -289,6 +292,26 @@ A field name is also forbidden when one of its `_`-separated parts is one of the
 - `locale`
 - `time`
 - `timestamp`
+- `hour`
+- `minute`
+- `second`
+- `seconds`
+- `hash`
+- `digest`
+- `sha`
+- `checksum`
+- `fingerprint`
+- `wkt`
+- `wkb`
+- `geojson`
+- `geohash`
+- `h3`
+- `s2`
+- `tile`
+- `quadkey`
+- `zoom`
+- `os`
+- `platform`
 
 or when it contains one of these anywhere:
 
@@ -307,6 +330,8 @@ or when it contains one of these anywhere:
 - `password`
 - `cookie`
 - `browser`
+- `hash`
+- `geo`
 
 ## Sending
 
@@ -435,8 +460,9 @@ when:
 
 - the forbidden field names, name parts and substrings are exactly the pinned lists;
 - the default sentence, the `off` default and the gate sentence are present word for word;
-- every field in the event-field table has all five columns filled and no field is forbidden by
-  name, part or substring;
+- the event-field table holds exactly the six fields above with their pinned types, each row has
+  one backticked name and all five columns filled, and no field is forbidden by name, part or
+  substring;
 - the reserved names are exactly the pinned list, and no Python file in `openmapstack/`, `evals/` or
   `scripts/` contains one of them or the string `"measurement"` as a whole literal (a subcommand
   name);

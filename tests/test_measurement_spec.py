@@ -3,7 +3,8 @@
 What this checks:
 - the forbidden field names, name parts and substrings are exactly the pinned lists;
 - the default (no collection, opt-in only) and the step-2 gate are stated word for word;
-- no field in the event-field table is forbidden by name, part or substring;
+- the event-field table holds exactly the six pinned fields and types, none forbidden by name, part
+  or substring;
 - the reserved names are pinned and absent from openmapstack/, evals/ and scripts/;
 - openmapstack/ imports exactly the pinned network-capable modules, loads no module dynamically
   outside openmapstack.*, and names no curl or wget command;
@@ -41,11 +42,22 @@ FORBIDDEN_PARTS = {
     "login", "name", "title", "browser", "cookie", "session", "token", "key", "secret", "password",
     "credential", "argv", "command", "cmd", "error", "trace", "message", "env", "git", "repo",
     "region", "country", "city", "location", "place", "address", "timezone", "locale", "time",
-    "timestamp",
+    "timestamp", "hour", "minute", "second", "seconds", "hash", "digest", "sha", "checksum",
+    "fingerprint", "wkt", "wkb", "geojson", "geohash", "h3", "s2", "tile", "quadkey", "zoom", "os",
+    "platform",
 }
 FORBIDDEN_SUBSTRINGS = {
     "path", "name", "user", "mail", "coord", "prompt", "project", "dataset", "host", "address",
-    "token", "secret", "password", "cookie", "browser",
+    "token", "secret", "password", "cookie", "browser", "hash", "geo",
+}
+# The complete event-field table: name -> Type cell. Any other row, or another type, fails.
+EVENT_FIELDS = {
+    "schema": "string, a constant per format version",
+    "event": "enum: `opted_in`, `verified`, `opted_out`",
+    "installation_id": "string, a random UUID version 4",
+    "day": "string, `YYYY-MM-DD`, UTC",
+    "openmapstack_version": "string, a released version number",
+    "verify_level": "enum: `artifacts`, `rerun`; only in `verified`",
 }
 RESERVED_NAMES = {
     "openmapstack measurement", "OPENMAPSTACK_MEASUREMENT", "measurement.json", "oms-measurement/1",
@@ -111,19 +123,24 @@ def forbidden_lists(text: str) -> tuple[list[str], list[str], list[str]]:
 
 
 def event_fields(text: str) -> list[list[str]]:
-    """Rows of the event-field table whose first cell is a backticked name."""
-    rows = []
-    for line in section(text, "Event fields").splitlines():
-        if re.match(r"\|\s*`[^`]+`\s*\|", line):
-            rows.append([cell.strip() for cell in line.strip().strip("|").split("|")])
-    return rows
+    """Every body row of the event-field table, split into cells (header and rule rows skipped)."""
+    lines = [line.strip() for line in section(text, "Event fields").splitlines() if line.strip().startswith("|")]
+    if len(lines) < 3 or not re.fullmatch(r"\|(\s*:?-+:?\s*\|)+", lines[1]):
+        raise AssertionError("the 'Event fields' section has no table with a header and a rule row")
+    return [[cell.strip() for cell in line.strip("|").split("|")] for line in lines[2:]]
+
+
+def name_parts(field: str) -> list[str]:
+    """Lower-case parts split at _ - . space and at a lower-case letter or digit before an upper-case one."""
+    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", field)
+    return [part for part in re.split(r"[_\-.\s]+", spaced.lower()) if part]
 
 
 def forbidden_reason(field: str, names, parts, substrings) -> str | None:
     lowered = field.lower()
-    if lowered in names:
+    if lowered in names or "_".join(name_parts(field)) in names:
         return "is a forbidden field"
-    hit = sorted(set(lowered.split("_")) & set(parts))
+    hit = sorted(set(name_parts(field)) & set(parts))
     if hit:
         return f"has the forbidden part {hit[0]!r}"
     hit = sorted(s for s in substrings if s in lowered)
@@ -201,16 +218,24 @@ class MeasurementSpecTest(unittest.TestCase):
         self.assertTrue(GATE_SENTENCE in self.text, f"the gate sentence is missing or changed: {GATE_SENTENCE!r}")
         self.assertNotRegex(self.text, r"(?i)maintainer", "approval and decisions belong to the repository owner")
 
-    def test_no_event_field_is_forbidden(self):
+    def test_event_fields_are_exactly_the_pinned_table(self):
         rows = event_fields(self.text)
-        self.assertGreaterEqual(len(rows), 1, "the event-field table is empty or missing")
+        names = []
         for row in rows:
-            field = row[0].strip("`")
-            with self.subTest(field=field):
+            with self.subTest(row=" | ".join(row)):
                 self.assertEqual(len(row), 5, "a row needs name, type, example, reason and never-contains")
-                self.assertTrue(all(cell for cell in row), "every column of the field table is filled")
+                self.assertTrue(all(row), "every column of the field table is filled")
+                match = re.fullmatch(r"`([A-Za-z0-9_]+)`", row[0])
+                self.assertIsNotNone(match, "the first cell is exactly one backticked field name")
+                if not match:
+                    continue
+                field = match.group(1)
+                names.append(field)
                 reason = forbidden_reason(field, FORBIDDEN_FIELDS, FORBIDDEN_PARTS, FORBIDDEN_SUBSTRINGS)
                 self.assertIsNone(reason, f"event field {field!r} {reason}")
+                self.assertEqual(row[1], EVENT_FIELDS.get(field), f"the type of {field!r} changed")
+        self.assertEqual(len(names), len(set(names)), "a field is listed twice")
+        self.assertEqual(set(names), set(EVENT_FIELDS), "the event fields differ from the pinned six")
 
     def test_reserved_names_are_pinned_and_unused(self):
         self.assertEqual(set(bullet_lists(section(self.text, "Reserved names"))[0]), RESERVED_NAMES)
@@ -252,7 +277,15 @@ class GuardSelfTest(unittest.TestCase):
         self.assertEqual(forbidden_reason("project_id", *args), "is a forbidden field")
         self.assertEqual(forbidden_reason("aoi_lat", *args), "has the forbidden part 'lat'")
         self.assertEqual(forbidden_reason("workdirpath", *args), "contains 'path'")
-        self.assertIsNone(forbidden_reason("installation_id", *args))
+        self.assertEqual(forbidden_reason("aoiLat", *args), "has the forbidden part 'lat'")
+        self.assertEqual(forbidden_reason("projectName", *args), "is a forbidden field")
+        self.assertEqual(forbidden_reason("h3-cell", *args), "has the forbidden part 'h3'")
+        self.assertEqual(forbidden_reason("workspace_digest", *args), "has the forbidden part 'digest'")
+        self.assertEqual(forbidden_reason("os_release", *args), "has the forbidden part 'os'")
+        self.assertEqual(forbidden_reason("seconds_of_day", *args), "has the forbidden part 'seconds'")
+        self.assertEqual(forbidden_reason("geohash", *args), "has the forbidden part 'geohash'")
+        for field in EVENT_FIELDS:
+            self.assertIsNone(forbidden_reason(field, *args), field)
 
     def test_network_and_dynamic_imports(self):
         tree = ast.parse("from urllib import request\nimport importlib\nimportlib.import_module('requests')\n"
