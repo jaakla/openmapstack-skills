@@ -15,6 +15,11 @@ A second fixture has fine geographic cells: 1e-5 degree in EPSG:4326, about a
 metre. A fixed tolerance of 1e-5 in CRS units, as Affine.almost_equals uses,
 takes a grid shifted by half a cell, by 0.99 cell, or with cells 1.9 times as
 large for the same grid (#330 review). Each must be refused, or warped.
+Three more cases fail on behaviour where only the text of same_grid caught a
+regression before: a shift of 0.3 cell (a tolerance of 0.4 cell takes it), half
+a cell of 1e-7 degree (a tolerance of 1e-6 in CRS units is ten such cells), and
+the same transform and shape in ETRS89 (EPSG:4258), not WGS 84 (a check without
+the CRS takes it).
 """
 
 from __future__ import annotations
@@ -52,10 +57,18 @@ COVERAGE_MASK = "out[coverage < 1 - 1e-6] = np.nan  # partly covered: a value fr
 # The tested prompt's expected refusal (evals/specialist-tasks/raster-analysis.yaml).
 SHIFTED = task("raster-analysis", "raster-shifted-grid-without-target")["expected"]
 REFUSAL = SHIFTED["refusal"]
-# The fine geographic fixture: 4 x 4 cells of 1e-5 degree. Each case is b's grid,
-# as (x shift, cell size) in units of a's cell; a and b have the same shape.
-GEO_X0, GEO_Y0, GEO_CELL = 26.72, 58.38, 1e-5
-FINE_CASES = {"half a cell east": (0.5, 1.0), "0.99 cell east": (0.99, 1.0), "cells 1.9 times as large": (0.0, 1.9)}
+# The fine geographic fixture: 4 x 4 cells of 1e-5 degree in EPSG:4326. Each case is
+# b's grid, as (x shift, cell size) in units of a's cell, a's cell in degrees, and b's
+# CRS; a and b have the same shape.
+GEO_X0, GEO_Y0, GEO_CELL, GEO_CRS = 26.72, 58.38, 1e-5, "EPSG:4326"
+FINE_CASES = {
+    "half a cell east": (0.5, 1.0, GEO_CELL, GEO_CRS),
+    "0.99 cell east": (0.99, 1.0, GEO_CELL, GEO_CRS),
+    "cells 1.9 times as large": (0.0, 1.9, GEO_CELL, GEO_CRS),
+    "0.3 cell east": (0.3, 1.0, GEO_CELL, GEO_CRS),
+    "half a cell of 1e-7 degree east": (0.5, 1.0, 1e-7, GEO_CRS),
+    "the same transform in ETRS89": (0.0, 1.0, GEO_CELL, "EPSG:4258"),
+}
 NOISE = 1e-9  # a shift of 1e-9 cell is float noise: the same grid
 
 
@@ -97,24 +110,28 @@ def write(path, values, x0, nodata=None, y0=Y0, cell=CELL, crs="EPSG:3301"):
         dst.write(values, 1)
 
 
-def geo_centres(shift=0.0, size=1.0):
+def geo_centres(shift=0.0, size=1.0, base=GEO_CELL):
     """Cell centres (x, y) in degrees of the 4 x 4 fine grid shifted and scaled in units of a cell."""
     import numpy as np
 
-    cell = size * GEO_CELL
-    x0 = GEO_X0 + shift * GEO_CELL
+    cell = size * base
+    x0 = GEO_X0 + shift * base
     return x0 + cell * (0.5 + np.arange(4)), GEO_Y0 - cell * (0.5 + np.arange(4))
 
 
-def geo_plane(shift=0.0, size=1.0):
+def geo_plane(shift=0.0, size=1.0, base=GEO_CELL):
     """A linear plane, one unit per cell of a's grid east and 0.1 south, at those centres."""
-    xs, ys = geo_centres(shift, size)
-    return (xs[None, :] - GEO_X0) / GEO_CELL + 0.1 * (GEO_Y0 - ys[:, None]) / GEO_CELL
+    xs, ys = geo_centres(shift, size, base)
+    return (xs[None, :] - GEO_X0) / base + 0.1 * (GEO_Y0 - ys[:, None]) / base
 
 
-def write_geo(path, shift=0.0, size=1.0):
-    write(path, geo_plane(shift, size), GEO_X0 + shift * GEO_CELL, y0=GEO_Y0, cell=size * GEO_CELL,
-          crs="EPSG:4326")
+def write_geo(path, shift=0.0, size=1.0, base=GEO_CELL, crs=GEO_CRS):
+    write(path, geo_plane(shift, size, base), GEO_X0 + shift * base, y0=GEO_Y0, cell=size * base, crs=crs)
+
+
+def geo_a(base):
+    """a's file for a cell size: a is always on its own grid in EPSG:4326."""
+    return f"geo_a_{base:g}.tif"
 
 
 @raster_tests
@@ -237,9 +254,10 @@ class FineGeographicGridTests(unittest.TestCase):
         # The block's own example reads a.tif and b.tif.
         write("a.tif", plane(X0), X0)
         write("b.tif", plane(X0 + SHIFT), X0 + SHIFT)
-        write_geo("geo_a.tif")
-        for number, (shift, size) in enumerate(FINE_CASES.values()):
-            write_geo(f"geo_b{number}.tif", shift, size)
+        for base in {case[2] for case in FINE_CASES.values()}:
+            write_geo(geo_a(base), base=base)
+        for number, case in enumerate(FINE_CASES.values()):
+            write_geo(f"geo_b{number}.tif", *case)
         write_geo("geo_noise.tif", NOISE)
         self.np = np
 
@@ -254,11 +272,11 @@ class FineGeographicGridTests(unittest.TestCase):
         import rasterio
 
         np = self.np
-        with rasterio.open("geo_a.tif") as src:
-            grid = namespace["grid_of"](src)
-        expected = geo_plane()
-        xs, ys = geo_centres()
-        for number, (name, (shift, size)) in enumerate(FINE_CASES.items()):
+        for number, (name, (shift, size, base, crs)) in enumerate(FINE_CASES.items()):
+            with rasterio.open(geo_a(base)) as src:
+                grid = namespace["grid_of"](src)
+            expected = geo_plane(base=base)
+            xs, ys = geo_centres(base=base)
             path = f"geo_b{number}.tif"
             with rasterio.open(path) as src:
                 self.assertFalse(namespace["same_grid"](namespace["grid_of"](src), grid),
@@ -267,7 +285,7 @@ class FineGeographicGridTests(unittest.TestCase):
                 namespace["on_grid"](path, grid)
             warped = namespace["on_grid"](path, grid, namespace["Resampling"].bilinear)
             # Bilinear is exact on a plane where a's cell centre lies between b's centres.
-            bx, by = geo_centres(shift, size)
+            bx, by = geo_centres(shift, size, base)
             inside = (((xs >= bx[0]) & (xs <= bx[-1]))[None, :] & ((ys <= by[0]) & (ys >= by[-1]))[:, None])
             self.assertTrue(inside.any(), f"{name}: the fixture checks no cell")
             np.testing.assert_allclose(warped[inside], expected[inside], rtol=0, atol=1e-6,
@@ -282,7 +300,7 @@ class FineGeographicGridTests(unittest.TestCase):
 
         np = self.np
         namespace = self.run_block()
-        with rasterio.open("geo_a.tif") as src:
+        with rasterio.open(geo_a(GEO_CELL)) as src:
             grid = namespace["grid_of"](src)
         with rasterio.open("geo_noise.tif") as src:
             self.assertTrue(namespace["same_grid"](namespace["grid_of"](src), grid))
@@ -293,6 +311,9 @@ class FineGeographicGridTests(unittest.TestCase):
             "an absolute 1e-5 per element, as a6bdc96 shipped": (SAME_GRID, ABSOLUTE_SAME_GRID),
             "a tolerance in CRS units, not in cells": ("<= tolerance * cell", "<= 1e-5"),
             "the origin only": ("corners = [(0, 0), (cols, 0), (0, rows), (cols, rows)]", "corners = [(0, 0)]"),
+            "a tolerance of 1e-6 in CRS units": ("<= tolerance * cell", "<= tolerance"),
+            "a tolerance of 0.4 cell": ("tolerance=1e-6", "tolerance=0.4"),
+            "no CRS comparison": ('if a["crs"] != b["crs"] or a["shape"] != b["shape"]:', 'if a["shape"] != b["shape"]:'),
         }
         for name, change in mutations.items():
             with self.subTest(mutation=name):
