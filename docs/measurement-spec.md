@@ -106,6 +106,10 @@ If you say yes:
 - The random id is created now and stored only on this computer. It is not
   linked to any website visit. Replace it at any time with
   `openmapstack measurement reset-id`.
+- Like anything sent over the internet, each message shows this computer's
+  network (IP) address to the servers that receive it. They do not keep it.
+- Messages go to [OPERATOR], at [ADDRESS]. Questions and deletion requests
+  without the command: [CONTACT].
 - If sending fails, your checks give the same result and exit code as before.
 - The data is kept for 12 months and then deleted.
 
@@ -117,7 +121,8 @@ Type yes to turn measurement on. Any other answer leaves it off.
 
 **Owner decision:** the text follows the proposals in this document (12 months retention, an
 `opted_out` message, `verify_level`). If a decision changes one of them, the text changes with it
-before step 2 starts.
+before step 2 starts. `[OPERATOR]`, `[ADDRESS]` and `[CONTACT]` are filled from decisions 1 and 3;
+step 2 cannot be released while any of them remains.
 
 A change to the event fields or to this text gives the event format a new `schema` value. An
 installation whose stored consent names an older `schema` is treated as `off` until the person runs
@@ -377,10 +382,15 @@ The collector is not in this repository. Requirements on it:
 - It stores only the event fields. It does not store IP addresses, `User-Agent` or other request
   headers, sets and reads no cookies, and adds no identifiers of its own. No analytics SDK that adds
   its own identifiers or fingerprints sits in the client or in the collector path.
+- Every layer in front of the collector (hosting platform, CDN, reverse proxy, load balancer) is held
+  to the same rule: it sees the IP address while it handles a request and keeps neither the address
+  nor request headers afterwards, in logs or anywhere else. A layer that cannot be configured so is
+  not used. The consent text says that the address is seen and not kept.
 - It validates each event against the field table and rejects, without storing, any event with an
   unknown or missing field or a value of the wrong type. Request bodies are limited to 1 KiB.
 - It records the days on which it could not receive events, so that reports label them unknown.
-- It is never the website's analytics system, and its data is never joined with website data.
+- It is never the website's analytics system or the service behind it, and its data is never
+  joined with website data.
 
 **Owner decision:** who operates the collector and at which address. The address is fixed in
 the released package; until it is decided, step 2 cannot be released.
@@ -455,6 +465,9 @@ when:
 - `on` refuses without a terminal, and no environment variable turns measurement on;
 - a test fails if a field outside the field table, or a forbidden field, appears in an event;
 - reports label periods without measurement unknown, never zero;
+- the operator gives a written description of the collector and of every layer in front of it
+  that shows the collector requirements hold, including that no layer keeps IP addresses, and the
+  consent text names the operator, the address and the contact route with no placeholder left;
 - the repository's four security checks (dependencies, secrets, static analysis, skill bundle) pass,
   and the secret check finds no collector key;
 - the report, which is not in this repository, shows website counts and consenting-installation

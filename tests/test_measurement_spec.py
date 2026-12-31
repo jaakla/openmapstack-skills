@@ -91,6 +91,9 @@ PINNED_SENTENCES = (
     ("Commands", "No value of this variable turns measurement on."),
     ("Default", "A missing, unreadable or malformed local state file means `off`."),
     ("Consent text", "Type yes to turn measurement on. Any other answer leaves it off."),
+    ("Consent text", "each message shows this computer's network (IP) address to the servers that "
+                     "receive it. They do not keep it."),
+    ("Collector", "Every layer in front of the collector"),
     ("Definitions", "whose final status is `passed`."),
     ("Definitions", "a `verified` event of the same installation whose `day` is 1 to 30 days after its "
                     "first-success `day`."),
