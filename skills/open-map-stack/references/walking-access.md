@@ -159,8 +159,12 @@ reachable_fraction = covered / snapped if snapped else None
 
 Write the origins and destinations with their status, and then the provenance record. A time with no walking path is written as null; its status says why. The record states the preset, speed, time limit, reachable fraction and unsnapped count with the pinned extract, the inputs and the attribution.
 
+Destinations handed over from an OSM extraction come with its provenance record. Set `DESTINATIONS_PROVENANCE` to that file, or to `None` when there is none. The record below copies it whole under `destinations_provenance`. The receiving task keeps the tag filter and does not decide the tags again.
+
 ```python
 import json
+
+DESTINATIONS_PROVENANCE = "<destinations provenance file>"  # or None
 
 columns = ["id", "status", "best_time_s", "snap_m", "geometry"]
 for frame, name, extra in ((origins, "access.geojson", ["reachable_destinations"]),
@@ -182,6 +186,8 @@ provenance = {
     "origins_sha256": inputs[ORIGINS],
     "destinations_file": DESTINATIONS,
     "destinations_sha256": inputs[DESTINATIONS],
+    "destinations_provenance": (json.loads(Path(DESTINATIONS_PROVENANCE).read_text(encoding="utf-8"))
+                                if DESTINATIONS_PROVENANCE else None),
     "origins": len(origins),
     "snapped": snapped,
     "unsnapped": unsnapped,

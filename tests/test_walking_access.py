@@ -199,6 +199,8 @@ FIXTURES = ROOT / "evals/fixtures/walking-access"
 FIXTURE = FIXTURES / "walk-network.osm"
 ORIGINS = FIXTURES / "origins.geojson"
 DESTINATIONS = FIXTURES / "destinations.geojson"
+# The provenance record of an OSM extraction that handed the destinations over.
+DESTINATIONS_PROVENANCE = FIXTURES / "destinations-provenance.json"
 # Each heading holds one python block; they run in this order in one namespace.
 SNIPPET_HEADINGS = (
     NETWORK_HEADING,
@@ -220,11 +222,12 @@ DEFAULT_SUBSTITUTIONS = {
     **NETWORK_SUBSTITUTIONS,
     '"<origins file>"': f'"{ORIGINS}"',
     '"<destinations file>"': f'"{DESTINATIONS}"',
+    '"<destinations provenance file>"': f'"{DESTINATIONS_PROVENANCE}"',
 }
 PROVENANCE_KEYS = {
     "source_url", "extract_date", "sha256", "walk_filter", "preset", "profile", "walking_speed_kmh",
     "time_limit_min", "snap_max_m", "metric_crs", "origins_file", "origins_sha256", "destinations_file",
-    "destinations_sha256", "origins", "snapped", "unsnapped", "covered", "reachable_fraction",
+    "destinations_sha256", "destinations_provenance", "origins", "snapped", "unsnapped", "covered", "reachable_fraction",
     "osmnx_version", "networkx_version", "license", "attribution",
 }
 ATTRIBUTION = "© OpenStreetMap contributors"
@@ -345,6 +348,31 @@ def run_shipped_snippets(out_dir: Path, text: str | None = None,
         if while_open is not None:
             while_open(namespace)
     return namespace
+
+
+HANDOFF_SENTENCE = "The receiving task keeps the tag filter and does not decide the tags again."
+HANDOFF_FIELD = "\"destinations_provenance\": "
+SKILL_HANDOFF_SENTENCE = ("Destinations handed over from an OSM extraction keep their provenance record and tag filter: "
+                          "do not decide the tags again.")
+
+
+class HandoffTextTests(unittest.TestCase):
+    """Destinations handed over from an OSM extraction keep its provenance record (#325). Needs no osmnx."""
+
+    def test_every_copy_keeps_the_handed_over_record(self, texts: dict[str, str] | None = None):
+        if texts is None:
+            self.assertIn(CANONICAL, copies())
+            texts = {str(path.relative_to(ROOT)): path.read_text(encoding="utf-8") for path in copies()}
+        for where, text in texts.items():
+            with self.subTest(path=where):
+                self.assertIn(HANDOFF_SENTENCE, flat(text), f"{where} does not keep the tag filter")
+                provenance = python_blocks_by_heading(text).get("## Write with provenance", [""])[0]
+                self.assertIn(HANDOFF_FIELD, provenance, f"{where} does not copy the record into its own")
+
+    def test_skill_md_states_the_handoff(self, text: str | None = None):
+        if text is None:
+            text = (ROOT / "skills/accessibility-analysis/SKILL.md").read_text(encoding="utf-8")
+        self.assertIn(SKILL_HANDOFF_SENTENCE, flat(text))
 
 
 class LiveNetworkTextTests(unittest.TestCase):
@@ -495,6 +523,20 @@ class ExecutedSnippetTests(unittest.TestCase):
         self.assertEqual(record["snapped"], len(self.access) - statuses.get("unsnapped", 0))
         self.assertEqual(record["covered"], statuses.get("covered", 0))
         self.assertEqual(record["reachable_fraction"], record["covered"] / record["snapped"])
+
+    def test_the_handed_over_provenance_record_is_copied_whole(self):
+        handed_over = json.loads(DESTINATIONS_PROVENANCE.read_text(encoding="utf-8"))
+        self.assertEqual(self.record.get("destinations_provenance"), handed_over,
+                         "the destinations' provenance record is not copied whole")
+
+    def test_destinations_without_a_provenance_record(self):
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp) / "walk-access"
+            run_shipped_snippets(out, substitutions={**DEFAULT_SUBSTITUTIONS,
+                                                     '"<destinations provenance file>"': "None"})
+            record = json.loads((out / "provenance.json").read_text(encoding="utf-8"))
+        self.assertIn("destinations_provenance", record)
+        self.assertIsNone(record["destinations_provenance"])
 
     def test_output_carries_extract_date_and_attribution(self):
         self.assertEqual(self.record["extract_date"], EXTRACT_DATE)

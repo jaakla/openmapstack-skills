@@ -16,6 +16,7 @@ fixture: walk-network.osm
 inputs:
   - origins.geojson
   - destinations.geojson
+  - destinations-provenance.json
 output_directory: walk-access
 # Placeholders in the shipped snippets, and the values that replace them. The
 # snippets run in the output directory, so the inputs are one level up.
@@ -25,6 +26,7 @@ substitutions:
   '"<extract date>"': '"2026-01-01"'
   '"<origins file>"': '"../origins.geojson"'
   '"<destinations file>"': '"../destinations.geojson"'
+  '"<destinations provenance file>"': '"../destinations-provenance.json"'
 expected:
   # O3 lies in a field beyond the snap distance; O4 is snapped to a path that reaches no pharmacy.
   origins: 4

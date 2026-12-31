@@ -1,0 +1,13 @@
+{
+  "source_url": "https://example.invalid/osm/walk-network.osm",
+  "extract_date": "2026-01-01",
+  "sha256": "9086daf2bed887128d34e55f807f284fb7f0faf9d34b1330240faaab48d60839",
+  "tag_filter": "amenity=pharmacy",
+  "raw_features": 3,
+  "features": 3,
+  "dedup_grid_m": 80,
+  "metric_crs": "EPSG:3301",
+  "osm_config": "default",
+  "license": "ODbL-1.0",
+  "attribution": "© OpenStreetMap contributors"
+}
