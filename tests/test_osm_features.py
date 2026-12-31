@@ -305,7 +305,8 @@ def dedup_parameters(text: str) -> tuple[int, str]:
     """The distance and the metric CRS that the shipped dedup snippets use."""
     blocks = sql_blocks_by_heading(text)
     distances = set(re.findall(r"ST_DWithin\(a\.geom_3301, b\.geom_3301, (\d+)\)", blocks[DEDUP_HEADING][0]))
-    crs = set(re.findall(r"ST_Transform\((?:ST_PointOnSurface\(geom\)|geom), '([^']+)'\)",
+    # Matched with or without always_xy, so that dropping it fails on coordinates, not here.
+    crs = set(re.findall(r"ST_Transform\((?:ST_PointOnSurface\(geom\)|geom), '([^']+)'(?:, always_xy := true)?\)",
                          blocks["## Tags, element types and geometry"][0]))
     if len(distances) != 1 or len(crs) != 1:
         raise AssertionError(f"expected one distance and one metric CRS, found {distances} and {crs}")
@@ -825,14 +826,18 @@ class GeographicCrsTests(unittest.TestCase):
     )
     REFUSAL = "dedup refused: {crs} is not a metric CRS: one unit spans 1.0 degrees of latitude"
 
-    def run_dedup(self, raw_pois_sql: str) -> list[tuple]:
-        """The shipped dedup on raw_pois made by ``raw_pois_sql`` from a cached features file of the three cities."""
+    def run_dedup(self, raw_pois_sql: str, *, always_xy: bool = True,
+                  columns: str = "osm_id, name") -> list[tuple]:
+        """The shipped dedup on raw_pois made by ``raw_pois_sql`` from a cached features file of the three cities.
+
+        ``always_xy`` is the session's `geometry_always_xy`; a rerun from the cache can be a session without it.
+        """
         text = CANONICAL.read_text(encoding="utf-8")
         values = ", ".join(f"('{kind}', '{number}', '{name}', ST_Point({x}, {y}))"
                            for kind, number, name, x, y in self.CITIES)
         connection = spatial_connection_or_skip()
         try:
-            connection.execute("SET geometry_always_xy = true")
+            connection.execute(f"SET geometry_always_xy = {str(always_xy).lower()}")
             with tempfile.TemporaryDirectory() as temp, working_directory(Path(temp)):
                 Path("cache").mkdir()
                 # As ST_Read gives it: lon/lat geometry that carries EPSG:4326.
@@ -840,7 +845,7 @@ class GeographicCrsTests(unittest.TestCase):
                     COPY (SELECT osm_type, osm_id, name, ST_SetCRS(geom, 'EPSG:4326') AS geom
                           FROM (VALUES {values}) AS t(osm_type, osm_id, name, geom))
                     TO 'cache/raw-features.parquet' (FORMAT parquet)""")
-                return dedup_rows(connection, text, raw_pois_sql, {})
+                return dedup_rows(connection, text, raw_pois_sql, {}, columns=columns)
         finally:
             connection.close()
 
@@ -861,6 +866,19 @@ class GeographicCrsTests(unittest.TestCase):
         sql, _ = self.shipped_raw_pois()
         self.assertEqual(self.run_dedup(sql), [("node/1", "Tartu school"), ("node/2", "Tallinn school"),
                                                ("node/3", "Pärnu school")])
+
+    def test_the_metric_crs_keeps_longitude_first_without_the_session_setting(self):
+        # Without always_xy, a session with geometry_always_xy = false reads EPSG:4326 as lat/lon: Tartu lands
+        # at (3767234, 4229316) in EPSG:3301, far outside Estonia, and distances stretch.
+        sql, crs = self.shipped_raw_pois()
+        self.assertEqual(crs, "EPSG:3301", "the bounds below are Estonia's in EPSG:3301")
+        rows = self.run_dedup(sql, always_xy=False,
+                              columns="osm_id, round(ST_X(centroid_3301)), round(ST_Y(centroid_3301))")
+        self.assertEqual([row[0] for row in rows], ["node/1", "node/2", "node/3"])
+        for osm_id, x, y in rows:
+            with self.subTest(osm_id=osm_id):
+                self.assertTrue(300_000 < x < 800_000 and 6_300_000 < y < 6_700_000,
+                                f"{osm_id} at ({x}, {y}) lies outside Estonia: the axes were swapped")
 
     def test_a_geographic_target_crs_is_refused(self):
         sql, crs = self.shipped_raw_pois()

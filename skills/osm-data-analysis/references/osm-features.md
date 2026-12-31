@@ -36,12 +36,12 @@ COPY raw_features TO 'cache/raw-features.parquet' (FORMAT parquet);
 
 CREATE TABLE raw_pois AS
 SELECT osm_type || '/' || osm_id AS osm_id, name,
-       ST_Transform(geom, 'EPSG:3301') AS geom_3301,
-       ST_Transform(ST_PointOnSurface(geom), 'EPSG:3301') AS point_3301
+       ST_Transform(geom, 'EPSG:3301', always_xy := true) AS geom_3301,
+       ST_Transform(ST_PointOnSurface(geom), 'EPSG:3301', always_xy := true) AS point_3301
 FROM 'cache/raw-features.parquet';
 ```
 
-The dedup below measures distances between the features themselves, so a building inside a campus area lies at distance 0 from it. Each feature also gets a point on its surface, which places the output: the centroid of an area with a courtyard can fall outside the area. Transform both to a metric CRS whose area of use holds the data. Transform with `ST_Transform(geom, '<metric CRS>')`, which keeps the CRS on the geometry: the dedup reads it there and stops when one unit of it is not a metre, as in a geographic CRS such as EPSG:4326, where the distance would count in degrees and merge whole cities. EPSG:3301 fits Estonia only; choose the CRS as in [formats-and-crs.md](formats-and-crs.md).
+The dedup below measures distances between the features themselves, so a building inside a campus area lies at distance 0 from it. Each feature also gets a point on its surface, which places the output: the centroid of an area with a courtyard can fall outside the area. Transform both to a metric CRS whose area of use holds the data. Transform with `ST_Transform(geom, '<metric CRS>', always_xy := true)`, which keeps the CRS on the geometry and reads longitude first also in a session that has not set `geometry_always_xy`, such as a rerun from the cache: the dedup reads the CRS there and stops when one unit of it is not a metre, as in a geographic CRS such as EPSG:4326, where the distance would count in degrees and merge whole cities. EPSG:3301 fits Estonia only; choose the CRS as in [formats-and-crs.md](formats-and-crs.md).
 
 ### OSM POIs need spatial dedup before counting
 
