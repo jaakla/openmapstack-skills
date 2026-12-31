@@ -627,7 +627,8 @@ line `openmapstack-step: <step id>`; when the id is a `processing.steps` id the
 progress gives its position there. Without such lines the progress says that
 the pipeline names no step. `--progress-file PATH` writes the progress to a
 file instead (not the `--output` file, never the manifest; an existing file
-is replaced only when it is an earlier progress file), and `--quiet` turns it off; `--json` on stdout stays one JSON
+is replaced only when it is empty or an earlier progress file, and a pipe or
+device such as `/dev/null` is written as it is), and `--quiet` turns it off; `--json` on stdout stays one JSON
 document either way. With `--json`, do not merge stderr into stdout (`2>&1`):
 the merged output is not JSON. A caller that merges the streams passes
 `--progress-file` or `--quiet`. Exit codes, `--strict` and the clean-rerun evidence do not

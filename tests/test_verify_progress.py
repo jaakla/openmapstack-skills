@@ -776,18 +776,83 @@ class VerifyCliProgressTests(unittest.TestCase):
 
         notes = self.case / "notes.txt"
         notes.write_bytes(b"keep me\n")
-        empty = self.case / "empty.txt"
-        empty.write_bytes(b"")
         dangling = self.case / "dangling.txt"
         dangling.symlink_to(self.case / "absent-target.txt")
-        for path in (notes, empty, dangling):
+        # A `2>&1` capture starts with a progress line but holds the report:
+        # it can be the only record of a long run (review of the #346 push).
+        capture = self.case / "capture.log"
+        capture_bytes = (b"openmapstack verify [0.0s] starting: project.yaml\n{\n  \"status\": \"passed\"\n}\n"
+                         b"openmapstack verify [0.6s] finished: passed (exit 0)\n")
+        capture.write_bytes(capture_bytes)
+        for path in (notes, dangling, capture):
             self._refused([self.manifest, "--rerun", "--progress-file", str(path)],
                           f"--progress-file {path} exists and is not a progress file of openmapstack verify; "
                           "it is left unchanged: remove it or choose a new path")
+        self._refused([self.manifest, "--rerun", "--progress-file", str(self.case)],
+                      f"cannot write --progress-file {self.case}: ")
         self.assertEqual(notes.read_bytes(), b"keep me\n")
-        self.assertEqual(empty.read_bytes(), b"")
+        self.assertEqual(capture.read_bytes(), capture_bytes)
         self.assertFalse((self.case / "absent-target.txt").exists())
         self.assertEqual(manifest.read_bytes(), before)
+
+    def test_progress_file_may_be_empty_or_an_earlier_one_with_a_multi_line_error(self) -> None:
+        # An empty file (a caller's `mktemp`) loses nothing. An earlier run
+        # that stopped on a YAML error wrote a multi-line detail; it is one
+        # line, so the next run accepts the file it wrote itself.
+        env = dict(os.environ, PYTHONPATH=str(REPO_ROOT))
+        broken = self.case / "broken"
+        broken.mkdir()
+        (broken / "project.yaml").write_text("project:\n  bad: [1, 2\n", encoding="utf-8")
+        progress_file = self.case / "progress.txt"
+        progress_file.write_bytes(b"")
+        for project, expected in ((self.manifest, 0), (str(broken / "project.yaml"), 2), (self.manifest, 0)):
+            proc = subprocess.run([sys.executable, "-m", "openmapstack", "verify", project, "--json",
+                                   "--progress-file", str(progress_file)],
+                                  env=env, capture_output=True, text=True, timeout=WAIT_S * 3)
+            self.assertEqual(proc.returncode, expected, proc.stderr)
+            lines = progress_file.read_text(encoding="utf-8").splitlines()
+            self.assertTrue(all(line.startswith("openmapstack verify [") for line in lines), lines)
+            self.assertRegex(lines[-1], rf"finished: \w+ \(exit {expected}\)")
+            if expected == 2:
+                self.assertIn("while parsing a flow sequence", proc.stderr)  # stderr keeps the error as it is
+                self.assertRegex(lines[-1], r"while parsing a flow sequence .*line 2")
+
+    @unittest.skipIf(os.name == "nt", "POSIX named pipes and /dev/null")
+    def test_progress_file_may_be_a_pipe_or_a_device_and_is_never_read(self) -> None:
+        # Review of the #346 push: reading a FIFO to see whether it was an
+        # earlier progress file blocked verify forever. Opening a pipe or a
+        # device for writing truncates nothing, so verify writes it as it is.
+        env = dict(os.environ, PYTHONPATH=str(REPO_ROOT))
+        fifo = self.case / "progress.fifo"
+        os.mkfifo(fifo)
+        got: list[bytes] = []
+
+        def read_fifo() -> None:
+            with open(fifo, "rb") as reader:
+                got.append(reader.read())
+
+        reader = threading.Thread(target=read_fifo, daemon=True)
+        reader.start()
+
+        def release_reader() -> None:
+            if reader.is_alive():  # verify never opened the pipe: let the reader see EOF
+                try:
+                    os.close(os.open(fifo, os.O_WRONLY | os.O_NONBLOCK))
+                except OSError:
+                    pass
+                reader.join(WAIT_S)
+
+        self.addCleanup(release_reader)
+        for target in (str(fifo), os.devnull):
+            proc = subprocess.run([sys.executable, "-m", "openmapstack", "verify", self.manifest, "--json",
+                                   "--progress-file", target],
+                                  env=env, capture_output=True, text=True, timeout=WAIT_S * 3)
+            self.assertEqual(proc.returncode, 0, (target, proc.stderr))
+            json.loads(proc.stdout)
+        reader.join(WAIT_S)
+        lines = got[0].decode("utf-8").splitlines()
+        self.assertRegex(lines[0], r"^openmapstack verify \[[0-9.]+s\] starting: ")
+        self.assertRegex(lines[-1], r"finished: \w+ \(exit 0\)")
 
     def test_static_verify_without_rerun_prints_no_progress_by_default(self) -> None:
         cli = self.cli(["verify", self.manifest, "--json"], {})

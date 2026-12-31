@@ -216,7 +216,12 @@ class Progress:
 
     # -- output -----------------------------------------------------------
     def emit(self, text: str) -> None:
-        """Queue one line; never waits for the stream (see ``_Writer``)."""
+        """Queue one line; never waits for the stream (see ``_Writer``).
+
+        A multi-line detail (a YAML parse error, say) is joined into the one
+        line, so every line a reader sees starts with the progress prefix.
+        """
+        text = " ".join(text.splitlines())
         with self._lock:
             now = self.clock()
             self._last_line = now

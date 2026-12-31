@@ -5,8 +5,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shlex
 import signal
+import stat
 import subprocess
 import sys
 import threading
@@ -138,7 +140,7 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         metavar="PATH",
         help="write progress lines to PATH instead of stderr, for a caller that blocks and reads it afterwards; "
-        "an existing PATH is replaced only when it is an earlier progress file",
+        "an existing file is replaced only when it is empty or an earlier progress file",
     )
     verify_parser.set_defaults(handler=_cmd_verify)
 
@@ -269,16 +271,28 @@ def _cmd_validate(args: argparse.Namespace) -> int:
 
 # Every progress line, and so the first line of every progress file, starts so.
 PROGRESS_FILE_MARKER = b"openmapstack verify ["
+# A progress file holds only progress lines and the writer's dropped-lines notice.
+PROGRESS_FILE_LINE = re.compile(rb"openmapstack verify (?:\[|: [0-9]+ progress lines? dropped; )")
+
+
+def _is_progress_file(existing: Any) -> bool:
+    """Whether an open binary file holds only lines that verify's progress writes."""
+    if existing.read(len(PROGRESS_FILE_MARKER)) != PROGRESS_FILE_MARKER:
+        return False
+    existing.seek(0)
+    return all(PROGRESS_FILE_LINE.match(line) for line in existing)
 
 
 def _progress_file_refusal(path: Path, project: str) -> str | None:
     """Why ``--progress-file PATH`` must not be written, or ``None``.
 
-    The file is opened for writing, which truncates it, so it is never the
-    manifest, and an existing file is replaced only when it is an earlier
-    progress file of this command (its first bytes are the progress-line
-    prefix). Anything else that exists, empty files and dangling links
-    included, is left as it is.
+    The file is opened for writing, which truncates a regular file, so it is
+    never the manifest, and an existing regular file is replaced only when it
+    is empty or an earlier progress file of this command (every line a
+    progress line; a ``2>&1`` capture is not one). A dangling link is refused:
+    writing would create its target. A pipe, terminal or device such as
+    ``/dev/null`` loses nothing when opened for writing and is never read
+    here, since reading it could block.
     """
     try:
         manifest = resolve_project_file(project)
@@ -290,14 +304,20 @@ def _progress_file_refusal(path: Path, project: str) -> str | None:
         return None
     not_progress = (f"--progress-file {path} exists and is not a progress file of openmapstack verify; "
                     "it is left unchanged: remove it or choose a new path")
-    if not os.path.exists(path):
-        return not_progress  # a dangling link: writing would create its target
     try:
-        with path.open("rb") as existing:
-            head = existing.read(len(PROGRESS_FILE_MARKER))
+        info = os.stat(path)
+    except FileNotFoundError:
+        return not_progress  # a dangling link
     except OSError as exc:
         return f"cannot write --progress-file {path}: {exc}"
-    return None if head == PROGRESS_FILE_MARKER else not_progress
+    if not stat.S_ISREG(info.st_mode) or info.st_size == 0:
+        return None  # a directory fails when opened for writing
+    try:
+        with path.open("rb") as existing:
+            is_progress = _is_progress_file(existing)
+    except OSError as exc:
+        return f"cannot write --progress-file {path}: {exc}"
+    return None if is_progress else not_progress
 
 
 def _verify_progress(args: argparse.Namespace) -> tuple[Progress, Any]:
