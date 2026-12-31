@@ -985,15 +985,18 @@ class GroundUnitTests(unittest.TestCase):
     """
 
     # crs, UTM zone of the place, lon/lat of A, metres on the ground per unit at A, and the tolerance for
-    # it. The metres are the mean of the shortest and longest of one unit east and one unit north, measured
-    # apart from DuckDB with pyproj 3.8.0 (PROJ 9.8.1): Transformer with always_xy, then Geod("WGS84").inv.
-    # EPSG:3035 is not conformal: 1.0006794 m east and 0.9993729 m north at Tartu.
+    # it. The metres are the mean of the shortest and longest length of one unit in any direction, measured
+    # apart from DuckDB with pyproj 3.8.0 (PROJ 9.8.1) over 1800 directions: Transformer with always_xy,
+    # then Geod("WGS84").inv. EPSG:3035 is not conformal: at Tartu one unit is 1.0006794 m east and
+    # 0.9993729 m north, and from 0.9948805 m to 1.0051458 m by direction.
     PLACES = (
         ("EPSG:3301", "EPSG:32635", 26.729, 58.378, 1.0000548, 1e-4),
         ("EPSG:32635", "EPSG:32635", 26.729, 58.378, 1.0003971, 1e-4),
-        ("EPSG:3035", "EPSG:32635", 26.729, 58.378, 1.0000261, 1e-3),
+        ("EPSG:3035", "EPSG:32635", 26.729, 58.378, 1.0000132, 1e-4),
         ("EPSG:3857", "EPSG:32635", 26.729, 58.378, 0.5251041, 1e-3),
         ("EPSG:2263", "EPSG:32618", -73.98, 40.75, 0.3048017, 1e-4),
+        # UTM with x counted westward: the steps turn the other way round, and the length must not change sign.
+        ("+proj=utm +zone=35 +ellps=WGS84 +axis=wnu +units=m +no_defs", "EPSG:32635", 26.729, 58.378, 1.0003971, 1e-4),
     )
     LAYOUT = (("node/1", "School A", 0, 0), ("node/2", "", 60, 0), ("node/3", "School C", 200, 0),
               ("node/4", "", 200, 90))
@@ -1024,7 +1027,10 @@ class GroundUnitTests(unittest.TestCase):
         text = " ".join(CANONICAL.read_text(encoding="utf-8").split())
         self.assertIn("in EPSG:2263 it is a US survey foot, about 0.3048 m, and in EPSG:3857 about 0.52 m at Tartu, "
                       "so a distance of 100 units would be about 30 m or 52 m.", text)
-        self.assertIn("It stops when the measures differ by more than 2%, as in EPSG:3857 across Estonia,", text)
+        self.assertIn("derives from the two steps the shortest and longest length of one unit in any direction there,",
+                      text)
+        self.assertIn("It stops when the shortest and longest differ by more than 2% across the features and "
+                      "directions, as in EPSG:3857 across Estonia or EPSG:3035 in the Canary Islands,", text)
         stated = {"EPSG:2263": 0.3048, "EPSG:3857": 0.52}
         for crs, _, _, _, metres, _ in self.PLACES:
             if crs in stated:
@@ -1052,8 +1058,9 @@ class GroundUnitTests(unittest.TestCase):
             rows = self.dedup(f"{tartu} UNION ALL {tallinn}")
         except Exception as error:  # duckdb.Error; the message is what matters
             self.assertIn("dedup refused: one unit of EPSG:3857 spans 0.5", str(error))
-            self.assertIn(" m on the ground across the features, more than 2% apart; transform the features to a "
-                          "metric CRS whose area of use holds them", str(error))
+            self.assertIn(" m on the ground across the features and directions, more than 2% apart; transform the "
+                          "features to a local metric CRS with little distortion over them, such as their UTM zone",
+                          str(error))
         else:
             self.fail(f"the dedup used one factor for a unit that varies by 3% across the data: {rows}")
         # Across a city the unit varies by less than 2%, and the dedup runs.
@@ -1067,9 +1074,30 @@ class GroundUnitTests(unittest.TestCase):
         except Exception as error:  # duckdb.Error; the message is what matters
             # Rounded to 0.001 m: the unit north is 1.000 or 1.001 m, as the PROJ build develops the ellipsoid.
             self.assertIn("dedup refused: one unit of EPSG:4087 spans 0.526 to 1.0", str(error))
-            self.assertIn(" m on the ground across the features, more than 2% apart", str(error))
+            self.assertIn(" m on the ground across the features and directions, more than 2% apart", str(error))
         else:
             self.fail(f"the dedup used one factor for a unit that is 0.526 m east and 1 m north: {rows}")
+
+    # Pairs 103 m apart on a bearing of 45 degrees and 97 m apart on a bearing of 120 degrees, 1.5 km from each
+    # other: at 100 m the first pair stays apart and the second merges.
+    DIAGONAL = (("node/1", "Pair 103 m", 0, 0), ("node/2", "", 72.832, 72.832),
+                ("node/3", "Pair 97 m", 1500, 0), ("node/4", "", 1584.004, -48.5))
+
+    def test_a_unit_that_differs_between_diagonal_directions_is_refused(self):
+        # EPSG:3035 (equal-area) at Las Palmas, inside its area of use: one unit is 1.006 m east and 0.997 m north,
+        # 0.9% apart, but 0.965 m on a bearing of about 131 degrees and 1.036 m on about 41 degrees (pyproj).
+        # Measured east and north only, one factor read the 103 m pair as within 100 m and the 97 m pair as beyond it.
+        try:
+            rows = self.dedup(self.laid_out("EPSG:3035", "EPSG:32628", -15.43, 28.1, layout=self.DIAGONAL))
+        except Exception as error:  # duckdb.Error; the message is what matters
+            self.assertIn("dedup refused: one unit of EPSG:3035 spans 0.965 to 1.036 m on the ground across the "
+                          "features and directions, more than 2% apart", str(error))
+        else:
+            self.fail(f"the dedup used one factor for a unit that is 0.965 m to 1.036 m by direction: {rows}")
+        # At Tartu, near the centre of EPSG:3035, the unit varies by 1% with direction, and the pairs group right.
+        rows = self.dedup(self.laid_out("EPSG:3035", "EPSG:32635", 26.729, 58.378, layout=self.DIAGONAL))
+        self.assertEqual([row[:3] for row in rows],
+                         [("node/1", "Pair 103 m", 1), ("node/2", "", 1), ("node/3", "Pair 97 m", 2)])
 
     def test_a_later_feature_outside_the_area_of_use_is_refused(self):
         # The first feature measures; the second lies 50 000 km west of the zone, where PROJ gives no length.
