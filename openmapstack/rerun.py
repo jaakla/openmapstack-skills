@@ -17,17 +17,20 @@ from __future__ import annotations
 
 import hashlib
 import json
+import locale
 import os
 import shlex
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any, Sequence
 
 import yaml
 
+from .progress import Progress, ensure
 from .validation import validate_project
 
 CLEAN_RERUN_EVIDENCE = ".openmapstack-clean-rerun.json"
@@ -41,39 +44,76 @@ def _output_text(value: str | bytes | None) -> str:
     return value
 
 
-def _execute_argv(command: list[str], cwd: Path, timeout_s: int | float, env: dict[str, str]) -> dict[str, Any]:
-    """Execute a shell-free canonical project entrypoint."""
+def _text_mode(data: bytes) -> str:
+    """Decode captured bytes as ``subprocess.run(text=True)`` does.
+
+    The locale's preferred encoding, strict errors (a ``UnicodeDecodeError``
+    is a ``ValueError``, as before), and universal newlines.
+    """
+    text = data.decode(locale.getpreferredencoding(False))
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+class _Drain(threading.Thread):
+    """Read one pipe to EOF so the child never blocks on a full pipe.
+
+    Keeps every byte for the evidence and hands each complete line to the
+    progress reporter, which picks out step markers.
+    """
+
+    def __init__(self, pipe: Any, progress: Progress) -> None:
+        super().__init__(name="openmapstack-rerun-drain", daemon=True)
+        self.pipe = pipe
+        self.progress = progress
+        self.chunks: list[bytes] = []
+        self._partial = b""
+
+    def run(self) -> None:
+        fd = self.pipe.fileno()
+        while True:
+            try:
+                chunk = os.read(fd, 65536)
+            except OSError:
+                break
+            if not chunk:
+                break
+            self.chunks.append(chunk)
+            self.progress.output_seen()
+            lines = (self._partial + chunk).split(b"\n")
+            self._partial = lines.pop()
+            for line in lines:
+                self.progress.pipeline_line(line.decode("utf-8", errors="replace"))
+        if self._partial:
+            self.progress.pipeline_line(self._partial.decode("utf-8", errors="replace"))
+
+    def data(self) -> bytes:
+        return b"".join(list(self.chunks))
+
+
+def _execute_argv(
+    command: list[str],
+    cwd: Path,
+    timeout_s: int | float,
+    env: dict[str, str],
+    progress: Progress | None = None,
+) -> dict[str, Any]:
+    """Execute a shell-free canonical project entrypoint.
+
+    Same record as ``subprocess.run(capture_output=True, text=True,
+    timeout=...)`` gave, but the pipes are drained while the child runs, so
+    progress can name the step a pipeline reports before the child exits.
+    """
+    progress = ensure(progress)
     started = time.monotonic()
     try:
-        proc = subprocess.run(
+        proc = subprocess.Popen(
             command,
             shell=False,
             cwd=cwd,
-            capture_output=True,
-            text=True,
-            timeout=timeout_s,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             env=env,
         )
-        return {
-            "command": command,
-            "cwd": str(cwd),
-            "returncode": proc.returncode,
-            "timed_out": False,
-            "duration_s": time.monotonic() - started,
-            "stdout": proc.stdout,
-            "stderr": proc.stderr,
-        }
-    except subprocess.TimeoutExpired as exc:
-        return {
-            "command": command,
-            "cwd": str(cwd),
-            "returncode": None,
-            "timed_out": True,
-            "timeout_s": timeout_s,
-            "duration_s": time.monotonic() - started,
-            "stdout": _output_text(exc.stdout),
-            "stderr": _output_text(exc.stderr),
-        }
     except OSError as exc:
         return {
             "command": command,
@@ -84,6 +124,60 @@ def _execute_argv(command: list[str], cwd: Path, timeout_s: int | float, env: di
             "stdout": "",
             "stderr": f"{type(exc).__name__}: {exc}",
         }
+    drains = (_Drain(proc.stdout, progress), _Drain(proc.stderr, progress))
+    for drain in drains:
+        drain.start()
+    deadline = started + timeout_s
+    timed_out = False
+    try:
+        try:
+            proc.wait(timeout=max(0.0, deadline - time.monotonic()))
+            # As with communicate(): the run ends when the pipes close too.
+            for drain in drains:
+                drain.join(timeout=max(0.0, deadline - time.monotonic()))
+            timed_out = any(drain.is_alive() for drain in drains)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+        if timed_out:
+            proc.kill()
+            proc.wait()
+            # run() does not wait for the pipes after a kill; a grandchild
+            # may hold them open. Take what arrived.
+            for drain in drains:
+                drain.join(timeout=1.0)
+    except BaseException:
+        # Interrupted (Ctrl-C) or failed: never leave the pipeline running.
+        proc.kill()
+        proc.wait()
+        raise
+    finally:
+        if not any(drain.is_alive() for drain in drains):
+            for pipe in (proc.stdout, proc.stderr):
+                if pipe is not None:
+                    pipe.close()
+    if timed_out:
+        progress.note_failure(f"the pipeline timed out after {timeout_s}s")
+        return {
+            "command": command,
+            "cwd": str(cwd),
+            "returncode": None,
+            "timed_out": True,
+            "timeout_s": timeout_s,
+            "duration_s": time.monotonic() - started,
+            "stdout": _output_text(drains[0].data()),
+            "stderr": _output_text(drains[1].data()),
+        }
+    if proc.returncode != 0:
+        progress.note_failure(f"the pipeline exited with status {proc.returncode}")
+    return {
+        "command": command,
+        "cwd": str(cwd),
+        "returncode": proc.returncode,
+        "timed_out": False,
+        "duration_s": time.monotonic() - started,
+        "stdout": _text_mode(drains[0].data()),
+        "stderr": _text_mode(drains[1].data()),
+    }
 
 
 def _safe_project_path(project_root: Path, value: Any, field_name: str) -> tuple[Path, Path]:
@@ -291,16 +385,18 @@ def execute_canonical(
     *,
     extra_argv: Sequence[str] = (),
     extra_env: dict[str, str] | None = None,
+    progress: Progress | None = None,
 ) -> tuple[dict[str, Any], list[str]]:
     """Run the canonical entrypoint in a sanitized environment.
 
     Returns the execution record and the list of environment keys removed.
     ``extra_argv``/``extra_env`` carry parameter bindings for variant runs.
+    ``progress`` receives the pipeline's step markers while it runs.
     """
     env, removed_environment = _clean_rerun_environment()
     if extra_env:
         env.update(extra_env)
-    execution = _execute_argv([*command, *extra_argv], rerun_root, timeout_s, env)
+    execution = _execute_argv([*command, *extra_argv], rerun_root, timeout_s, env, progress)
     return execution, removed_environment
 
 
@@ -310,8 +406,31 @@ def perform_clean_rerun(
     timeout_s: int | float,
     *,
     forbidden_fragments: Sequence[str] = (),
+    progress: Progress | None = None,
 ) -> dict[str, Any]:
-    """Rebuild a project from its manifest, local immutable inputs, and declared dependencies."""
+    """Rebuild a project from its manifest, local immutable inputs, and declared dependencies.
+
+    ``progress`` is told each phase: preparing workspace, running pipeline,
+    checking inputs, validating rebuilt artifacts. It changes nothing in the
+    evidence.
+    """
+    progress = ensure(progress)
+    evidence = _perform_clean_rerun(
+        project_root, rerun_root, timeout_s, forbidden_fragments=forbidden_fragments, progress=progress
+    )
+    if evidence.get("status") != "passed":
+        progress.note_failure(f"the clean rerun failed at stage {evidence.get('stage')}: {evidence.get('error')}")
+    return evidence
+
+
+def _perform_clean_rerun(
+    project_root: Path,
+    rerun_root: Path,
+    timeout_s: int | float,
+    *,
+    forbidden_fragments: Sequence[str],
+    progress: Progress,
+) -> dict[str, Any]:
     evidence: dict[str, Any] = {
         "schema": "openmapstack-clean-rerun/v1",
         "status": "failed",
@@ -328,6 +447,7 @@ def perform_clean_rerun(
     }
     preserved: set[str] = set()
     try:
+        progress.phase("preparing workspace", f"copying inputs into {rerun_root}")
         command, preserved, _project = prepare_clean_workspace(
             project_root, rerun_root, forbidden_fragments=forbidden_fragments
         )
@@ -335,7 +455,12 @@ def perform_clean_rerun(
         evidence["preserved_paths"] = sorted(preserved)
         source_hashes_before = _hash_immutable_inputs(rerun_root, preserved)
         evidence["command"] = command
-        execution, removed_environment = execute_canonical(command, rerun_root, timeout_s)
+        steps = (_project.get("processing") or {}).get("steps") if isinstance(_project.get("processing"), dict) else None
+        progress.set_manifest_steps(
+            [step.get("id") for step in steps if isinstance(step, dict)] if isinstance(steps, list) else []
+        )
+        progress.phase("running pipeline", f"{shlex.join(command)} (timeout {timeout_s:g}s)")
+        execution, removed_environment = execute_canonical(command, rerun_root, timeout_s, progress=progress)
         evidence["removed_environment_keys"] = removed_environment
         evidence["execution"] = execution
         if execution.get("timed_out"):
@@ -350,6 +475,7 @@ def perform_clean_rerun(
             return evidence
 
         evidence["stage"] = "source_integrity"
+        progress.phase("checking inputs", "declared-immutable sources and overrides, delivery and integrations")
         source_hashes_after = _hash_immutable_inputs(rerun_root, preserved)
         mutated = sorted(relative for relative, digest in source_hashes_before.items() if source_hashes_after.get(relative) != digest)
         evidence["source_hashes"] = source_hashes_after
@@ -373,6 +499,7 @@ def perform_clean_rerun(
             return evidence
 
         evidence["stage"] = "artifact_validation"
+        progress.phase("validating rebuilt artifacts")
         validation = validate_project(rerun_root / "project.yaml", artifacts=True)
         evidence["artifact_validation"] = validation.to_dict()
         if not validation.ok():

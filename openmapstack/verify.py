@@ -48,6 +48,7 @@ from .checks import validation as validation_checks
 from .environment import declared_package_pins
 from .environment import flat_requirement_candidates as _flat_requirement_candidates
 from .expectations import evaluate_expectation
+from .progress import Progress, ensure
 from .project import get_in, load_project
 from .rerun import perform_clean_rerun
 
@@ -225,6 +226,7 @@ def verify_project(
     metamorphic: bool = False,
     fast: bool = False,
     forbidden_fragments: Sequence[str] = (),
+    progress: Progress | None = None,
 ) -> VerifyResult:
     """Run every applicable no-golden-answer check the environment supports.
 
@@ -235,10 +237,13 @@ def verify_project(
     and static dashboard DOM hooks) and marks heavy runtime checks (DuckDB
     geodata scans, headless browser QA, PyQGIS) as ``not_testable`` with
     ``code='skipped_fast'`` so it can never be mistaken for a full pass.
+    ``progress`` is told each phase; it changes nothing in the result.
     """
     if fast and (rerun or metamorphic):
         raise ValueError("fast=True cannot be combined with rerun=True or metamorphic=True")
+    progress = ensure(progress)
     project_file, manifest = load_project(project)
+    progress.phase("checking artifacts", "the static plan, on the produced files")
     root = project_file.parent
     result = VerifyResult(project_file=project_file)
     runs = result.checks
@@ -574,6 +579,7 @@ def verify_project(
     if relations is not None:
         _run(runs, "metamorphic.declarations_valid", metamorphic_checks.declarations_valid, root)
         if metamorphic and isinstance(relations, list):
+            progress.phase("running metamorphic relations", "one isolated pipeline run per relation")
             for raw in relations:
                 relation_id = raw.get("id") if isinstance(raw, dict) else None
                 if not isinstance(relation_id, str) or not relation_id:
@@ -596,6 +602,7 @@ def verify_project(
             manifest,
             timeout_s=rerun_timeout_s,
             forbidden_fragments=forbidden_fragments,
+            progress=progress,
         )
 
     return result
@@ -608,13 +615,15 @@ def _verify_clean_rerun(
     *,
     timeout_s: float,
     forbidden_fragments: Sequence[str],
+    progress: Progress,
 ) -> None:
     """Rebuild the project from source and compare, then discard the copy."""
     rerun_root = Path(tempfile.mkdtemp(prefix="openmapstack-verify-rerun-"))
     try:
         result.rerun_evidence = perform_clean_rerun(
-            root, rerun_root, timeout_s, forbidden_fragments=forbidden_fragments
+            root, rerun_root, timeout_s, forbidden_fragments=forbidden_fragments, progress=progress
         )
+        progress.phase("comparing outputs", "the rebuilt workspace against the project")
         runs = result.checks
         _run(
             runs,

@@ -22,6 +22,7 @@ from .environment import declared_tools, plan_python_environment, runtime_warnin
 from .project import ProjectError, get_in, load_json, load_project, project_path, step_outputs
 from . import delivery
 from .sampling import Sample, SamplingError, declared_sample, resolve_sample, run_mode, run_record_errors
+from .progress import Progress
 from .validation import ValidationResult, validate_project
 from .verify import VerifyResult, verify_project
 
@@ -123,6 +124,18 @@ def build_parser() -> argparse.ArgumentParser:
     verify_parser.add_argument("--json", action="store_true", help="emit machine-readable JSON")
     verify_parser.add_argument("--output", type=Path, help="also write the JSON result to this path")
     verify_parser.add_argument("--verbose", action="store_true", help="show passed checks in text output")
+    progress_group = verify_parser.add_mutually_exclusive_group()
+    progress_group.add_argument(
+        "--quiet",
+        action="store_true",
+        help="no progress lines (default with --rerun or --metamorphic: progress on stderr)",
+    )
+    progress_group.add_argument(
+        "--progress-file",
+        type=Path,
+        metavar="PATH",
+        help="write progress lines to PATH instead of stderr, for a caller that blocks and reads it afterwards",
+    )
     verify_parser.set_defaults(handler=_cmd_verify)
 
     doctor_parser = subparsers.add_parser(
@@ -225,6 +238,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
 
+def _write_output(path: Path, payload: dict[str, Any]) -> None:
+    """Write the JSON result whole: a reader never sees half a document."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_name(f".{path.name}.partial")
+    partial.write_text(_json(payload) + "\n", encoding="utf-8")
+    os.replace(partial, path)
+
+
 def _cmd_validate(args: argparse.Namespace) -> int:
     result = validate_project(args.project, artifacts=not args.preflight)
     payload = result.to_dict()
@@ -233,39 +254,73 @@ def _cmd_validate(args: argparse.Namespace) -> int:
     else:
         _print_validation(result, verbose=args.verbose)
     if args.output:
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(_json(payload) + "\n", encoding="utf-8")
+        _write_output(args.output, payload)
         if not args.json:
             print(f"Wrote {args.output}")
     return 0 if result.ok(strict=args.strict) else 1
+
+
+def _verify_progress(args: argparse.Namespace) -> tuple[Progress, Any]:
+    """Progress for this verify: a file, stderr, or silent.
+
+    By default only a plan that runs the pipeline (``--rerun``,
+    ``--metamorphic``) reports progress; ``--progress-file`` always does.
+    Never stdout, so ``--json`` stays one document.
+    """
+    if args.quiet:
+        return Progress(None), None
+    if args.progress_file is not None:
+        args.progress_file.parent.mkdir(parents=True, exist_ok=True)
+        handle = args.progress_file.open("w", encoding="utf-8")
+        return Progress(handle), handle
+    if args.rerun or args.metamorphic:
+        return Progress(sys.stderr), None
+    return Progress(None), None
 
 
 def _cmd_verify(args: argparse.Namespace) -> int:
     if args.fast and (args.rerun or args.metamorphic):
         print("openmapstack verify: --fast cannot be combined with --rerun or --metamorphic", file=sys.stderr)
         return 2
+    progress, handle = _verify_progress(args)
     try:
-        result = verify_project(
-            args.project,
-            rerun=args.rerun,
-            rerun_timeout_s=args.rerun_timeout,
-            metamorphic=args.metamorphic,
-            fast=args.fast,
+        progress.start()
+        plan = ", ".join(
+            name for name, on in (("rerun", args.rerun), ("metamorphic", args.metamorphic), ("fast", args.fast)) if on
         )
-    except ProjectError as exc:
-        print(f"openmapstack: {exc}", file=sys.stderr)
-        return 2
-    payload = result.to_dict()
-    if args.json:
-        print(_json(payload))
-    else:
-        _print_verify(result, verbose=args.verbose, fast=args.fast)
-    if args.output:
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(_json(payload) + "\n", encoding="utf-8")
-        if not args.json:
-            print(f"Wrote {args.output}")
-    return 0 if result.ok(strict=args.strict) else 1
+        progress.phase("starting", f"{args.project}" + (f" ({plan})" if plan else ""))
+        try:
+            result = verify_project(
+                args.project,
+                rerun=args.rerun,
+                rerun_timeout_s=args.rerun_timeout,
+                metamorphic=args.metamorphic,
+                fast=args.fast,
+                progress=progress,
+            )
+        except ProjectError as exc:
+            print(f"openmapstack: {exc}", file=sys.stderr)
+            progress.finish("error", exit_code=2, detail=str(exc))
+            return 2
+        except KeyboardInterrupt:
+            progress.finish("interrupted", exit_code=130)
+            raise
+        payload = result.to_dict()
+        code = 0 if result.ok(strict=args.strict) else 1
+        if args.json:
+            print(_json(payload))
+        else:
+            _print_verify(result, verbose=args.verbose, fast=args.fast)
+        if args.output:
+            _write_output(args.output, payload)
+            if not args.json:
+                print(f"Wrote {args.output}")
+        progress.finish(result.status + (" (strict)" if args.strict else ""), exit_code=code)
+        return code
+    finally:
+        progress.stop()
+        if handle is not None:
+            handle.close()
 
 
 def _cmd_doctor(args: argparse.Namespace) -> int:
