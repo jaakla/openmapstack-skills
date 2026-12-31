@@ -112,8 +112,11 @@ by its average and keeps only fully covered cells. On a finer target grid, a
 fully covered cell within half a source cell of an edge or of NoData still gets
 a value from one side with `bilinear` or `cubic`: GDAL holds the edge cell's
 value across the edge. Leave that band out, or report it with the results.
+The block applies affine transforms with `@`, which needs affine 3 or later:
+on affine 2 it raises a TypeError, and rasterio does not require affine 3.
 
 ```python
+# `@` on an affine transform needs affine 3 or later; on affine 2 it raises a TypeError.
 import math
 
 import numpy as np

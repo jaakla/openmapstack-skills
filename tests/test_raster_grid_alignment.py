@@ -59,6 +59,12 @@ ABSOLUTE_SAME_GRID = '''def same_grid(a, b):
     return (a["crs"] == b["crs"] and a["transform"].almost_equals(b["transform"])
             and a["shape"] == b["shape"])'''
 MASKED_READ = "src.read(1, masked=True)"
+# The block's `@` on affine transforms needs affine 3; affine 2.4.0 raises a TypeError.
+AFFINE_COMMENT = "# `@` on an affine transform needs affine 3 or later; on affine 2 it raises a TypeError."
+AFFINE_RULE = ("The block applies affine transforms with `@`, which needs affine 3 or later: on affine 2 it raises "
+               "a TypeError, and rasterio does not require affine 3.")
+# The locks of the jobs that run the block: they must hold affine 3 for its `@`.
+AFFINE_LOCKS = ("examples/raster-access/requirements.txt", "evals/requirements-raster-stack.txt")
 COVERAGE_MASK = "out[coverage < 1 - 1e-6] = np.nan  # partly covered: a value from one side"
 # The tested prompt's expected refusal (evals/specialist-tasks/raster-analysis.yaml).
 SHIFTED = task("raster-analysis", "raster-shifted-grid-without-target")["expected"]
@@ -484,6 +490,20 @@ class GridAlignmentStructureTests(unittest.TestCase):
         self.assertIn(COVERAGE_MASK, block)
         self.assertIn("resampling=Resampling.average)", block)
         self.assertLess(block.index("coverage = np.zeros"), block.index(COVERAGE_MASK))
+
+    def test_the_affine_requirement_ships_and_the_locks_meet_it(self):
+        """`@` on an Affine raises a TypeError on affine 2.4.0; affine 3 deprecates `*` for it."""
+        import re
+
+        block = alignment_block()
+        self.assertIn(" @ ", block, "the block no longer uses @: drop the affine requirement with it")
+        self.assertTrue(block.startswith(AFFINE_COMMENT + "\n"), "the block does not open with the affine requirement")
+        self.assertIn(AFFINE_RULE, " ".join(GUIDE.read_text(encoding="utf-8").split()))
+        for lock in AFFINE_LOCKS:
+            with self.subTest(lock=lock):
+                pins = re.findall(r"^affine==(\d+)\.", (ROOT / lock).read_text(encoding="utf-8"), re.M)
+                self.assertEqual(len(pins), 1, f"{lock} pins no affine version")
+                self.assertGreaterEqual(int(pins[0]), 3, f"{lock} pins affine {pins[0]}: the block's @ needs affine 3")
 
     def test_the_rule_ships(self):
         text = " ".join(GUIDE.read_text(encoding="utf-8").split())
