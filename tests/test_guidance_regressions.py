@@ -1006,6 +1006,55 @@ class QuickSelectionGuideTests(GuidanceCase):
                         self.assertTrue((folder / target).exists(), f"{path} links to missing {target}")
 
 
+class DiscoveryHandoffTests(GuidanceCase):
+    """Record 0013, "Boundary with `geospatial-data-discovery`": once OSM is named and the
+    deliverable is OSM features, a tag mapping or a pinned extract, `osm-data-analysis` is
+    primary, and the discovery description gains that handoff. Record 0012 gives chosen
+    Sentinel-2 L2A masking, indices and composites to `sentinel-2-analysis`. Choosing between
+    providers stays with discovery, and a sibling is named only where routing is stated."""
+
+    PATH = "skills/geospatial-data-discovery/SKILL.md"
+    DESCRIPTION = (
+        "Once OSM is the named source and the deliverable is OSM features, a tag mapping or a pinned extract, "
+        "route it to osm-data-analysis when it is installed; route masking, indices and composites of chosen "
+        "Sentinel-2 L2A imagery to sentinel-2-analysis when it is installed.")
+    EXPANDS = (
+        "Once OSM is the named source and the user wants OSM features, a tag-to-meaning mapping, counts or a "
+        "pinned extract, hand the work to an installed `osm-data-analysis`.",
+        "Once the user has chosen Sentinel-2 L2A imagery, its masking, indices and composites go to an installed "
+        "`sentinel-2-analysis`.",
+        "If the skill for that work is not installed, answer the source part (meaning, pin strategy, license) and "
+        "name the extraction or imagery processing as the next step.",
+        "Choosing between providers, including OSM against another provider, stays here.",
+    )
+    SIBLINGS = ("osm-data-analysis", "sentinel-2-analysis")
+
+    def setUp(self) -> None:
+        self.text = (REPO_ROOT / self.PATH).read_text(encoding="utf-8")
+
+    def test_the_description_hands_named_osm_and_chosen_sentinel_2_on(self) -> None:
+        description = re.search(r'^description: "(.*)"$', self.text, re.MULTILINE).group(1)
+        self.assertShips(description, self.DESCRIPTION, self.PATH)
+        self.assertLessEqual(len(description), 1024, f"{self.PATH}: description is over 1024 characters")
+
+    def test_when_the_task_expands_states_both_handoffs(self) -> None:
+        start = self.text.index("\n## When the task expands\n")
+        end = self.text.find("\n## ", start + 1)
+        expands = " ".join(self.text[start:end if end != -1 else len(self.text)].split())
+        for sentence in self.EXPANDS:
+            with self.subTest(sentence=sentence):
+                self.assertShips(expands, sentence, self.PATH)
+
+    def test_siblings_are_named_only_in_the_description_and_the_routing_section(self) -> None:
+        body = self.text.split("\n---\n", 1)[1]
+        start = body.index("\n## When the task expands\n")
+        end = body.find("\n## ", start + 1)
+        outside = body[:start] + (body[end:] if end != -1 else "")
+        for name in self.SIBLINGS:
+            with self.subTest(sibling=name):
+                self.assertNotIn(name, outside, f"{self.PATH}: {name} is named outside the routing section")
+
+
 class GeneralistWordingTests(GuidanceCase):
     """Three wording faults that commit 48cfd27 put into `open-map-stack/SKILL.md`."""
 
