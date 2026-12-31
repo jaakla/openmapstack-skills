@@ -33,6 +33,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SKILLS_ROOT = REPO_ROOT / "skills"
+RECORD_0012 = REPO_ROOT / "docs/maintainers/decisions/0012-sentinel-2-and-raster-specialist-skills.md"
 
 
 def _shipped_copies(name: str) -> dict[str, str]:
@@ -603,6 +604,13 @@ class RasterSpecialistSkillTests(GuidanceCase):
         "sentinel-2-analysis": ("`raster-analysis`", "`geospatial-data-discovery`"),
         "raster-analysis": ("`sentinel-2-analysis`", "`spatial-sql`", "`geospatial-data-discovery`"),
     }
+    # 0012, Refusals, "To `open-map-stack`": the methods neither skill has.
+    RECORD_ROUTES = ("other sensors (Landsat, SAR)", "change thresholds", "post-classification comparison",
+                     "trend significance", "error-adjusted area", "terrain", "hydrology", "interpolation",
+                     "classification and ML", "production-scale execution",
+                     "any project, delivery or multi-method task")
+    # One term per concept in shipped text: the record's "ML" ships as "machine learning".
+    SHIPPED_TERM = {"classification and ML": "classification and machine learning"}
 
     @staticmethod
     def _section(text: str, heading: str) -> str:
@@ -632,22 +640,37 @@ class RasterSpecialistSkillTests(GuidanceCase):
         refusals = self._section(text, "## Refusals")
         self.assertShips(refusals, "this skill has no regridding or zonal method. Hand the outputs to `raster-analysis`.", path)
         self.assertShips(refusals, "this skill has no source assessment. Route it to `geospatial-data-discovery`.", path)
-        expands = self._section(text, "## When the task expands")
-        for method in ("Other sensors (Landsat, SAR)", "change thresholds", "post-classification comparison",
-                       "trend significance", "error-adjusted area", "classification and machine learning",
-                       "production-scale execution", "any project, delivery or multi-method task"):
-            self.assertShips(expands, method, path)
 
     def test_raster_refuses_and_routes_the_record_methods(self) -> None:
         path, text = "skills/raster-analysis/SKILL.md", self._skill("raster-analysis")
         refusals = self._section(text, "## Refusals")
         self.assertShips(refusals, "this skill has no calibration method. Route it to `sentinel-2-analysis`.", path)
         self.assertShips(refusals, "Zonal statistics written as SQL in a database such as PostGIS: route them to `spatial-sql`.", path)
-        expands = self._section(text, "## When the task expands")
-        for method in ("Terrain", "hydrology", "interpolation", "change thresholds", "post-classification comparison",
-                       "error-adjusted area", "classification and machine learning",
-                       "production-scale execution", "any project, delivery or multi-method task"):
-            self.assertShips(expands, method, path)
+
+    def test_the_open_map_stack_routes_are_the_records(self) -> None:
+        """The record's list, as 0012 writes it, read from the record itself."""
+        text = RECORD_0012.read_text(encoding="utf-8")
+        start = text.index("\n- To `open-map-stack`:") + 1
+        end = text.index("\n\n", start)
+        bullet = " ".join(text[start:end].split())
+        self.assertEqual(bullet, "- To `open-map-stack`: " + ", ".join(self.RECORD_ROUTES[:-1])
+                         + ", and " + self.RECORD_ROUTES[-1] + ".",
+                         "0012 changed its open-map-stack routes: update RECORD_ROUTES and both skills")
+
+    def test_each_skill_routes_every_record_method_to_the_generalist(self) -> None:
+        """Each description and each `## When the task expands` names the record's whole list."""
+        for name in self.ROUTES:
+            path, text = f"skills/{name}/SKILL.md", self._skill(name)
+            places = {
+                "description": re.search(r'^description: "(.*)"$', text, re.MULTILINE).group(1).lower(),
+                "When the task expands": self._section(text, "## When the task expands").lower(),
+            }
+            for place, section in places.items():
+                for method in self.RECORD_ROUTES:
+                    shipped = self.SHIPPED_TERM.get(method, method).lower()
+                    with self.subTest(skill=name, place=place, method=method):
+                        self.assertTrue(shipped in section,
+                                        f"{path}: {place} does not route {shipped!r} as 0012 does")
 
     def test_both_skills_state_one_handoff_contract(self) -> None:
         sentinel = self._section(self._skill("sentinel-2-analysis"), "## Handoff")
