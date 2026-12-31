@@ -3,9 +3,13 @@
 What this checks:
 - the forbidden field names, name parts and substrings are exactly the pinned lists;
 - the default (no collection, opt-in only), the four rules, the consent mechanics, the fail-closed
-  state file, the success and repeat-use definitions and the step-2 gate are stated word for word;
-- the event-field table holds exactly the six pinned fields and types, none forbidden by name, part
-  or substring;
+  state file, the success and repeat-use definitions, decision 7 (what counts as a success), the
+  operator's privacy duties, the step-2 gate and that merging is not the approval are stated word
+  for word;
+- the option proposed in decision 7 agrees with the field table, the success definition, the
+  exclusion of unsuccessful runs and the consent text;
+- the event-field table holds exactly the seven pinned fields and types, none forbidden by name,
+  part or substring;
 - the reserved names are pinned and absent from openmapstack/, evals/ and scripts/;
 - openmapstack/ imports exactly the pinned network-capable modules (as imports or as attributes of an
   imported package), loads no module dynamically outside openmapstack.*, calls no exec, eval or
@@ -62,6 +66,7 @@ EVENT_FIELDS = {
     "day": "string, `YYYY-MM-DD`, UTC",
     "openmapstack_version": "string, a released version number",
     "verify_level": "enum: `artifacts`, `rerun`; only in `verified`",
+    "verify_status": "enum: `passed`, `warning`; only in `verified`",
 }
 # Never-contains cells of the event-field table.
 EVENT_NEVER_CONTAINS = {
@@ -73,6 +78,7 @@ EVENT_NEVER_CONTAINS = {
     "openmapstack_version": ("Local build tags, commit hashes or other suffixes; a version that is not a "
                              "public release is sent as `unreleased`."),
     "verify_level": "Check names, check results or counts.",
+    "verify_status": "Check names, the status of a single check, or counts.",
 }
 # Value patterns the collector enforces; the spec states them and the table's examples satisfy them.
 VALUE_PATTERNS = {
@@ -87,8 +93,12 @@ RULES = (
     '3. A random installation id, resettable, created only for an installation that opted in. It is never joined with a browser id.',
     '4. A collection failure never affects a local check: same result, same exit code, no delay worth noticing.',
 )
+# The text above the first section: the status, the gate and the guard.
+PREAMBLE = "(top)"
 # Consent mechanics, the fail-closed state and the definitions the rates rest on: (section, sentence).
 PINNED_SENTENCES = (
+    (PREAMBLE, "Merging the pull request that adds this specification records it as Proposed and is not "
+               "the repository owner's approval; the gate is the written approval on #343."),
     ("Commands", "Only the exact answer `yes` turns measurement on"),
     ("Commands", "Any other answer stores nothing."),
     ("Commands", "If standard input or standard output is not a terminal, the command prints that consent "
@@ -99,7 +109,26 @@ PINNED_SENTENCES = (
     ("Consent text", "each message shows this computer's network (IP) address to the servers that "
                      "receive it. They do not keep it."),
     ("Collector", "Every layer in front of the collector"),
-    ("Definitions", "whose final status is `passed`."),
+    ("Collector", "the fields are exactly those of the event kind: all seven in `verified`; all but "
+                  "`verify_level` and `verify_status` in `opted_in` and `opted_out`;"),
+    ("What the step-1 guard checks", "the event-field table holds exactly the seven fields above"),
+    ("Collector", "The collector's operator settles its privacy duties under data protection law before "
+                  "step 2 is released."),
+    ("Definitions", "**Successful verification** (owner decision 7):"),
+    ("Definitions", "`verify` reports `warning` only when no check failed, so a success never has a failed "
+                    "check."),
+    ("Definitions", "**Owner decision:** what counts as a success. There are three options:"),
+    ("Definitions", "1. `passed` only. A project like the one in #139 (91 passed, 0 failed, 1 not testable, "
+                    "overall `warning`) never reaches a first success. The rates then undercount projects "
+                    "whose only gaps are static limits or missing optional tools."),
+    ("Definitions", "2. `passed`, or `warning` with no failed check. This counts those projects, but the "
+                    "reports cannot tell the two apart, so a change in the share of warnings would look like "
+                    "a change in success."),
+    ("Definitions", "3. As option 2, with the final status sent as one more enum field, `verify_status` "
+                    "(`passed` or `warning`), only in `verified` events. The report can give both rates."),
+    ("Definitions", "Proposal: option 3, because it keeps the rate on `passed` alone computable and makes "
+                    "the wider rate possible, for a field with two values."),
+    ("Decisions left to the owner", "7. What counts as a successful verification:"),
     ("Definitions", "a `verified` event of the same installation whose `day` is 1 to 30 days after its "
                     "first-success `day`."),
     ("Exclusions", "Each rule is applied on the person's computer before anything is queued."),
@@ -113,6 +142,19 @@ DEFAULT_SENTENCE = ("By default nothing is collected and nothing is sent: measur
 NOTHING_TURNS_IT_ON = ("No environment variable, command-line option, configuration setting or "
                        "installer step turns measurement on.")
 TERMINAL_CHECK_LIMIT = "It does not prove that a person answered"
+# Decision 7: what each option means for the definition, the exclusion row and the field table.
+SUCCESS_RULES = {
+    "1": {"definition": "whose final status is `passed`.",
+          "excluded": "The final status is not `passed`, or the run used `--fast`",
+          "status_field": False},
+    "2": {"definition": "whose final status is `passed` or `warning`.",
+          "excluded": "The final status is `failed` or `not_testable`, or the run used `--fast`",
+          "status_field": False},
+    "3": {"definition": "whose final status is `passed` or `warning`.",
+          "excluded": "The final status is `failed` or `not_testable`, or the run used `--fast`",
+          "status_field": True},
+}
+CONSENT_STATUS_WORDS = "whether every check passed"
 # "Maintainer" includes coding agents in AGENTS.md, so the gate names the repository owner.
 GATE_SENTENCE = ("Step 2 starts only after the repository owner's written approval of this specification "
                  "on issue #343.")
@@ -144,6 +186,11 @@ def section(text: str, heading: str) -> str:
     if not match:
         raise AssertionError(f"the specification has no '## {heading}' section")
     return match.group(1)
+
+
+def preamble(text: str) -> str:
+    """The text before the first `## ` heading."""
+    return re.split(r"^## ", text, maxsplit=1, flags=re.M)[0]
 
 
 def bullet_lists(text: str) -> list[list[str]]:
@@ -299,7 +346,29 @@ class MeasurementSpecTest(unittest.TestCase):
         self.assertNotRegex(rules, r"(^|\s)5\. ", "a fifth rule needs the owner's approval like any other change")
         for heading, sentence in PINNED_SENTENCES:
             with self.subTest(sentence=sentence[:40]):
-                self.assertIn(sentence, flat(section(self.text, heading)))
+                body = preamble(self.text) if heading == PREAMBLE else section(self.text, heading)
+                self.assertIn(sentence, flat(body))
+
+    def test_proposed_success_rule_agrees_with_the_table(self):
+        definitions = flat(section(self.text, "Definitions"))
+        proposals = re.findall(r"Proposal: option ([0-9]+)\b", definitions)
+        self.assertEqual(len(proposals), 1, "decision 7 proposes exactly one option")
+        rule = SUCCESS_RULES.get(proposals[0])
+        self.assertIsNotNone(rule, f"decision 7 has no option {proposals[0]}")
+        if rule is None:
+            return
+        self.assertIn(rule["definition"], definitions,
+                      f"the success definition does not match option {proposals[0]} of decision 7")
+        self.assertIn(rule["excluded"], flat(section(self.text, "Exclusions")),
+                      f"the exclusion of unsuccessful runs does not match option {proposals[0]} of decision 7")
+        names = {row[0].strip("`") for row in event_fields(self.text)}
+        consent = flat(section(self.text, "Consent text"))
+        if rule["status_field"]:
+            self.assertIn("verify_status", names, f"option {proposals[0]} of decision 7 sends `verify_status`")
+            self.assertIn(CONSENT_STATUS_WORDS, consent, "the consent text names every field that is sent")
+        else:
+            self.assertNotIn("verify_status", names, f"option {proposals[0]} of decision 7 sends no `verify_status`")
+            self.assertNotIn(CONSENT_STATUS_WORDS, consent, "the consent text names only fields that are sent")
 
     def test_step_two_waits_for_written_approval(self):
         self.assertTrue(GATE_SENTENCE in flat(self.text), f"the gate sentence is missing or changed: {GATE_SENTENCE!r}")
@@ -331,7 +400,7 @@ class MeasurementSpecTest(unittest.TestCase):
                 self.assertRegex(examples.get(field, ""), pattern, f"the example of {field!r} breaks its pattern")
         self.assertIn("It rejects, without storing, any event that fails one of these checks.", flat(collector))
         self.assertEqual(len(names), len(set(names)), "a field is listed twice")
-        self.assertEqual(set(names), set(EVENT_FIELDS), "the event fields differ from the pinned six")
+        self.assertEqual(set(names), set(EVENT_FIELDS), "the event fields differ from the pinned seven")
 
     def test_reserved_names_are_pinned_and_unused(self):
         self.assertEqual(set(bullet_lists(section(self.text, "Reserved names"))[0]), RESERVED_NAMES)

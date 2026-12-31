@@ -6,6 +6,8 @@
 - Gate: Step 2 starts only after the repository owner's written approval of this specification
   on issue #343.
   Approval or comments by anyone else, reviewers and coding agents included, do not meet it.
+  Merging the pull request that adds this specification records it as Proposed and is not the
+  repository owner's approval; the gate is the written approval on #343.
 - Guard: [`tests/test_measurement_spec.py`](../tests/test_measurement_spec.py) pins the forbidden
   fields, the default and the reserved names below, and fails on the signs of collecting code it
   can see before step 2. Its limits are listed in [What the step-1 guard checks](#what-the-step-1-guard-checks).
@@ -97,9 +99,9 @@ If you say yes:
 - After a successful `openmapstack verify` of your own project, at most once a
   day, this installation sends a random installation id, the date (no time of
   day), the OpenMapStack version, whether the verification included a clean
-  rerun, the message type (turned on, verified or turned off) and the version
-  of the message format. It also sends one message now, and one when you turn
-  measurement off.
+  rerun, whether every check passed, the message type (turned on, verified or
+  turned off) and the version of the message format. It also sends one message
+  now, and one when you turn measurement off.
 - It never sends project names or ids, file paths, prompts, coordinates,
   dataset names or contents, or account details. Examples, test fixtures, CI
   runs and repeated runs on the same day are not sent.
@@ -123,7 +125,7 @@ Type yes to turn measurement on. Any other answer leaves it off.
 ```
 
 **Owner decision:** the text follows the proposals in this document (12 months retention, an
-`opted_out` message, `verify_level`, the sending limits). If a decision changes one of them, the text changes with it
+`opted_out` message, `verify_level`, `verify_status`, the sending limits). If a decision changes one of them, the text changes with it
 before step 2 starts. `[OPERATOR]`, `[ADDRESS]` and `[CONTACT]` are filled from decisions 1 and 3;
 step 2 cannot be released while any of them remains.
 
@@ -139,9 +141,31 @@ contain it.
 ## Definitions
 
 - **Consenting installation**: an `installation_id` with an `opted_in` event.
-- **Successful verification**: an `openmapstack verify` run, with or without `--rerun` or
-  `--metamorphic`, and without `--fast`, whose final status is `passed`. The statuses `warning`,
-  `not_testable` and `failed` are not successes.
+- **Successful verification** (owner decision 7): an `openmapstack verify` run, with or without
+  `--rerun` or `--metamorphic`, and without `--fast`, whose final status is `passed` or `warning`.
+  `verify` reports `warning` only when no check failed, so a success never has a failed check. The
+  statuses `failed` and `not_testable` are not successes. `--strict` changes the exit code, not the
+  final status, so it does not change this rule.
+
+  **Owner decision:** what counts as a success. There are three options:
+
+  1. `passed` only. A project like the one in #139 (91 passed, 0 failed, 1 not testable, overall
+     `warning`) never reaches a first success. The rates then undercount projects whose only gaps
+     are static limits or missing optional tools. A Python pipeline on DuckDB, the engine the
+     project template proposes, never reaches `passed`, because `project.duckdb_axis_order_explicit`
+     never reports `passed`.
+  2. `passed`, or `warning` with no failed check. This counts those projects, but the reports
+     cannot tell the two apart, so a change in the share of warnings would look like a change in
+     success. A `warning` also comes from a check that warns about a result, for example a raster
+     with no valid pixel, and this option counts those runs too.
+  3. As option 2, with the final status sent as one more enum field, `verify_status` (`passed` or
+     `warning`), only in `verified` events. The report can give both rates. The cost is one more
+     field, which tells the collector only whether a verified project had a check that warned or
+     could not be tested.
+
+  Proposal: option 3, because it keeps the rate on `passed` alone computable and makes the wider
+  rate possible, for a field with two values. With option 1 or 2, `verify_status` leaves the field
+  table, and this definition and the exclusion of unsuccessful runs change to match.
 - **Own project**: a project that none of the [exclusion rules](#exclusions) recognises.
 - **First success**: for a consenting installation, the earliest `day` of a `verified` event on or
   after the day of its `opted_in` event. It is the first success observed after consent, which is
@@ -170,7 +194,7 @@ run is recorded or sent, and the facts used to recognise it (variables, paths, i
 
 | Excluded | How it is recognised |
 |---|---|
-| Unsuccessful runs | The final status is not `passed`, or the run used `--fast`. |
+| Unsuccessful runs | The final status is `failed` or `not_testable`, or the run used `--fast` (decision 7). |
 | CI | Any of these environment variables is set to a non-empty value: `CI` (unless its value is `false` or `0`), `GITHUB_ACTIONS`, `GITLAB_CI`, `BUILDKITE`, `CIRCLECI`, `TF_BUILD`, `JENKINS_URL`, `TEAMCITY_VERSION`, `BITBUCKET_BUILD_NUMBER`, `TRAVIS`, `APPVEYOR`, `CODEBUILD_BUILD_ID`, `DRONE`. The list is a floor: step 2 may add variables without a new approval and never removes one. |
 | Fixtures | (a) `OPENMAPSTACK_MEASUREMENT=off` is set: step 2 makes the eval runner and the test suite set it for themselves and every child process, including the environment that each live-agent adapter builds for its sandbox from scratch instead of inheriting it. (b) The project file resolves inside the `evals/` or `tests/` directory of an OpenMapStack source checkout, recognised as a directory that holds both `openmapstack/__init__.py` and `evals/run.py`. (c) `OPENMAPSTACK_CLEAN_RERUN=1` is set: a verification inside a clean-rerun or variant workspace is part of an outer run, and only the outer run can count. |
 | Examples | (a) The project file resolves inside an `examples/` directory of an OpenMapStack source checkout or of an installed OpenMapStack skill. (b) The project's `project.id` equals the `project.id` of a shipped example. Step 2 generates that list from `examples/*/project.yaml` at build time and a test keeps it current, so a copied example is still recognised. |
@@ -190,9 +214,11 @@ this specification and needs the owner's approval like any other.
 | `day` | string, `YYYY-MM-DD`, UTC | `2027-01-14` | First-success day, "a different day" and the 30-day window. | Time of day or time zone. |
 | `openmapstack_version` | string, a released version number | `1.2.3` | Separates releases, so that a change in the rates can be set against the release that came before it. | Local build tags, commit hashes or other suffixes; a version that is not a public release is sent as `unreleased`. |
 | `verify_level` | enum: `artifacts`, `rerun`; only in `verified` | `rerun` | Separates a verification of produced artifacts from one that rebuilt the project in a clean workspace. | Check names, check results or counts. |
+| `verify_status` | enum: `passed`, `warning`; only in `verified` | `warning` | The final status of the successful verification, so that a report can give the rate on `passed` alone and the rate on `passed` or `warning` (decision 7). | Check names, the status of a single check, or counts. |
 
 **Owner decision:** keep or drop `verify_level`. Proposal: keep. Without it the measurement
-cannot say whether a first success included a clean rerun.
+cannot say whether a first success included a clean rerun. `verify_status` follows decision 7: it
+is sent only with option 3.
 
 A deletion request carries `schema` and `installation_id` only.
 
@@ -409,9 +435,11 @@ The collector is not in this repository. Requirements on it:
   nor request headers afterwards, in logs or anywhere else. A layer that cannot be configured so is
   not used. The consent text says that the address is seen and not kept.
 - It validates each event against the field table and checks every value against its pattern:
-  - the fields are exactly those of the event kind: all six in `verified`; all but `verify_level` in
-    `opted_in` and `opted_out`; `schema` and `installation_id` in a deletion request;
-  - `schema` is a format the collector knows, and `event` and `verify_level` are from their enums;
+  - the fields are exactly those of the event kind: all seven in `verified`; all but `verify_level`
+    and `verify_status` in `opted_in` and `opted_out`; `schema` and `installation_id` in a deletion
+    request;
+  - `schema` is a format the collector knows, and `event`, `verify_level` and `verify_status` are
+    from their enums;
   - `installation_id` matches `^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`;
   - `day` is a valid `YYYY-MM-DD` date, not before the release of the first version with
     measurement and not after the day after it was received;
@@ -424,7 +452,8 @@ The collector is not in this repository. Requirements on it:
   joined with website data.
 
 **Owner decision:** who operates the collector and at which address. The address is fixed in
-the released package; until it is decided, step 2 cannot be released.
+the released package; until it is decided, step 2 cannot be released. The collector's operator
+settles its privacy duties under data protection law before step 2 is released.
 
 ## Retention
 
@@ -475,8 +504,9 @@ These names belong to the measurement feature. Until step 2 is approved, no code
   not impossible.
 - **People and agents.** The measurement cannot tell whether a person or their agent ran `verify`,
   or whether a person or a program driving a terminal answered `yes`.
-- **Verification is not correctness.** A `passed` status means the declared checks passed, not that
-  the analysis answers its question well.
+- **Verification is not correctness.** A successful verification means that no declared check
+  failed, not that the analysis answers its question well. With `warning`, it does not even mean
+  that every check ran.
 - **First observed, not first ever.** A person who used OpenMapStack before opting in has their
   first success after consent counted as first.
 - **Unknown periods.** Days before opt-in, after opt-out and during collector outages are unknown.
@@ -506,6 +536,8 @@ when:
   and shows that the child sees `OPENMAPSTACK_MEASUREMENT=off`; a verification function called in
   process does not measure;
 - a test fails if a field outside the field table, or a forbidden field, appears in an event;
+- tests show that a run whose final status is `passed` or `warning` queues a `verified` event with
+  that `verify_status`, and that a `failed` or `not_testable` run queues nothing;
 - reports label days outside the observed period and outage days unknown, never zero;
 - the operator gives a written description of the collector and of every layer in front of it
   that shows the collector requirements hold, including that no layer keeps IP addresses, and the
@@ -524,6 +556,8 @@ when:
 5. Whether `verify_level` is sent (proposal: yes).
 6. The sending limits: 1 second of waiting, 30 queued events, a 7-day arrival allowance and a
    1 KiB request body (proposal).
+7. What counts as a successful verification: `passed` only; `passed` or `warning`; or `passed` or
+   `warning` with `verify_status` sent (proposal: the last).
 
 ## What the step-1 guard checks
 
@@ -532,10 +566,14 @@ when:
 - the forbidden field names, name parts and substrings are exactly the pinned lists;
 - the default sentence, the `off` default, the terminal check's limit, the four rules, the
   exact-`yes` answer, the refusal without a terminal, the off-only override, the fail-closed state
-  file, the success and repeat-use definitions, the consent text's sentence on the IP address, the
-  rule for layers in front of the collector and the gate sentence are present word for word, and
-  no approval or decision is given to anyone but the repository owner;
-- the event-field table holds exactly the six fields above with their pinned types and
+  file, the success and repeat-use definitions, the three options and the proposal of decision 7,
+  the consent text's sentence on the IP address, the rule for layers in front of the collector,
+  the operator's privacy duties, the gate sentence and the sentence that merging is not the
+  approval are present word for word, and no approval or decision is given to anyone but the
+  repository owner;
+- the option proposed in decision 7 agrees with the field table, the success definition, the
+  exclusion of unsuccessful runs and the consent text;
+- the event-field table holds exactly the seven fields above with their pinned types and
   never-contains cells, each row has one backticked name and all five columns filled, no field is
   forbidden by name, part or substring, and the examples match the value patterns the collector
   enforces;
