@@ -474,8 +474,11 @@ when:
 `tests/test_measurement_spec.py` reads this file and checks:
 
 - the forbidden field names, name parts and substrings are exactly the pinned lists;
-- the default sentence, the `off` default and the gate sentence are present word for word;
-- the event-field table holds exactly the six fields above with their pinned types, each row has
+- the default sentence, the `off` default, the terminal check's limit, the four rules, the
+  exact-`yes` answer, the refusal without a terminal, the off-only override, the fail-closed state
+  file, the success and repeat-use definitions and the gate sentence are present word for word;
+- the event-field table holds exactly the six fields above with their pinned types and
+  never-contains cells, each row has
   one backticked name and all five columns filled, and no field is forbidden by name, part or
   substring;
 - the reserved names are exactly the pinned list, and no Python file in `openmapstack/`, `evals/` or

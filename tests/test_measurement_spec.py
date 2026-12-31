@@ -2,7 +2,8 @@
 
 What this checks:
 - the forbidden field names, name parts and substrings are exactly the pinned lists;
-- the default (no collection, opt-in only) and the step-2 gate are stated word for word;
+- the default (no collection, opt-in only), the four rules, the consent mechanics, the fail-closed
+  state file, the success and repeat-use definitions and the step-2 gate are stated word for word;
 - the event-field table holds exactly the six pinned fields and types, none forbidden by name, part
   or substring;
 - the reserved names are pinned and absent from openmapstack/, evals/ and scripts/;
@@ -59,6 +60,42 @@ EVENT_FIELDS = {
     "openmapstack_version": "string, a released version number",
     "verify_level": "enum: `artifacts`, `rerun`; only in `verified`",
 }
+# Never-contains cells of the event-field table.
+EVENT_NEVER_CONTAINS = {
+    "schema": "Anything but the constant.",
+    "event": "Free text.",
+    "installation_id": ("Anything derived from hardware, accounts, host names, network addresses, paths, "
+                        "browsers or time."),
+    "day": "Time of day or time zone.",
+    "openmapstack_version": ("Local build tags, commit hashes or other suffixes; a version that is not a "
+                             "public release is sent as `unreleased`."),
+    "verify_level": "Check names, check results or counts.",
+}
+# The four rules from the issue, numbered, word for word (whitespace collapsed).
+RULES = (
+    "1. No network call by default. Nothing is sent unless the person opted in. Opting out again is one "
+    "command.",
+    "2. Never sent: project identifiers, paths, prompts, coordinates, dataset names or contents, account "
+    "details.",
+    "3. The installation id is random, can be reset, and is created only for an installation that opted "
+    "in. It is never joined with a browser id or any website visit.",
+    "4. A collection failure never affects a local check: the same result, the same exit code, and no "
+    "delay worth noticing.",
+)
+# Consent mechanics, the fail-closed state and the definitions the rates rest on: (section, sentence).
+PINNED_SENTENCES = (
+    ("Commands", "Only the exact answer `yes` turns measurement on"),
+    ("Commands", "Any other answer stores nothing."),
+    ("Commands", "If standard input or standard output is not a terminal, the command prints that consent "
+                 "must be given by the person in a terminal, stores nothing and exits with status 2."),
+    ("Commands", "No value of this variable turns measurement on."),
+    ("Default", "A missing, unreadable or malformed local state file means `off`."),
+    ("Consent text", "Type yes to turn measurement on. Any other answer leaves it off."),
+    ("Definitions", "whose final status is `passed`."),
+    ("Definitions", "a `verified` event of the same installation whose `day` is 1 to 30 days after its "
+                    "first-success `day`."),
+    ("Exclusions", "Each rule is applied on the person's computer before anything is queued."),
+)
 RESERVED_NAMES = {
     "openmapstack measurement", "OPENMAPSTACK_MEASUREMENT", "measurement.json", "oms-measurement/1",
     "installation_id",
@@ -129,6 +166,11 @@ def event_fields(text: str) -> list[list[str]]:
     if len(lines) < 3 or not re.fullmatch(r"\|(\s*:?-+:?\s*\|)+", lines[1]):
         raise AssertionError("the 'Event fields' section has no table with a header and a rule row")
     return [[cell.strip() for cell in line.strip("|").split("|")] for line in lines[2:]]
+
+
+def flat(text: str) -> str:
+    """Whitespace collapsed to single spaces, so line wrapping does not matter."""
+    return " ".join(text.split())
 
 
 def name_parts(field: str) -> list[str]:
@@ -216,6 +258,16 @@ class MeasurementSpecTest(unittest.TestCase):
         self.assertRegex(default, r"\|\s*Network calls made by measurement code\s*\|\s*none\s*\|")
         self.assertIn("Nothing is sent unless the person opted in.", section(self.text, "Rules that are not negotiable"))
 
+    def test_rules_and_consent_mechanics_are_word_for_word(self):
+        rules = flat(section(self.text, "Rules that are not negotiable"))
+        for rule in RULES:
+            with self.subTest(rule=rule[:2]):
+                self.assertIn(rule, rules, "a rule from the issue was removed or reworded")
+        self.assertNotRegex(rules, r"(^|\s)5\. ", "a fifth rule needs the owner's approval like any other change")
+        for heading, sentence in PINNED_SENTENCES:
+            with self.subTest(sentence=sentence[:40]):
+                self.assertIn(sentence, flat(section(self.text, heading)))
+
     def test_step_two_waits_for_written_approval(self):
         self.assertTrue(GATE_SENTENCE in self.text, f"the gate sentence is missing or changed: {GATE_SENTENCE!r}")
         self.assertNotRegex(self.text, r"(?i)maintainer", "approval and decisions belong to the repository owner")
@@ -236,6 +288,7 @@ class MeasurementSpecTest(unittest.TestCase):
                 reason = forbidden_reason(field, FORBIDDEN_FIELDS, FORBIDDEN_PARTS, FORBIDDEN_SUBSTRINGS)
                 self.assertIsNone(reason, f"event field {field!r} {reason}")
                 self.assertEqual(row[1], EVENT_FIELDS.get(field), f"the type of {field!r} changed")
+                self.assertEqual(row[4], EVENT_NEVER_CONTAINS.get(field), f"what {field!r} never contains changed")
         self.assertEqual(len(names), len(set(names)), "a field is listed twice")
         self.assertEqual(set(names), set(EVENT_FIELDS), "the event fields differ from the pinned six")
 
