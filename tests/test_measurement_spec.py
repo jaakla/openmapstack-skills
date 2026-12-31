@@ -118,12 +118,19 @@ PINNED_SENTENCES = (
     ("Definitions", "`verify` reports `warning` only when no check failed, so a success never has a failed "
                     "check."),
     ("Definitions", "**Owner decision:** what counts as a success. There are three options:"),
-    ("Definitions", "1. `passed` only. A project like the one in #139 (91 passed, 0 failed, 1 not testable, "
+    ("Definitions", "1. `passed` only. It sends no extra field, and a success means that every planned check "
+                    "ran and passed. A project like the one in #139 (91 passed, 0 failed, 1 not testable, "
                     "overall `warning`) never reaches a first success. The rates then undercount projects "
-                    "whose only gaps are static limits or missing optional tools."),
+                    "whose only gaps are checks that could not run, such as static limits or missing optional "
+                    "tools. A Python pipeline on DuckDB, the engine the project template proposes, never "
+                    "reaches `passed`, because `project.duckdb_axis_order_explicit` never reports `passed`. A "
+                    "release that adds a check that cannot always run lowers the rates with no change in use."),
     ("Definitions", "2. `passed`, or `warning` with no failed check. This counts those projects, but the "
                     "reports cannot tell the two apart, so a shift between `passed` and `warning` does not "
-                    "show."),
+                    "show. A `warning` also comes from a check that warns about a result, for example a "
+                    "raster with no valid pixel, and from a check that could not run because project evidence "
+                    "was missing or the check itself stopped with an error. This option counts those runs "
+                    "too."),
     ("Definitions", "3. As option 2, with the final status sent as one more enum field, `verify_status` "
                     "(`passed` or `warning`), only in `verified` events. The report can give both rates."),
     ("Definitions", "Proposal: option 3, because it makes the wider rate possible and keeps a first-success "
