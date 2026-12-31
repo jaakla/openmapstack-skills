@@ -80,6 +80,15 @@ SCALE_SENTENCES = (
     "Run this block in the place of the networkx one when that block is too slow or too large and most origins "
     "reach a destination within the limit; when many origins reach nothing within it, keep the networkx block.",
 )
+# pandana's maintenance and its threads, which the registry entry records and a standalone install must also
+# state (#338 review, round 2).
+PANDANA_PLATFORM_SENTENCES = (
+    "pandana's maintenance is in doubt: pyrosm deprecates its pandana export, calling pandana unmaintained and "
+    "incompatible with the current NumPy on Windows, so check that pandana installs and runs on the target "
+    "platform before you rely on it.",
+    "pandana builds its contraction hierarchy with one thread per core by default; on a busy shared host that was "
+    "many times slower than one thread, so there set `OMP_NUM_THREADS` to one before pandana is first imported.",
+)
 # Claims the measurements contradicted: neither may come back.
 REFUTED_SCALE_CLAIMS = ("the number of origins adds little", "costs about as much as the networkx one")
 # analytics.md keeps the engine-scale and population sections (record 0013).
@@ -146,7 +155,7 @@ class MovedSectionTests(unittest.TestCase):
                 self.assertIn(EUCLIDEAN_SENTENCE, text)
                 self.assertIn(NO_SIMPLIFY_SENTENCE, flat(text))
                 self.assertIn(BARRIER_SENTENCE, flat(text))
-                for sentence in PANDANA_WARNINGS:
+                for sentence in PANDANA_WARNINGS + PANDANA_PLATFORM_SENTENCES:
                     self.assertIn(sentence, flat(text))
                 self.assertEqual(len(python_blocks_by_heading(text).get(PANDANA_HEADING, [])), 1,
                                  f"{where} has no pandana block under {PANDANA_HEADING!r}")

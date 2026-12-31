@@ -128,6 +128,8 @@ reviewer timed the networkx block's loop over origins and destinations alone:
 The same pandana block, on the same 10,190-node network with 300 destinations,
 took 31.2 CPU s (31.3 s wall) with pandana's default of 8 threads, against
 1.8 CPU s (2.5 s wall) with `OMP_NUM_THREADS=1`, at a load average of 17-20.
+Rerun on the blocks at e39bb8c: 31.3 CPU s (57.8 s wall) with 8 threads against
+1.8 CPU s (6.1 s wall) with one, at a load average of 21-27.
 Earlier runs with 8 threads at a load average of about 35 spent from 5.8 s to
 159 s in `pandana.Network`, which builds the contraction hierarchy, on synthetic
 grids and Voronoi networks of 9,232 to 42,633 nodes, and 28 s or more in most of
