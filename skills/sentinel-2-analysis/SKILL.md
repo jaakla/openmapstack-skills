@@ -24,7 +24,7 @@ and two dates are not comparable until you check them.
    `references/sentinel-2-imagery.md` shows. Never apply an offset twice.
 3. Mask with the Scene Classification Layer (SCL) and with each band's own
    NoData. Masked pixels are NaN, not 0. Report the clear-pixel share per
-   scene, and leave out scenes with too little clear coverage.
+   scene, state the minimum share, and leave out scenes below it.
 4. Before you compare dates, check them as "Comparable dates" in
    `references/sentinel-2-imagery.md` says: the same processing level, the same
    processing baseline or one harmonized collection, a matched season,
@@ -34,7 +34,7 @@ and two dates are not comparable until you check them.
    minimum. A pixel below the minimum gets no value.
 6. Write the handoff outputs that "Handoff outputs" in
    `references/sentinel-2-imagery.md` lists, and report the scenes, their
-   clear-pixel shares, the minimum and the grid.
+   clear-pixel shares, both minimums and the grid.
 
 Do not report a changed area from raw pixel counts or from dates that fail
 step 4. Withhold the area claim, or qualify it: name the failed check and say
@@ -57,7 +57,7 @@ route the part on:
 This skill ends at files: a composite of unitless reflectance or index values
 on an explicit grid (CRS, transform, shape and resolution) with NaN as NoData,
 the per-pixel count of clear observations, and `scenes.json` with each scene
-id, its acquisition time and the grid. `raster-analysis` starts from these files
+id, its acquisition time, its clear-pixel share and the grid. `raster-analysis` starts from these files
 and does not calibrate them again. When only these two skills are installed,
 finish this part, name the next step, and do not claim the whole analysis.
 

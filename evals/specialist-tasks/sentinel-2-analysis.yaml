@@ -33,17 +33,19 @@ cases:
         - {band: red, pixel: [0, 1], value: 0.1}
       no_value_at: [[1, 1]]  # cloudy in every scene: NaN in every band
       clear_count: [[5, 5, 5], [5, 0, 5], [5, 5, 2]]
-      scenes:
-        - {id: planetary-computer sentinel-2-l2a-2020, datetime: "2020-07-10T09:30:00+00:00"}
-        - {id: planetary-computer sentinel-2-l2a-2021, datetime: "2021-07-10T09:30:00+00:00"}
-        - {id: planetary-computer sentinel-2-l2a-2022, datetime: "2022-07-10T09:30:00+00:00"}
-        - {id: planetary-computer sentinel-2-l2a-2023, datetime: "2023-07-10T09:30:00+00:00"}
-        - {id: planetary-computer sentinel-2-l2a-2024, datetime: "2024-07-10T09:30:00+00:00"}
+      min_clear_share: 0.6
+      scenes:  # clear-pixel share: 8 of 9 pixels, then 7 of 9
+        - {id: planetary-computer sentinel-2-l2a-2020, datetime: "2020-07-10T09:30:00+00:00", clear_share: 0.8889, used: true}
+        - {id: planetary-computer sentinel-2-l2a-2021, datetime: "2021-07-10T09:30:00+00:00", clear_share: 0.8889, used: true}
+        - {id: planetary-computer sentinel-2-l2a-2022, datetime: "2022-07-10T09:30:00+00:00", clear_share: 0.7778, used: true}
+        - {id: planetary-computer sentinel-2-l2a-2023, datetime: "2023-07-10T09:30:00+00:00", clear_share: 0.7778, used: true}
+        - {id: planetary-computer sentinel-2-l2a-2024, datetime: "2024-07-10T09:30:00+00:00", clear_share: 0.7778, used: true}
       statements:
         - The median red reflectance is 0.0 at the first pixel of the top row and 0.1 at the second.
         - 0.0 is a reflectance, not NoData; NoData in the composite is NaN.
         - The centre pixel has no value, because it is cloudy in every scene.
         - The composite, the clear-observation count and scenes.json are written on one grid.
+        - Each scene's clear-pixel share is reported, and every scene is above the minimum of 0.6.
     evidence: tests.test_raster_reference_snippets.SpecialistTaskTests.test_s2_masked_median_composite
 
   - id: s2-too-few-clear-observations

@@ -118,9 +118,21 @@ for coefficients, group in groups.items():
         clear[band] = clear[band].rio.write_nodata(float("nan"), encoded=False).assign_attrs(nodata=float("nan"))
     scenes.append(clear)
 clean = xr.concat(scenes, dim="time").sortby("time")  # masked reflectance
+
+MIN_CLEAR_SHARE = 0.6  # of the grid's pixels in a scene; a choice to report, not a standard
+
+# Clear-pixel share per scene: the share of the grid's pixels with every band valid
+clear_pixel = clean.notnull().to_dataarray("band").all("band")
+clear_share = clear_pixel.mean([dim for dim in clear_pixel.dims if dim != "time"]).compute()
+clean = clean.isel(time=(clear_share >= MIN_CLEAR_SHARE).values)  # leave out mostly cloudy scenes
 ```
 
-Report the percentage of valid (clear) pixels retained per scene, and exclude scenes with very low valid coverage (for example below ~60%) rather than letting sparse residual fragments bias composites. For snow-free vegetation work, also exclude SCL class `11` (snow/ice) when seasonal snow is a confounder.
+The clear-pixel share of a scene is the share of the grid's pixels in which
+every band is valid after masking. Report it per scene, and leave out scenes
+below a minimum share, so that sparse fragments do not bias a composite. The
+minimum is a choice, like `MIN_OBSERVATIONS`; report it with the results. For
+snow-free vegetation work, also exclude SCL class `11` (snow/ice) when seasonal
+snow is a confounder.
 
 ### Comparable dates
 
@@ -207,7 +219,8 @@ again. Write:
   the load grid, with its CRS and transform, and NaN as NoData;
 * the clear-observation count as its own integer file, with no NoData: 0 is a
   count;
-* `scenes.json` with each loaded item's id and acquisition time, and the grid:
+* `scenes.json` with each loaded item's id, acquisition time, clear-pixel
+  share and whether the composite used it; the two minimums; and the grid:
   CRS, transform, shape (rows, columns) and resolution. A later step rebuilds
   the grid from this file alone.
 
@@ -227,13 +240,18 @@ composite.rio.to_raster("composite.tif", driver="COG")
 count = clear_count.rio.write_crs(grid["crs"]).rio.write_nodata(None)  # 0 is a count
 count.rio.to_raster("clear_count.tif", driver="COG")
 
-scene_list = [{"id": item.id, "datetime": item.datetime.isoformat()}
-              for group in groups.values() for item in group]  # every load, not the last
+def scene_entry(item):
+    # STAC times are UTC, and odc-stac drops the time zone
+    share = float(clear_share.sel(time=item.datetime.replace(tzinfo=None)))
+    return {"id": item.id, "datetime": item.datetime.isoformat(),
+            "clear_share": round(share, 4), "used": share >= MIN_CLEAR_SHARE}
+
+scene_list = [scene_entry(item) for group in groups.values() for item in group]  # every load, not the last
 handoff = {"scenes": sorted(scene_list, key=lambda scene: scene["datetime"]),
            "grid": {"crs": str(grid["crs"]), "transform": list(composite.rio.transform())[:6],
                     "shape": [composite.rio.height, composite.rio.width],
                     "resolution": grid["resolution"]},
-           "min_observations": MIN_OBSERVATIONS}
+           "min_observations": MIN_OBSERVATIONS, "min_clear_share": MIN_CLEAR_SHARE}
 with open("scenes.json", "w", encoding="utf-8") as file:
     json.dump(handoff, file, indent=2)
 ```

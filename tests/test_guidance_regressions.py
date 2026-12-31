@@ -640,7 +640,7 @@ class RasterSpecialistSkillTests(GuidanceCase):
         sentinel = self._section(self._skill("sentinel-2-analysis"), "## Handoff")
         raster = self._section(self._skill("raster-analysis"), "## Handoff")
         for needle in ("on an explicit grid (CRS, transform, shape and resolution) with NaN as NoData",
-                       "the per-pixel count of clear observations", "`scenes.json` with each scene id, its acquisition time and the grid",
+                       "the per-pixel count of clear observations", "`scenes.json` with each scene id, its acquisition time, its clear-pixel share and the grid",
                        "`raster-analysis` starts from these files and does not calibrate them again."):
             self.assertShips(sentinel, needle, "skills/sentinel-2-analysis/SKILL.md")
         for needle in ("starts from a raster on an explicit grid", "with NaN as NoData, a clear-observation count and a scene list",

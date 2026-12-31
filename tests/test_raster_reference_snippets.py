@@ -254,6 +254,10 @@ NAN_NODATA = object()  # the file must declare NaN as NoData
 ODC_NODATA = '.assign_attrs(nodata=float("nan"))'
 INDEX_NODATA = 'ndvi_max = ndvi_max.rio.write_nodata(float("nan"), encoded=False)'
 SECTIONS = (REFLECTANCE, MASKING, INDICES, REDUCTIONS)
+SHARE_FILTER = "clean = clean.isel(time=(clear_share >= MIN_CLEAR_SHARE).values)"
+# The per-pixel minimum tests cloud four of nine pixels in later scenes, which leaves
+# those scenes below the minimum clear-pixel share: they keep every scene.
+KEEP_EVERY_SCENE = {MASKING: ("MIN_CLEAR_SHARE = 0.6", "MIN_CLEAR_SHARE = 0.0")}
 
 
 def run_snippets(items, time_unit="ns", replace=None, text=None, sections=SECTIONS, write=False,
@@ -779,7 +783,7 @@ class AnalyticsTimeSeriesSnippetTests(unittest.TestCase):
                 pixels(items[scene], "scl")[y, x] = 9
                 for band in BANDS:
                     truth[band][scene, y, x] = np.nan
-        result = run_snippets(items)
+        result = run_snippets(items, replace=KEEP_EVERY_SCENE)
         trend = result["ndvi_trend_per_year"].compute().values
         times = result["clean"].time.values.astype("datetime64[s]").astype(float) / (365.25 * 86400)
         ndvi = normalized(truth["nir"], truth["red"])
@@ -791,7 +795,7 @@ class AnalyticsTimeSeriesSnippetTests(unittest.TestCase):
                 else:
                     expected = np.polyfit(times[:count], ndvi[:count, y, x], 1)[0]
                     np.testing.assert_allclose(slope, expected, rtol=F32, atol=F32)
-        unmasked = run_snippets(items, replace={REDUCTIONS: (".where(enough)", "")})
+        unmasked = run_snippets(items, replace={**KEEP_EVERY_SCENE, REDUCTIONS: (".where(enough)", "")})
         self.assertTrue(bool(np.isfinite(unmasked["ndvi_trend_per_year"].compute().values[0, 2])),
                         "without the minimum, two observations give a slope")
 
@@ -827,7 +831,7 @@ class AnalyticsTimeSeriesSnippetTests(unittest.TestCase):
                         np.testing.assert_allclose(got, np.nanmedian(truth[band][:, y, x]), rtol=F32,
                                                    err_msg=f"{band} median at {y, x}")
 
-        check(run_snippets(items))
+        check(run_snippets(items, replace=KEEP_EVERY_SCENE))
         unchanged_items, unchanged_truth = series("cdse sentinel-2-l2a")
         assert_reductions(run_snippets(unchanged_items), unchanged_truth)
         mutations = {
@@ -841,7 +845,7 @@ class AnalyticsTimeSeriesSnippetTests(unittest.TestCase):
         for name, (old, new, message) in mutations.items():
             with self.subTest(mutation=name):
                 with self.assertRaisesRegex(AssertionError, message):
-                    check(run_snippets(items, replace={REDUCTIONS: (old, new)}))
+                    check(run_snippets(items, replace={**KEEP_EVERY_SCENE, REDUCTIONS: (old, new)}))
 
     def test_reductions_placed_before_the_mask_fail(self):
         """The order shipped before #158: reductions first, masking further down."""
@@ -897,6 +901,9 @@ def handoff_items():
             scl[2, 2] = 9
         items.append(synthetic_item(f"{catalog}-{year}", when, encoding, surface, scl, ASSET_KEYS[catalog]))
     return items, counts
+
+
+HANDOFF_SHARES = [0.8889, 0.8889, 0.7778, 0.7778, 0.7778]  # 8 and 7 of 9 pixels clear
 
 
 def run_handoff(items, replace=None):
@@ -955,8 +962,10 @@ class HandoffOutputSnippetTests(unittest.TestCase):
                                       err_msg="clear observations per pixel")
 
         scenes = files["scenes.json"]
-        expected = [{"id": item.id, "datetime": item.datetime.isoformat()} for item in items]
+        expected = [{"id": item.id, "datetime": item.datetime.isoformat(), "clear_share": share, "used": True}
+                    for item, share in zip(items, HANDOFF_SHARES)]
         self.assertEqual(scenes["scenes"], expected, "scenes.json lists every loaded scene")
+        self.assertEqual(scenes["min_clear_share"], 0.6)
         self.assertEqual(scenes["grid"]["crs"], "EPSG:3301")
         self.assertEqual(scenes["grid"]["resolution"], 10)
         self.assertEqual(scenes["grid"]["transform"], list(composite["transform"])[:6])
@@ -969,6 +978,39 @@ class HandoffOutputSnippetTests(unittest.TestCase):
         result, files = run_handoff(items)
         self.assertEqual(len(result["load_calls"]), 2, "both coefficient groups were loaded")
         self.check(items, counts, files)
+
+    def check_share(self, files):
+        """2024 is clear in 2 of 9 pixels: it is listed with its share, and nothing uses it."""
+        import numpy as np
+
+        scenes = files["scenes.json"]["scenes"]
+        self.assertEqual([scene["clear_share"] for scene in scenes], HANDOFF_SHARES[:4] + [0.2222],
+                         "scenes.json records each scene's clear-pixel share")
+        self.assertEqual([scene["used"] for scene in scenes], [True] * 4 + [False],
+                         "scenes.json says which scenes the composite used")
+        # The oracle without 2024: (2, 0) and (2, 1) were clear in it; rows 0 and 1 were not.
+        np.testing.assert_array_equal(np.ma.getdata(files["clear_count.tif"]["data"][0]),
+                                      [[4, 4, 4], [4, 0, 4], [4, 4, 2]],
+                                      err_msg="a scene below the minimum clear-pixel share was used")
+        red = files["composite.tif"]["data"][BANDS.index("red")]
+        self.assertAlmostEqual(float(red[0, 0]), 0.05, places=6, msg="median of 0.1, 0.1, 0 and 0")
+
+    def test_a_scene_below_the_minimum_clear_share_is_listed_and_left_out(self):
+        items, _ = handoff_items()
+        pixels(items[4], "scl")[0:2, :] = 9  # 2024: rows 0 and 1 cloudy, and (2, 2) as before
+        result, files = run_handoff(items)
+        self.assertEqual(len(result["clean"].time), 4, "a scene below the minimum clear-pixel share was used")
+        self.check_share(files)
+        mutations = {
+            "no scene left out": ((MASKING, (SHARE_FILTER, "pass")), "a scene below the minimum clear-pixel share"),
+            "no share in scenes.json": ((HANDOFF, ('"clear_share": round(share, 4), ', "")),
+                                        "'clear_share'"),
+        }
+        for name, ((section, change), message) in mutations.items():
+            with self.subTest(mutation=name):
+                with self.assertRaisesRegex((AssertionError, KeyError), message):
+                    _, files = run_handoff(items, replace={section: change})
+                    self.check_share(files)
 
     def test_each_mutation_fails(self):
         mutations = {
@@ -1010,6 +1052,7 @@ class SpecialistTaskTests(unittest.TestCase):
         self.assertEqual(scenes["grid"]["resolution"], expected["grid"]["resolution"])
         self.assertEqual(scenes["grid"].get("shape"), expected["grid"]["shape"], "the grid's rows and columns")
         self.assertEqual(scenes["min_observations"], expected["min_observations"])
+        self.assertEqual(scenes["min_clear_share"], expected["min_clear_share"])
         data = composite["data"]
         for median in expected["median"]:
             row, col = median["pixel"]
