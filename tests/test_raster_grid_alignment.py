@@ -336,8 +336,11 @@ class FineGeographicGridTests(unittest.TestCase):
                     self.assert_fine_grids_refused_or_warped(namespace)
 
 
+NO_CRS = "if not a or not b:  # no CRS: CRS.from_user_input would raise CRSError, not refuse"
 SAME_CRS = '''def same_crs(a, b):
     """One CRS however it is written: equal except for axis order, or one EPSG code PROJ is sure of."""
+    ''' + NO_CRS + '''
+        return False
     a, b = CRS.from_user_input(a), CRS.from_user_input(b)
     if a.equals(b, ignore_axis_order=True):
         return True
@@ -403,6 +406,18 @@ class CrsSpellingTests(unittest.TestCase):
                              f"EPSG:3301 as a PROJ string, with no datum name, counted as {code}")
         recorded = {"crs": "EPSG:3301", "transform": grid["transform"], "shape": list(grid["shape"])}
         self.assertTrue(namespace["same_grid"](grid, recorded), "a grid read back from JSON refused")
+        # A raster without a CRS is refused with the block's own message, not a CRSError.
+        write("nocrs.tif", plane(X0), X0, crs=None)
+        try:
+            for missing in (None, ""):
+                self.assertFalse(namespace["same_grid"](dict(grid, crs=missing), grid),
+                                 f"a grid with CRS {missing!r} counted as the same grid")
+            namespace["on_grid"]("nocrs.tif", grid)
+        except ValueError as error:
+            self.assertIn("nocrs.tif is on another grid", str(error),
+                          f"a raster without a CRS: {type(error).__name__} {str(error)[:60]}")
+        else:
+            self.fail("a raster without a CRS taken as on the grid")
 
     def test_one_crs_written_two_ways_is_the_same_grid(self):
         self.assert_spellings(self.run_block())
@@ -415,6 +430,7 @@ class CrsSpellingTests(unittest.TestCase):
             "no EPSG identification": ((EPSG_MATCH, "return False"),),
             "to_epsg's default confidence, 70": (
                 (EPSG_CODE, "code = a.to_epsg()"), (EPSG_MATCH, "return code is not None and code == b.to_epsg()")),
+            "no check for a missing CRS, as 74236fa shipped": ((NO_CRS + "\n        return False", "pass"),),
             "shapes compared as given": (
                 ('tuple(a["shape"]) != tuple(b["shape"])', 'a["shape"] != b["shape"]'),),
         }
@@ -584,6 +600,7 @@ class GridAlignmentStructureTests(unittest.TestCase):
                        "Measure a transform difference in cells, never in CRS units:",
                        "Compare two CRSs as definitions, not as text.",
                        "or that PROJ identifies as one EPSG code with a confidence of at least 90.",
+                       "It also refuses a raster without a CRS, as on another grid.",
                        "Otherwise stop and report the mismatch.",
                        "A sub-window on the same lattice, a crop, has another shape: without a method `on_grid` "
                        "refuses it as on another grid, and with any method it returns an exact crop (`nearest` "

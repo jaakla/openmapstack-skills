@@ -102,6 +102,7 @@ they differ. `same_crs` accepts two CRSs that are equal except for axis order,
 or that PROJ identifies as one EPSG code with a confidence of at least 90. A
 PROJ string has no datum name: PROJ matches the string of EPSG:3301 to
 EPSG:3300 with a confidence of only 70, so `same_crs` refuses that raster.
+It also refuses a raster without a CRS, as on another grid.
 When the grids differ, warp the raster onto
 one explicit grid with a method from the
 [table above](#resampling-method-selection), and record the grid and the method
@@ -133,6 +134,8 @@ def grid_of(src):
 
 def same_crs(a, b):
     """One CRS however it is written: equal except for axis order, or one EPSG code PROJ is sure of."""
+    if not a or not b:  # no CRS: CRS.from_user_input would raise CRSError, not refuse
+        return False
     a, b = CRS.from_user_input(a), CRS.from_user_input(b)
     if a.equals(b, ignore_axis_order=True):
         return True
