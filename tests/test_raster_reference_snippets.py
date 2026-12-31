@@ -24,6 +24,7 @@ import sys
 from types import SimpleNamespace
 import unittest
 
+from tests import markdown_blocks
 from tests.test_specialist_tasks import task
 
 
@@ -56,27 +57,9 @@ def python_block(heading, text=None):
 def located_block(heading, text=None, guide=GUIDE):
     """Return (heading line number, the only python block) of a level-3 section.
 
-    Fenced lines are never headings: a "# comment" inside a block stays code.
+    The guide defaults to sentinel-2-imagery.md; tests/markdown_blocks.py reads it.
     """
-    text = guide.read_text(encoding="utf-8") if text is None else text
-    section, in_fence, found, position = [], False, False, None
-    for number, line in enumerate(text.splitlines()):
-        if not in_fence and re.match(r"#{1,3} ", line):
-            if found:
-                break
-            found = line == f"### {heading}"
-            position = number if found else position
-            continue
-        if line.startswith("```"):
-            in_fence = not in_fence
-        if found:
-            section.append(line)
-    if not found:
-        raise AssertionError(f"{guide.name} has no section {heading!r}")
-    blocks = re.findall(r"^```python\n(.*?)\n```$", "\n".join(section), re.M | re.S)
-    if len(blocks) != 1:
-        raise AssertionError(f"Expected one python block under {heading!r}, found {len(blocks)}")
-    return position, blocks[0]
+    return markdown_blocks.located_block(heading, text, guide)
 
 
 # How each catalog encoded the same reflectance, before and after processing

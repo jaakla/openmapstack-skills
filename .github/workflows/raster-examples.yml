@@ -25,6 +25,7 @@ on:
       - 'openmapstack/verify.py'
       - 'tests/test_raster_access.py'
       - 'tests/test_raster_reference_snippets.py'
+      - 'tests/markdown_blocks.py'
       - 'registry/reviews/sentinel-2-catalogues.md'
       - 'tests/test_raster_totals.py'
       - 'tests/test_raster_grid_alignment.py'

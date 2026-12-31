@@ -19,7 +19,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from tests.test_raster_reference_snippets import located_block
+from tests.markdown_blocks import located_block
 from tests.test_specialist_tasks import task
 
 

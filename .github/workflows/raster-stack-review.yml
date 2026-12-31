@@ -15,6 +15,7 @@ on:
       - 'tests/test_raster_zonal_snippets.py'
       - 'skills/**/references/sentinel-2-imagery.md'
       - 'tests/test_raster_reference_snippets.py'
+      - 'tests/markdown_blocks.py'
       - 'skills/raster-analysis/**'
       - 'evals/specialist-tasks/**'
       - 'tests/test_specialist_tasks.py'
