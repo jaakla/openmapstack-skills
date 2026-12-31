@@ -385,6 +385,7 @@ WALK_SNIPPETS = ROOT / "skills/accessibility-analysis/references/walking-access.
 WALK_SKILL = CALLER_LAYOUT_SKILLS["accessibility-analysis"]
 PROVENANCE_WRITE = ('Path("provenance.json").write_text(json.dumps(provenance, ensure_ascii=False, indent=2), '
                     'encoding="utf-8")')
+GEOJSON_WRITE = 'out.to_crs("EPSG:4326").to_file(name, driver="GeoJSON")'
 GRAPHML_SAVE = 'ox.save_graphml(G, "cache/walk.graphml")'
 OSMNX_CACHE_FOLDER = 'ox.settings.cache_folder = "cache/osmnx"'
 WALK_CWD_SENTENCE = ", and run the snippets below with the output directory as the working directory"
@@ -466,6 +467,17 @@ class AccessibilityMutationTests(unittest.TestCase):
         outside = (self.root.parent / "osmnx").as_posix()
         mutated = self.text.replace(OSMNX_CACHE_FOLDER, f'ox.settings.cache_folder = "{outside}"', 1)
         self.assertEqual(self.run_mutated(mutated), ["new path outside the caller repository: ../osmnx"])
+
+    def test_outputs_written_to_the_home_directory(self) -> None:
+        # Path.home() reads HOME, the patched home directory; the tree taken after the OSMnx download shows them.
+        mutated = self.text.replace(GEOJSON_WRITE, GEOJSON_WRITE.replace("to_file(name,", "to_file(Path.home() / name,"), 1)
+        self.assertEqual(self.run_mutated(mutated), [f"{HOME_PROBLEM}~/access.geojson",
+                                                     f"{HOME_PROBLEM}~/destinations.geojson"])
+
+    def test_the_provenance_record_written_to_the_home_directory(self) -> None:
+        mutated = self.text.replace(PROVENANCE_WRITE, PROVENANCE_WRITE.replace('Path("provenance.json")',
+                                                                               'Path("~/provenance.json").expanduser()'), 1)
+        self.assertEqual(self.run_mutated(mutated), [f"{HOME_PROBLEM}~/provenance.json"])
 
     def test_the_text_without_the_working_directory_rule(self) -> None:
         mutated = self.text.replace(WALK_CWD_SENTENCE, "", 1)
