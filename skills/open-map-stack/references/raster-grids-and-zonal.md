@@ -164,7 +164,8 @@ Two traps give wrong numbers without an error:
 * The pandas result has its own index, 0 to n−1, not the zones' index. Joining
   on the index puts statistics on the wrong zones or leaves them empty. Carry a
   key column into the result and join on that key. Each zone needs exactly one
-  key value.
+  key value. A zone column with the name of a statistic, such as `mean`, would
+  become `mean_x` beside `mean_y`: the block refuses it.
 
 A third trap comes from the reprojection: it moves zone edges by rounding, so a
 zone can cover a neighbouring cell by a sliver, such as 1e-10 of the cell. That
@@ -195,6 +196,9 @@ result = exact_extract(
     include_cols=[ZONE_KEY],
     output="pandas",
 )
+taken = sorted(set(result.columns) & set(zones.columns) - {ZONE_KEY})
+if taken:  # the merge would rename both to mean_x and mean_y
+    raise ValueError(f"the zones already have columns named {taken}: rename them first")
 zones = zones.merge(result, on=ZONE_KEY, how="left", validate="one_to_one")
 ```
 

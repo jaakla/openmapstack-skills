@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import re
 import tempfile
 import unittest
 import warnings
@@ -43,6 +44,7 @@ EXPECTED = task("raster-analysis", "raster-zone-means-by-key")["expected"]["zone
 CRS_WARNING = "does not exactly match"
 REFUSED = "zone_id must name each zone exactly once"
 
+TAKEN = "if taken:"
 COVERAGE = "MIN_COVERAGE = 0.001"
 SLIVER_OPS = '[f"{op}(min_coverage_frac={MIN_COVERAGE})" for op in OPS]'
 
@@ -125,6 +127,18 @@ class ZonalSnippetTests(unittest.TestCase):
             zones["zone_id"] = keys
             with self.subTest(key=name), self.assertRaisesRegex(ValueError, REFUSED):
                 run_zonal(zones)
+
+    def test_a_zone_column_named_like_a_statistic_is_refused(self):
+        """A "mean" column in the zones: the merge would keep both as mean_x and mean_y."""
+        zones = self.zones.copy()
+        zones["mean"] = [0.5, 0.7]  # say, a mean from another source
+        with self.assertRaisesRegex(ValueError, re.escape("the zones already have columns named ['mean']")):
+            run_zonal(zones)
+        with self.subTest(mutation="no check"), warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            merged = run_zonal(zones, ((TAKEN, "if False:"),))["zones"]
+            self.assertIn("mean_x", merged.columns, "without the check both columns are renamed")
+            self.assertNotIn("mean", merged.columns)
 
     def sliver_statistics(self, replace=()):
         """#329: one-cell zones drawn on the cell edges in EPSG:3301, handed over in EPSG:4326.
@@ -370,6 +384,8 @@ class ZonalSnippetStructureTests(unittest.TestCase):
         self.assertIn(MERGE, block)
         self.assertNotIn(".join(result)", block, "the pandas result is indexed 0..n-1: join by key")
         self.assertLess(block.index(GUARD), block.index(MERGE), "the key is checked before the join")
+        self.assertIn(TAKEN, block, "zone columns named like a statistic are refused")
+        self.assertLess(block.index(TAKEN), block.index(MERGE), "taken column names are refused before the join")
 
     def test_the_prose_names_the_traps(self):
         text = " ".join(GUIDE.read_text(encoding="utf-8").split())
