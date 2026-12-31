@@ -168,7 +168,7 @@ reachable_fraction = covered / snapped if snapped else None
 
 Write the origins and destinations with their status, and then the provenance record. A time with no walking path is written as null; its status says why. The record states the preset, speed, time limit, reachable fraction and unsnapped count with the pinned extract, the inputs and the attribution.
 
-Destinations handed over from an OSM extraction come with its provenance record. Set `DESTINATIONS_PROVENANCE` to that file, or to `None` when there is none. The record below copies it whole under `destinations_provenance`. The receiving task keeps the tag filter and does not decide the tags again.
+Destinations handed over from an OSM extraction come with its provenance record. Set `DESTINATIONS_PROVENANCE` to that file, or to `None` when there is none. The record below copies it whole under `destinations_provenance`. The receiving task keeps the tag filter and does not decide the tags again. Each handed-over destination keeps its `merged_count`, the number of raw OSM features it stands for, in the destinations output; `reachable_destinations` counts destinations, not raw features.
 
 ```python
 import json
@@ -176,8 +176,9 @@ import json
 DESTINATIONS_PROVENANCE = "<destinations provenance file>"  # or None
 
 columns = ["id", "status", "best_time_s", "snap_m", "geometry"]
+kept = [column for column in ["merged_count"] if column in destinations]  # from an OSM extraction
 for frame, name, extra in ((origins, "access.geojson", ["reachable_destinations"]),
-                           (destinations, "destinations.geojson", [])):
+                           (destinations, "destinations.geojson", kept)):
     out = frame[columns[:-1] + extra + ["geometry"]].copy()
     out["best_time_s"] = out["best_time_s"].where(out["best_time_s"] < math.inf)
     out.to_crs("EPSG:4326").to_file(name, driver="GeoJSON")

@@ -489,6 +489,12 @@ def producer_record_keys(text: str) -> list[str]:
     return ["source_url", *re.findall(r" AS (\w+)", segment)]
 
 
+def producer_feature_columns(text: str) -> list[str]:
+    """The columns of the features file that osm-features.md writes, in order."""
+    segment = text.split("COPY (\n  SELECT ", 1)[1].split("\n  FROM pois", 1)[0]
+    return [part.strip().rsplit(" AS ", 1)[-1] for part in re.split(r",\s*(?![^()]*\))", segment)]
+
+
 class HandedOverFixtureTests(unittest.TestCase):
     """The handed-over record is one an OSM extraction would write for these destinations. Needs no osmnx."""
 
@@ -516,6 +522,22 @@ class HandedOverFixtureTests(unittest.TestCase):
         far = [point for point in points
                if not any(abs(point[0] - lon) < 1e-7 and abs(point[1] - lat) < 1e-7 for lon, lat in self.tagged)]
         self.assertEqual(far, [], f"destinations without a {self.record['tag_filter']} node in the extract")
+
+    def test_each_destination_states_how_many_raw_features_it_stands_for(self):
+        # The OSM extraction writes merged_count with each kept feature; the counts sum to the raw count.
+        self.assertIn("merged_count", producer_feature_columns(OSM_FEATURES.read_text(encoding="utf-8")))
+        counts = {feature["properties"]["id"]: feature["properties"].get("merged_count")
+                  for feature in self.destinations}
+        self.assertEqual([name for name, count in counts.items() if not isinstance(count, int) or count < 1], [],
+                         "a handed-over destination has no merged_count of 1 or more")
+        self.assertEqual(sum(counts.values()), self.record["raw_features"],
+                         "the destinations' merged_count values do not sum to the record's raw_features")
+
+    def test_the_feature_column_reader_follows_the_producer(self):
+        self.assertEqual(producer_feature_columns("COPY (\n  SELECT osm_id, name, merged_count,\n"
+                                                  "         ST_Transform(c, 'EPSG:3301', 'EPSG:4326') AS geometry\n"
+                                                  "  FROM pois\n) TO 'x.parquet'"),
+                         ["osm_id", "name", "merged_count", "geometry"])
 
     def test_the_key_reader_follows_the_producer(self):
         self.assertEqual(producer_record_keys("COPY (\n  SELECT\n    '<source URL>' AS source_url,\n"
@@ -758,6 +780,26 @@ class ExecutedSnippetTests(unittest.TestCase):
             record = json.loads((out / "provenance.json").read_text(encoding="utf-8"))
         self.assertIn("destinations_provenance", record)
         self.assertIsNone(record["destinations_provenance"])
+
+    def test_a_handed_over_destination_keeps_its_merged_count(self):
+        handed_over = {feature["properties"]["id"]: feature["properties"]["merged_count"]
+                       for feature in json.loads(DESTINATIONS.read_text(encoding="utf-8"))["features"]}
+        self.assertIn("merged_count", self.destinations.columns,
+                      "the destinations output drops merged_count, the raw features each destination stands for")
+        self.assertEqual(self.destinations["merged_count"].to_dict(), handed_over)
+
+    def test_destinations_without_a_merged_count(self):
+        # A destinations file the user made, not an OSM extraction, has no merged_count; none is invented.
+        import geopandas as gpd
+
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp) / "walk-access"
+            plain = Path(temp) / "plain-destinations.geojson"
+            gpd.read_file(DESTINATIONS).drop(columns="merged_count").to_file(plain, driver="GeoJSON")
+            run_shipped_snippets(out, substitutions={**DEFAULT_SUBSTITUTIONS,
+                                                     '"<destinations file>"': f'"../{plain.name}"'})
+            written = gpd.read_file(out / "destinations.geojson")
+        self.assertEqual(list(written.columns), ["id", "status", "best_time_s", "snap_m", "geometry"])
 
     def test_output_carries_extract_date_and_attribution(self):
         self.assertEqual(self.record["extract_date"], EXTRACT_DATE)
