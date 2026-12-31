@@ -91,7 +91,7 @@ for u, v, k, data in G.edges(keys=True, data=True):
 
 ## Snap origins and destinations
 
-Project the graph to a metric CRS before you snap. Choose the CRS as in [formats-and-crs.md](formats-and-crs.md), and record it. Read the origins and destinations where they are, and record their paths and SHA-256. Each needs a stable `id` column. Each point snaps to the nearest node within `SNAP_MAX_M`. A point with no node that close is unsnapped. Count it apart: never drop it and never snap it further. Points snap to nodes, not to streets, so a point beside a long street can be farther from both its nodes than from the street. Choose `SNAP_MAX_M` with the node spacing in mind, and record it. Snapping is a straight line that crosses rivers, railways and fences: a point on one bank can snap to a node on the far bank and take that bank's walking times, so state this limit and check the points that snap across one.
+Project the graph to a metric CRS before you snap. Choose the CRS as in [formats-and-crs.md](formats-and-crs.md), and record it. Read the origins and destinations where they are, and record their paths and SHA-256. Each needs a stable `id` column with no repeated value: the results are kept by id, so two origins that share an id both get the shorter of their two walks, and two destinations that share one lose one destination's walks. The block stops on a repeated id. Each point snaps to the nearest node within `SNAP_MAX_M`. A point with no node that close is unsnapped. Count it apart: never drop it and never snap it further. Points snap to nodes, not to streets, so a point beside a long street can be farther from both its nodes than from the street. Choose `SNAP_MAX_M` with the node spacing in mind, and record it. Snapping is a straight line that crosses rivers, railways and fences: a point on one bank can snap to a node on the far bank and take that bank's walking times, so state this limit and check the points that snap across one.
 
 ```python
 import geopandas as gpd
@@ -108,6 +108,9 @@ inputs = {path: hashlib.sha256(Path(path).read_bytes()).hexdigest() for path in 
 
 def snap(path):
     points = gpd.read_file(path).to_crs(METRIC_CRS)
+    repeated = points["id"][points["id"].duplicated()].unique().tolist()
+    if repeated:  # the results are kept by id
+        raise ValueError(f"{path}: each id must be unique, repeated: {repeated}")
     joined = gpd.sjoin_nearest(points, nodes, how="left", max_distance=SNAP_MAX_M, distance_col="snap_m")
     joined = joined[~joined.index.duplicated()]  # a tie between two nodes gives two rows
     return joined.drop(columns="index_right").astype({"node": "Int64"})

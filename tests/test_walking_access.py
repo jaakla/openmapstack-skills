@@ -805,6 +805,22 @@ class ExecutedSnippetTests(unittest.TestCase):
         self.assertIn(int(snapped["node"].iloc[0]), {1, 2})
         self.assertAlmostEqual(snapped["snap_m"].iloc[0], 1.0)
 
+    def test_a_repeated_id_stops_the_run_before_any_output(self):
+        # The results are kept by id: two origins that share an id would both get the shorter of their two walks,
+        # and two destinations that share one would lose one destination's walks (#338 review, item 8).
+        for source in (ORIGINS, DESTINATIONS):
+            with self.subTest(file=source.name), tempfile.TemporaryDirectory() as temp:
+                base = Path(temp)
+                collection = json.loads(source.read_text(encoding="utf-8"))
+                first, second = collection["features"][:2]
+                second["properties"]["id"] = first["properties"]["id"]
+                (base / source.name).write_text(json.dumps(collection), encoding="utf-8")
+                out = base / "walk-access"
+                repeated = re.escape(f"each id must be unique, repeated: [{first['properties']['id']!r}]")
+                with self.assertRaisesRegex(ValueError, repeated):
+                    run_shipped_snippets(out)
+                self.assertEqual(sorted(path.name for path in out.iterdir()), ["cache"], "a result was written")
+
     def test_origin_statuses(self):
         self.assertEqual(self.access["status"].to_dict(),
                          {"O1": "covered", "O2": "covered", "O3": "unsnapped", "O4": "unreachable", "O5": "covered"})
