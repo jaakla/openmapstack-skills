@@ -686,6 +686,8 @@ class RasterSpecialistSkillTests(GuidanceCase):
         "raster-analysis": (
             "Invalid cells become NaN, never 0.",
             "Apply a band's declared scale and offset once.",
+            "That includes another sensor's product, such as Landsat Collection 2; that sensor's cloud masks, QA "
+            'bits and SAR calibration are the calibration and masking that "When the task expands" routes.',
             "A raster handed on as reflectance or index values is already calibrated: do not apply a scale or "
             "offset to it again.",
             "Warp a raster on another grid onto it with a method chosen by data type, as "
@@ -700,10 +702,14 @@ class RasterSpecialistSkillTests(GuidanceCase):
     # The sentence that ends each description: where the methods neither skill has go.
     # raster-analysis routes the calibration and masking of other sensors, not the
     # sensors: it regrids and aggregates a raster of any sensor. This is a deliberate
-    # reading of 0012's "other sensors (Landsat, SAR)" for that skill.
+    # reading of 0012's "other sensors (Landsat, SAR)" for that skill. Sentinel-2 L1C
+    # (top of atmosphere) is in neither skill: sentinel-2-analysis covers L2A only, and
+    # raster-analysis applies the declared scale and offset of another sensor's product.
+    # Both route L1C; 0012's list does not name it and stays as it is.
+    L1C = "Sentinel-2 L1C (top of atmosphere), "
     DESCRIPTION_ROUTE = {
-        "sentinel-2-analysis": "Route other sensors (Landsat, SAR), ",
-        "raster-analysis": "Route calibration and masking of other sensors (Landsat, SAR), ",
+        "sentinel-2-analysis": "Route other sensors (Landsat, SAR), " + L1C,
+        "raster-analysis": "Route calibration and masking of other sensors (Landsat, SAR), " + L1C,
     }
     ROUTE_LIST = (
         "change thresholds, post-classification comparison, trend significance, error-adjusted area, terrain, "
@@ -712,9 +718,13 @@ class RasterSpecialistSkillTests(GuidanceCase):
     DESCRIPTION_ROUTE_END = ROUTE_LIST + " to open-map-stack."
     # The sentence that opens each `## When the task expands`, with the same reading.
     EXPANDS_ROUTE = {
-        "sentinel-2-analysis": "Other sensors (Landsat, SAR), ",
-        "raster-analysis": "Calibration and masking of other sensors (Landsat, SAR), ",
+        "sentinel-2-analysis": "Other sensors (Landsat, SAR), " + L1C,
+        "raster-analysis": "Calibration and masking of other sensors (Landsat, SAR), " + L1C,
     }
+    # raster-analysis applies another sensor's declared scale and offset; its description says so.
+    RASTER_SCALE_OFFSET = ("Starts from an existing raster, such as a Sentinel-2 composite, without calibrating it "
+                           "again, and applies the declared scale and offset of another sensor's product, such as "
+                           "Landsat Collection 2.")
 
     def test_each_skill_states_its_workflow_rules(self) -> None:
         for name, rules in self.WORKFLOW_RULES.items():
@@ -731,6 +741,10 @@ class RasterSpecialistSkillTests(GuidanceCase):
             with self.subTest(skill=name):
                 self.assertTrue(description.endswith(" " + start + self.DESCRIPTION_ROUTE_END),
                                 f"{path}: the description no longer ends with its routing sentence")
+
+    def test_raster_description_claims_another_sensors_scale_and_offset(self) -> None:
+        description = re.search(r'^description: "(.*)"$', self._skill("raster-analysis"), re.MULTILINE).group(1)
+        self.assertShips(description, self.RASTER_SCALE_OFFSET, "skills/raster-analysis/SKILL.md")
 
     def test_each_expands_section_opens_with_its_routing_sentence(self) -> None:
         for name, start in self.EXPANDS_ROUTE.items():

@@ -1,6 +1,6 @@
 ---
 name: sentinel-2-analysis
-description: "Turn Sentinel-2 L2A scenes into masked reflectance, normalized-difference indices and composites once the user has chosen Sentinel-2: per-item scale and offset, SCL and band NoData masked to NaN, the clear-pixel share per scene, comparable dates, and a stated minimum of clear observations per pixel. Ends at files on an explicit grid for raster-analysis. Route other sensors (Landsat, SAR), change thresholds, post-classification comparison, trend significance, error-adjusted area, terrain, hydrology, interpolation, classification and machine learning, production-scale execution, and any project, delivery or multi-method task to open-map-stack."
+description: "Turn Sentinel-2 L2A scenes into masked reflectance, normalized-difference indices and composites once the user has chosen Sentinel-2: per-item scale and offset, SCL and band NoData masked to NaN, the clear-pixel share per scene, comparable dates, and a stated minimum of clear observations per pixel. Ends at files on an explicit grid for raster-analysis. Route other sensors (Landsat, SAR), Sentinel-2 L1C (top of atmosphere), change thresholds, post-classification comparison, trend significance, error-adjusted area, terrain, hydrology, interpolation, classification and machine learning, production-scale execution, and any project, delivery or multi-method task to open-map-stack."
 metadata:
   version: "0.7.0"
 ---
@@ -63,11 +63,11 @@ finish this part, name the next step, and do not claim the whole analysis.
 
 ## When the task expands
 
-Other sensors (Landsat, SAR), change thresholds, post-classification
-comparison, trend significance, error-adjusted area, terrain, hydrology,
-interpolation, classification and machine learning, production-scale
-execution, and any project, delivery or multi-method task need methods this
-skill does not have. Route them to an
+Other sensors (Landsat, SAR), Sentinel-2 L1C (top of atmosphere), change
+thresholds, post-classification comparison, trend significance, error-adjusted
+area, terrain, hydrology, interpolation, classification and machine learning,
+production-scale execution, and any project, delivery or multi-method task need
+methods this skill does not have. Route them to an
 installed `open-map-stack`, or name the missing step and stop there.
 
 For optional product expertise, read `references/companion-skills.md`.
