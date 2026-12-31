@@ -57,7 +57,7 @@ The skill collection includes these independently installable skills:
 | [sentinel-2-analysis](skills/sentinel-2-analysis/SKILL.md) | Turn chosen Sentinel-2 L2A scenes into masked reflectance, indices and composites on an explicit grid. |
 | [raster-analysis](skills/raster-analysis/SKILL.md) | Align rasters to one grid, keep NoData and totals, compute class area and zonal statistics in Python. |
 | [osm-data-analysis](skills/osm-data-analysis/SKILL.md) | Extract and count OpenStreetMap features from a pinned, dated extract, with provenance and ODbL attribution. |
-| [accessibility-analysis](skills/accessibility-analysis/SKILL.md) | Measure walking access on a walk network from a pinned OSM extract, with the reachable fraction and the unsnapped count. |
+| [accessibility-analysis](skills/accessibility-analysis/SKILL.md) | Measure walking access at city scale on a walk network from a pinned OSM extract, with the reachable fraction and the unsnapped count. |
 
 Each skill has a small entry point and local references loaded as needed. The
 generalist retains bounded-task support and material-analysis requirements when
@@ -213,7 +213,7 @@ method for and names where that work goes, usually `open-map-stack`.
   extract: snapping with a stated maximum distance, a walking preset, speed and
   time limit, reachable destinations, the reachable fraction and the unsnapped
   count. A straight-line buffer is never reported as walking access.
-  Population-weighted access, transit and engine-scale routing stay with
+  Weighting by a population raster, transit and engine-scale routing stay with
   `open-map-stack`. It writes only the outputs asked for and creates no project
   layout. References:
   [walking-access.md](skills/accessibility-analysis/references/walking-access.md),

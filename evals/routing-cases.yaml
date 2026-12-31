@@ -339,9 +339,9 @@ cases:
         primary: accessibility-analysis
         support: []
         forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis]
-  # Record 0013: population-weighted access, transit and engine-scale routing go to the
-  # generalist, one case each. The walking specialist may support the walk network of the
-  # population-weighted walking case; transit and engine-scale routing are outside it, so
+  # Record 0013: population-raster weighting, transit and engine-scale routing go to the
+  # generalist, one case each. The walking specialist may support the walking step of the
+  # raster-weighted walking case; transit and engine-scale routing are outside it, so
   # it is forbidden there.
   - id: population-weighted-walking-access
     prompt: |

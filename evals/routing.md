@@ -15,8 +15,8 @@ Sentinel-2-to-raster handoff, the refusals of zonal SQL to the SQL specialist
 and of an unchosen imagery source to discovery, the sensor edges that stay with
 the generalist (Sentinel-2 L1C calibration, Landsat cloud masks), SQL tuning
 over OSM tables, walking access over PostGIS tables for the walking specialist
-rather than the SQL specialist, and combined imagery, population-weighted
-access, transit and engine-scale routing tasks for the generalist (decisions
+rather than the SQL specialist, and combined imagery, walking access weighted
+by a population raster, transit and engine-scale routing tasks for the generalist (decisions
 0012 and 0013); the walking specialist is forbidden on the transit and
 engine-scale cases. The
 matrix also records expectations for every skill in `collection.json`. `--profile single` retains the historical v1

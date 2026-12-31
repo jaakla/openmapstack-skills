@@ -29,10 +29,11 @@ A bounded request that one installed specialist covers goes to that specialist.
 This skill keeps multi-method, project and delivery work, and the claim-narrowing
 rules below: a changed-area claim from imagery stays here, because it needs
 error-adjusted area; an installed specialist then supports its bounded step
-only. Population-weighted access, scheduled transit and engine-scale routing
-stay here too: an installed `accessibility-analysis` supports only the walk
-network of a population-weighted walking task, and takes no step of transit or
-engine-scale routing. If a specialist is absent, use this skill's local references for the
+only. Weighting walking access by a population raster, scheduled transit and
+engine-scale routing stay here too. For the raster-weighted task, an installed
+`accessibility-analysis` takes the walking step (walk network, snapping and
+reachability from the grid's origin points) and the weighting stays here; it
+takes no step of transit or engine-scale routing. If a specialist is absent, use this skill's local references for the
 bounded task. Do not require an installation or activate every skill. Material analyses
 retain the complete project contract below, including in a generalist-only
 install. Product-specific help follows `references/companion-skills.md`;
@@ -180,7 +181,7 @@ b) Specialist operations
 8. **Sentinel-2 imagery** ("July L2A scenes over our county with their clear-pixel share", "a cloud-masked Sentinel-2 composite", "NDVI from these L2A scenes") → an installed `sentinel-2-analysis`; otherwise `sentinel-2-imagery.md`. The declared scale and offset of another sensor's product, such as Landsat Collection 2 Level-2, go with raster grids (item 9). Landsat and other sensors' calibration and cloud masks, SAR, Sentinel-2 L1C and change claims → `remote-sensing-and-change.md`.
 9. **Raster grids & zonal** ("put these rasters on one grid", "forest area per municipality from this raster", "apply the Landsat Level-2 scale and offset") → an installed `raster-analysis`; otherwise `raster-grids-and-zonal.md`.
 10. **OSM features** ("which OSM tags mean pharmacy, and pin an extract", "count the schools in this OSM extract") → an installed `osm-data-analysis`; otherwise `osm-features.md` + `data-sources.md`.
-11. **Walking access** ("which homes reach a pharmacy within a 15-minute walk on this pinned OSM extract", "the share of these addresses within a 10-minute walk of a school") → an installed `accessibility-analysis`; otherwise `walking-access.md` + `mobility-analysis.md`. Population-weighted access, scheduled transit and engine-scale routing stay with this skill: `analytics.md` + `mobility-analysis.md`.
+11. **Walking access** ("which homes reach a pharmacy within a 15-minute walk on this pinned OSM extract", "the share of these addresses within a 10-minute walk of a school") → an installed `accessibility-analysis`; otherwise `walking-access.md` + `mobility-analysis.md`. Weighting by a population raster stays with this skill: the walking step goes as above, and the population raster follows `raster-grids-and-zonal.md` and the population rules under "Mobility / accessibility analysis" in `analytics.md`. Scheduled transit and engine-scale routing stay with this skill: `analytics.md` + `mobility-analysis.md`.
 12. **Graph / GeoAI** ("build a graph from these features", "convert to NetworkX or PyG") → `spatial-graphs.md`.
 13. **Raster / point cloud** ("analyze this DEM", "process this LiDAR") → `processing.md` + `terrain-and-point-clouds.md`. Imagery follows items 8 and 9.
 14. **Spatial embeddings / ML** ("analyze locations using embeddings", "compute embeddings for these features", "train a model on this spatial data") → `spatial-statistics-and-ml.md`.

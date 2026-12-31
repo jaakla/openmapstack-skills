@@ -148,23 +148,37 @@ class SpecialistRoutingTests(unittest.TestCase):
                 self.assertIn(sentence, text)
 
     def test_population_weighting_transit_and_engine_routing_stay_with_the_generalist(self) -> None:
-        """0013: `accessibility-analysis` owns walking access at city scale; engine-scale routing,
-        transit and population-raster weighting go to `open-map-stack`. The walking specialist may
-        support the walk network of a population-weighted walking task, and no step of the others."""
+        """0013: `accessibility-analysis` owns walking access at city scale: the network, snapping,
+        presets, reachable destinations and coverage over vector origins and destinations. Engine-scale
+        routing, transit and population-raster weighting go to `open-map-stack`. On a raster-weighted
+        task the walking specialist takes the whole walking step, not the network alone, and no step
+        of the others."""
         text = " ".join(self.skill.split())
+        item = re.search(r"11\. \*\*Walking access\*\*.*?(?= 12\. )", text)
+        self.assertIsNotNone(item, "triage has no item 11 for walking access")
         for sentence in (
-            "Population-weighted access, scheduled transit and engine-scale routing stay here too: an installed "
-            "`accessibility-analysis` supports only the walk network of a population-weighted walking task, and "
+            "Weighting walking access by a population raster, scheduled transit and engine-scale routing stay here "
+            "too. For the raster-weighted task, an installed `accessibility-analysis` takes the walking step (walk "
+            "network, snapping and reachability from the grid's origin points) and the weighting stays here; it "
             "takes no step of transit or engine-scale routing.",
             "11. **Walking access** (\"which homes reach a pharmacy within a 15-minute walk on this pinned OSM "
             "extract\", \"the share of these addresses within a 10-minute walk of a school\") → an installed "
-            "`accessibility-analysis`; otherwise `walking-access.md` + `mobility-analysis.md`. Population-weighted "
-            "access, scheduled transit and engine-scale routing stay with this skill: `analytics.md` + "
-            "`mobility-analysis.md`.",
+            "`accessibility-analysis`; otherwise `walking-access.md` + `mobility-analysis.md`. Weighting by a "
+            "population raster stays with this skill: the walking step goes as above, and the population raster "
+            "follows `raster-grids-and-zonal.md` and the population rules under \"Mobility / accessibility "
+            "analysis\" in `analytics.md`. Scheduled transit and engine-scale routing stay with this skill: "
+            "`analytics.md` + `mobility-analysis.md`.",
             "Walking access from a pinned OSM extract follows item 11.",
         ):
             with self.subTest(sentence=sentence[:40]):
                 self.assertIn(sentence, text)
+        # 0013 refuses population-raster weighting only: weighting by a count on vector origins is
+        # coverage over vector origins, so a wider "population-weighted access" claims the specialist's task.
+        self.assertNotRegex(text, r"(?i)population-weighted access")
+        # The generalist-only fallbacks are named bare; each must ship with the generalist.
+        for name in sorted(set(re.findall(r"`([a-z0-9-]+\.md)`", item.group(0)))):
+            with self.subTest(reference=name):
+                self.assertTrue((SKILL_ROOT / "references" / name).is_file(), f"item 11 names missing {name}")
 
     def test_triage_sends_sensor_scaling_and_sql_zonal_statistics_to_their_owner(self) -> None:
         """0012: `raster-analysis` applies the declared scale and offset of another sensor's
@@ -248,14 +262,14 @@ class RoutingMatrixTests(unittest.TestCase):
                 self.assertEqual(collection["primary"], owner)
                 for name in refusing:
                     self.assertIn(name, collection["forbidden"])
-        # 0013: population-weighted access, transit and engine-scale routing are one generalist case each.
+        # 0013: population-raster weighting, transit and engine-scale routing are one generalist case each.
         for case_id in ("population-weighted-walking-access", "scheduled-transit-access", "engine-scale-drive-routing"):
             with self.subTest(case=case_id):
                 self.assertEqual(by_id[case_id]["expectations"]["collection"]["primary"], "open-map-stack")
         # 0013: walking access over PostGIS tables goes to the walking specialist with the SQL
         # specialist forbidden, and ST_DWithin tuning to the SQL specialist with the walking one
-        # forbidden. The walking specialist may support the walk network of population-weighted
-        # access only; transit and engine-scale routing forbid it.
+        # forbidden. The walking specialist may support the walking step of access weighted by a
+        # population raster; transit and engine-scale routing forbid it.
         walking = by_id["bounded-walking-access-postgis"]["expectations"]["collection"]
         self.assertIn("spatial-sql", walking["forbidden"])
         self.assertIn("accessibility-analysis",

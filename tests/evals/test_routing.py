@@ -132,8 +132,8 @@ class RoutingEvidenceTests(unittest.TestCase):
         # imagery nor the raster specialist, which route them to the generalist.
         calibration = {"sentinel-2-analysis", "raster-analysis"}
         # 0013: transit and engine-scale routing are outside the walking specialist, which
-        # routes them to the generalist; it supports only the walk network of a
-        # population-weighted walking task.
+        # routes them to the generalist; on walking access weighted by a population
+        # raster it may support the walking step, and the weighting stays with the generalist.
         beyond_walking = {"accessibility-analysis"}
         generalist_forbidden = {
             "sentinel-2-l1c-calibration": calibration,
