@@ -543,6 +543,19 @@ class ScientificMethodologyGuidanceTests(GuidanceCase):
                 for line in calls:
                     self.assertNotIn(".gpkg", line, f"{path}: WhiteboxTools cannot read a GeoPackage: {line.strip()}")
 
+    def test_the_recipe_warns_that_the_program_rewrites_its_working_directory(self) -> None:
+        # #320: WhiteboxTools v2.4.0 deletes "-cd", "-wd" and "-working_directory" anywhere
+        # in its --wd value (main.rs:145-152). For a project path holding one of them the
+        # failure is permanent and its message does not point at the path.
+        for path, text in _shipped_copies("terrain-and-point-clouds.md").items():
+            with self.subTest(path=path):
+                trap = next((line for line in text.splitlines()
+                             if line.startswith("* **A project path containing")), "")
+                self.assertTrue(trap, f"{path}: the working-directory trap is missing")
+                for part in ("`-cd`", "`-wd`", "`-working_directory`", "deletes these strings anywhere",
+                             "contains none of them"):
+                    self.assertIn(part, trap, f"{path}: the working-directory trap lost {part!r}")
+
     def test_flow_accumulation_is_told_that_its_input_is_the_d8_pointer(self) -> None:
         # #311: d8_flow_accumulation reads its input as a DEM unless pntr=True. Given
         # the pointer without the flag, it takes the direction codes for elevations,
