@@ -73,6 +73,61 @@ class SkillRoutingTests(unittest.TestCase):
         self.assertIn("AGENTS.md", data_sources)
 
 
+class SpecialistRoutingTests(unittest.TestCase):
+    """Records 0012 and 0013: the generalist routes to every skill in `collection.json`.
+
+    The shared routing PR gives the generalist its routing table, triage and bounded
+    exemption for the specialists. The lists are read from `collection.json`, so a
+    skill added to the collection must be routed in the same change. A content
+    assertion only: whether an agent follows it is the routing cases' job."""
+
+    def setUp(self) -> None:
+        import json
+
+        self.skill = (SKILL_ROOT / "SKILL.md").read_text(encoding="utf-8")
+        skills = json.loads((REPO_ROOT / "collection.json").read_text(encoding="utf-8"))["skills"]
+        self.names = {skill["name"] for skill in skills}
+        self.specialists = {skill["name"] for skill in skills if not skill.get("project_assets")}
+
+    def _section(self, heading: str) -> str:
+        start = self.skill.index(f"\n{heading}\n")
+        end = self.skill.find("\n## ", start + 1)
+        return self.skill[start:end if end != -1 else len(self.skill)]
+
+    def test_the_primary_skill_table_names_every_collection_skill(self) -> None:
+        rows = [line for line in self._section("## Choose a primary skill").splitlines() if line.startswith("| ")]
+        owners = [re.fullmatch(r"`([a-z0-9-]+)`", row.rstrip(" |").rsplit("| ", 1)[1]) for row in rows[1:]]
+        self.assertEqual(sorted(match.group(1) for match in owners if match), sorted(self.names))
+
+    def test_the_description_prefers_every_other_installed_skill(self) -> None:
+        description = re.search(r'^description: "(.*)"$', self.skill, re.MULTILINE).group(1)
+        preferred = re.search(r"prefer installed (.*?) for their bounded tasks\.", description)
+        self.assertIsNotNone(preferred, "the description no longer prefers installed skills for their bounded tasks")
+        named = set(re.split(r", (?:or )?| or ", preferred.group(1)))
+        self.assertEqual(named, self.names - {"open-map-stack"})
+
+    def test_triage_routes_each_bounded_specialist_with_a_local_fallback(self) -> None:
+        triage = " ".join(self._section("## Quick triage — recognize the request type").split())
+        for name in sorted(self.specialists):
+            with self.subTest(skill=name):
+                self.assertRegex(triage, rf"→ an installed `{re.escape(name)}`[^.]*; otherwise (?:start with )?`[a-z0-9-]+\.md`")
+
+    def test_the_bounded_exemption_covers_a_request_one_specialist_covers(self) -> None:
+        text = " ".join(self.skill.split())
+        for sentence in (
+            "The same holds for a bounded request that one specialist covers: a masked Sentinel-2 composite or "
+            "index, alignment, regridding or zonal statistics of rasters, or OSM features, counts or a pinned "
+            "extract. When that specialist is installed, it takes the request; otherwise use the matching "
+            "reference below.",
+            "A bounded request that one installed specialist covers goes to that specialist.",
+            # 0012: refuse-seasonal-forest-loss stays with the generalist; the imagery specialist is support only.
+            "a changed-area claim from imagery stays here, because it needs error-adjusted area; an installed "
+            "specialist then supports its bounded step only.",
+        ):
+            with self.subTest(sentence=sentence[:40]):
+                self.assertIn(sentence, text)
+
+
 class RoutingMatrixTests(unittest.TestCase):
     def test_routing_cases_yaml_loads_with_non_annexation_and_refusal_probes(self) -> None:
         import importlib.util
