@@ -777,8 +777,11 @@ class ExecutedSnippetTests(unittest.TestCase):
 
     def test_a_shared_cycleway_that_is_the_only_link_is_walked(self):
         # highway=cycleway with foot=designated: without it Mill Street is a component of its own.
-        edges = self.ns["G"].get_edge_data(*SHARED_PATH)
-        self.assertIsNotNone(edges, "the shared path (highway=cycleway, foot=designated) was dropped")
+        G = self.ns["G"]
+        self.assertEqual([node for node in SHARED_PATH if node not in G], [],
+                         "an end of the shared path is no longer a node: was the graph simplified?")
+        edges = G.get_edge_data(*SHARED_PATH)
+        self.assertIsNotNone(edges, "the walk filter dropped the shared path (highway=cycleway, foot=designated)")
         self.assertEqual({data["highway"] for data in edges.values()}, {"cycleway"})
         self.assertEqual(self.access.loc[MID_BLOCK, "status"], "covered",
                          f"{MID_BLOCK}, which reaches the grid only by the shared path, is not covered")
