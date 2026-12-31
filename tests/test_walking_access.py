@@ -50,6 +50,11 @@ NO_SIMPLIFY_SENTENCE = ("Do not simplify the graph with `ox.simplify_graph`: it 
 BARRIER_SENTENCE = ("Snapping is a straight line that crosses rivers, railways and fences: a point on one bank can "
                     "snap to a node on the far bank and take that bank's walking times, so state this limit and "
                     "check the points that snap across one.")
+# The walk filter drops a cycleway with no foot tag (PinnedNetworkTests: way 4008), a limit every copy states
+# (#338 delta review, item 2).
+CYCLEWAY_SENTENCE = ("A cycleway with no `foot` tag is dropped from the walk network. Where walkers may use a cycleway "
+                     "unless a sign forbids it, as the traffic rules of some countries allow, that understates walking "
+                     "access: state this limit with the result, and record any change to the filter.")
 PANDANA_SENTENCE = ("For many origins, use **pandana** (contraction hierarchies, very fast on a static network; "
                     "it snaps points by planar distance, so pass projected coordinates, and check its licence "
                     "before using it in a hosted service).")
@@ -168,6 +173,7 @@ class MovedSectionTests(unittest.TestCase):
                 self.assertIn(EUCLIDEAN_SENTENCE, text)
                 self.assertIn(NO_SIMPLIFY_SENTENCE, flat(text))
                 self.assertIn(BARRIER_SENTENCE, flat(text))
+                self.assertIn(CYCLEWAY_SENTENCE, flat(text))
                 for sentence in PANDANA_WARNINGS + PANDANA_PLATFORM_SENTENCES + PANDANA_CHECK_SENTENCES:
                     self.assertIn(sentence, flat(text))
                 self.assertFalse(REFUTED_PANDANA_PROMISE in flat(text).casefold(),

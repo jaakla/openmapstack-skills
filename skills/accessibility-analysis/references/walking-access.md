@@ -65,7 +65,7 @@ G.remove_nodes_from(list(nx.isolates(G)))
 ox.save_graphml(G, "cache/walk.graphml")
 ```
 
-Always pass `bidirectional=True` and `retain_all=True` to `graph_from_xml`, and apply the walk filter after reading. Walkers use a one-way street in both directions. Every walkable component stays, so a destination on a small component is unreachable, not snapped to a node on another component. Do not simplify the graph with `ox.simplify_graph`: it removes every node that is not a junction or a dead end, and points snap to nodes, so a point beside the middle of a long street would be unsnapped or snapped to a far dead end.
+Always pass `bidirectional=True` and `retain_all=True` to `graph_from_xml`, and apply the walk filter after reading. Walkers use a one-way street in both directions. Every walkable component stays, so a destination on a small component is unreachable, not snapped to a node on another component. A cycleway with no `foot` tag is dropped from the walk network. Where walkers may use a cycleway unless a sign forbids it, as the traffic rules of some countries allow, that understates walking access: state this limit with the result, and record any change to the filter. Do not simplify the graph with `ox.simplify_graph`: it removes every node that is not a junction or a dead end, and points snap to nodes, so a point beside the middle of a long street would be unsnapped or snapped to a far dead end.
 
 > [!WARNING]
 > `osmnx` builds the graph entirely in memory, so it cannot hold a whole country. Cut a country-sized PBF to the study area with `osmium-tool` first, or stream it with `pyosmium` handlers; `pyrosm` can then read the city- or region-sized extract into GeoDataFrames or a graph.
