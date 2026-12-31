@@ -644,7 +644,7 @@ class RasterSpecialistSkillTests(GuidanceCase):
     def test_raster_refuses_and_routes_the_record_methods(self) -> None:
         path, text = "skills/raster-analysis/SKILL.md", self._skill("raster-analysis")
         refusals = self._section(text, "## Refusals")
-        self.assertShips(refusals, "this skill has no calibration method. Route it to `sentinel-2-analysis`.", path)
+        self.assertShips(refusals, "this skill has no Sentinel-2 calibration method. Route it to `sentinel-2-analysis`.", path)
         self.assertShips(refusals, "Zonal statistics written as SQL in a database such as PostGIS: route them to `spatial-sql`.", path)
 
     def test_the_open_map_stack_routes_are_the_records(self) -> None:
@@ -686,8 +686,11 @@ class RasterSpecialistSkillTests(GuidanceCase):
         "raster-analysis": (
             "Invalid cells become NaN, never 0.",
             "Apply a band's declared scale and offset once.",
-            "That includes another sensor's product, such as Landsat Collection 2; that sensor's cloud masks, QA "
-            'bits and SAR calibration are the calibration and masking that "When the task expands" routes.',
+            "That includes another sensor's product, such as Landsat Collection 2 Level-2.",
+            # Level-1 reflectance is (M * DN + A) / sin(sun elevation): the declared scale and offset alone are wrong.
+            'The rest of another sensor\'s calibration and masking is what "When the task expands" routes: '
+            "top-of-atmosphere reflectance from a Level-1 product, which also needs the sun elevation, cloud masks "
+            "and QA bits, and SAR calibration.",
             "A raster handed on as reflectance or index values is already calibrated: do not apply a scale or "
             "offset to it again.",
             "Warp a raster on another grid onto it with a method chosen by data type, as "
@@ -726,7 +729,7 @@ class RasterSpecialistSkillTests(GuidanceCase):
     # raster-analysis applies another sensor's declared scale and offset; its description says so.
     RASTER_SCALE_OFFSET = ("Starts from an existing raster, such as a Sentinel-2 composite, without calibrating it "
                            "again, and applies the declared scale and offset of another sensor's product, such as "
-                           "Landsat Collection 2.")
+                           "Landsat Collection 2 Level-2.")
 
     def test_each_skill_states_its_workflow_rules(self) -> None:
         for name, rules in self.WORKFLOW_RULES.items():
@@ -757,6 +760,12 @@ class RasterSpecialistSkillTests(GuidanceCase):
                 self.assertNotIn("), " + self.L1C, section,
                                  f"skills/raster-analysis/SKILL.md: {place} routes every Sentinel-2 L1C task, "
                                  "not only its calibration and masking")
+
+    def test_raster_scales_landsat_level_2_only(self) -> None:
+        """Landsat Level-1 reflectance also needs the sun elevation: the declared scale and offset alone are wrong."""
+        text = " ".join(self._skill("raster-analysis").split())
+        self.assertEqual(text.count("Landsat Collection 2"), text.count("Landsat Collection 2 Level-2"),
+                         "skills/raster-analysis/SKILL.md: Landsat Collection 2 named without its level")
 
     def test_raster_description_claims_another_sensors_scale_and_offset(self) -> None:
         description = re.search(r'^description: "(.*)"$', self._skill("raster-analysis"), re.MULTILINE).group(1)
