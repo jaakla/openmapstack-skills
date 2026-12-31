@@ -696,14 +696,23 @@ class RasterSpecialistSkillTests(GuidanceCase):
         ),
     }
     # The sentence that ends each description: where the methods neither skill has go.
+    # raster-analysis routes the calibration and masking of other sensors, not the
+    # sensors: it regrids and aggregates a raster of any sensor. This is a deliberate
+    # reading of 0012's "other sensors (Landsat, SAR)" for that skill.
     DESCRIPTION_ROUTE = {
         "sentinel-2-analysis": "Route other sensors (Landsat, SAR), ",
         "raster-analysis": "Route calibration and masking of other sensors (Landsat, SAR), ",
     }
-    DESCRIPTION_ROUTE_END = (
+    ROUTE_LIST = (
         "change thresholds, post-classification comparison, trend significance, error-adjusted area, terrain, "
         "hydrology, interpolation, classification and machine learning, production-scale execution, and any "
-        "project, delivery or multi-method task to open-map-stack.")
+        "project, delivery or multi-method task")
+    DESCRIPTION_ROUTE_END = ROUTE_LIST + " to open-map-stack."
+    # The sentence that opens each `## When the task expands`, with the same reading.
+    EXPANDS_ROUTE = {
+        "sentinel-2-analysis": "Other sensors (Landsat, SAR), ",
+        "raster-analysis": "Calibration and masking of other sensors (Landsat, SAR), ",
+    }
 
     def test_each_skill_states_its_workflow_rules(self) -> None:
         for name, rules in self.WORKFLOW_RULES.items():
@@ -720,6 +729,15 @@ class RasterSpecialistSkillTests(GuidanceCase):
             with self.subTest(skill=name):
                 self.assertTrue(description.endswith(" " + start + self.DESCRIPTION_ROUTE_END),
                                 f"{path}: the description no longer ends with its routing sentence")
+
+    def test_each_expands_section_opens_with_its_routing_sentence(self) -> None:
+        for name, start in self.EXPANDS_ROUTE.items():
+            path = f"skills/{name}/SKILL.md"
+            expands = self._section(self._skill(name), "## When the task expands")
+            with self.subTest(skill=name):
+                self.assertTrue(expands.startswith(f"## When the task expands {start}{self.ROUTE_LIST} need methods "
+                                                   "this skill does not have."),
+                                f"{path}: When the task expands no longer opens with its routing sentence")
 
     def test_both_skills_state_one_handoff_contract(self) -> None:
         sentinel = self._section(self._skill("sentinel-2-analysis"), "## Handoff")
