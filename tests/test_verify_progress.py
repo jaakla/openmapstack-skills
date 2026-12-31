@@ -30,10 +30,10 @@ import yaml
 from openmapstack import progress as progress_mod
 from openmapstack import rerun as rerun_mod
 from openmapstack.api import validate_verify_result
-from openmapstack.checks import failed, not_testable, passed
+from openmapstack.checks import failed, not_testable, passed, warning
 from openmapstack.cli import _print_verify, main
 from openmapstack.progress import Progress, step_from_line
-from openmapstack.verify import AXIS_ORDER_CHECK, CheckRun, VerifyResult
+from openmapstack.verify import AXIS_ORDER_CHECK, RUNTIME_COORDINATE_CHECK, CheckRun, VerifyResult
 from tests.test_verify_foreign import _crossings_project
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -656,6 +656,7 @@ class SelfExplainingSummaryTests(unittest.TestCase):
             "expectation.anchor-point",
             failed("coordinate pair mismatch", code="coordinate_pair_mismatch"),
             {"check": "geodata.coordinate_pair_equals", "path": "data/derived/anchor.json"},
+            {"class": "attested"},
         ))
         order = result.summary()["coordinate_order"]
         self.assertEqual(order["runtime_evidence"],
@@ -663,6 +664,33 @@ class SelfExplainingSummaryTests(unittest.TestCase):
         self.assertIn("expectation.anchor-point [data/derived/anchor.json] failed", order["statement"])
         self.assertIn(f"It is not the result of {AXIS_ORDER_CHECK}, whose static limit stands", order["statement"])
         self.assertIn("never reports passed", order["static_limit"])
+
+    def test_only_an_executed_coordinate_pair_check_counts_as_runtime_evidence(self) -> None:
+        # Review #139 finding 2: a suffix match on the run name, or a check
+        # that never ran, must not become "runtime evidence ... passed".
+        not_evidence = [
+            CheckRun("expectation.trail_count_vs_coordinate_pair_equals", passed("ok"),
+                     {"check": "geodata.row_count"}, {"class": "attested"}),
+            CheckRun("expectation.anchor", failed("unsupported check", code="expectation_check_unsupported"),
+                     {"check": RUNTIME_COORDINATE_CHECK}, {"class": "invalid"}),
+            CheckRun("expectation.anchor-unattested", warning("not attested", code="expectation_unverified"),
+                     {"check": RUNTIME_COORDINATE_CHECK}, {"class": "unverified"}),
+            CheckRun("expectation.anchor-fast", not_testable("skipped", code="skipped_fast"),
+                     {"check": RUNTIME_COORDINATE_CHECK}, {"class": "attested"}),
+            CheckRun("custom.coordinate_pair_equals", passed("ok")),
+            CheckRun(RUNTIME_COORDINATE_CHECK, not_testable("no reader", code="dependency_missing")),
+        ]
+        for run in not_evidence:
+            result = _real_shape_result()
+            result.checks.append(run)
+            order = result.summary()["coordinate_order"]
+            self.assertEqual(order["runtime_evidence"], [], run.name)
+            self.assertIn("no runtime coordinate-order assertion", order["statement"])
+            self.assertIsNone(RUNTIME_PASS_CLAIM.search(order["statement"]), run.name)
+        result = _real_shape_result()
+        result.checks.append(CheckRun(RUNTIME_COORDINATE_CHECK, passed("pair matches"), {"path": "out.geojson"}))
+        self.assertEqual(result.summary()["coordinate_order"]["runtime_evidence"],
+                         [{"check": f"{RUNTIME_COORDINATE_CHECK} [out.geojson]", "status": "passed"}])
 
     def test_every_status_has_a_reason(self) -> None:
         result = VerifyResult(project_file=Path("p.yaml"))

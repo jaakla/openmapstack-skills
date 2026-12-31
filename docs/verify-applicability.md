@@ -27,9 +27,9 @@ declaration is missing; only these get the install advice). A `warning` with
 zero warnings and zero failures names its `not_testable` checks. When the
 axis-order check is planned, `summary.coordinate_order` keeps its static limit
 apart from runtime evidence: it lists only checks in the same result that read
-a known coordinate pair back (`geodata.coordinate_pair_equals`, directly or as
-an expectation's `check`), each with its own status, and says so when there is
-none. It never presents the static check as a runtime assertion.
+a known coordinate pair back (exactly `geodata.coordinate_pair_equals`, run
+directly or as an attested expectation's `check`) and actually executed, each
+with its own status, and says so when there is none. It never presents the static check as a runtime assertion.
 
 `--rerun` and `--metamorphic` report progress on stderr while they run; see
 the README's `openmapstack verify` section for `--progress-file`, `--quiet`

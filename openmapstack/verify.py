@@ -71,9 +71,9 @@ AXIS_ORDER_LIMIT = (
     "DuckDB axis order, so this check never reports passed and is not a runtime assertion"
 )
 # A runtime coordinate-order assertion reads a known coordinate pair back from
-# a produced artifact (`geodata.coordinate_pair_equals`), directly or as the
-# `check` of an expectation.
-_RUNTIME_COORDINATE_CHECKS = ("coordinate_pair_equals",)
+# a produced artifact: exactly this check id, run directly or as the `check` of
+# an expectation, and only when it actually executed.
+RUNTIME_COORDINATE_CHECK = "geodata.coordinate_pair_equals"
 
 
 def _label(run: "CheckRun") -> str:
@@ -86,10 +86,16 @@ def _count(number: int, noun: str) -> str:
 
 
 def _is_runtime_coordinate_check(run: "CheckRun") -> bool:
-    names = [run.name]
-    if isinstance(run.args, dict) and isinstance(run.args.get("check"), str):
-        names.append(run.args["check"])
-    return any(name.endswith(suffix) for name in names for suffix in _RUNTIME_COORDINATE_CHECKS)
+    """A coordinate-pair read-back that executed, matched by exact check id."""
+    if run.result.status == "not_testable":
+        return False
+    if run.name.startswith("expectation."):
+        # An expectation runs its check only when it is attested; a rejected or
+        # unattested one never read the artifact and proves nothing.
+        check = run.args.get("check") if isinstance(run.args, dict) else None
+        executed = isinstance(run.evidence, dict) and run.evidence.get("class") == "attested"
+        return check == RUNTIME_COORDINATE_CHECK and executed
+    return run.name == RUNTIME_COORDINATE_CHECK
 
 
 def _not_testable_cause(run: "CheckRun") -> str:
