@@ -1,7 +1,7 @@
 # Sentinel-2 L2A imagery
 
 Sentinel-2 L2A reflectance from item metadata, cloud masking, comparable dates,
-normalized-difference indices and time-series reductions.
+normalized-difference indices, time-series reductions and handoff outputs.
 
 See also:
 * [Data Sources](data-sources.md) — STAC catalogs and how to search for Sentinel-2 scenes
@@ -195,6 +195,45 @@ ndvi = normalized_difference(clean.nir, clean.red).to_dataset(name="ndvi")  # he
 enough = ndvi.ndvi.count(dim="time") >= MIN_OBSERVATIONS
 fit = ndvi.polyfit(dim="time", deg=1)
 ndvi_trend_per_year = fit.ndvi_polyfit_coefficients.sel(degree=1).where(enough) * NS_PER_YEAR
+```
+
+### Handoff outputs
+
+Hand the result on as files that a later raster step can use without the
+STAC items. A later step starts from these files and does not calibrate them
+again. Write:
+
+* the composite (reflectance or an index, both unitless) as a GeoTIFF or COG on
+  the load grid, with its CRS and transform, and NaN as NoData;
+* the clear-observation count as its own integer file, with no NoData: 0 is a
+  count;
+* `scenes.json` with each loaded item's id and acquisition time, and the grid:
+  CRS, transform and resolution.
+
+```python
+import json
+
+import rioxarray  # registers .rio
+
+NAN = float("nan")
+composite = median.to_dataarray("band").rio.write_crs(grid["crs"])  # one band per role
+if composite.rio.resolution() != (grid["resolution"], -grid["resolution"]):
+    raise ValueError(f"composite is not on the load grid: {composite.rio.resolution()}")
+# NaN, not 0, is the NoData: rioxarray reads "_FillValue", odc-geo reads "nodata"
+composite = composite.rio.write_nodata(NAN, encoded=False).assign_attrs(nodata=NAN)
+composite.rio.to_raster("composite.tif", driver="COG")
+
+count = clear_count.rio.write_crs(grid["crs"]).rio.write_nodata(None)  # 0 is a count
+count.rio.to_raster("clear_count.tif", driver="COG")
+
+scene_list = [{"id": item.id, "datetime": item.datetime.isoformat()}
+              for group in groups.values() for item in group]  # every load, not the last
+handoff = {"scenes": sorted(scene_list, key=lambda scene: scene["datetime"]),
+           "grid": {"crs": str(grid["crs"]), "transform": list(composite.rio.transform())[:6],
+                    "resolution": grid["resolution"]},
+           "min_observations": MIN_OBSERVATIONS}
+with open("scenes.json", "w", encoding="utf-8") as file:
+    json.dump(handoff, file, indent=2)
 ```
 
 ### Checklist

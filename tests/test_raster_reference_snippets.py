@@ -40,6 +40,7 @@ MIN_OBSERVATIONS = 3  # clear scenes a pixel needs for a trend (Codex round 3 on
 REFLECTANCE = "Sentinel-2 reflectance from item metadata"
 MASKING, INDICES = "Cloud masking for Sentinel-2", "Vegetation indices and band math"
 REDUCTIONS = "Time-series reductions"
+HANDOFF = "Handoff outputs"
 BANDS = ("green", "red", "nir", "swir16")
 ROLES = BANDS + ("scl",)
 SURFACE = {"green": 0.08, "red": 0.10, "swir16": 0.20}  # nir follows the NDVI trend
@@ -865,6 +866,117 @@ class AnalyticsTimeSeriesSnippetTests(unittest.TestCase):
             run_snippets(items, replace={REDUCTIONS: v060})
 
 
+COMPOSITE_NODATA = 'composite = composite.rio.write_nodata(NAN, encoded=False).assign_attrs(nodata=NAN)'
+COUNT_WRITE = 'count.rio.to_raster("clear_count.tif", driver="COG")'
+EVERY_GROUP = "for group in groups.values() for item in group"
+
+
+@raster_tests
+class HandoffOutputSnippetTests(unittest.TestCase):
+    """#332: the composite, the clear-observation count and the scene list, read back as files."""
+
+    def handoff_series(self):
+        """Five Planetary Computer scenes: two before baseline 04.00, three after, so two
+        coefficient groups. Red at (0, 0) is a true 0 in the three later scenes, pixel
+        (1, 1) is cloudy in every scene and pixel (2, 2) is clear in two."""
+        import datetime as dt
+        import numpy as np
+
+        catalog = "planetary-computer sentinel-2-l2a"
+        items, counts = [], np.full((3, 3), 5)
+        counts[1, 1], counts[2, 2] = 0, 2
+        for scene, year in enumerate(range(2020, 2025)):
+            when = dt.datetime(year, 7, 10, 9, 30, tzinfo=dt.timezone.utc)
+            encoding = CATALOGS[catalog][when >= dt.datetime(*BASELINE_04, tzinfo=dt.timezone.utc)]
+            surface = {band: np.full((3, 3), SURFACE.get(band, 0.30)) for band in BANDS}
+            if year >= 2022:
+                surface["red"][0, 0] = 0.0  # median of 0.1, 0.1, 0, 0, 0: a true 0
+            scl = np.full((3, 3), 4)
+            scl[1, 1] = 9
+            if scene >= 2:
+                scl[2, 2] = 9
+            items.append(synthetic_item(f"{catalog}-{year}", when, encoding, surface, scl, ASSET_KEYS[catalog]))
+        return items, counts
+
+    def run_handoff(self, items, replace=None):
+        """Run every section plus the handoff in a temporary directory; read the files back."""
+        import json
+        import tempfile
+        import rasterio
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cwd = os.getcwd()
+            os.chdir(tmp)
+            try:
+                result = run_snippets(items, sections=SECTIONS + (HANDOFF,), replace=replace)
+                files = {}
+                for name in ("composite.tif", "clear_count.tif"):
+                    if not os.path.exists(name):
+                        raise AssertionError(f"{name} missing: the handoff writes it")
+                    with rasterio.open(name) as src:
+                        files[name] = dict(crs=src.crs, res=src.res, nodata=src.nodata, count=src.count,
+                                           dtype=src.dtypes[0], transform=src.transform,
+                                           data=src.read(masked=True))
+                with open("scenes.json", encoding="utf-8") as file:
+                    files["scenes.json"] = json.load(file)
+            finally:
+                os.chdir(cwd)
+        return result, files
+
+    def check(self, items, counts, files):
+        import math
+        import numpy as np
+
+        composite = files["composite.tif"]
+        self.assertEqual(composite["crs"].to_epsg(), 3301)
+        self.assertEqual(composite["res"], (10.0, 10.0))
+        self.assertEqual(composite["count"], len(BANDS))
+        self.assertTrue(composite["nodata"] is not None and math.isnan(composite["nodata"]),
+                        f"composite NoData is {composite['nodata']}, not NaN")
+        data = composite["data"]
+        red = data[BANDS.index("red")]
+        self.assertTrue(bool(data.mask[:, 1, 1].all()), "the pixel cloudy in every scene is NoData")
+        self.assertTrue(bool(data.mask[:, 2, 2].all()), "two clear scenes are below the minimum")
+        self.assertFalse(bool(red.mask[0, 0]), "the true 0 read back as NoData")
+        self.assertEqual(float(red[0, 0]), 0.0)
+
+        count = files["clear_count.tif"]
+        self.assertIn(np.dtype(count["dtype"]).kind, "iu", "the count is an integer file")
+        self.assertIsNone(count["nodata"], "0 is a count, not NoData")
+        self.assertEqual(count["crs"].to_epsg(), 3301)
+        self.assertEqual(count["transform"], composite["transform"])
+        np.testing.assert_array_equal(np.ma.getdata(count["data"][0]), counts,
+                                      err_msg="clear observations per pixel")
+
+        scenes = files["scenes.json"]
+        expected = [{"id": item.id, "datetime": item.datetime.isoformat()} for item in items]
+        self.assertEqual(scenes["scenes"], expected, "scenes.json lists every loaded scene")
+        self.assertEqual(scenes["grid"]["crs"], "EPSG:3301")
+        self.assertEqual(scenes["grid"]["resolution"], 10)
+        self.assertEqual(scenes["grid"]["transform"], list(composite["transform"])[:6])
+        self.assertEqual(scenes["min_observations"], MIN_OBSERVATIONS)
+
+    def test_handoff_files_hold_the_grid_nan_nodata_count_and_scenes(self):
+        items, counts = self.handoff_series()
+        result, files = self.run_handoff(items)
+        self.assertEqual(len(result["load_calls"]), 2, "both coefficient groups were loaded")
+        self.check(items, counts, files)
+
+    def test_each_mutation_fails(self):
+        mutations = {
+            "no NaN NoData on the composite": ((COMPOSITE_NODATA, "pass"), "composite NoData is None, not NaN"),
+            "count not written": ((COUNT_WRITE, "pass"), "clear_count.tif missing"),
+            "scene list from the last group only": ((EVERY_GROUP, "for item in group"),
+                                                    "scenes.json lists every loaded scene"),
+        }
+        items, counts = self.handoff_series()
+        for name, (change, message) in mutations.items():
+            with self.subTest(mutation=name):
+                with self.assertRaisesRegex(AssertionError, message):
+                    _, files = self.run_handoff(items, replace={HANDOFF: change})
+                    self.check(items, counts, files)
+
+
 @raster_tests
 class ProcessingIngestSnippetTests(unittest.TestCase):
     """processing.md's STAC-to-xarray block masks, converts, then composites."""
@@ -995,6 +1107,17 @@ class SnippetExtractionTests(unittest.TestCase):
         self.assertLess(reflectance_at, masking_at)
         self.assertLess(masking_at, indices_at)
         self.assertLess(indices_at, reductions_at, "mask, convert, then composite")
+
+    def test_handoff_outputs_follow_the_reductions(self):
+        """#332: the handoff writes the composite, the count and the scene list, after the reductions."""
+        reductions_at, _ = located_block(REDUCTIONS)
+        handoff_at, handoff = located_block(HANDOFF)
+        self.assertLess(reductions_at, handoff_at)
+        for needle in (COMPOSITE_NODATA, COUNT_WRITE, EVERY_GROUP, '"scenes.json"', 'write_crs(grid["crs"])'):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, handoff)
+        text = " ".join(GUIDE.read_text(encoding="utf-8").split())
+        self.assertIn("A later step starts from these files and does not calibrate them again.", text)
 
     def test_sentinel_sections_live_only_in_sentinel_2_imagery(self):
         """#324: one source of the Sentinel-2 method text; the generalist file links to it."""
