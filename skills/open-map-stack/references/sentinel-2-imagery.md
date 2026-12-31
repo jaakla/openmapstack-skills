@@ -168,13 +168,21 @@ ndvi_max.rio.to_raster("ndvi_max.tif", driver="COG")
 ### Time-series reductions
 
 Mask first, then composite: a median of unmasked scenes keeps persistent cloud, shadow and NoData.
-A pixel that is clear in only one or two scenes still gets a slope, so mask
-pixels with fewer clear observations than a minimum. The minimum is a choice,
-like `MIN_BAND_SUM`; report it with the results.
+A pixel that is clear in only one or two scenes still gets a median and a
+slope, so mask pixels with fewer clear observations than a minimum. A clear
+observation is a scene in which every band of the pixel is valid after
+masking. Count them per pixel and export the count with the composite: 0 is a
+count, not NoData. The minimum is a choice, like `MIN_BAND_SUM`; report it
+with the results.
 
 ```python
-# Median over time of the masked reflectance (cloud-robust composite)
-median = clean.median(dim="time")
+MIN_OBSERVATIONS = 3  # clear scenes per pixel; a choice to report, not a standard
+
+# Clear observations per pixel: scenes in which every band is valid after masking
+clear_count = clean.notnull().to_dataarray("band").all("band").sum("time").astype("uint16")
+
+# Median over time of the masked reflectance (cloud-robust composite), where enough scenes are clear
+median = clean.median("time").where(clear_count >= MIN_OBSERVATIONS)
 
 # Anomaly vs long-term mean
 anomaly = clean - clean.mean(dim="time")
@@ -183,7 +191,6 @@ anomaly = clean - clean.mean(dim="time")
 # On a datetime coordinate xarray fits against nanoseconds since 1970, so the raw slope
 # is per nanosecond whatever the coordinate's resolution: rescale it.
 NS_PER_YEAR = 365.25 * 86400 * 1e9
-MIN_OBSERVATIONS = 3  # clear scenes per pixel; a choice to report, not a standard
 ndvi = normalized_difference(clean.nir, clean.red).to_dataset(name="ndvi")  # helper above
 enough = ndvi.ndvi.count(dim="time") >= MIN_OBSERVATIONS
 fit = ndvi.polyfit(dim="time", deg=1)

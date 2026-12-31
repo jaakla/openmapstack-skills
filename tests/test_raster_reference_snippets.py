@@ -792,6 +792,54 @@ class AnalyticsTimeSeriesSnippetTests(unittest.TestCase):
         self.assertTrue(bool(np.isfinite(unmasked["ndvi_trend_per_year"].compute().values[0, 2])),
                         "without the minimum, two observations give a slope")
 
+    def test_median_needs_the_minimum_and_exports_the_count(self):
+        """#331: below MIN_OBSERVATIONS clear scenes the composite has no value, and the
+        per-pixel count of scenes with every band valid is an integer output."""
+        import numpy as np
+
+        items, truth = series("cdse sentinel-2-l2a")
+        clear_scenes = {(0, 0): 0, (0, 1): 1, (0, 2): 2, (1, 0): 3}  # the first n scenes
+        for (y, x), count in clear_scenes.items():
+            for scene in range(count, SCENES):
+                pixels(items[scene], "scl")[y, x] = 9
+                for band in BANDS:
+                    truth[band][scene, y, x] = np.nan
+        # The oracle: a scene counts where every band holds a reflectance.
+        all_valid = np.logical_and.reduce([~np.isnan(truth[band]) for band in BANDS])
+        expected_count = all_valid.sum(axis=0)
+        self.assertEqual(expected_count[NODATA[1:]], SCENES - 1, "red NoData under a clear SCL is not clear")
+        self.assertEqual(expected_count[0, 0], 0)
+
+        def check(result):
+            count = result["clear_count"].compute()
+            self.assertIn(count.dtype.kind, "iu", "the count is an integer band: 0 is a count")
+            np.testing.assert_array_equal(count.values, expected_count, err_msg="clear observations per pixel")
+            median = result["median"].compute()
+            for band in BANDS:
+                for (y, x), value in np.ndenumerate(expected_count):
+                    got = float(median[band][y, x])
+                    if value < MIN_OBSERVATIONS:
+                        self.assertTrue(np.isnan(got), f"{band} median at {y, x} from {value} observations")
+                    else:  # each band's median over the scenes where that band is valid
+                        np.testing.assert_allclose(got, np.nanmedian(truth[band][:, y, x]), rtol=F32,
+                                                   err_msg=f"{band} median at {y, x}")
+
+        check(run_snippets(items))
+        unchanged_items, unchanged_truth = series("cdse sentinel-2-l2a")
+        assert_reductions(run_snippets(unchanged_items), unchanged_truth)
+        mutations = {
+            "median without the minimum": (
+                '.median("time").where(clear_count >= MIN_OBSERVATIONS)', '.median("time")',
+                r"median at \(0, [12]\) from [12] observations"),
+            "count from one band, blind to band NoData": (
+                'clean.notnull().to_dataarray("band").all("band")', "clean.nir.notnull()",
+                "clear observations per pixel"),
+        }
+        for name, (old, new, message) in mutations.items():
+            with self.subTest(mutation=name):
+                with self.assertRaisesRegex(AssertionError, message):
+                    check(run_snippets(items, replace={REDUCTIONS: (old, new)}))
+
     def test_reductions_placed_before_the_mask_fail(self):
         """The order shipped before #158: reductions first, masking further down."""
         text = GUIDE.read_text(encoding="utf-8")
