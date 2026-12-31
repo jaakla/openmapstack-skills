@@ -39,8 +39,14 @@ These come from the issue and no decision below may weaken them.
 
 By default nothing is collected and nothing is sent: measurement is off until the person opts in with `openmapstack measurement on`.
 
-No environment variable, configuration file, installer or agent can turn measurement on. Only the
-interactive `openmapstack measurement on` command can, after the person types `yes`.
+No environment variable, command-line option, configuration setting or installer step turns measurement on.
+The only supported way is the interactive `openmapstack measurement on` command, after the person
+types `yes`.
+
+The terminal check in that command stops accidental and scripted opt-in through ordinary command
+execution. It does not prove that a person answered: a program that drives a pseudo-terminal, or
+that writes the local state file itself, can still turn measurement on. Shipped guidance never does
+either, and a tool that does breaks these rules.
 
 | Setting | Default |
 |---|---|
@@ -353,8 +359,11 @@ or when it contains one of these anywhere:
 
 ## Local state
 
-- One file, `measurement.json`, in the user's configuration directory (`$XDG_CONFIG_HOME/openmapstack/`
-  or the platform equivalent). Never in a project directory, where it could be committed or shared.
+- One file, `measurement.json`, in the user's state directory (`$XDG_STATE_HOME/openmapstack/`,
+  by default `~/.local/state/openmapstack/`) or the platform's local application-data directory
+  (on Windows `%LOCALAPPDATA%\openmapstack\`). Never in a project directory, where it could be
+  committed or shared, and never in a configuration directory, which people often sync between
+  computers or publish as dotfiles.
 - Permissions readable and writable by the owner only.
 - Contents: the state, the installation id, the `schema` the consent was given for, the consent
   day, the day of the last queued `verified` event, and the queue. Nothing about projects.
@@ -418,7 +427,13 @@ These names belong to the measurement feature. Until step 2 is approved, no code
   extrapolated to all users, downloads or website visitors.
 - **Installations are not people.** One person on two computers is two installations; a shared
   computer is one; `reset-id` starts a new one.
-- **People and agents.** The measurement cannot tell whether a person or their agent ran `verify`.
+- **Copied state.** A state file copied to another computer (a synced home directory, a disk image,
+  a container built from a workstation) gives both computers one installation id, and the copy runs
+  under a consent its owner may never have given. The id holds nothing machine-specific, by rule 3,
+  so the copy cannot be recognised. Keeping the file in the state directory makes this less likely,
+  not impossible.
+- **People and agents.** The measurement cannot tell whether a person or their agent ran `verify`,
+  or whether a person or a program driving a terminal answered `yes`.
 - **Verification is not correctness.** A `passed` status means the declared checks passed, not that
   the analysis answers its question well.
 - **First observed, not first ever.** A person who used OpenMapStack before opting in has their

@@ -65,8 +65,9 @@ RESERVED_NAMES = {
 }
 DEFAULT_SENTENCE = ("By default nothing is collected and nothing is sent: measurement is off until "
                     "the person opts in with `openmapstack measurement on`.")
-NOTHING_TURNS_IT_ON = ("No environment variable, configuration file, installer or agent can turn "
-                       "measurement on.")
+NOTHING_TURNS_IT_ON = ("No environment variable, command-line option, configuration setting or "
+                       "installer step turns measurement on.")
+TERMINAL_CHECK_LIMIT = "It does not prove that a person answered"
 # "Maintainer" includes coding agents in AGENTS.md, so the gate names the repository owner.
 GATE_SENTENCE = ("Step 2 starts only after the repository owner's written approval of this specification "
                  "on issue #343.")
@@ -210,6 +211,7 @@ class MeasurementSpecTest(unittest.TestCase):
         default = section(self.text, "Default")
         self.assertIn(DEFAULT_SENTENCE, default)
         self.assertIn(NOTHING_TURNS_IT_ON, default)
+        self.assertIn(TERMINAL_CHECK_LIMIT, default, "the terminal check's limit is stated, not overclaimed")
         self.assertRegex(default, r"\|\s*Measurement state\s*\|\s*`off`\s*\|")
         self.assertRegex(default, r"\|\s*Network calls made by measurement code\s*\|\s*none\s*\|")
         self.assertIn("Nothing is sent unless the person opted in.", section(self.text, "Rules that are not negotiable"))
