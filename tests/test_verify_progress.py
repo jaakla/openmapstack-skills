@@ -663,6 +663,10 @@ class VerifyCliProgressTests(unittest.TestCase):
              "--progress-file and --output must be different files"),
             (["--progress-file", str(self.case / "same.json"), "--output", str(self.case / "x" / ".." / "same.json")],
              "--progress-file and --output must be different files"),
+            # Review of the #346 push: the progress handle followed the
+            # temporary file into --output and wrote its last line inside the JSON.
+            (["--progress-file", str(self.case / ".same.json.partial"), "--output", str(self.case / "same.json")],
+             "is the temporary file --output is written through; choose another path"),
         ):
             stderr, stdout = io.StringIO(), io.StringIO()
             with redirect_stderr(stderr), redirect_stdout(stdout):

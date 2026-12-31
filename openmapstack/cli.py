@@ -247,10 +247,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
 
+def _partial_path(path: Path) -> Path:
+    """The temporary file ``--output`` is written through, then renamed."""
+    return path.with_name(f".{path.name}.partial")
+
+
 def _write_output(path: Path, payload: dict[str, Any]) -> None:
     """Write the JSON result whole: a reader never sees half a document."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    partial = path.with_name(f".{path.name}.partial")
+    partial = _partial_path(path)
     partial.write_text(_json(payload) + "\n", encoding="utf-8")
     os.replace(partial, path)
 
@@ -404,6 +409,12 @@ def _cmd_verify(args: argparse.Namespace) -> int:
         return 2
     if args.progress_file is not None and args.output is not None and _same_file(args.progress_file, args.output):
         print("openmapstack verify: --progress-file and --output must be different files", file=sys.stderr)
+        return 2
+    if (args.progress_file is not None and args.output is not None
+            and _same_file(args.progress_file, _partial_path(args.output))):
+        # The progress handle would follow that file into --output when it is renamed.
+        print(f"openmapstack verify: --progress-file {args.progress_file} is the temporary file "
+              "--output is written through; choose another path", file=sys.stderr)
         return 2
     if args.progress_file is not None:
         refusal = _progress_file_refusal(args.progress_file, args.project)
