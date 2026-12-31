@@ -147,8 +147,10 @@ installation whose stored consent names an older `schema` is treated as `off` un
   an outage, or a day on which the installation ran a version without measurement. Reports show
   unknown days as unknown, never as zero.
 - **Mature first success**: a first success at least 37 days before the report's cut-off day: the
-  30-day window plus up to 7 days for queued events to arrive. Only mature first successes enter the
-  repeat-use rate. A first success whose installation opted out before its window ended has an
+  30-day window plus an arrival allowance of 7 days for queued events. The allowance is a reporting
+  convention, not a delivery guarantee: an event that arrives later still counts in later reports,
+  and one that never arrives is missing (see [What the measurement cannot show](#what-the-measurement-cannot-show)).
+  Only mature first successes enter the repeat-use rate. A first success whose installation opted out before its window ended has an
   unknown repeat-use outcome.
 
 ## Exclusions
@@ -351,8 +353,10 @@ or when it contains one of these anywhere:
 - In `verify`, it runs after the result has been printed or written and after the exit code has
   been fixed. It cannot change either.
 - The event is first appended to the local queue, then sent in a background thread. The process
-  waits at most 1 second in total for sending and then exits. Unsent events stay in the queue and
-  are sent with the next event. The queue holds at most 30 events; the oldest is dropped first.
+  waits at most 1 second in total for sending and then exits. Unsent events stay in the queue. The
+  queue is sent again, within the same limits, at the end of every later `openmapstack` command run
+  while measurement is on, no override is set and the run is not recognised as CI or a fixture, not
+  only when a new event is queued. The queue holds at most 30 events; the oldest is dropped first.
 - Any error in measurement code is caught. It prints nothing and changes nothing; `status` shows the
   last failure class.
 - Transport: one HTTPS `POST` of a JSON object per event, certificate verified, no redirects
@@ -360,7 +364,8 @@ or when it contains one of these anywhere:
   platform details, and the standard proxy environment variables respected.
 - When the state is `off`, measurement code opens no socket and makes no name lookup.
 
-**Owner decision:** the 1-second wait and the 30-event queue are proposals.
+**Owner decision:** the 1-second wait, the 30-event queue and the 7-day arrival allowance are
+proposals.
 
 ## Local state
 
@@ -450,6 +455,11 @@ These names belong to the measurement feature. Until step 2 is approved, no code
   first success after consent counted as first.
 - **Unknown periods.** Days before opt-in, after opt-out, during collector outages, on versions
   without measurement, and events lost from a full queue are unknown.
+- **Events that never leave the computer.** A queued event is sent only when a later `openmapstack`
+  command runs with network access. If the person stops using OpenMapStack, uninstalls it or works
+  offline from then on, the last events never arrive. Those are often a first success or a repeat
+  use, so the missing events make both rates lower than they are. The report cannot tell such an
+  installation from one that stopped before verifying.
 - **UTC days.** "A different day" uses UTC calendar days, not the person's local day.
 
 ## Step 2 acceptance
@@ -480,7 +490,8 @@ when:
 3. Deletion: 30 days to act on a request (proposal) and the non-public contact route.
 4. Whether `off` sends one `opted_out` event (proposal: yes).
 5. Whether `verify_level` is sent (proposal: yes).
-6. The sending limits: 1 second of waiting and 30 queued events (proposal).
+6. The sending limits: 1 second of waiting, 30 queued events and a 7-day arrival allowance
+   (proposal).
 
 ## What the step-1 guard checks
 
