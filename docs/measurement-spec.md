@@ -98,29 +98,33 @@ If you say yes:
 - After a successful `openmapstack verify` of your own project, at most once a
   day, this installation sends a random installation id, the date (no time of
   day), the OpenMapStack version, whether the verification included a clean
-  rerun, and the kind and format of the message. It also sends one message now,
-  and one when you turn measurement off.
+  rerun, the message type (turned on, verified or turned off) and the version
+  of the message format. It also sends one message now, and one when you turn
+  measurement off.
 - It never sends project names or ids, file paths, prompts, coordinates,
   dataset names or contents, or account details. Examples, test fixtures, CI
   runs and repeated runs on the same day are not sent.
 - The random id is created now and stored only on this computer. It is not
   linked to any website visit. Replace it at any time with
-  `openmapstack measurement reset-id`.
+  `openmapstack measurement reset-id`, which sends one message for the new id.
 - Like anything sent over the internet, each message shows this computer's
   network (IP) address to the servers that receive it. They do not keep it.
 - Messages go to [OPERATOR], at [ADDRESS]. Questions and deletion requests
   without the command: [CONTACT].
-- If sending fails, your checks give the same result and exit code as before.
-- The data is kept for 12 months and then deleted.
+- Sending waits at most 1 second after a command has finished. If sending
+  fails, your checks give the same result and exit code as before.
+- Messages are kept for 12 months and then deleted. Only totals that hold no
+  installation id may be kept longer.
 
 To stop, run `openmapstack measurement off`.
-To stop and have your data deleted, run `openmapstack measurement off --delete`.
+To stop and have your data deleted, run `openmapstack measurement off --delete`;
+it sends one deletion request for your id.
 
 Type yes to turn measurement on. Any other answer leaves it off.
 ```
 
 **Owner decision:** the text follows the proposals in this document (12 months retention, an
-`opted_out` message, `verify_level`). If a decision changes one of them, the text changes with it
+`opted_out` message, `verify_level`, the sending limits). If a decision changes one of them, the text changes with it
 before step 2 starts. `[OPERATOR]`, `[ADDRESS]` and `[CONTACT]` are filled from decisions 1 and 3;
 step 2 cannot be released while any of them remains.
 
