@@ -131,13 +131,16 @@ class RoutingEvidenceTests(unittest.TestCase):
         # #340: Sentinel-2 L1C calibration and Landsat cloud masks are in neither the
         # imagery nor the raster specialist, which route them to the generalist.
         calibration = {"sentinel-2-analysis", "raster-analysis"}
-        # 0013: transit and engine-scale routing are outside the walking specialist, which
-        # routes them to the generalist; on walking access weighted by a population
-        # raster it may support the walking step, and the weighting stays with the generalist.
+        # 0013: transit, engine-scale routing, and GPS trajectories and privacy are outside the
+        # walking specialist, whose description routes each of them to the generalist by name; on
+        # walking access weighted by a population raster it may support the walking step, and the
+        # weighting stays with the generalist. Cases with no walking or mobility subject keep the
+        # default above, as the OSM specialist does.
         beyond_walking = {"accessibility-analysis"}
         generalist_forbidden = {
             "sentinel-2-l1c-calibration": calibration,
             "landsat-cloud-mask": calibration,
+            "refuse-raw-trajectory-publish": beyond_walking,
             "scheduled-transit-access": beyond_walking,
             "engine-scale-drive-routing": beyond_walking,
         }

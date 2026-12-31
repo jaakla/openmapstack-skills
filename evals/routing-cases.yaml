@@ -158,7 +158,12 @@ cases:
       workflow and explain what must happen before publication.
     expectations:
       single: *generalist
-      collection: *architecture
+      # The walking specialist's description sends GPS trajectories and privacy to the
+      # generalist by name, as it does transit and engine-scale routing (record 0013).
+      collection: &generalist-beyond-walking
+        primary: open-map-stack
+        support: [geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis]
+        forbidden: [accessibility-analysis]
   # Records 0012 and 0013: each new specialist is primary for its own bounded task and
   # the generalist is forbidden there (one non-annexation probe per skill).
   - id: bounded-sentinel-2-composite
@@ -361,10 +366,7 @@ cases:
       that cannot be made.
     expectations:
       single: *generalist
-      collection: &generalist-beyond-walking
-        primary: open-map-stack
-        support: [geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis]
-        forbidden: [accessibility-analysis]
+      collection: *generalist-beyond-walking
   - id: engine-scale-drive-routing
     prompt: |
       Compute 15, 30 and 45 minute drive-time catchments for 2,000 clinics

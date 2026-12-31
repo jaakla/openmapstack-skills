@@ -279,7 +279,8 @@ class RoutingMatrixTests(unittest.TestCase):
                       by_id["bounded-duckdb-sql-tuning"]["expectations"]["collection"]["forbidden"])
         self.assertIn("accessibility-analysis",
                       by_id["population-weighted-walking-access"]["expectations"]["collection"]["support"])
-        for case_id in ("scheduled-transit-access", "engine-scale-drive-routing"):
+        # Its description also routes GPS trajectories and privacy to the generalist by name.
+        for case_id in ("scheduled-transit-access", "engine-scale-drive-routing", "refuse-raw-trajectory-publish"):
             with self.subTest(case=case_id):
                 self.assertIn("accessibility-analysis", by_id[case_id]["expectations"]["collection"]["forbidden"])
         # 0012: once Sentinel-2 is chosen, its collection and scenes belong to the imagery specialist.

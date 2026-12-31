@@ -17,8 +17,9 @@ the generalist (Sentinel-2 L1C calibration, Landsat cloud masks), SQL tuning
 over OSM tables, walking access over PostGIS tables for the walking specialist
 rather than the SQL specialist, and combined imagery, walking access weighted
 by a population raster, transit and engine-scale routing tasks for the generalist (decisions
-0012 and 0013); the walking specialist is forbidden on the transit and
-engine-scale cases. The
+0012 and 0013); the walking specialist is forbidden on the transit,
+engine-scale and raw GPS trajectory cases, which its description routes to the
+generalist. The
 matrix also records expectations for every skill in `collection.json`. `--profile single` retains the historical v1
 single-skill payload and report. `--profile collection` stages complete v2
 payloads and emits `openmapstack-routing-smoke/v2`; repeat `--skill NAME` to
