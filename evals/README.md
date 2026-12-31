@@ -908,20 +908,27 @@ found again by the next model. In a mutation case it is found once.
 
 ## Specialist tasks
 
-`evals/specialist-tasks/<skill>.yaml` holds tested prompts for a bounded
-specialist skill that ships raster or imagery method text. Each case has a
-prompt, an offline fixture, the expected numbers and statements, and an
-`evidence` test. A case is `answerable` or `insufficient-data`: in the second
-kind the expected answer gives no value and names what is missing.
+`evals/specialist-tasks/<skill>.yaml` holds prompts with executed method
+oracles for a bounded specialist skill that ships raster or imagery method text.
+Each case has a prompt, an offline fixture, the expected values and statements,
+and an `evidence` test. A case is `answerable` or `insufficient-data`: in the
+second kind the expected answer gives no value and names what is missing.
 
 These cases are not routing cases and not project fixture cases. `run.py`
-does not run them. The executed raster tests named in `evidence` grade them:
-they build the fixture, run the shipped method text and compare the output with
-the expected values, which they read from the YAML file. The raster examples
-and raster stack review workflows run those tests.
+does not run them, and no agent answers the prompts yet. The executed raster
+tests named in `evidence` grade the method: they build the fixture, run the
+shipped method text and compare the output with the expected values, which they
+read from the YAML file. The `statements` describe the expected answer and are
+not graded. A pass shows that the method text computes the expected values, not
+that an agent following `SKILL.md` gives that answer. The raster examples and
+raster stack review workflows run those tests.
 `tests/test_specialist_tasks.py` checks the files without raster dependencies:
 both kinds are present, no prompt names a skill or an install path, and each
-`evidence` test exists and reads its case.
+`evidence` test exists and reads its case: the test, or a method it calls
+through `self`, calls `task(<skill>, <case id>)` or reads a name assigned from
+that call. Its class must opt in through one `OPENMAPSTACK_*_TESTS` variable,
+and a workflow whose pull request paths include `evals/specialist-tasks/**`
+must run its module on a `python -m unittest` line with that variable set to 1.
 
 ## CI
 

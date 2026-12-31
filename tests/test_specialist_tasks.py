@@ -13,6 +13,7 @@ from __future__ import annotations
 import ast
 import json
 from pathlib import Path
+import re
 import unittest
 
 import yaml
@@ -68,8 +69,105 @@ def defined(dotted):
     return True
 
 
-def module_source(dotted):
-    return (ROOT / "tests" / f"{dotted.split('.')[1]}.py").read_text(encoding="utf-8")
+def _module_tree(dotted):
+    return ast.parse((ROOT / "tests" / f"{dotted.split('.')[1]}.py").read_text(encoding="utf-8"))
+
+
+def _member(scope, name):
+    return next(node for node in scope.body
+                if isinstance(node, (ast.ClassDef, ast.FunctionDef)) and node.name == name)
+
+
+def _calls_task(node, skill, case_id):
+    """True when node holds the call task(skill, case_id) with these literal arguments."""
+    for call in ast.walk(node):
+        if (isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == "task"
+                and [getattr(arg, "value", None) for arg in call.args] == [skill, case_id]):
+            return True
+    return False
+
+
+def _assigned(scope, names):
+    """The values that the body of scope (a module or class) assigns to these names."""
+    for statement in scope.body:
+        targets = statement.targets if isinstance(statement, ast.Assign) else (
+            [statement.target] if isinstance(statement, ast.AnnAssign) and statement.value else [])
+        if any(isinstance(target, ast.Name) and target.id in names for target in targets):
+            yield statement.value
+
+
+def reads_case(evidence, skill, case_id):
+    """True when the evidence test itself reads this case: its body, or a method of its
+    class that it calls through self, calls task(skill, case_id) or reads a module name
+    or class attribute assigned from that call. A comment, or a call elsewhere in the
+    module, does not count."""
+    _, _, class_name, method_name = evidence.split(".")
+    tree = _module_tree(evidence)
+    cls = _member(tree, class_name)
+    methods = {node.name: node for node in cls.body if isinstance(node, ast.FunctionDef)}
+    pending, bodies = [method_name], {}
+    while pending:
+        name = pending.pop()
+        if name in bodies or name not in methods:
+            continue
+        bodies[name] = methods[name]
+        pending.extend(node.attr for node in ast.walk(methods[name])
+                       if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
+                       and node.value.id in {"self", "cls"})
+    names, attributes = set(), set()
+    for body in bodies.values():
+        if _calls_task(body, skill, case_id):
+            return True
+        for node in ast.walk(body):
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+                names.add(node.id)
+            elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) \
+                    and node.value.id in {"self", "cls", class_name}:
+                attributes.add(node.attr)
+    values = list(_assigned(tree, names)) + list(_assigned(cls, attributes))
+    return any(_calls_task(value, skill, case_id) for value in values)
+
+
+def opt_in_variables(evidence):
+    """The OPENMAPSTACK_*_TESTS variables that the evidence class's skipUnless decorator reads,
+    following module names and decorator functions it uses. Empty: the class always runs."""
+    tree = _module_tree(evidence)
+    cls = _member(tree, evidence.split(".")[2])
+    definitions = {}
+    for statement in tree.body:
+        if isinstance(statement, ast.FunctionDef):
+            definitions[statement.name] = statement
+        elif isinstance(statement, ast.Assign):
+            for target in statement.targets:
+                if isinstance(target, ast.Name):
+                    definitions[target.id] = statement.value
+    found, skip_unless, seen = set(), False, set()
+    pending = list(cls.decorator_list)
+    while pending:
+        node = pending.pop()
+        for child in ast.walk(node):
+            if isinstance(child, ast.Attribute) and child.attr == "skipUnless":
+                skip_unless = True
+            elif isinstance(child, ast.Constant) and isinstance(child.value, str) and \
+                    re.fullmatch(r"OPENMAPSTACK_[A-Z_]+_TESTS", child.value):
+                found.add(child.value)
+            elif isinstance(child, ast.Name) and child.id in definitions and child.id not in seen:
+                seen.add(child.id)
+                pending.append(definitions[child.id])
+    return found if skip_unless else set()
+
+
+def unittest_runs(workflow):
+    """(modules named on a `python -m unittest` line, environment) for each step of each job."""
+    data = yaml.safe_load(workflow.read_text(encoding="utf-8"))
+    for job in (data.get("jobs") or {}).values():
+        for step in job.get("steps") or []:
+            env = {**(data.get("env") or {}), **(job.get("env") or {}), **(step.get("env") or {})}
+            for line in str(step.get("run") or "").splitlines():
+                words = line.split()
+                if "-m" in words and "unittest" in words:
+                    modules = {".".join(word.split(".")[:2]) for word in words if word.startswith("tests.")}
+                    yield modules, {name: str(value) for name, value in env.items()}
 
 
 class SpecialistTaskFileTests(unittest.TestCase):
@@ -111,24 +209,29 @@ class SpecialistTaskFileTests(unittest.TestCase):
                     self.assertTrue(defined(evidence), f"{case['id']}: no test {evidence}")
                     self.assertTrue(evidence.rsplit(".", 1)[1].startswith("test_"), evidence)
                     self.assertTrue(defined(builder), f"{case['id']}: no fixture builder {builder}")
-                    self.assertTrue(f'"{case["id"]}"' in module_source(evidence),
-                                    f"{evidence.rsplit('.', 2)[0]} does not read {case['id']}")
+                    self.assertTrue(reads_case(evidence, skill, case["id"]),
+                                    f"{evidence} does not call task({skill!r}, {case['id']!r}) "
+                                    "or read a name assigned from that call")
+                    self.assertEqual(len(opt_in_variables(evidence)), 1,
+                                     f"{evidence}: its class needs one opt-in skipUnless variable")
 
     def test_each_evidence_module_runs_where_a_task_change_triggers_it(self):
         """A changed case must start a workflow that runs its executed test."""
-        workflows = []
+        runs = []
         for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
-            text = path.read_text(encoding="utf-8")
-            on = yaml.safe_load(text).get(True) or {}
+            on = yaml.safe_load(path.read_text(encoding="utf-8")).get(True) or {}
             paths = (on.get("pull_request") or {}).get("paths") or []
             if "evals/specialist-tasks/**" in paths:
-                workflows.append(text)
+                runs.extend(unittest_runs(path))
         for skill in task_skills():
             for case in load_tasks(skill)["cases"]:
                 module = ".".join(case["evidence"].split(".")[:2])
+                variables = opt_in_variables(case["evidence"])
                 with self.subTest(skill=skill, case=case["id"]):
-                    self.assertTrue(any(f" {module}" in text for text in workflows),
-                                    f"no workflow with evals/specialist-tasks/** in its paths runs {module}")
+                    self.assertTrue(any(module in modules and all(env.get(name) == "1" for name in variables)
+                                        for modules, env in runs),
+                                    f"no workflow with evals/specialist-tasks/** in its paths runs {module} "
+                                    f"with {sorted(variables)} set to 1")
 
     def test_task_refuses_an_unknown_case(self):
         with self.assertRaisesRegex(KeyError, "found 0"):

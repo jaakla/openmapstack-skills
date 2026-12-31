@@ -1,8 +1,10 @@
-# Tested prompts for a bounded specialist skill. These are not routing cases and
-# not project fixture cases. Prompts contain no skill name, SKILL.md or install
-# path. The executed test named in `evidence` builds the offline `fixture`, runs
-# the shipped method text on it and compares the output with `expected`, which
-# it reads from this file. See evals/README.md, "Specialist tasks".
+# Prompts with executed method oracles for a bounded specialist skill. These are
+# not routing cases and not project fixture cases, and no agent answers them yet.
+# Prompts contain no skill name, SKILL.md or install path. The executed test
+# named in `evidence` builds the offline `fixture`, runs the shipped method text
+# on it and compares the output with the values in `expected`, which it reads
+# from this file. `statements` are not graded: they describe the expected answer.
+# See evals/README.md, "Specialist tasks".
 schema: openmapstack-specialist-tasks/v1
 skill: sentinel-2-analysis
 cases:

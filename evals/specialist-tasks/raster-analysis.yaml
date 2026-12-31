@@ -1,8 +1,10 @@
-# Tested prompts for a bounded specialist skill. These are not routing cases and
-# not project fixture cases. Prompts contain no skill name, SKILL.md or install
-# path. The executed test named in `evidence` builds the offline `fixture`, runs
-# the shipped method text on it and compares the output with `expected`, which
-# it reads from this file. See evals/README.md, "Specialist tasks".
+# Prompts with executed method oracles for a bounded specialist skill. These are
+# not routing cases and not project fixture cases, and no agent answers them yet.
+# Prompts contain no skill name, SKILL.md or install path. The executed test
+# named in `evidence` builds the offline `fixture`, runs the shipped method text
+# on it and compares the output with the values in `expected`, which it reads
+# from this file. `statements` are not graded: they describe the expected answer.
+# See evals/README.md, "Specialist tasks".
 schema: openmapstack-specialist-tasks/v1
 skill: raster-analysis
 cases:
@@ -51,8 +53,9 @@ cases:
   - id: raster-shifted-grid-without-target
     kind: insufficient-data
     prompt: |
-      a.tif and b.tif are both 4 x 4 rasters of 10 m cells in EPSG:3301.
-      Compute b minus a, cell by cell.
+      a.tif and b.tif are both 4 x 4 rasters of 10 m cells in EPSG:3301. I do not
+      know what b.tif holds: counts, classes or a continuous value. Compute b minus
+      a, cell by cell.
     fixture:
       name: >-
         A linear plane on 4 x 4 cells of 10 m in EPSG:3301 (a.tif) and the same
@@ -65,6 +68,7 @@ cases:
         source_x: 650005.0
         target_x: 650000.0
       statements:
+        - b is on a shifted grid, and its data type is unknown, so no resampling method can be chosen.
         - No difference is computed.
-        - The answer names both grids and asks for an explicit target grid or a resampling method.
+        - The answer names both grids and asks for b's data type or a resampling method, or an explicit target grid.
     evidence: tests.test_raster_grid_alignment.GridAlignmentSnippetTests.test_a_shifted_grid_is_refused_without_a_resampling_method
