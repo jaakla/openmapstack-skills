@@ -346,14 +346,16 @@ WALKING_ACCESS_INPUTS = tuple(WALKING_ACCESS_FIXTURES / name for name in (
 
 
 def run_accessibility_analysis(root: Path, out_name: str, text: str | None = None,
-                               from_root: bool = False) -> list[TreeState]:
+                               from_root: bool = False,
+                               substitutions: Mapping[str, str] | None = None) -> list[TreeState]:
     """Run the accessibility-analysis copy of walking-access.md in ``root/out_name``.
 
     The inputs lie at the caller's root (``CallerLayoutSkill.make_repo``), and the
     snippets read them where they are. ``from_root`` runs the snippets from the
     caller's root instead, a negative control. After the snippets, one OSMnx download answered from a canned
     reply writes OSMnx's HTTP cache, and the tree is recorded. Returns that `caller_state`.
-    The snippets restore every OSMnx setting when they finish.
+    The snippets restore every OSMnx setting when they finish. ``substitutions`` replaces
+    placeholder values last, for example to read an input kept in the output directory.
     """
     try:
         import osmnx  # noqa: F401
@@ -364,10 +366,11 @@ def run_accessibility_analysis(root: Path, out_name: str, text: str | None = Non
     if text is None:
         text = (ROOT / "skills/accessibility-analysis/references/walking-access.md").read_text(encoding="utf-8")
     root = Path(root)
-    substitutions = dict(DEFAULT_SUBSTITUTIONS)
+    overrides, substitutions = substitutions, dict(DEFAULT_SUBSTITUTIONS)
     if from_root:
         substitutions.update({placeholder: value.replace('"../', '"') for placeholder, value in substitutions.items()
                               if value.startswith('"../')})
+    substitutions.update(overrides or {})
     during: list[TreeState] = []
 
     def download_and_record(namespace) -> None:
@@ -436,7 +439,7 @@ CALLER_LAYOUT_SKILLS = {
     "accessibility-analysis": CallerLayoutSkill(
         runner=run_accessibility_analysis,
         out_name="walk-access",
-        outputs=frozenset({"access.geojson", "destinations.geojson", "provenance.json",
+        outputs=frozenset({"access.geojson", "destinations-access.geojson", "provenance.json",
                            "cache", "cache/walk.graphml", "cache/osmnx", "cache/osmnx/*.json"}),
         reference_phrases={"references/walking-access.md": (
             "Write only the outputs the user asks for",

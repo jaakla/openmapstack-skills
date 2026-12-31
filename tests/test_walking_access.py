@@ -645,7 +645,7 @@ class ExecutedSnippetTests(unittest.TestCase):
             cls.ns = run_shipped_snippets(cls.out)
             import geopandas as gpd
             cls.access = gpd.read_file(cls.out / "access.geojson").set_index("id")
-            cls.destinations = gpd.read_file(cls.out / "destinations.geojson").set_index("id")
+            cls.destinations = gpd.read_file(cls.out / "destinations-access.geojson").set_index("id")
             cls.record = json.loads((cls.out / "provenance.json").read_text(encoding="utf-8"))
         except BaseException:
             cls.temp.cleanup()
@@ -793,7 +793,7 @@ class ExecutedSnippetTests(unittest.TestCase):
 
     def test_outputs_stay_in_the_output_directory(self):
         self.assertEqual(sorted(path.name for path in self.out.iterdir()),
-                         ["access.geojson", "cache", "destinations.geojson", "provenance.json"])
+                         ["access.geojson", "cache", "destinations-access.geojson", "provenance.json"])
         # The inputs are read where they are and left unchanged.
         for source in INPUTS:
             with self.subTest(input=source.name):

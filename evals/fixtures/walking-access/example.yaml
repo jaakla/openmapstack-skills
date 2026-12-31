@@ -20,6 +20,12 @@ inputs:
   - destinations.geojson
   - destinations-provenance.json
 output_directory: walk-access
+# The files the run writes there besides its cache. None takes an input's name: an input kept
+# in the output directory must stay unchanged.
+outputs:
+  - access.geojson
+  - destinations-access.geojson
+  - provenance.json
 # Placeholders in the shipped snippets, and the values that replace them. The
 # snippets run in the output directory, so the inputs are one level up.
 substitutions:

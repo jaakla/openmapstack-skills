@@ -266,6 +266,12 @@ class ExampleTests(unittest.TestCase):
             with self.subTest(file=name):
                 self.assertTrue((EXAMPLE.parent / name).is_file(), name)
 
+    def test_no_output_takes_an_input_name(self) -> None:
+        # An input kept in the output directory would be written over and its recorded SHA-256 go stale.
+        self.assertEqual(sorted(set(self.example["outputs"]) & set(self.example["inputs"])), [])
+        self.assertIn("destinations-access.geojson", flat(sections((SKILL / "SKILL.md").read_text(
+            encoding="utf-8"))[RESPONSE_HEADING]))
+
     def test_install_uses_the_tested_cli(self) -> None:
         self.assertEqual(self.example["install"], command(NAME, "codex"))
 
@@ -289,8 +295,9 @@ class ExampleTests(unittest.TestCase):
                 shutil.copyfile(EXAMPLE.parent / name, repository / name)
             out = repository / self.example["output_directory"]
             run_shipped_snippets(out, text=text, substitutions=self.example["substitutions"])
+            self.assertEqual(sorted(path.name for path in out.iterdir()), sorted([*self.example["outputs"], "cache"]))
             provenance = json.loads((out / "provenance.json").read_text(encoding="utf-8"))
-            destinations = json.loads((out / "destinations.geojson").read_text(encoding="utf-8"))["features"]
+            destinations = json.loads((out / "destinations-access.geojson").read_text(encoding="utf-8"))["features"]
 
         def with_status(status: str) -> list[str]:
             return sorted(feature["properties"]["id"] for feature in destinations

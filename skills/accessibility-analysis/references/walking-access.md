@@ -165,7 +165,7 @@ reachable_fraction = covered / snapped if snapped else None
 
 ## Write with provenance
 
-Write the origins and destinations with their status, and then the provenance record. A time with no walking path is written as null; its status says why. The record states the preset, speed, time limit, reachable fraction and unsnapped count with the pinned extract, the inputs and the attribution.
+Write the origins to `access.geojson` and the destinations to `destinations-access.geojson`, with their status, and then the provenance record. An input you download stays unchanged in the output directory, so no output takes an input's path: the block stops before it would write over one. A time with no walking path is written as null; its status says why. The record states the preset, speed, time limit, reachable fraction and unsnapped count with the pinned extract, the inputs and the attribution.
 
 Destinations handed over from an OSM extraction come with its provenance record. Set `DESTINATIONS_PROVENANCE` to that file, or to `None` when there is none. The record below copies it whole under `destinations_provenance`. The receiving task keeps the tag filter and does not decide the tags again.
 
@@ -174,9 +174,15 @@ import json
 
 DESTINATIONS_PROVENANCE = "<destinations provenance file>"  # or None
 
+outputs = ["access.geojson", "destinations-access.geojson", "provenance.json"]
+read = {Path(path).resolve() for path in (EXTRACT, ORIGINS, DESTINATIONS, DESTINATIONS_PROVENANCE) if path}
+clash = [name for name in outputs if Path(name).resolve() in read]
+if clash:  # an input kept in this directory under an output's name
+    raise FileExistsError(f"an output would overwrite an input: {clash}")
+
 columns = ["id", "status", "best_time_s", "snap_m", "geometry"]
 for frame, name, extra in ((origins, "access.geojson", ["reachable_destinations"]),
-                           (destinations, "destinations.geojson", [])):
+                           (destinations, "destinations-access.geojson", [])):
     out = frame[columns[:-1] + extra + ["geometry"]].copy()
     out["best_time_s"] = out["best_time_s"].where(out["best_time_s"] < math.inf)
     out.to_crs("EPSG:4326").to_file(name, driver="GeoJSON")

@@ -17,8 +17,11 @@ and the second in osm-network-tools.yml.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 from pathlib import Path
+import shutil
 import tempfile
 import unittest
 
@@ -27,6 +30,7 @@ from tests.caller_layout import (
     FORBIDDING_SENTENCES,
     ROOT,
     RULE_PHRASES,
+    WALKING_ACCESS_FIXTURES,
     caller_file_mentions,
     caller_state,
     isolated_home,
@@ -410,16 +414,53 @@ class AccessibilityMutationTests(unittest.TestCase):
             self.run_mutated(mutated)
 
     def test_running_from_the_caller_root(self) -> None:
-        # The rule is needed: from the caller's root the same snippets write into it, and the
-        # destinations output overwrites the input of the same name.
+        # The rule is needed: from the caller's root the same snippets write into it.
         problems = self.problems(self.runner(self.root, WALK_OUT, from_root=True))
         self.assertEqual(problems, [
-            "changed existing file: destinations.geojson",
             "new path outside the output directory: access.geojson",
             "new path outside the output directory: cache/osmnx",
             "new path outside the output directory: cache/walk.graphml",
+            "new path outside the output directory: destinations-access.geojson",
             "new path outside the output directory: provenance.json",
         ])
+
+    def kept_input_run(self, source: str, name: str, placeholder: str,
+                       text: str | None = None) -> tuple[list[str], Path]:
+        """Keep the fixture ``source`` as ``name`` in a new output directory, as an input
+        downloaded there, read it there through ``placeholder``, and run the snippets.
+
+        Returns the layout problems and the kept file. The output directory exists
+        before the snippets run, so the first problem is always that it already existed.
+        """
+        out = self.root / WALK_OUT
+        out.mkdir()
+        kept = out / name
+        shutil.copyfile(WALKING_ACCESS_FIXTURES / source, kept)
+        self.before = caller_state(self.root)
+        during = self.runner(self.root, WALK_OUT, text=self.text if text is None else text,
+                             substitutions={placeholder: f'"{name}"'})
+        return self.problems(during), kept
+
+    def test_a_kept_input_named_like_an_earlier_output_stays_unchanged(self) -> None:
+        # "Keep the provenance record there, with every input you download": destinations.geojson,
+        # downloaded into the output directory, was the destinations output's name before #338's review.
+        problems, kept = self.kept_input_run("destinations.geojson", "destinations.geojson", '"<destinations file>"')
+        self.assertEqual(problems, [f"output directory already existed: {WALK_OUT}"])
+        self.assertEqual(kept.read_bytes(), (WALKING_ACCESS_FIXTURES / "destinations.geojson").read_bytes(),
+                         "the kept input was written over")
+        record = json.loads((self.root / WALK_OUT / "provenance.json").read_text(encoding="utf-8"))
+        self.assertEqual((record["destinations_file"], record["destinations_sha256"]),
+                         (kept.name, hashlib.sha256(kept.read_bytes()).hexdigest()),
+                         "the record does not hold the kept input's SHA-256")
+
+    def test_an_output_never_overwrites_a_kept_input(self) -> None:
+        # Origins kept under the name of the origins output: the run stops before it writes anything.
+        with self.assertRaisesRegex(FileExistsError, r"an output would overwrite an input: \['access\.geojson'\]"):
+            self.kept_input_run("origins.geojson", "access.geojson", '"<origins file>"')
+        out = self.root / WALK_OUT
+        self.assertEqual((out / "access.geojson").read_bytes(),
+                         (WALKING_ACCESS_FIXTURES / "origins.geojson").read_bytes(), "the kept input was written over")
+        self.assertEqual(sorted(path.name for path in out.iterdir()), ["access.geojson", "cache"])
 
 
 class OutputNameTests(unittest.TestCase):
