@@ -93,21 +93,24 @@ WITH RECURSIVE
   ),
   -- a group takes the smallest id that its features reach
   grouped AS (
-    SELECT metric_pois.*, groups.group_id
+    SELECT metric_pois.*, groups.group_id,
+           list_position(['node', 'way', 'relation'], split_part(osm_id, '/', 1)) AS type_order,
+           split_part(osm_id, '/', 2)::BIGINT AS element_id
     FROM metric_pois
     JOIN (SELECT osm_id, min(group_id) AS group_id FROM reach GROUP BY osm_id) AS groups USING (osm_id)
   )
 SELECT
-  -- prefer a representative with a non-empty name
-  FIRST(osm_id ORDER BY (CASE WHEN name = '' THEN 1 ELSE 0 END), length(name) DESC, osm_id) AS osm_id,
-  FIRST(name   ORDER BY (CASE WHEN name = '' THEN 1 ELSE 0 END), length(name) DESC, osm_id) AS name,
+  -- the representative: a non-empty name, then the longest name, then nodes before ways before
+  -- relations, then the smallest id within the type
+  FIRST(osm_id ORDER BY (CASE WHEN name = '' THEN 1 ELSE 0 END), length(name) DESC, type_order, element_id) AS osm_id,
+  FIRST(name   ORDER BY (CASE WHEN name = '' THEN 1 ELSE 0 END), length(name) DESC, type_order, element_id) AS name,
   count(*) AS merged_count,
   ST_Centroid(ST_Union_Agg(point_3301)) AS centroid_3301
 FROM grouped
 GROUP BY group_id;
 ```
 
-Each kept feature stands for its whole group: `merged_count` is the number of raw features in the group, the kept feature included. The values sum to the raw count, and the largest is the size of the largest group.
+The kept feature is the one with the longest name. Among names of equal length it is the first in OSM file order: nodes before ways before relations, and within a type the smallest id, compared as a number. The id alone does not decide, because a node, a way and a relation can share one. Each kept feature stands for its whole group: `merged_count` is the number of raw features in the group, the kept feature included. The values sum to the raw count, and the largest is the size of the largest group.
 
 Check the count against an independent register of the same features for the same area, such as an official register of schools, and report both counts. A large gap means the distance or the tag filter does not fit the area.
 

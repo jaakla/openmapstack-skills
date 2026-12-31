@@ -4,7 +4,7 @@ The dedup section moved from analytics.md stays whole and linked, and the
 shipped SQL snippets run offline on a synthetic extract: duplicate encodings of
 one POI collapse, also across what was a grid-cell edge (#335), a building
 inside a campus area joins the campus, a CRS whose unit is not a metre is
-refused before grouping, a multipolygon
+refused before grouping, the kept feature is pinned, a multipolygon
 assembles with its hole, and the output carries the extract date, the ODbL license and the
 credit, each with its URL, and a provenance record; the text states
 ODbL's share-alike terms. schools.osm.pbf, the fixture for ST_ReadOSM, holds the
@@ -20,6 +20,7 @@ from functools import lru_cache
 import functools
 import hashlib
 import http.server
+import itertools
 import json
 import os
 from pathlib import Path
@@ -133,6 +134,9 @@ DEDUP_RULE_SENTENCES = (
     "official register of schools, and report both counts.",
     "A large gap means the distance or the tag filter does not fit the area.",
     "`merged_count` is the number of raw features in the group, the kept feature included.",
+    "Among names of equal length it is the first in OSM file order: nodes before ways before relations, "
+    "and within a type the smallest id, compared as a number.",
+    "The id alone does not decide, because a node, a way and a relation can share one.",
 )
 # Before the dedup heading: distances are measured between the features, not their points.
 DISTANCE_BASIS = ("The dedup below measures distances between the features themselves, so a building inside a "
@@ -768,6 +772,42 @@ class DistanceGroupingTests(unittest.TestCase):
         self.assertEqual(rows, [("relation/1", "Big campus", 3), ("way/4", "Site", 1), ("way/5", "", 1)],
                          "the buildings inside the campus area must join it; separate buildings stay apart")
         self.assertEqual(sum(row[2] for row in rows), 5, "the merged counts must sum to the five raw features")
+
+
+class RepresentativeTests(unittest.TestCase):
+    """The feature kept for a group is pinned and does not depend on the order of its members (#336 review).
+
+    Among names of equal length: nodes before ways before relations, then the smallest id as a number.
+    """
+
+    GROUPS = (
+        # Unnamed. Ordered as text, "node/10" < "node/9"; ordered by id alone, relation/2 comes first.
+        ((("node/10", ""), ("node/9", ""), ("way/3", ""), ("relation/2", "")), ("node/9", "")),
+        # One id in two types: the id alone does not decide. As text, "relation/7" < "way/7".
+        ((("relation/7", ""), ("way/7", "")), ("way/7", "")),
+        # Names of equal length: the type decides before the id.
+        ((("way/5", "School B"), ("node/8", "School A")), ("node/8", "School A")),
+    )
+
+    def test_the_kept_feature_does_not_depend_on_the_order_of_the_members(self):
+        text = CANONICAL.read_text(encoding="utf-8")
+        _, crs = dedup_parameters(text)
+        connection = spatial_connection_or_skip()
+        try:
+            for members, expected in self.GROUPS:
+                for order in itertools.permutations(members):
+                    # All members on one spot, in the order given.
+                    values = ", ".join(f"('{osm_id}', '{name}', ST_Point(659000 + {index}, 6474500))"
+                                       for index, (osm_id, name) in enumerate(order))
+                    with self.subTest(order=[osm_id for osm_id, _ in order]):
+                        rows = dedup_rows(connection, text, f"""
+                            SELECT osm_id, name, ST_SetCRS(geom, '{crs}') AS geom_3301,
+                                   ST_SetCRS(geom, '{crs}') AS point_3301
+                            FROM (VALUES {values}) AS t(osm_id, name, geom)
+                        """, {}, columns="osm_id, name, merged_count")
+                        self.assertEqual(rows, [(*expected, len(members))])
+        finally:
+            connection.close()
 
 
 class GeographicCrsTests(unittest.TestCase):
