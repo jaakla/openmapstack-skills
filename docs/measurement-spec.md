@@ -3,7 +3,8 @@
 - Status: Proposed. This is step 1 of
   [#343](https://github.com/jaakla/openmapstack-skills/issues/343). It specifies behaviour; no code
   in this repository collects, records or sends anything.
-- Gate: Step 2 starts only after the repository owner's written approval of this specification on issue #343.
+- Gate: Step 2 starts only after the repository owner's written approval of this specification
+  on issue #343.
   Approval or comments by anyone else, reviewers and coding agents included, do not meet it.
 - Guard: [`tests/test_measurement_spec.py`](../tests/test_measurement_spec.py) pins the forbidden
   fields, the default and the reserved names below, and fails on the signs of collecting code it
@@ -39,8 +40,8 @@ These come from the issue and no decision below may weaken them.
 
 By default nothing is collected and nothing is sent: measurement is off until the person opts in with `openmapstack measurement on`.
 
-No environment variable, command-line option, configuration setting or installer step turns measurement on.
-The only supported way is the interactive `openmapstack measurement on` command, after the person
+No environment variable, command-line option, configuration setting or installer step turns
+measurement on. The only supported way is the interactive `openmapstack measurement on` command, after the person
 types `yes`.
 
 The terminal check in that command stops accidental and scripted opt-in through ordinary command
@@ -159,9 +160,10 @@ contain it.
 - **Mature first success**: a first success at least 37 days before the report's cut-off day: the
   30-day window plus an arrival allowance of 7 days for queued events. The allowance is a reporting
   convention, not a delivery guarantee: an event that arrives later still counts in later reports,
-  and one that never arrives is missing (see [What the measurement cannot show](#what-the-measurement-cannot-show)).
-  Only mature first successes enter the repeat-use rate. A first success whose installation opted out before its window ended has an
-  unknown repeat-use outcome.
+  and one that never arrives is missing (see
+  [What the measurement cannot show](#what-the-measurement-cannot-show)). Only mature first
+  successes enter the repeat-use rate. A first success whose installation opted out before its
+  window ended has an unknown repeat-use outcome.
 
 ## Exclusions
 
@@ -479,14 +481,14 @@ These names belong to the measurement feature. Until step 2 is approved, no code
   the analysis answers its question well.
 - **First observed, not first ever.** A person who used OpenMapStack before opting in has their
   first success after consent counted as first.
-- **Unknown periods.** Days before opt-in, after opt-out and during collector outages, and events
-  lost from a full queue, are unknown.
+- **Unknown periods.** Days before opt-in, after opt-out and during collector outages are unknown.
 - **Versions without measurement.** A version without measurement code, older or newer, sends
   nothing, so a day on which the installation ran one looks like a day without use. No field can
   mark such days, and the rates count them as no use.
 - **Events that never leave the computer.** A queued event is sent only when a later `openmapstack`
-  command runs with network access. If the person stops using OpenMapStack, uninstalls it or works
-  offline from then on, the last events never arrive. Those are often a first success or a repeat
+  command runs with network access, and the oldest events are dropped from a full queue. If the
+  person stops using OpenMapStack, uninstalls it or works offline from then on, the last events
+  never arrive. Those are often a first success or a repeat
   use, so the missing events make both rates lower than they are. The report cannot tell such an
   installation from one that stopped before verifying.
 - **UTC days.** "A different day" uses UTC calendar days, not the person's local day.
@@ -532,11 +534,13 @@ when:
 - the forbidden field names, name parts and substrings are exactly the pinned lists;
 - the default sentence, the `off` default, the terminal check's limit, the four rules, the
   exact-`yes` answer, the refusal without a terminal, the off-only override, the fail-closed state
-  file, the success and repeat-use definitions and the gate sentence are present word for word;
+  file, the success and repeat-use definitions, the consent text's sentence on the IP address, the
+  rule for layers in front of the collector and the gate sentence are present word for word, and
+  no approval or decision is given to anyone but the repository owner;
 - the event-field table holds exactly the six fields above with their pinned types and
-  never-contains cells, each row has
-  one backticked name and all five columns filled, and no field is forbidden by name, part or
-  substring;
+  never-contains cells, each row has one backticked name and all five columns filled, no field is
+  forbidden by name, part or substring, and the examples match the value patterns the collector
+  enforces;
 - the reserved names are exactly the pinned list, and no Python file in `openmapstack/`, `evals/` or
   `scripts/` contains one of them or the string `"measurement"` as a whole literal (a subcommand
   name);

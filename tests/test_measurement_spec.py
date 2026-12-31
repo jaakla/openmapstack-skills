@@ -287,12 +287,12 @@ class MeasurementSpecTest(unittest.TestCase):
                 self.assertEqual(set(listed), pinned, f"the forbidden {label} differ from the pinned set")
 
     def test_default_is_no_collection_and_opt_in_only(self):
-        default = section(self.text, "Default")
+        default = flat(section(self.text, "Default"))
         self.assertIn(DEFAULT_SENTENCE, default)
         self.assertIn(NOTHING_TURNS_IT_ON, default)
         self.assertIn(TERMINAL_CHECK_LIMIT, default, "the terminal check's limit is stated, not overclaimed")
-        self.assertRegex(default, r"\|\s*Measurement state\s*\|\s*`off`\s*\|")
-        self.assertRegex(default, r"\|\s*Network calls made by measurement code\s*\|\s*none\s*\|")
+        self.assertRegex(section(self.text, "Default"), r"\|\s*Measurement state\s*\|\s*`off`\s*\|")
+        self.assertRegex(section(self.text, "Default"), r"\|\s*Network calls made by measurement code\s*\|\s*none\s*\|")
         self.assertIn("Nothing is sent unless the person opted in.", section(self.text, "Rules that are not negotiable"))
 
     def test_rules_and_consent_mechanics_are_word_for_word(self):
@@ -306,7 +306,7 @@ class MeasurementSpecTest(unittest.TestCase):
                 self.assertIn(sentence, flat(section(self.text, heading)))
 
     def test_step_two_waits_for_written_approval(self):
-        self.assertTrue(GATE_SENTENCE in self.text, f"the gate sentence is missing or changed: {GATE_SENTENCE!r}")
+        self.assertTrue(GATE_SENTENCE in flat(self.text), f"the gate sentence is missing or changed: {GATE_SENTENCE!r}")
         self.assertNotRegex(self.text, r"(?i)maintainer", "approval and decisions belong to the repository owner")
 
     def test_event_fields_are_exactly_the_pinned_table(self):
