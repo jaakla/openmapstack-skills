@@ -11,6 +11,7 @@ aliases: [exactextract, exact_extract]
 modules: [exactextract]
 guidance:
   - skills/open-map-stack/references/analytics.md
+  - skills/open-map-stack/references/raster-grids-and-zonal.md
   - skills/open-map-stack/references/remote-sensing-and-change.md
   - skills/open-map-stack/references/terrain-and-point-clouds.md
 upstream:

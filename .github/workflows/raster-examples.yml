@@ -8,6 +8,8 @@ on:
       - 'skills/**/references/processing.md'
       - 'skills/**/references/analytics.md'
       - 'skills/**/references/remote-sensing-and-change.md'
+      - 'skills/**/references/sentinel-2-imagery.md'
+      - 'skills/**/references/raster-grids-and-zonal.md'
       - 'skills/**/references/validation-and-ops.md'
       - 'pyproject.toml'
       - 'openmapstack/api.py'

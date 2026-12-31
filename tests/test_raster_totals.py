@@ -1,10 +1,10 @@
-"""Execute the shipped processing.md raster totals snippets against synthetic rasters.
+"""Execute the shipped raster-grids-and-zonal.md raster totals snippets against synthetic rasters.
 
 Opt in with OPENMAPSTACK_RASTER_TESTS=1 after installing
 examples/raster-access/requirements.txt. Missing dependencies then fail, never
 skip. Two kinds of test live here. Guidance regressions execute the snippets, or
-check the rules, shipped in skills/open-map-stack/references/processing.md and
-fail when that text is wrong. Library demonstrations (for example averaged
+check the rules, shipped in skills/open-map-stack/references/raster-grids-and-zonal.md
+and fail when that text is wrong. Library demonstrations (for example averaged
 overviews) run GDAL or rasterio directly, to show that a documented trap is real;
 they do not depend on the shipped text.
 """
@@ -20,7 +20,8 @@ import warnings
 
 
 ROOT = Path(__file__).resolve().parents[1]
-GUIDE = ROOT / "skills/open-map-stack/references/processing.md"
+GUIDE = ROOT / "skills/open-map-stack/references/raster-grids-and-zonal.md"
+PROCESSING = ROOT / "skills/open-map-stack/references/processing.md"
 ANALYTICS = ROOT / "skills/open-map-stack/references/analytics.md"
 
 RESAMPLING_SECTION = "Resampling method selection"
@@ -1212,25 +1213,25 @@ class TotalsSnippetStructureTests(unittest.TestCase):
 
     def test_section_rule_mutations_fail(self):
         """Removing key table/prose rules must fail their own section contract."""
-        processing = GUIDE.read_text(encoding="utf-8")
+        guide = GUIDE.read_text(encoding="utf-8")
 
         # 1. Remove -ovr NONE -ot Float64 from the counts table row only (leaving it in Regridding counts prose).
         table_old = "| Counts per cell (population, events, volume) | `sum` (`Resampling.sum` / `gdalwarp -ovr NONE -ot Float64 -dstnodata nan -r sum`) |"
         table_new = "| Counts per cell (population, events, volume) | `sum` (`Resampling.sum` / `gdalwarp -r sum`) |"
-        self.assertEqual(processing.count(table_old), 1)
+        self.assertEqual(guide.count(table_old), 1)
         with self.assertRaises(AssertionError):
-            self._assert_table_row_contract(processing.replace(table_old, table_new, 1))
+            self._assert_table_row_contract(guide.replace(table_old, table_new, 1))
 
         # 2. Change the shipped categorical table row to bilinear or drop -ovr NONE from it.
         cat_old = "| Categorical (land cover classes, masks) | `near` or `mode` (`gdalwarp -ovr NONE -dstnodata <unused code> -r near` or `mode`) |"
-        self.assertEqual(processing.count(cat_old), 1)
+        self.assertEqual(guide.count(cat_old), 1)
         with self.assertRaises(AssertionError):
             self._assert_table_row_contract(
-                processing.replace(cat_old, "| Categorical (land cover classes, masks) | `bilinear` |", 1),
+                guide.replace(cat_old, "| Categorical (land cover classes, masks) | `bilinear` |", 1),
             )
         with self.assertRaises(AssertionError):
             self._assert_table_row_contract(
-                processing.replace(cat_old, "| Categorical (land cover classes, masks) | `near` or `mode` |", 1),
+                guide.replace(cat_old, "| Categorical (land cover classes, masks) | `near` or `mode` |", 1),
             )
 
         # 3. Remove the instruction to compare and report the totals, from the prose or the snippet.
@@ -1240,46 +1241,46 @@ class TotalsSnippetStructureTests(unittest.TestCase):
             ("diff = dst_total - src_total", ""),
             ('dst_total = float(np.nansum(dst_counts, dtype="float64"))', ""),
         ):
-            self.assertEqual(processing.count(rule), 1)
+            self.assertEqual(guide.count(rule), 1)
             with self.subTest(rule=rule), self.assertRaises(AssertionError):
-                self._assert_counts_section_contract(processing.replace(rule, replacement))
+                self._assert_counts_section_contract(guide.replace(rule, replacement))
 
         # Remove the warning about material differences or cross-CRS losses.
         diff_warn = "do not use the result until any material difference is explained"
-        self.assertEqual(processing.count(diff_warn), 1)
+        self.assertEqual(guide.count(diff_warn), 1)
         with self.assertRaises(AssertionError):
-            self._assert_counts_section_contract(processing.replace(diff_warn, "report the result"))
-        self.assertEqual(processing.count("across CRSs (even on padded grids), "), 1)
+            self._assert_counts_section_contract(guide.replace(diff_warn, "report the result"))
+        self.assertEqual(guide.count("across CRSs (even on padded grids), "), 1)
         with self.assertRaises(AssertionError):
-            self._assert_counts_section_contract(processing.replace("across CRSs (even on padded grids), ", ""))
+            self._assert_counts_section_contract(guide.replace("across CRSs (even on padded grids), ", ""))
 
         for rule in (
             "; it also sums raw values, so use the snippet below for a band with a scale or offset",
             " (in a geographic CRS that is degrees, not ground area)",
         ):
-            self.assertEqual(processing.count(rule), 1)
+            self.assertEqual(guide.count(rule), 1)
             with self.assertRaises(AssertionError):
-                self._assert_counts_section_contract(processing.replace(rule, ""))
+                self._assert_counts_section_contract(guide.replace(rule, ""))
 
         # 4. Break density conversion order or drop the rate-outputs-only clause.
         with self.assertRaises(AssertionError):
-            self._assert_counts_section_contract(processing.replace("before regridding", "after regridding"))
+            self._assert_counts_section_contract(guide.replace("before regridding", "after regridding"))
         with self.assertRaises(AssertionError):
-            self._assert_counts_section_contract(processing.replace("mask invalid cells to `NaN` and ", ""))
+            self._assert_counts_section_contract(guide.replace("mask invalid cells to `NaN` and ", ""))
         with self.assertRaises(AssertionError):
-            self._assert_counts_section_contract(processing.replace("only for rate outputs", "as an alternative"))
+            self._assert_counts_section_contract(guide.replace("only for rate outputs", "as an alternative"))
 
         # 5. Drop the large-class-code rule, or one of its two traps, from the Class area prose.
         for rule in (
-            " " + processing[processing.index("Keep 64-bit class codes"):].split("\n", 1)[0],
+            " " + guide[guide.index("Keep 64-bit class codes"):].split("\n", 1)[0],
             " and pass `nodata=None`, so the mask alone marks NoData",
             "converting them to `float64` for `NaN` merges codes of magnitude above 2^53, ",
             "rasterio reports a file's NoData as a float that cannot hold such a code exactly, and ",
             ", so remap such codes to small integers before you regrid them",
         ):
-            self.assertEqual(processing.count(rule), 1)
+            self.assertEqual(guide.count(rule), 1)
             with self.subTest(rule=rule), self.assertRaises(AssertionError):
-                self._assert_class_area_section_contract(processing.replace(rule, ""))
+                self._assert_class_area_section_contract(guide.replace(rule, ""))
 
         # Drop either accepted limit warning (#198), or its consequence.
         for rule, check in (
@@ -1292,14 +1293,14 @@ class TotalsSnippetStructureTests(unittest.TestCase):
              self._assert_class_area_section_contract),
             (": on a sphere its areas are off by up to about 1%", self._assert_class_area_section_contract),
         ):
-            self.assertEqual(processing.count(rule), 1)
+            self.assertEqual(guide.count(rule), 1)
             with self.subTest(rule=rule), self.assertRaises(AssertionError):
-                check(processing.replace(rule, ""))
+                check(guide.replace(rule, ""))
 
         # Drop -ovr NONE from the Class area prose.
         with self.assertRaises(AssertionError):
             self._assert_class_area_section_contract(
-                processing.replace("pass `-ovr NONE` to `gdalwarp` so it skips averaged overviews, and ", ""),
+                guide.replace("pass `-ovr NONE` to `gdalwarp` so it skips averaged overviews, and ", ""),
             )
 
         # 6. Drop -dstnodata from the table rows or from either section's prose.
@@ -1317,9 +1318,9 @@ class TotalsSnippetStructureTests(unittest.TestCase):
             (" For such files, read the array, set cells invalid in any mask to `NaN`, and continue with the snippet.", "",
              self._assert_counts_section_contract),
         ):
-            self.assertIn(rule, processing)
+            self.assertIn(rule, guide)
             with self.subTest(rule=rule), self.assertRaises(AssertionError):
-                check(processing.replace(rule, replacement))
+                check(guide.replace(rule, replacement))
 
     def test_class_area_section_has_native_grid_mask_and_resampling_tradeoff(self):
         self._assert_class_area_section_contract(GUIDE.read_text(encoding="utf-8"))
@@ -1332,6 +1333,18 @@ class TotalsSnippetStructureTests(unittest.TestCase):
         self.assertIn("also when you do not regrid", mobility)
         self.assertIn("Sum population on its native grid", mobility)
         self.assertIn("compare the inside and outside totals too", mobility)
+
+    def test_processing_keeps_the_regridding_counts_anchor(self):
+        """#324: processing.md#regridding-counts still resolves and links to the one method text."""
+        processing = PROCESSING.read_text(encoding="utf-8")
+        stub = section_prose(COUNTS_SECTION, 4, processing)
+        self.assertIn("(raster-grids-and-zonal.md#regridding-counts)", stub,
+                      "processing.md's Regridding counts stub must link the moved section")
+        guide = GUIDE.read_text(encoding="utf-8")
+        self.assertTrue(f"\n#### {COUNTS_SECTION}\n" in guide, f"{GUIDE.name} has no #### {COUNTS_SECTION}")
+        self.assertIn("Resampling.sum", python_block(COUNTS_SECTION, guide))
+        for code in ("def class_area_m2", "Resampling.sum"):
+            self.assertFalse(code in processing, f"processing.md still holds {code!r}: two sources of the method")
 
 
 if __name__ == "__main__":

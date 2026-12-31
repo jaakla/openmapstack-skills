@@ -1,0 +1,193 @@
+# Sentinel-2 L2A imagery
+
+Sentinel-2 L2A reflectance from item metadata, cloud masking, comparable dates,
+normalized-difference indices and time-series reductions.
+
+See also:
+* [Data Sources](data-sources.md) — STAC catalogs and how to search for Sentinel-2 scenes
+* [Formats and CRS](formats-and-crs.md) — output formats, CRS choice and reprojection
+
+## Sentinel-2 L2A
+
+### Sentinel-2 reflectance from item metadata
+
+Sentinel-2 L2A assets store digital numbers (DN), not reflectance:
+reflectance = DN × scale + offset. From processing baseline 04.00
+(25 January 2022), ESA shifts L2A digital numbers up by 1000 so that negative
+reflectance can be stored (`BOA_ADD_OFFSET` −1000 in the product metadata). An
+index computed on digital numbers is then biased, and a series jumps at that
+date while nothing changes on the ground. Take scale and offset from
+the item, never from constants in your code:
+
+1. Use the scale and offset the asset declares: in `raster:bands` (STAC 1.0
+   raster extension), or as `raster:scale` and `raster:offset` on the asset
+   (STAC 1.1).
+2. When the asset declares neither, use ESA's encoding for the item's
+   processing baseline: reflectance × 10000, plus 1000 from baseline 04.00 on.
+3. Never apply an offset that the catalog says it has already applied. Earth
+   Search's `sentinel-2-l2a` subtracts the 1000 from the pixels of baseline
+   04.00 and later scenes and sets `earthsearch:boa_offset_applied: true`, but
+   still declares offset −0.1 in `raster:bands`.
+
+Asset keys and these properties differ by catalog and change with
+reprocessing. On 2026-12-16 the red band was `red` in Earth Search, `B04` in
+Planetary Computer (with no declared scale) and `B04_10m` in the Copernicus
+Data Space Ecosystem, whose baseline property is `processing:version`. Print
+one live item's assets and properties before you trust any key. The snippets
+below use Earth Search keys, like the search example in `data-sources.md`;
+Earth Search needs no account and no URL signing.
+
+```python
+BASELINE_PROPERTIES = ("s2:processing_baseline", "processing:version")
+OFFSET_ALREADY_APPLIED = ("earthsearch:boa_offset_applied",)
+
+def reflectance_coefficients(item, key):
+    """Return (scale, offset) such that reflectance = DN * scale + offset."""
+    asset = item.assets[key].extra_fields
+    band = (asset.get("raster:bands") or [{}])[0]
+    scale = asset.get("raster:scale", band.get("scale"))
+    offset = asset.get("raster:offset", band.get("offset"))
+    if scale is None and offset is not None:
+        raise ValueError(f"{item.id}: {key} declares an offset but no scale")
+    if scale is None:
+        # Nothing declared: ESA's L2A encoding for the item's processing baseline.
+        baselines = [item.properties[name] for name in BASELINE_PROPERTIES
+                     if name in item.properties]
+        if not baselines:
+            raise ValueError(f"{item.id}: no scale, offset or processing baseline")
+        baseline = tuple(int(part) for part in baselines[0].split("."))
+        scale, offset = 1e-4, (-0.1 if baseline >= (4, 0) else 0.0)
+    if offset is None:
+        offset = 0.0  # a scale without an offset: STAC's default offset is 0
+    if any(item.properties.get(name) for name in OFFSET_ALREADY_APPLIED):
+        offset = 0.0  # the pixels are already shifted: never apply the offset twice
+    return scale, offset
+```
+
+**Long series.** Removing the offset does not make scenes from different
+processing baselines comparable in every other respect. For a trend that
+crosses January 2022, prefer a reprocessed collection such as ESA's
+Collection 1 (Earth Search `sentinel-2-c1-l2a`; in the items sampled on
+2026-12-16, scenes before 2022 were reprocessed with baseline 05.00, and every
+item declared the same offset).
+Prefer NASA's Harmonized Landsat and Sentinel-2 (HLS), at 30 m, when the series
+also needs Landsat or a denser revisit.
+
+### Cloud masking for Sentinel-2
+
+Mask with the Scene Classification Layer (SCL) of the L2A product and with
+each band's own NoData (digital number 0, which a clear SCL class does not
+rule out), then convert the remaining pixels to reflectance. After the
+conversion, 0 is a valid reflectance and masked pixels are NaN, so make NaN the
+bands' NoData: a file written with the digital numbers' NoData 0 masks true
+zeros and reads cloudy pixels back as valid. Load the items that share
+coefficients together, all on one explicit grid, so that each load converts
+with one scale and offset:
+
+```python
+import rioxarray  # registers .rio, used to set NoData below
+import xarray as xr
+
+BANDS = ["green", "red", "nir", "swir16"]  # Earth Search keys for B03, B04, B08, B11
+grid = {"bbox": bbox, "crs": "EPSG:3301", "resolution": 10}  # the same grid for every load
+
+# SCL classes: 0=NoData, 1=Saturated, 3=CloudShadow, 8=CloudMedium, 9=CloudHigh, 10=ThinCirrus
+NOT_CLEAR = [0, 1, 3, 8, 9, 10]
+
+groups = {}
+for item in items:
+    coefficients = tuple(reflectance_coefficients(item, band) for band in BANDS)
+    groups.setdefault(coefficients, []).append(item)
+
+scenes = []
+for coefficients, group in groups.items():
+    ds = odc.stac.load(group, bands=BANDS + ["scl"], chunks={"x": 1024}, **grid)
+    clear_sky = ds.scl.notnull() & ~ds.scl.isin(NOT_CLEAR)  # a missing class is not clear
+    clear = ds[BANDS].where(clear_sky)  # mask first: SCL holds class codes
+    for band, (scale, offset) in zip(BANDS, coefficients):
+        valid = clear[band].where(ds[band] != 0)  # the band's NoData, whatever SCL says
+        # Then convert. Shift, then scale: in float32, DN * scale + offset makes DN 1000
+        # at offset -0.1 into -7e-9, not 0, and the guards below then treat the same
+        # surface differently with and without an offset.
+        clear[band] = (valid + offset / scale) * scale
+        # 0 is a reflectance now and masked pixels are NaN: NaN, not 0, is the NoData.
+        # The loader set "nodata" to 0, and odc-geo reads it before rioxarray's "_FillValue":
+        # set both.
+        clear[band] = clear[band].rio.write_nodata(float("nan"), encoded=False).assign_attrs(nodata=float("nan"))
+    scenes.append(clear)
+clean = xr.concat(scenes, dim="time").sortby("time")  # masked reflectance
+```
+
+Report the percentage of valid (clear) pixels retained per scene, and exclude scenes with very low valid coverage (for example below ~60%) rather than letting sparse residual fragments bias composites. For snow-free vegetation work, also exclude SCL class `11` (snow/ice) when seasonal snow is a confounder.
+
+### Comparable dates
+
+Before you compare two dates, check both of these:
+
+* **Comparability preconditions:** verify matching sensor, matching processing level (surface reflectance, never TOA vs BOA), matching processing baseline (or harmonized collection; see [reflectance from item metadata](#sentinel-2-reflectance-from-item-metadata)), and sub-pixel co-registration (half a pixel of shift creates edge-shaped phantom change). Intersect cloud/shadow masks across all compared dates so only mutually valid pixels are analyzed, and report the mutually valid overlap percentage.
+* **Phenology / season mismatch:** do not report a defensible two-date changed-hectares claim from mismatched seasons (for example May vs September vegetation scenes measure seasonality, not deforestation). Withhold the area claim and require matched-season scenes, seasonal composites, or a season-aware time-series method (BFAST/LandTrendr/CCDC family).
+
+### Vegetation indices and band math
+
+Compute indices on masked reflectance (`clean`, above), never on digital
+numbers. xarray makes this trivial — no need for `gdal_calc.py` for anything
+Python-side. Reflectance can be negative over dark surfaces: a negative band
+gives an index outside −1 to 1, and a band sum near zero gives a huge one, and
+either can win a maximum composite. Mask both, which also drops some very dark
+pixels, such as deep water and shadow. On 2026-12-16, Earth Search's
+`sentinel-2-l2a` had already clipped negative reflectance to 0.0001 in the
+scenes checked, so the sign test cannot find those pixels there: use Collection
+1 (`sentinel-2-c1-l2a`) when very dark surfaces matter. The threshold below is
+a choice; report it with the results.
+
+```python
+import rioxarray  # registers .rio, used for the write below
+
+MIN_BAND_SUM = 0.01  # reflectance; a choice to report, not a standard
+
+def normalized_difference(a, b):
+    """(a - b) / (a + b), masked where a band is negative or a + b < MIN_BAND_SUM."""
+    total = a + b
+    return ((a - b) / total).where((a >= 0) & (b >= 0) & (total >= MIN_BAND_SUM))
+
+ndvi = normalized_difference(clean.nir, clean.red)        # vegetation
+ndwi = normalized_difference(clean.green, clean.nir)      # open water (McFeeters)
+mndwi = normalized_difference(clean.green, clean.swir16)  # open water, urban-resistant
+ndmi = normalized_difference(clean.nir, clean.swir16)     # vegetation moisture (Gao NDWI)
+ndbi = normalized_difference(clean.swir16, clean.nir)     # built-up
+
+ndvi_max = ndvi.max(dim="time")
+# Set NaN as NoData where the file is written: 0 is a valid index value, and whether
+# a reduction keeps the bands' NoData attribute depends on xarray's keep_attrs.
+ndvi_max = ndvi_max.rio.write_nodata(float("nan"), encoded=False)
+ndvi_max.rio.to_raster("ndvi_max.tif", driver="COG")
+```
+
+### Time-series reductions
+
+Mask first, then composite: a median of unmasked scenes keeps persistent cloud, shadow and NoData.
+A pixel that is clear in only one or two scenes still gets a slope, so mask
+pixels with fewer clear observations than a minimum. The minimum is a choice,
+like `MIN_BAND_SUM`; report it with the results.
+
+```python
+# Median over time of the masked reflectance (cloud-robust composite)
+median = clean.median(dim="time")
+
+# Anomaly vs long-term mean
+anomaly = clean - clean.mean(dim="time")
+
+# Linear trend per pixel. Dataset.polyfit names each output "<var>_polyfit_coefficients".
+# On a datetime coordinate xarray fits against nanoseconds since 1970, so the raw slope
+# is per nanosecond whatever the coordinate's resolution: rescale it.
+NS_PER_YEAR = 365.25 * 86400 * 1e9
+MIN_OBSERVATIONS = 3  # clear scenes per pixel; a choice to report, not a standard
+ndvi = normalized_difference(clean.nir, clean.red).to_dataset(name="ndvi")  # helper above
+enough = ndvi.ndvi.count(dim="time") >= MIN_OBSERVATIONS
+fit = ndvi.polyfit(dim="time", deg=1)
+ndvi_trend_per_year = fit.ndvi_polyfit_coefficients.sel(degree=1).where(enough) * NS_PER_YEAR
+```
+
+### Checklist
+
+* Align mixed-resolution bands deliberately. Sentinel-2 B03/B04/B08 are 10m; B11 is 20m, so choose resampling intentionally before NDMI/MNDWI/NDBI.

@@ -1,4 +1,4 @@
-"""Execute the shipped remote-sensing-and-change.md raster snippets against synthetic items.
+"""Execute the shipped sentinel-2-imagery.md raster snippets against synthetic items.
 
 Opt in with OPENMAPSTACK_RASTER_TESTS=1 after installing
 examples/raster-access/requirements.txt. Missing dependencies then fail, never
@@ -24,7 +24,8 @@ import unittest
 
 
 REFERENCES = Path(__file__).resolve().parents[1] / "skills/open-map-stack/references"
-GUIDE = REFERENCES / "remote-sensing-and-change.md"
+GUIDE = REFERENCES / "sentinel-2-imagery.md"
+REMOTE_SENSING = REFERENCES / "remote-sensing-and-change.md"
 PROCESSING = REFERENCES / "processing.md"
 NDVI_START, NDVI_PER_YEAR = 0.30, 0.02
 CLOUD = (3, 0, 0)  # (scene, y, x): one bright cloud, flagged SCL=9
@@ -870,6 +871,18 @@ class SnippetExtractionTests(unittest.TestCase):
         self.assertLess(reflectance_at, masking_at)
         self.assertLess(masking_at, indices_at)
         self.assertLess(indices_at, reductions_at, "mask, convert, then composite")
+
+    def test_sentinel_sections_live_only_in_sentinel_2_imagery(self):
+        """#324: one source of the Sentinel-2 method text; the generalist file links to it."""
+        guide = GUIDE.read_text(encoding="utf-8")
+        remote_sensing = REMOTE_SENSING.read_text(encoding="utf-8")
+        for heading in (REFLECTANCE, MASKING, INDICES, REDUCTIONS):
+            with self.subTest(heading=heading):
+                self.assertTrue(f"\n### {heading}\n" in guide, f"{GUIDE.name} has no section {heading!r}")
+                self.assertFalse(f"### {heading}\n" in remote_sensing,
+                                 f"{REMOTE_SENSING.name} still holds the section {heading!r}")
+        self.assertFalse("def reflectance_coefficients" in remote_sensing,
+                         f"{REMOTE_SENSING.name} still holds a copy of the Sentinel-2 code")
 
 
 if __name__ == "__main__":
