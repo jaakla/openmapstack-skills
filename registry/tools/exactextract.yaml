@@ -11,8 +11,10 @@ aliases: [exactextract, exact_extract]
 modules: [exactextract]
 guidance:
   - skills/open-map-stack/references/analytics.md
+  - skills/open-map-stack/references/raster-grids-and-zonal.md
   - skills/open-map-stack/references/remote-sensing-and-change.md
   - skills/open-map-stack/references/terrain-and-point-clouds.md
+  - skills/raster-analysis/SKILL.md
 upstream:
   checked: "2026-12-12"
   latest_version: "0.3.0"
@@ -30,10 +32,12 @@ review:
   evidence:
     - registry/reviews/raster-stack.md
     - tests/test_raster_stack_review.py
+    - tests/test_raster_zonal_snippets.py
   traps:
     - The PyPI wheel has no command line; the command line comes from the isciences/exactextract image or conda-forge.
     - The command line has no GeoPackage writer and drops the zone id unless -f names it.
     - Pandas output is indexed 0..n-1, so zones.join(result) misaligns silently on any other index; use include_cols.
     - frac values follow the order of unique, not sorted class codes.
     - Zones in another CRS only warn and give wrong statistics; reproject them to the raster CRS.
+    - Zones reprojected to the raster CRS can cover a neighbouring cell by a sliver of about 1e-10; that cell sets min and max, and gives a zone of NoData cells a mean. Pass min_coverage_frac to each operation, far below the share of a cell the smallest zone covers; a zone below it everywhere gets no statistics.
   next_review: "2027-06-12"

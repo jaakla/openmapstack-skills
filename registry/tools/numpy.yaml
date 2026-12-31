@@ -12,6 +12,8 @@ modules: [numpy]
 guidance:
   - skills/open-map-stack/references/analytics.md
   - skills/open-map-stack/references/processing.md
+  - skills/open-map-stack/references/raster-grids-and-zonal.md
+  - skills/open-map-stack/references/sentinel-2-imagery.md
   - skills/open-map-stack/references/spatial-statistics-and-ml.md
   - skills/open-map-stack/references/web-delivery.md
 upstream:

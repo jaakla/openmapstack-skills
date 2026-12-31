@@ -35,7 +35,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from tests.test_raster_reference_snippets import located_block
+from tests.markdown_blocks import located_block
 
 
 GUIDE = Path(__file__).resolve().parents[1] / "skills/open-map-stack/references/terrain-and-point-clouds.md"
@@ -516,6 +516,44 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertTrue(re.search(r"python -m unittest\b.*\btests\.test_whitebox_hydrology_recipe"
                                   r"\.WatershedRecipeTests\b", run["run"]), run["run"])
         self.assertLess(steps.index(install), steps.index(run))
+
+    def test_the_module_imports_with_only_the_job_requirements(self):
+        """The job installs evals/requirements-whitebox.txt and nothing else: a
+        module this one imports at load time may need only those packages and the
+        standard library. A top-level `import yaml` broke the job once (#337).
+        An import inside a test method is not loaded here: only the job itself
+        catches that one."""
+        import re
+        import subprocess
+
+        root = Path(__file__).resolve().parents[1]
+        job_packages = set()
+        for line in (root / "evals/requirements-whitebox.txt").read_text(encoding="utf-8").splitlines():
+            name = re.split(r"[=<>!~;\[ ]", line.split("#", 1)[0].strip(), maxsplit=1)[0]
+            if name:
+                name = name.lower().replace("-", "_")
+                # distribution name -> the module name it installs
+                job_packages.add({"python_dateutil": "dateutil", "pyyaml": "yaml"}.get(name, name))
+        self.assertIn("whitebox", job_packages)
+        self.assertNotIn("yaml", job_packages, "the test proves nothing if the job installs PyYAML")
+        script = (
+            "import importlib.abc, sys\n"
+            "root, allowed = sys.argv[1], set(sys.argv[2].split(','))\n"
+            "class OnlyTheJobPackages(importlib.abc.MetaPathFinder):\n"
+            "    def find_spec(self, name, path=None, target=None):\n"
+            "        top = name.partition('.')[0]\n"
+            "        if top in sys.stdlib_module_names or top in allowed:\n"
+            "            return None\n"
+            "        raise ModuleNotFoundError(f'No module named {name!r} in the whitebox job', name=name)\n"
+            "sys.meta_path.insert(0, OnlyTheJobPackages())\n"
+            "sys.path.insert(0, root)\n"
+            "import tests.test_whitebox_hydrology_recipe\n"
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", script, str(root), ",".join(sorted(job_packages | {"tests"}))],
+            capture_output=True, text=True, cwd=root, timeout=120,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
 
 
 if __name__ == "__main__":

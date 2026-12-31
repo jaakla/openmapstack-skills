@@ -1,0 +1,4 @@
+interface:
+  display_name: "Sentinel-2 Analysis"
+  short_description: "Masked Sentinel-2 reflectance, indices and composites"
+  default_prompt: "Use $sentinel-2-analysis to build a cloud-masked Sentinel-2 composite for my area."

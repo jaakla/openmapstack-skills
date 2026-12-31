@@ -1,0 +1,4 @@
+interface:
+  display_name: "Raster Analysis"
+  short_description: "Align, regrid and summarize rasters on an explicit grid"
+  default_prompt: "Use $raster-analysis to compute zonal statistics of my raster for my zones."

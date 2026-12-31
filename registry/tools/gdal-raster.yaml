@@ -14,6 +14,7 @@ guidance:
   - skills/open-map-stack/references/data-sources.md
   - skills/open-map-stack/references/formats-and-crs.md
   - skills/open-map-stack/references/processing.md
+  - skills/open-map-stack/references/raster-grids-and-zonal.md
   - skills/open-map-stack/references/services-and-scale.md
   - skills/open-map-stack/references/terrain-and-point-clouds.md
 upstream:
