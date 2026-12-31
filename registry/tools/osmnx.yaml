@@ -38,15 +38,26 @@ review:
     settings.http_user_agent, set to a placeholder, was the User-Agent of the
     requests that geocode() built for Nominatim and features_from_point() for
     Overpass; the default is the library's own name.
+    On 2026-12-31, offline (sockets, name lookups and requests.Session.send stubbed,
+    nothing sent): graph_from_xml on a synthetic .osm extract with bidirectional=True,
+    simplify=False and retain_all=True, then the walk filter and simplify_graph, kept a
+    walkable island and a separate footway as their own components, dropped the motorway,
+    building and river ways, and made a oneway=yes street walkable both ways. With
+    bidirectional=False only the mapped direction remained; with retain_all=False the
+    separate footway was dropped before the filter ran.
   evidence:
     - registry/reviews/osmnx-overture-pyrosm-pandana.md
     - tests/test_osm_network_tools.py
+    - tests/test_walking_access.py
   traps:
     - "v2 breaks v1 tutorial code: graph_from_bbox takes a single (left, bottom, right, top) tuple instead of north/south/east/west kwargs, and geometries_from_*, utils_graph and speed submodules were removed."
     - Swapping (lat, lon) in bbox=(left, bottom, right, top) when min < max still forms a valid box elsewhere on Earth and queries Overpass silently; inverted corners in bbox_to_poly also reorder silently without raising.
     - graph_from_xml reads all <way> elements in the XML file without highway filtering; non-road ways (such as buildings) become graph edges unless stripped first or dropped via retain_all=False.
     - add_edge_speeds raises ValueError when no edge carries a maxspeed tag unless hwy_speeds or fallback is passed, and imputes missing speeds from the mean of other highway types when some edges carry maxspeed.
     - Graph construction is entirely in memory and prefers live Overpass; large regions exhaust RAM and live Overpass queries are not reproducible unless cached or fed a pinned local XML extract.
+    - graph_from_xml takes no network_type and applies no walk, drive or bike filter; filter the edges yourself.
+    - graph_from_xml defaults to bidirectional=False, which keeps oneway=yes streets one-way for pedestrians too.
+    - graph_from_xml defaults to retain_all=False, which keeps only the largest weakly connected component, before any filter you apply afterwards.
     - Requires Python >=3.12 as of 2.2.0.
     - Sends "OSMnx Python package (...)" as its User-Agent unless settings.http_user_agent is set before the first network call; the public Nominatim and Overpass services expect one that names the application (overpass-api.de answered requests' default with HTTP 406 on 2026-12-30, seen from one host).
   next_review: "2027-06-21"

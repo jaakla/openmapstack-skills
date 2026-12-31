@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<osm version="0.6" generator="openmapstack synthetic walking-access fixture">
+  <!-- Synthetic. Local metre offsets from lat 58.38, lon 26.72; see tests/test_walking_access.py. -->
+  <node id="101" version="1" lat="58.3800000" lon="26.7200000"/>
+  <node id="102" version="1" lat="58.3800000" lon="26.7217132"/>
+  <node id="103" version="1" lat="58.3800000" lon="26.7234264"/>
+  <node id="104" version="1" lat="58.3808989" lon="26.7200000"/>
+  <node id="105" version="1" lat="58.3808989" lon="26.7217132"/>
+  <node id="106" version="1" lat="58.3808989" lon="26.7234264"/>
+  <node id="107" version="1" lat="58.3808989" lon="26.7251396"/>
+  <node id="108" version="1" lat="58.3741573" lon="26.7234264"/>
+  <node id="109" version="1" lat="58.3683146" lon="26.7234264"/>
+  <node id="201" version="1" lat="58.3814382" lon="26.7217132"/>
+  <node id="202" version="1" lat="58.3814382" lon="26.7234264"/>
+  <node id="211" version="1" lat="58.3811685" lon="26.7182868"/>
+  <node id="212" version="1" lat="58.3811685" lon="26.7251396"/>
+  <node id="221" version="1" lat="58.3811685" lon="26.7213706"/>
+  <node id="301" version="1" lat="58.3773034" lon="26.7148604"/>
+  <node id="302" version="1" lat="58.3773034" lon="26.7157170"/>
+  <way id="1001" version="1">
+    <nd ref="101"/>
+    <nd ref="102"/>
+    <nd ref="103"/>
+    <tag k="highway" v="residential"/>
+    <tag k="name" v="South Street"/>
+  </way>
+  <way id="1002" version="1">
+    <nd ref="104"/>
+    <nd ref="105"/>
+    <nd ref="106"/>
+    <tag k="highway" v="residential"/>
+    <tag k="name" v="North Street"/>
+  </way>
+  <way id="1003" version="1">
+    <nd ref="101"/>
+    <nd ref="104"/>
+    <tag k="highway" v="residential"/>
+    <tag k="name" v="West Street"/>
+  </way>
+  <way id="1004" version="1">
+    <nd ref="102"/>
+    <nd ref="105"/>
+    <tag k="highway" v="residential"/>
+    <tag k="name" v="Middle Street"/>
+  </way>
+  <way id="1005" version="1">
+    <nd ref="103"/>
+    <nd ref="106"/>
+    <tag k="highway" v="residential"/>
+    <tag k="name" v="East Street"/>
+  </way>
+  <way id="1006" version="1">
+    <nd ref="107"/>
+    <nd ref="106"/>
+    <tag k="highway" v="residential"/>
+    <tag k="oneway" v="yes"/>
+    <tag k="name" v="One-way Street"/>
+  </way>
+  <way id="1007" version="1">
+    <nd ref="103"/>
+    <nd ref="108"/>
+    <nd ref="109"/>
+    <tag k="highway" v="residential"/>
+    <tag k="maxspeed" v="50"/>
+    <tag k="name" v="Long Spur"/>
+  </way>
+  <way id="2001" version="1">
+    <nd ref="201"/>
+    <nd ref="202"/>
+    <tag k="highway" v="footway"/>
+    <tag k="name" v="Island Path"/>
+  </way>
+  <way id="2002" version="1">
+    <nd ref="211"/>
+    <nd ref="212"/>
+    <tag k="waterway" v="river"/>
+    <tag k="name" v="River"/>
+  </way>
+  <way id="2003" version="1">
+    <nd ref="106"/>
+    <nd ref="202"/>
+    <tag k="highway" v="motorway"/>
+    <tag k="name" v="Motorway"/>
+  </way>
+  <way id="2004" version="1">
+    <nd ref="105"/>
+    <nd ref="201"/>
+    <nd ref="221"/>
+    <nd ref="105"/>
+    <tag k="building" v="yes"/>
+  </way>
+  <way id="3001" version="1">
+    <nd ref="301"/>
+    <nd ref="302"/>
+    <tag k="highway" v="footway"/>
+    <tag k="name" v="Field Path"/>
+  </way>
+</osm>

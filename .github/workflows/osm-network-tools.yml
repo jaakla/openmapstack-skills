@@ -8,6 +8,9 @@ on:
       - 'registry/tools/pyrosm.yaml'
       - 'registry/tools/pandana.yaml'
       - 'tests/test_osm_network_tools.py'
+      - 'skills/open-map-stack/references/walking-access.md'
+      - 'evals/fixtures/walking-access/**'
+      - 'tests/test_walking_access.py'
       - 'evals/requirements-osm-network.txt'
       - '.github/workflows/osm-network-tools.yml'
   workflow_dispatch:
@@ -26,6 +29,9 @@ jobs:
           python-version: '3.12'
       - name: Install the reviewed tool versions
         run: pip install -r evals/requirements-osm-network.txt
+      # The walking-access tests import openmapstack, which needs PyYAML and jsonschema.
+      - name: Install openmapstack
+        run: pip install .
       - name: Record resolved dependency versions
         run: pip freeze
       # The test classes skip when their package is missing; a failed import
@@ -34,3 +40,5 @@ jobs:
         run: python -c "import osmnx, overturemaps, pyrosm, pandana"
       - name: Check the registry evidence
         run: python -m unittest -v tests.test_osm_network_tools
+      - name: Run the walking-access snippets offline
+        run: python -m unittest -v tests.test_walking_access
