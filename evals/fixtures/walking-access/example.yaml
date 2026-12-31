@@ -68,3 +68,4 @@ limitations:
   - A walking-access result holds only for its pinned extract, preset, speed and time limit.
   - The transit profiles, service calendars and GTFS rules in `references/mobility-analysis.md` are outside this skill.
   - Points snap to nodes, not to streets, so a point beside a long street can be farther from both its nodes than from the street.
+  - "Snapping is a straight line that crosses rivers, railways and fences: a point on one bank can snap to a node on the far bank and take that bank's walking times, so state this limit and check the points that snap across one."

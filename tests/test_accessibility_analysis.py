@@ -222,7 +222,8 @@ class SkillTextTests(unittest.TestCase):
         response = flat(self.sections[RESPONSE_HEADING])
         for needle in ("Preset, speed & time limit", "walking speed", "time limit",
                        "reachable fraction = covered/snapped", "unsnapped count", "maximum distance",
-                       "unreachable and beyond-limit destinations"):
+                       "unreachable and beyond-limit destinations",
+                       "snapping is a straight line that can cross a river, railway or fence"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, response)
 

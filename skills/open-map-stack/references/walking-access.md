@@ -89,7 +89,7 @@ for u, v, k, data in G.edges(keys=True, data=True):
 
 ## Snap origins and destinations
 
-Project the graph to a metric CRS before you snap. Choose the CRS as in [formats-and-crs.md](formats-and-crs.md), and record it. Read the origins and destinations where they are, and record their paths and SHA-256. Each needs a stable `id` column. Each point snaps to the nearest node within `SNAP_MAX_M`. A point with no node that close is unsnapped. Count it apart: never drop it and never snap it further. Points snap to nodes, not to streets, so a point beside a long street can be farther from both its nodes than from the street. Choose `SNAP_MAX_M` with the node spacing in mind, and record it.
+Project the graph to a metric CRS before you snap. Choose the CRS as in [formats-and-crs.md](formats-and-crs.md), and record it. Read the origins and destinations where they are, and record their paths and SHA-256. Each needs a stable `id` column. Each point snaps to the nearest node within `SNAP_MAX_M`. A point with no node that close is unsnapped. Count it apart: never drop it and never snap it further. Points snap to nodes, not to streets, so a point beside a long street can be farther from both its nodes than from the street. Choose `SNAP_MAX_M` with the node spacing in mind, and record it. Snapping is a straight line that crosses rivers, railways and fences: a point on one bank can snap to a node on the far bank and take that bank's walking times, so state this limit and check the points that snap across one.
 
 ```python
 import geopandas as gpd

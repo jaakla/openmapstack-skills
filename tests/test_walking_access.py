@@ -44,6 +44,10 @@ MEMORY_WARNING = ("> `osmnx` builds the graph entirely in memory, so it cannot h
 NO_SIMPLIFY_SENTENCE = ("Do not simplify the graph with `ox.simplify_graph`: it removes every node that is not a "
                         "junction or a dead end, and points snap to nodes, so a point beside the middle of a long "
                         "street would be unsnapped or snapped to a far dead end.")
+# Snapping ignores barriers (#338 review, item 5): a limit every copy states.
+BARRIER_SENTENCE = ("Snapping is a straight line that crosses rivers, railways and fences: a point on one bank can "
+                    "snap to a node on the far bank and take that bank's walking times, so state this limit and "
+                    "check the points that snap across one.")
 PANDANA_SENTENCE = ("For many origins, use **pandana** (contraction hierarchies, very fast on a static network; "
                     "it snaps points by planar distance, so pass projected coordinates, and check its licence "
                     "before using it in a hosted service).")
@@ -110,6 +114,7 @@ class MovedSectionTests(unittest.TestCase):
                 self.assertIn(PANDANA_SENTENCE, text)
                 self.assertIn(EUCLIDEAN_SENTENCE, text)
                 self.assertIn(NO_SIMPLIFY_SENTENCE, flat(text))
+                self.assertIn(BARRIER_SENTENCE, flat(text))
 
     def test_analytics_keeps_a_short_stub_that_links_to_the_section(self, text: str | None = None):
         text = ANALYTICS.read_text(encoding="utf-8") if text is None else text
