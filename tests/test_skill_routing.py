@@ -168,6 +168,20 @@ class SpecialistRoutingTests(unittest.TestCase):
         missing = sorted({f"{position}: {name}" for position, name in named if name not in self.names})
         self.assertEqual(missing, [], f"the generalist names skill(s) that collection.json does not list: {missing}")
 
+    # Code spans in the generalist shaped like a skill name that are not skills: a conda channel and a Python package.
+    NOT_SKILLS = {"conda-forge", "odc-stac"}
+
+    def test_every_code_span_shaped_like_a_skill_is_in_the_collection(self) -> None:
+        """The positions above miss a skill named in other words, such as "`x` when it is installed" (#336 review).
+
+        Every code span of lowercase words joined by hyphens is a collection skill or a listed exception;
+        a new exception is added to NOT_SKILLS. A name without backticks is not caught."""
+        spans = set(re.findall(r"`([a-z0-9]+(?:-[a-z0-9]+)+)`", self.skill))
+        self.assertTrue(spans & self.names, "no code span names a collection skill: the pattern no longer matches")
+        unknown = sorted(spans - self.names - self.NOT_SKILLS)
+        self.assertEqual(unknown, [], f"code span(s) shaped like a skill that collection.json does not list: {unknown}")
+        self.assertEqual(sorted(self.NOT_SKILLS - spans), [], "an exception no longer occurs: remove it")
+
     def test_the_generalist_states_the_work_it_keeps(self) -> None:
         """0012 and 0013: the generalist keeps multi-method, project and delivery work (#336 review).
 
