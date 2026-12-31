@@ -703,13 +703,15 @@ class RasterSpecialistSkillTests(GuidanceCase):
     # raster-analysis routes the calibration and masking of other sensors, not the
     # sensors: it regrids and aggregates a raster of any sensor. This is a deliberate
     # reading of 0012's "other sensors (Landsat, SAR)" for that skill. Sentinel-2 L1C
-    # (top of atmosphere) is in neither skill: sentinel-2-analysis covers L2A only, and
-    # raster-analysis applies the declared scale and offset of another sensor's product.
-    # Both route L1C; 0012's list does not name it and stays as it is.
+    # (top of atmosphere) is calibrated in neither skill: sentinel-2-analysis covers L2A
+    # only and routes L1C as a whole; raster-analysis routes its calibration and masking,
+    # as for Landsat and SAR, and regrids and aggregates an L1C raster that is already
+    # calibrated. 0012's list does not name L1C and stays as it is.
     L1C = "Sentinel-2 L1C (top of atmosphere), "
+    RASTER_CALIBRATION = "alibration and masking of other sensors (Landsat, SAR) and of " + L1C
     DESCRIPTION_ROUTE = {
         "sentinel-2-analysis": "Route other sensors (Landsat, SAR), " + L1C,
-        "raster-analysis": "Route calibration and masking of other sensors (Landsat, SAR), " + L1C,
+        "raster-analysis": "Route c" + RASTER_CALIBRATION,
     }
     ROUTE_LIST = (
         "change thresholds, post-classification comparison, trend significance, error-adjusted area, terrain, "
@@ -719,7 +721,7 @@ class RasterSpecialistSkillTests(GuidanceCase):
     # The sentence that opens each `## When the task expands`, with the same reading.
     EXPANDS_ROUTE = {
         "sentinel-2-analysis": "Other sensors (Landsat, SAR), " + L1C,
-        "raster-analysis": "Calibration and masking of other sensors (Landsat, SAR), " + L1C,
+        "raster-analysis": "C" + RASTER_CALIBRATION,
     }
     # raster-analysis applies another sensor's declared scale and offset; its description says so.
     RASTER_SCALE_OFFSET = ("Starts from an existing raster, such as a Sentinel-2 composite, without calibrating it "
@@ -741,6 +743,20 @@ class RasterSpecialistSkillTests(GuidanceCase):
             with self.subTest(skill=name):
                 self.assertTrue(description.endswith(" " + start + self.DESCRIPTION_ROUTE_END),
                                 f"{path}: the description no longer ends with its routing sentence")
+
+    def test_raster_routes_only_the_calibration_of_l1c(self) -> None:
+        """An L1C raster that is already calibrated is regridded and aggregated here, as any sensor's."""
+        text = self._skill("raster-analysis")
+        places = {
+            "description": re.search(r'^description: "(.*)"$', text, re.MULTILINE).group(1),
+            "When the task expands": self._section(text, "## When the task expands"),
+        }
+        for place, section in places.items():
+            with self.subTest(place=place):
+                self.assertEqual(section.count("L1C"), 1, f"{place} names L1C more than once")
+                self.assertNotIn("), " + self.L1C, section,
+                                 f"skills/raster-analysis/SKILL.md: {place} routes every Sentinel-2 L1C task, "
+                                 "not only its calibration and masking")
 
     def test_raster_description_claims_another_sensors_scale_and_offset(self) -> None:
         description = re.search(r'^description: "(.*)"$', self._skill("raster-analysis"), re.MULTILINE).group(1)
