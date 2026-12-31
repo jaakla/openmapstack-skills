@@ -23,8 +23,9 @@ versions.
   `graph_from_xml(bidirectional=True)`, and `travel_time` is the length at
   4 km/h. 1,200 seeds give 10,190 nodes and 22,506 edges; 4,800 seeds give 42,633
   nodes and 94,342 edges; each is one component.
-- **Points.** 5,000 origins and 300 or 1,000 destinations on random nodes
-  (Python `random` seed 1), each with a random snap distance of 0-50 m.
+- **Points.** 5,000 or 50,000 origins and 300 or 1,000 destinations on random
+  nodes (Python `random` seed 1), each with a random snap distance of 0-50 m.
+  50,000 is about one point per building in a city.
 - **Code.** The shipped blocks, read from walking-access.md and run with
   `exec`. The networkx block is the one under "Reachable destinations and
   coverage"; the pandana block is the one under "Many origins with pandana". Each
@@ -65,8 +66,10 @@ def voronoi_city(seeds, seed=0, spacing_m=20.0):
 
 ## Results
 
-5,000 origins in every run. Memory is the process's resident set: before the
-block, which holds the network and the points, and its peak.
+Memory is the process's resident set: before the block, which holds the
+network and the points, and its peak.
+
+### 5,000 origins (the blocks as first measured, before round 2)
 
 | Nodes | Destinations | Limit | networkx CPU s (wall) | networkx memory MB | pandana CPU s (wall) | pandana memory MB |
 |---|---|---|---|---|---|---|
@@ -75,18 +78,48 @@ block, which holds the network and the points, and its peak.
 | 42,633 | 300 | 15 min | 37.7 (82.9) | 215 to 980 | 5.8 (13.1) | 215 to 694 |
 | 10,190 | 300 | 2 min | 9.7 (18.5) | 153 to 332 | 9.7 (20.4) | 153 to 353 |
 
-- **networkx.** Time and added memory follow destinations times nodes, as the
+### 50,000 origins (the blocks at e39bb8c)
+
+Added after the round-2 reviews of #338 found the origin count unmeasured. The
+blocks had changed only in the pandana check, which now recomputes five
+destinations on pandana's cut edge times. 10,190 nodes and 300 destinations;
+the 5,000-origin row at 2 minutes was rerun beside them. Load average 13-23.
+
+| Origins | Limit | networkx CPU s (wall) | networkx memory MB | pandana CPU s (wall) | pandana memory MB | Origins covered |
+|---|---|---|---|---|---|---|
+| 50,000 | 15 min | 25.6 (66.9) | 159 to 344 | 4.5 (11.2) | 169 to 825 | 50,000 |
+| 50,000 | 2 min | 25.4 (70.4) | 163 to 349 | 89.2 (190.1) | 158 to 1,617 | 16,829 |
+| 5,000 | 2 min | 9.9 (32.5) | 152 to 332 | 9.8 (27.2) | 152 to 354 | 1,831 |
+
+The round-2 reviewers measured the same within a few per cent: networkx 25.3 s
+at 50,000 origins and 15 minutes, pandana 5.0 s and 813 MB there, and pandana
+89.2 s and 1,615 MB against networkx 27.4 s and 340 MB at 2 minutes. One
+reviewer timed the networkx block's loop over origins and destinations alone:
+1.1 CPU s for 5,000 origins and 10.9 s for 50,000, with 300 destinations.
+
+### What the numbers say
+
+- **networkx.** Time and memory follow destinations times nodes, as the
   block keeps one time per node for each destination: about 40-60 bytes for
-  each of those entries. The number of origins adds little.
-- **pandana.** At a 15-minute limit every origin reached a destination within
-  it, and the block was about 6-10 times cheaper in CPU. At a 2-minute limit 3,169 of
-  the 5,000 origins reached nothing within it. The block then computed their
-  exact times pair by pair with `shortest_path_lengths`, and cost as much as
-  networkx.
+  each of those entries. Its Python loop adds time that follows origins
+  times destinations, about 1 µs a pair here: at 50,000 origins the loop
+  was more than half of the run. Memory hardly grew with the origins.
+- **pandana.** When every origin reached a destination within the limit, the
+  block was about 5-10 times cheaper in CPU than networkx, at both origin
+  counts. Its memory grew with origins times destinations too: 319 MB at
+  5,000 origins and 825 MB at 50,000. At a 2-minute limit about two thirds of
+  the origins reached nothing within it (3,169 of 5,000; 33,171 of 50,000).
+  The block then computes their exact times pair by pair with
+  `shortest_path_lengths`, about 8.5 µs a pair: at 5,000 origins it cost as
+  much as networkx, at 50,000 it took 3.5 times the CPU and 4.6 times the
+  memory. The cost of those pairs grows with the lost origins times the
+  destinations, so the share of origins that reach nothing within the limit
+  decides which block is cheaper.
 - **Agreement.** Every run gave the same statuses and covered counts from both
   blocks, and the pandana block's check against networkx passed. The counts of
   origin-destination pairs within the limit differed by 11 of 1.5 million, 38 of
-  5 million and 4 of 1.5 million. Those are walks that end just past 900 s:
+  5 million and 4 of 1.5 million, and at 50,000 origins by 100 of 15 million at
+  15 minutes and by none at 2 minutes. Those are walks that end just past 900 s:
   pandana cuts every edge's time down to a whole millisecond, so its times run
   short. Its best times were lower by at most 0.007 s per origin on average.
 
@@ -105,6 +138,8 @@ idle one.
 
 - Synthetic networks only; no real city extract was run.
 - One host, shared with other work; repeated runs varied in wall time.
-- The pandana block's cost beyond the limit was measured at one size.
+- The pandana block's cost beyond the limit was measured at two origin
+  counts on one network; where between them pandana stops paying off depends
+  on the share of lost origins, and was not searched for.
 - networkx at 42,633 nodes with 1,000 destinations was not run: by the measured
   rate it needs about 2.3 GB more memory, more than the host had free.

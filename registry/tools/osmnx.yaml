@@ -56,7 +56,9 @@ review:
     seconds and peak resident memory on a shared 8-vCPU host): the networkx block took
     10.2 s and 272 MB on 10,190 nodes with 300 destinations, 33.6 s and 751 MB with
     1,000 destinations, and 37.7 s and 980 MB on 42,633 nodes with 300 destinations;
-    the pandana block took 1.8 s, 3.4 s and 5.8 s on the same inputs.
+    the pandana block took 1.8 s, 3.4 s and 5.8 s on the same inputs. With 50,000
+    origins on 10,190 nodes and 300 destinations the networkx block took 25.6 s and
+    344 MB: its loop over origins times destinations was more than half of the run.
   evidence:
     - registry/reviews/osmnx-overture-pyrosm-pandana.md
     - registry/reviews/walking-access-scale.md

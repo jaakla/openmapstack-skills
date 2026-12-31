@@ -53,6 +53,11 @@ review:
     10.2 s, 33.6 s and 37.7 s for the networkx block, with the same statuses and
     covered counts. With a 2-minute limit, where 3,169 origins reached nothing within
     it, both took 9.7 s.
+    On 2026-12-31, the same 10,190-node network with 50,000 origins and 300
+    destinations: at a 15-minute limit the pandana block took 4.5 s and 825 MB peak
+    against 25.6 s and 344 MB for networkx; at a 2-minute limit, where 33,171 origins
+    reached nothing within it and their times were computed pair by pair, it took
+    89.2 s and 1,617 MB against 25.4 s and 349 MB, with the same covered counts.
   evidence:
     - registry/reviews/osmnx-overture-pyrosm-pandana.md
     - registry/reviews/walking-access-scale.md
@@ -66,6 +71,7 @@ review:
     - Network joins edge_weights to edge_from and edge_to by DataFrame index; weights from a frame with a duplicate or different index are attached to the wrong edges without an error (a concatenated edge frame gave a 100 s edge the time 1 s).
     - Edge weights are quantized internally to unsigned 32-bit integers scaled by 1,000; weights below 0.001 round up to 0.001 (0.0004 + 0.0004 returned 0.002) and total path impedance saturates near 4.29e6.
     - Above 0.001 an edge weight is cut down to a whole 0.001, never rounded up (two edges of 1.2349 returned 2.468), so path lengths run short by up to 0.001 per edge and a walk just past a time limit can count as within it.
+    - shortest_path_lengths costs about 8.5 microseconds a pair on a 10,190-node network; computed for every origin that reaches nothing within a time limit times every destination, it made the walking-access block 3.5 times slower and 4.6 times larger than networkx when two thirds of 50,000 origins reached nothing.
     - Contraction-hierarchy build stalls on large regular lattices with identical edge weights (>40 s at 70% on a uniform 100x100 grid vs 7.2 s with varied road-like weights).
     - On a host with other load the default multi-threaded contraction-hierarchy build can be far slower than one thread; the whole walking-access block took 31.2 CPU s with 8 threads against 1.8 s with OMP_NUM_THREADS=1 on 10,190 nodes at a load average of 17-20.
     - Licensed under AGPL-3.0-or-later, which carries network-use copyleft obligations for hosted services.

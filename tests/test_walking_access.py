@@ -65,17 +65,23 @@ PANDANA_WARNINGS = (
     "Never report a pandana result that was not checked against networkx on a sample of destinations, as the "
     "pandana block does.",
 )
-# What to watch at city scale and when to switch (#338 review, item 6). The measured sizes age with hosts
-# and versions, so they are in registry/reviews/walking-access-scale.md and the text carries no number.
+# What to watch at city scale and when to switch (#338 review, item 6; round 2, F3-F5). The measured sizes age
+# with hosts and versions, so they are in registry/reviews/walking-access-scale.md and the text carries no number.
 SCALE_SENTENCES = (
     "The networkx block searches the whole network once for each destination and keeps every time it finds, so "
-    "its run time and memory grow with the destinations times the nodes of `G`; the number of origins adds little.",
-    "Watch the node count, the destination count and the memory of the run.",
-    "When that block is too slow or too large, run this one in its place.",
-    "Its memory also grows with the nodes times the destinations, because `nearest_pois` returns a row for every "
-    "node and two columns for every destination.",
-    "when many origins reach nothing within the limit, the block costs about as much as the networkx one.",
+    "its run time and memory grow with the destinations times the nodes of `G`, and its loop over the origins adds "
+    "time that grows with the origins times the destinations.",
+    "Watch the node count, the destination count, the origin count and the memory of the run.",
+    "Its memory grows with the nodes times the destinations, because `nearest_pois` returns a row for every node "
+    "and two columns for every destination, and with the origins times the destinations, because the block keeps "
+    "a time for every pair.",
+    "So when many origins reach nothing within the limit, the block costs more time and memory than the networkx "
+    "one.",
+    "Run this block in the place of the networkx one when that block is too slow or too large and most origins "
+    "reach a destination within the limit; when many origins reach nothing within it, keep the networkx block.",
 )
+# Claims the measurements contradicted: neither may come back.
+REFUTED_SCALE_CLAIMS = ("the number of origins adds little", "costs about as much as the networkx one")
 # analytics.md keeps the engine-scale and population sections (record 0013).
 KEPT_ANALYTICS_HEADINGS = (
     "## Network analysis",
@@ -155,6 +161,8 @@ class MovedSectionTests(unittest.TestCase):
                 prose = flat(" ".join(body[:body.index("```python")] if "```python" in body else body))
                 for sentence in SCALE_SENTENCES:
                     self.assertIn(sentence, prose)
+                for claim in REFUTED_SCALE_CLAIMS:
+                    self.assertNotIn(claim, flat(text), f"{where} repeats a refuted scale claim")
                 self.assertEqual(re.findall(r"\d[\d,.]*", prose), [],
                                  f"{where}: a measured size belongs in the registry, not in the skill text")
 
