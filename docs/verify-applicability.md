@@ -18,6 +18,23 @@ dependency, supported artifact, or required declaration is `not_testable` and
 remains in the denominator. A mixture of executed and `not_testable` checks
 has aggregate status `warning`, never `passed`.
 
+The report says why its status is what it is: a `WHY` line in text, a
+`summary` object in JSON (`reason`, and one `not_testable` entry per such
+check with its `cause`). The causes are `static_limit` (the check cannot
+establish its predicate by design: `project.duckdb_axis_order_explicit`),
+`skipped_fast` and `not_run_here` (a dependency, supported artifact or
+declaration is missing; only these get the install advice). A `warning` with
+zero warnings and zero failures names its `not_testable` checks. When the
+axis-order check is planned, `summary.coordinate_order` keeps its static limit
+apart from runtime evidence: it lists only checks in the same result that read
+a known coordinate pair back (`geodata.coordinate_pair_equals`, directly or as
+an expectation's `check`), each with its own status, and says so when there is
+none. It never presents the static check as a runtime assertion.
+
+`--rerun` and `--metamorphic` report progress on stderr while they run; see
+the README's `openmapstack verify` section for `--progress-file`, `--quiet`
+and the `openmapstack-step: <id>` marker.
+
 ## Explicit delivery targets
 
 `delivery.schema: openmapstack-delivery/v1` makes target selection authoritative.
