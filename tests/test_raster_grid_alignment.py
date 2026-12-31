@@ -417,6 +417,58 @@ class CrsSpellingTests(unittest.TestCase):
                     self.assert_spellings(namespace)
 
 
+@raster_tests
+class FinerGridEdgeTests(unittest.TestCase):
+    """The limit the guide states for a finer target grid holds for the shipped on_grid.
+
+    A plane on 6 x 6 cells of 10 m goes onto cells of 2.5 m with bilinear. Inside half a
+    source cell of the edge, fully covered cells take a value from one side (GDAL holds the
+    edge cell's value across the edge); every cell farther in is exact. If GDAL ever stops
+    doing that, the sentence is no longer needed and this test says so.
+    """
+
+    def test_bilinear_holds_the_edge_value_only_within_half_a_source_cell(self):
+        import numpy as np
+        import rasterio
+        from rasterio.transform import from_origin
+
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        cwd = os.getcwd()
+        os.chdir(temp.name)
+        self.addCleanup(os.chdir, cwd)
+        write("a.tif", plane(X0), X0)  # the block's own example reads a.tif and b.tif
+        write("b.tif", plane(X0 + SHIFT), X0 + SHIFT)
+        namespace = {"__name__": "__alignment_reference__"}
+        exec(compile(alignment_block(), f"{GUIDE}:align", "exec"), namespace)
+        on_grid, resampling = namespace["on_grid"], namespace["Resampling"]
+
+        n, cell, fine, margin = 6, 10.0, 2.5, 20.0
+        xs = X0 + cell * (np.arange(n) + 0.5)
+        ys = Y0 - cell * (np.arange(n) + 0.5)
+        values = 0.1 * (xs[None, :] - X0) + 0.01 * (Y0 - ys[:, None])
+        with rasterio.open("s.tif", "w", driver="GTiff", width=n, height=n, count=1, dtype="float64",
+                           crs="EPSG:3301", transform=from_origin(X0, Y0, cell, cell), nodata=np.nan) as dst:
+            dst.write(values, 1)
+        size = int((n * cell + 2 * margin) / fine)
+        target = {"crs": rasterio.crs.CRS.from_epsg(3301),
+                  "transform": from_origin(X0 - margin, Y0 + margin, fine, fine), "shape": (size, size)}
+        out = on_grid("s.tif", target, resampling.bilinear)
+
+        tx, ty = np.meshgrid(X0 - margin + fine * (np.arange(size) + 0.5),
+                             Y0 + margin - fine * (np.arange(size) + 0.5))
+        expected = 0.1 * (tx - X0) + 0.01 * (Y0 - ty)
+        to_edge = np.minimum.reduce([tx - X0, X0 + n * cell - tx, Y0 - ty, ty - (Y0 - n * cell)])
+        kept = np.isfinite(out)
+        off = kept & (np.abs(np.where(kept, out, 0.0) - expected) > 1e-6)
+        inner = kept & (to_edge > cell / 2)
+        self.assertGreater(int(off.sum()), 0, "no one-sided cell near the edge: the guide's sentence on finer "
+                                              "grids describes behaviour GDAL no longer has")
+        self.assertLessEqual(float(to_edge[off].max()), cell / 2, "a one-sided value farther in than half a source cell")
+        self.assertTrue(bool(np.all(np.abs(out[inner] - expected[inner]) < 1e-6)),
+                        "a cell farther in than half a source cell is not exact")
+
+
 class GridAlignmentStructureTests(unittest.TestCase):
     """Run without raster dependencies."""
 
@@ -441,7 +493,9 @@ class GridAlignmentStructureTests(unittest.TestCase):
                        "Compare two CRSs as definitions, not as text.",
                        "or that PROJ identifies as one EPSG code with a confidence of at least 90.",
                        "Otherwise stop and report the mismatch.",
-                       "`on_grid` sets such cells to NaN"):
+                       "`on_grid` sets such cells to NaN",
+                       "On a finer target grid, a fully covered cell within half a source cell of an edge or of "
+                       "NoData still gets a value from one side with `bilinear` or `cubic`"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, text)
 

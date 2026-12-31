@@ -108,7 +108,10 @@ one explicit grid with a method from the
 with the results. Otherwise stop and report the mismatch. A target cell that
 valid source cells cover only in part, at the edge or next to NoData, gets a
 value from one side. `on_grid` sets such cells to NaN: it warps the valid area
-by its average and keeps only fully covered cells.
+by its average and keeps only fully covered cells. On a finer target grid, a
+fully covered cell within half a source cell of an edge or of NoData still gets
+a value from one side with `bilinear` or `cubic`: GDAL holds the edge cell's
+value across the edge. Leave that band out, or report it with the results.
 
 ```python
 import math
