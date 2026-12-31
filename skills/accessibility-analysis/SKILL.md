@@ -29,8 +29,8 @@ preset, speed and time limit.
    Its no-path length, its fill value and its snapping give wrong results
    without an error, so the block checks pandana against networkx before the
    result is used: networkx recomputes every origin's walk to a sample of
-   destinations fixed by a seed, and the block stops on any disagreement. A
-   fault confined to a destination outside the sample is not caught, so report
+   destinations fixed by a seed, and the block stops when the two disagree by
+   more than its tolerance. A fault confined to a destination outside the sample is not caught, so report
    the share of destinations checked with the result.
 9. Destinations handed over from an OSM extraction keep their provenance record
    and tag filter: do not decide the tags again.

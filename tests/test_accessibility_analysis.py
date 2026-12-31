@@ -69,16 +69,19 @@ OVERPASS_SENTENCE = ("An Overpass response, live or saved, is not a pinned extra
 SHIPPED_ATTRIBUTION = ("ODbL-1.0, https://opendatacommons.org/licenses/odbl/1-0/; "
                        "© OpenStreetMap contributors, https://www.openstreetmap.org/copyright")
 # pandana's silent errors and the check the pandana block runs (#338 review, blocker 2), worded as what the
-# check covers: a seeded sample of destinations, not every one (#338 delta review, item 1).
+# check covers: a seeded sample of destinations, not every one (#338 delta review, item 1), and a difference
+# up to TOLERANCE_S, not any difference (review of that delta, N1).
 PANDANA_SENTENCES = ("Use pandana only through the pandana block in `references/walking-access.md`.",
                      "Its no-path length, its fill value and its snapping give wrong results without an error, so "
                      "the block checks pandana against networkx before the result is used: networkx recomputes "
-                     "every origin's walk to a sample of destinations fixed by a seed, and the block stops on any "
-                     "disagreement.",
+                     "every origin's walk to a sample of destinations fixed by a seed, and the block stops when the "
+                     "two disagree by more than its tolerance.",
                      "A fault confined to a destination outside the sample is not caught, so report the share of "
                      "destinations checked with the result.")
 # The promise the check does not keep (#338 delta review, item 1).
 REFUTED_PANDANA_PROMISE = "never report a pandana result that was not checked against networkx"
+# The block accepts a difference up to TOLERANCE_S, so "any disagreement" promises more than it checks (N1).
+REFUTED_ANY_DISAGREEMENT = "stops on any disagreement"
 # The response format reports the checked share beside the result; the pandana block records it under `router`.
 ROUTER_CHECK_LINE = ("- Router check: <pandana only: networkx on k of n snapped destinations, every snapped origin; "
                      "tolerance and seed; from the provenance record's router>")
@@ -273,6 +276,8 @@ class SkillTextTests(unittest.TestCase):
         self.assertIn(ROUTER_CHECK_LINE, lines)
         self.assertFalse(REFUTED_PANDANA_PROMISE in " ".join(self.text.split()).casefold(),
                          "SKILL.md promises more than the pandana check covers")
+        self.assertFalse(REFUTED_ANY_DISAGREEMENT in " ".join(self.text.split()).casefold(),
+                         "SKILL.md says the pandana check stops on any disagreement; it allows TOLERANCE_S")
 
     def test_the_response_format_carries_the_licence_and_credit_urls(self) -> None:
         self.assertIn(f"- Provenance & attribution: <provenance record path; {SHIPPED_ATTRIBUTION}>",
