@@ -621,7 +621,8 @@ class RasterSpecialistSkillTests(GuidanceCase):
         self.assertShips(refusals, "this skill has no source assessment. Route it to `geospatial-data-discovery`.", path)
         expands = self._section(text, "## When the task expands")
         for method in ("Other sensors (Landsat, SAR)", "change thresholds", "post-classification comparison",
-                       "trend significance", "error-adjusted area", "any project, delivery or multi-method task"):
+                       "trend significance", "error-adjusted area", "classification and machine learning",
+                       "production-scale execution", "any project, delivery or multi-method task"):
             self.assertShips(expands, method, path)
 
     def test_raster_refuses_and_routes_the_record_methods(self) -> None:
@@ -630,7 +631,8 @@ class RasterSpecialistSkillTests(GuidanceCase):
         self.assertShips(refusals, "this skill has no calibration method. Route it to `sentinel-2-analysis`.", path)
         self.assertShips(refusals, "Zonal statistics written as SQL in a database such as PostGIS: route them to `spatial-sql`.", path)
         expands = self._section(text, "## When the task expands")
-        for method in ("Terrain", "hydrology", "interpolation", "classification and machine learning",
+        for method in ("Terrain", "hydrology", "interpolation", "change thresholds", "post-classification comparison",
+                       "error-adjusted area", "classification and machine learning",
                        "production-scale execution", "any project, delivery or multi-method task"):
             self.assertShips(expands, method, path)
 

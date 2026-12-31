@@ -1,6 +1,6 @@
 ---
 name: raster-analysis
-description: "Combine and summarize rasters correctly: align them to an explicit grid or refuse, keep NoData as NaN, choose a resampling method by data type, keep totals through regridding, compute class area from cell or equal-area area, and run zonal statistics in Python in the raster CRS, joined by a zone key. Starts from an existing raster, such as a Sentinel-2 composite, without calibrating it again. Route terrain, hydrology, interpolation, classification, production scale and project work to open-map-stack."
+description: "Combine and summarize rasters correctly: align them to an explicit grid or refuse, keep NoData as NaN, choose a resampling method by data type, keep totals through regridding, compute class area from cell or equal-area area, and run zonal statistics in Python in the raster CRS, joined by a zone key. Starts from an existing raster, such as a Sentinel-2 composite, without calibrating it again. Route terrain, hydrology, interpolation, change thresholds, post-classification comparison, error-adjusted area, classification, production scale and project work to open-map-stack."
 metadata:
   version: "0.7.0"
 ---
@@ -61,7 +61,8 @@ analysis.
 
 ## When the task expands
 
-Terrain, hydrology, interpolation, classification and machine learning,
+Terrain, hydrology, interpolation, change thresholds, post-classification
+comparison, error-adjusted area, classification and machine learning,
 production-scale execution, and any project, delivery or multi-method task need
 methods this skill does not have. Route them to an installed `open-map-stack`,
 or name the missing step and stop there.
