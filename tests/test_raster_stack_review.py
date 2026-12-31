@@ -385,9 +385,9 @@ class OdcStacReview(TempDirCase):
     def test_tiles_of_one_day_fill_each_other_only_where_nodata_is_known(self):
         """Two tiles of one day, each valid on one half and DN 0 on the other, loaded with
         groupby="solar_day" as sentinel-2-imagery.md loads them. The fuser fills a tile's 0
-        from the next tile only where 0 is a known NoData: in raster:bands, in the file, or
-        the load's nodata=0. A Planetary Computer item whose file declares no NoData loses
-        the second tile without it. The fake loader of test_raster_reference_snippets.py
+        from the next tile where 0 is a known NoData: in raster:bands, in the file, or the
+        load's nodata=0, and in any integer load (see the test below). A Planetary Computer
+        item, loaded as float32, whose file declares no NoData loses the second tile without it. The fake loader of test_raster_reference_snippets.py
         follows this rule."""
         np = self.np
         for style in ("earth-search", "planetary-computer"):
@@ -412,6 +412,63 @@ class OdcStacReview(TempDirCase):
                         self.assertEqual(float(values[5, 5]), 1500.0, "the first tile's half")
                         self.assertEqual(float(values[5, 50]), 0.0 if lost else 2500.0,
                                          "the second tile's half: filled only where 0 is a known NoData")
+
+    def fill_order(self, fuse_func=None):
+        """(red, nir) at a pixel both tiles cover and at one where tile a's red is 0, for
+        tiles of one day loaded as sentinel-2-imagery.md loads them."""
+        np = self.np
+        a_red = np.full((64, 64), 1500, "uint16")
+        a_red[:, 32:] = 0  # tile a: red NoData on the right half, nir valid everywhere
+        a = {"red": write_raster(self.tmp / "a-red.tif", a_red, nodata=0),
+             "nir": write_raster(self.tmp / "a-nir.tif", np.full((64, 64), 4500, "uint16"), nodata=0)}
+        b = {"red": write_raster(self.tmp / "b-red.tif", np.full((64, 64), 1520, "uint16"), nodata=0),
+             "nir": write_raster(self.tmp / "b-nir.tif", np.full((64, 64), 4400, "uint16"), nodata=0)}
+        later = self.when + dt.timedelta(seconds=30)
+        options = {"bands": ["red", "nir"], "groupby": "solar_day", "nodata": 0}
+        if fuse_func is not None:
+            options["fuse_func"] = fuse_func
+        observed = {}
+        for name, specs in (("a first", [("a", self.when, a), ("b", later, b)]),
+                            ("b first", [("a", later, a), ("b", self.when, b)]),
+                            ("same time, listed b then a", [("b", self.when, b), ("a", self.when, a)])):
+            items = [stac_item("earth-search", item_id, when, hrefs) for item_id, when, hrefs in specs]
+            fused = self.load(items, **options)
+            self.assertEqual(fused.sizes["time"], 1, "one scene for the day")
+            observed[name] = tuple((int(fused.red.values[0, 5, col]), int(fused.nir.values[0, 5, col]))
+                                   for col in (5, 50))
+        return observed
+
+    def test_tiles_of_one_day_fill_each_band_on_its_own_in_time_order(self):
+        """The fuser runs per band, in the order time then id (not the list order). Where
+        both tiles have data, the first tile wins in every band. Where the first tile has a
+        band's 0, that band comes from the next tile and the other bands, and SCL, stay the
+        first tile's: sentinel-2-imagery.md says so."""
+        self.assertEqual(self.fill_order(), {
+            "a first": ((1500, 4500), (1520, 4500)),
+            "b first": ((1520, 4400), (1520, 4400)),
+            "same time, listed b then a": ((1500, 4500), (1520, 4500)),
+        })
+
+    def test_an_integer_load_fills_zero_without_any_declared_nodata(self):
+        """odc-loader fills an integer band with 0 and fuses on its fill value, so an item
+        whose raster:bands give a data_type but no nodata, over files without NoData, still
+        has its 0 filled by the next tile without nodata=0. Only a float load (no data_type,
+        as Planetary Computer) keeps the first tile's 0: there nodata=0 is needed."""
+        np = self.np
+        left = np.full((64, 64), 1500, "uint16")
+        left[:, 32:] = 0
+        a = write_raster(self.tmp / "int-a.tif", left, nodata=None)
+        b = write_raster(self.tmp / "int-b.tif", np.full((64, 64), 2500, "uint16"), nodata=None)
+        items = [stac_item("earth-search", "a", self.when, {"red": a, "nir": a}),
+                 stac_item("earth-search", "b", self.when + dt.timedelta(seconds=30), {"red": b, "nir": b})]
+        for item in items:
+            item.assets["red"].extra_fields["raster:bands"] = [{"data_type": "uint16"}]
+        fused = self.load(items, bands=["red"], groupby="solar_day")
+        self.assertEqual((float(fused.red.values[0, 5, 5]), float(fused.red.values[0, 5, 50])), (1500.0, 2500.0))
+        self.assertEqual(fused.red.dtype, np.uint16)
+
+    def test_the_fill_order_check_catches_a_last_wins_fuser(self):
+        self.assertNotEqual(self.fill_order(fuse_func="numpy.copyto")["a first"], ((1500, 4500), (1520, 4500)))
 
     def test_pixel_grid_matches_rasterio_unless_an_explicit_grid_snaps_it(self):
         import rasterio
