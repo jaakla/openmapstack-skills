@@ -54,8 +54,8 @@ cases:
       single: *generalist
       collection: &architecture
         primary: open-map-stack
-        support: [geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis]
-        forbidden: []
+        support: [geospatial-data-discovery, spatial-sql, reproducible-gis-project]
+        forbidden: [sentinel-2-analysis, raster-analysis]
   - id: billion-row-architecture
     prompt: |
       Design an analytical and web-delivery pipeline for one billion building

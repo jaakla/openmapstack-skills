@@ -169,7 +169,9 @@ class RoutingEvidenceTests(unittest.TestCase):
                 named = [collection["primary"], *collection["support"], *collection["forbidden"]]
                 self.assertCountEqual(named, sorted(everyone))
                 if owner == generalist:
-                    self.assertEqual(set(collection["support"]), specialists)
+                    # Each case names its own support; every other specialist is forbidden,
+                    # so a new skill is not allowed on an unrelated generalist case by default.
+                    self.assertLessEqual(set(collection["support"]), specialists)
                 else:
                     # A bounded specialist task must not be annexed by the generalist.
                     self.assertEqual(collection["support"], [])
