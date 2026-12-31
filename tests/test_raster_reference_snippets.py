@@ -1492,10 +1492,12 @@ class SnippetExtractionTests(unittest.TestCase):
         for needle in ('The block loads with `groupby="solar_day"`, so the tiles of one day are one scene.',
                        "It loads with `nodata=0`, so that another tile of that day fills a tile's NoData even "
                        "where the catalog declares no NoData.",
-                       "The loader fills each band, and the SCL, on its own. Where the first tile has a band's "
-                       "NoData, or SCL class 0, and a later tile has data, the pixel takes that band, or that "
-                       "class, from the later tile and keeps the first tile's other values. Where both tiles have "
-                       "data, the first tile in time gives every band and the class. This is sound because the "
+                       # odc-stac sorts each group by (time, id); test_raster_stack_review checks it.
+                       "The loader orders the tiles of a day by time, then by item id, and fills each band, and the "
+                       "SCL, on its own. Where the first tile has a band's NoData, or SCL class 0, and a later tile "
+                       "has data, the pixel takes that band, or that class, from the later tile and keeps the first "
+                       "tile's other values. Where both tiles have data, the first tile gives every band and the "
+                       "class. This is sound because the "
                        "tiles of one day are one pass: one measurement, classified in each tile.",
                        "It assumes that one pass covers the whole area",
                        "It also assumes that the tiles of one day declare the same scale and offset: it loads each "
