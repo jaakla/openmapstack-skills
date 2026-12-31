@@ -3,15 +3,17 @@
 The dedup section moved from analytics.md stays whole and linked, and the
 shipped SQL snippets run offline on a synthetic extract: duplicate encodings of
 one POI collapse, also across what was a grid-cell edge (#335), a multipolygon
-assembles with its hole, and the output carries the extract date, ODbL
-attribution, each with its URL, and a provenance record; the text states
-ODbL's share-alike terms. The dedup table, the snippet and the
+assembles with its hole, and the output carries the extract date, the ODbL license and the
+credit, each with its URL, and a provenance record; the text states
+ODbL's share-alike terms. schools.osm.pbf, the fixture for ST_ReadOSM, holds the
+same elements as schools.osm. The dedup table, the snippet and the
 provenance record state one distance, and the text states the limits of
 distance grouping.
 """
 from __future__ import annotations
 
 from contextlib import contextmanager
+from decimal import Decimal
 from functools import lru_cache
 import functools
 import hashlib
@@ -29,6 +31,7 @@ import threading
 import unittest
 from unittest import mock
 import urllib.request
+from xml.etree import ElementTree
 
 from openmapstack.checks.spatial import EXTENSION_DIR_ENV, connect_spatial
 
@@ -36,7 +39,8 @@ ROOT = Path(__file__).resolve().parents[1]
 CANONICAL = ROOT / "skills/open-map-stack/references/osm-features.md"
 ANALYTICS = ROOT / "skills/open-map-stack/references/analytics.md"
 FIXTURE = ROOT / "evals/fixtures/osm-features/schools.osm"
-# schools.osm as PBF, written with pyosmium 4.4.0 (osmium.SimpleWriter), for ST_ReadOSM.
+# schools.osm as PBF, for ST_ReadOSM: evals/fixtures/osm-features/make_schools_pbf.py rebuilds it, and
+# PbfFixtureTests checks that it holds the same elements.
 PBF_FIXTURE = ROOT / "evals/fixtures/osm-features/schools.osm.pbf"
 READ_OSM_SENTENCE = ("`ST_ReadOSM` reads a `.osm.pbf` file faster, but it returns raw nodes, ways and relations: "
                      "tags and member references, with no geometry for ways or relations. "
@@ -523,6 +527,70 @@ class ReadOsmTests(unittest.TestCase):
         relation = schools[3]
         # The campus relation is only its member way ids, with no coordinates.
         self.assertEqual((list(relation[2]), relation[3]), ([110, 111], None))
+
+
+def osm_xml_elements(path: Path) -> list[tuple]:
+    """(kind, id, tags, coordinates or refs, member roles, member types) per element of an .osm file.
+
+    Coordinates are whole units of 1e-7 degree, the precision both formats store.
+    """
+    elements = []
+    for element in ElementTree.parse(path).getroot():
+        if element.tag not in ("node", "way", "relation"):
+            continue
+        tags = {tag.get("k"): tag.get("v") for tag in element.findall("tag")}
+        if element.tag == "node":
+            body = tuple(int(Decimal(element.get(axis)).scaleb(7)) for axis in ("lat", "lon"))
+            roles = types = None
+        elif element.tag == "way":
+            body, roles, types = tuple(int(nd.get("ref")) for nd in element.findall("nd")), None, None
+        else:
+            members = element.findall("member")
+            body = tuple(int(member.get("ref")) for member in members)
+            roles = tuple(member.get("role") for member in members)
+            types = tuple(member.get("type") for member in members)
+        elements.append((element.tag, int(element.get("id")), tags, body, roles, types))
+    return sorted(elements, key=lambda item: (("node", "way", "relation").index(item[0]), item[1]))
+
+
+def pbf_elements(connection, path: Path) -> list[tuple]:
+    """The same tuples as osm_xml_elements, read from a .osm.pbf file with ST_ReadOSM."""
+    rows = connection.execute("""
+        SELECT kind::VARCHAR, id, tags, refs, round(lat * 1e7)::BIGINT, round(lon * 1e7)::BIGINT,
+               ref_roles, ref_types::VARCHAR[]
+        FROM ST_ReadOSM(?) ORDER BY kind, id  -- kind sorts as node, way, relation
+    """, [str(path)]).fetchall()
+    elements = []
+    for kind, osm_id, tags, refs, lat, lon, roles, types in rows:
+        body = (lat, lon) if kind == "node" else tuple(refs)
+        elements.append((kind, osm_id, dict(tags or {}), body,
+                         tuple(roles) if roles is not None else None,
+                         tuple(types) if types is not None else None))
+    return elements
+
+
+class PbfFixtureTests(unittest.TestCase):
+    """schools.osm.pbf holds exactly the elements of schools.osm.
+
+    evals/fixtures/osm-features/make_schools_pbf.py rebuilds the .pbf from the
+    .osm with pyosmium; this test needs only DuckDB Spatial.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        connection = spatial_connection_or_skip()
+        try:
+            cls.pbf = pbf_elements(connection, PBF_FIXTURE)
+        finally:
+            connection.close()
+        cls.osm = osm_xml_elements(FIXTURE)
+
+    def test_the_fixtures_hold_every_element_type(self):
+        self.assertEqual({kind for kind, *_ in self.osm}, {"node", "way", "relation"})
+        self.assertEqual(len(self.osm), 19)
+
+    def test_the_pbf_holds_the_same_elements_as_the_osm_file(self):
+        self.assertEqual(self.pbf, self.osm)
 
 
 class DistanceGroupingTests(unittest.TestCase):
