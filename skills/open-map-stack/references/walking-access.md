@@ -269,12 +269,15 @@ Destinations handed over from an OSM extraction come with its provenance record.
 
 ```python
 import json
+import os
 
 DESTINATIONS_PROVENANCE = "<destinations provenance file>"  # or None
 
 outputs = {"origins": "access.geojson", "destinations": "destinations-access.geojson", "record": "provenance.json"}
-read = {Path(path).resolve() for path in (EXTRACT, ORIGINS, DESTINATIONS, DESTINATIONS_PROVENANCE) if path}
-clash = [name for name in outputs.values() if Path(name).resolve() in read]
+read = [path for path in (EXTRACT, ORIGINS, DESTINATIONS, DESTINATIONS_PROVENANCE) if path]
+# The same file, not the same path: a file system that ignores case, a link.
+clash = [name for name in outputs.values()
+         if Path(name).exists() and any(os.path.samefile(name, path) for path in read)]
 if clash:  # an input kept in this directory under an output's name
     raise FileExistsError(f"an output would overwrite an input: {clash}")
 

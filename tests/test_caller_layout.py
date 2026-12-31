@@ -472,6 +472,19 @@ class AccessibilityMutationTests(unittest.TestCase):
                                  "the kept input was written over")
                 self.assertEqual(sorted(path.name for path in out.iterdir()), sorted([name, "cache"]))
 
+    def test_an_output_that_is_an_input_s_file_under_another_path_stops_the_run(self) -> None:
+        # A hard link stands in for a file system that ignores case, where an input kept as Provenance.json is
+        # the file provenance.json: the paths differ, the file is the same (#338 review, F8).
+        out = self.root / WALK_OUT
+        out.mkdir()
+        os.link(self.root / "destinations-provenance.json", out / "provenance.json")
+        self.before = caller_state(self.root)
+        with self.assertRaisesRegex(FileExistsError, r"an output would overwrite an input: \['provenance\.json'\]"):
+            self.runner(self.root, WALK_OUT, text=self.text)
+        self.assertEqual((self.root / "destinations-provenance.json").read_bytes(),
+                         (WALKING_ACCESS_FIXTURES / "destinations-provenance.json").read_bytes(),
+                         "the input was written over through the output path")
+
 
 class OutputNameTests(unittest.TestCase):
     def test_a_derived_cache_name_matches_its_pattern(self) -> None:
