@@ -9,7 +9,7 @@ What this checks:
 - the reserved names are pinned and absent from openmapstack/, evals/ and scripts/;
 - openmapstack/ imports exactly the pinned network-capable modules, loads no module dynamically
   outside openmapstack.*, and names no curl or wget command;
-- no shipped skill file mentions the opt-in command.
+- no file in skills/, templates/ or examples/ mentions the opt-in command.
 
 What it does not check: network access through other libraries (DuckDB extensions, the browser of
 the visual checks, QGIS), other subprocesses, code outside the scanned directories, or whether the
@@ -133,6 +133,7 @@ ALLOWED_NETWORK_IMPORTS = {
     ("openmapstack/connectors/postgis.py", "psycopg2"),
 }
 SCANNED_FOR_RESERVED = ("openmapstack", "evals", "scripts")
+SHIPPED_TEXT = ("skills", "templates", "examples")
 
 
 def spec_text(path: Path = SPEC) -> str:
@@ -334,11 +335,14 @@ class MeasurementSpecTest(unittest.TestCase):
         self.assertEqual(dynamic, [], "dynamic imports outside openmapstack.* cannot be checked")
         self.assertEqual(shell, [], "curl or wget commands in openmapstack/")
 
-    def test_shipped_skills_never_mention_the_opt_in_command(self):
-        hits = [p.relative_to(ROOT).as_posix() for p in sorted((ROOT / "skills").rglob("*"))
-                if p.is_file() and p.suffix in {".md", ".py", ".yaml", ".yml", ".json", ".html", ".txt", ".sh"}
+    def test_shipped_skills_templates_and_examples_never_mention_the_opt_in_command(self):
+        suffixes = {".md", ".py", ".yaml", ".yml", ".json", ".html", ".txt", ".sh", ".sql", ".toml",
+                    ".cfg", ".ipynb", ".js"}
+        hits = [p.relative_to(ROOT).as_posix()
+                for directory in SHIPPED_TEXT for p in sorted((ROOT / directory).rglob("*"))
+                if p.is_file() and p.suffix in suffixes
                 and "openmapstack measurement" in p.read_text(encoding="utf-8", errors="replace")]
-        self.assertEqual(hits, [])
+        self.assertEqual(hits, [], "consent is the person's; shipped text never tells an agent to opt in")
 
 
 class GuardSelfTest(unittest.TestCase):

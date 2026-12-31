@@ -529,7 +529,7 @@ when:
   (a loopback server for delivery checks and the database clients of two connectors, all used for
   the person's own work), load no module dynamically except `openmapstack.*`, and hold no string
   literal that starts with `curl` or `wget`;
-- no file under `skills/` contains `openmapstack measurement`.
+- no text file under `skills/`, `templates/` or `examples/` contains `openmapstack measurement`.
 
 It does not check: network access through libraries outside the pinned list (for example a DuckDB
 extension, a browser driven by the visual checks, or QGIS), subprocesses other than `curl` and
