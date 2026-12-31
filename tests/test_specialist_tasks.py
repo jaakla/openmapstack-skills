@@ -11,6 +11,7 @@ This module needs PyYAML only. It parses the test modules and never imports them
 from __future__ import annotations
 
 import ast
+import fnmatch
 import json
 from pathlib import Path
 import re
@@ -232,6 +233,31 @@ class SpecialistTaskFileTests(unittest.TestCase):
                                         for modules, env in runs),
                                     f"no workflow with evals/specialist-tasks/** in its paths runs {module} "
                                     f"with {sorted(variables)} set to 1")
+
+    def test_raster_workflows_run_when_a_file_a_raster_specialist_ships_changes(self):
+        """Decision 0012: the raster examples workflow's path filter covers every canonical file
+        a raster or imagery specialist ships, and the raster stack review's covers both method
+        references, whose executed tests it runs."""
+        def pull_request_paths(name):
+            on = yaml.safe_load((ROOT / ".github/workflows" / name).read_text(encoding="utf-8")).get(True) or {}
+            return (on.get("pull_request") or {}).get("paths") or []
+
+        examples = pull_request_paths("raster-examples.yml")
+        for skill in collection_skills():
+            if skill["name"] not in task_skills():
+                continue
+            shipped = [f"skills/open-map-stack/references/{name}" for name in skill["shared_references"]]
+            shipped.append(f"{skill['path']}/SKILL.md")
+            for path in shipped:
+                with self.subTest(skill=skill["name"], path=path):
+                    self.assertTrue(any(fnmatch.fnmatchcase(path, pattern) for pattern in examples),
+                                    f"raster-examples.yml does not run when {path} changes")
+        stack = pull_request_paths("raster-stack-review.yml")
+        for name in sorted(METHOD_REFERENCES):
+            path = f"skills/open-map-stack/references/{name}"
+            with self.subTest(workflow="raster-stack-review.yml", path=path):
+                self.assertTrue(any(fnmatch.fnmatchcase(path, pattern) for pattern in stack),
+                                f"raster-stack-review.yml does not run when {path} changes")
 
     def test_task_refuses_an_unknown_case(self):
         with self.assertRaisesRegex(KeyError, "found 0"):
