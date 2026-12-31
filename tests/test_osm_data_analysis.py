@@ -4,7 +4,9 @@ It installs alone and next to open-map-stack with only its own payload: SKILL.md
 the agent card and the references that collection.json shares with it, copied
 unchanged from the canonical files. Its SKILL.md stays thin: sibling skill
 names appear only in the description and in `## When the task expands`, and the
-workflow states the limits of an OSM result.
+workflow states the limits of an OSM result. The worked example in
+evals/fixtures/osm-features/example.yaml installs with the tested CLI, has an
+unhinted prompt, matches the executed snippets and quotes the shipped limits.
 """
 from __future__ import annotations
 
@@ -19,12 +21,15 @@ import yaml
 
 from openmapstack.collection import create_collection_snapshot
 from openmapstack.snapshot import inspect_skill_snapshot
+from tests.test_install_docs import command
+from tests.test_osm_features import run_shipped_snippets
 
 ROOT = Path(__file__).resolve().parents[1]
 NAME = "osm-data-analysis"
 SKILL = ROOT / "skills" / NAME
 REFERENCES = ("osm-features.md", "data-sources.md", "formats-and-crs.md", "companion-skills.md")
 ROUTING_HEADING = "## When the task expands"
+EXAMPLE = ROOT / "evals/fixtures/osm-features/example.yaml"
 
 
 def collection() -> dict:
@@ -144,6 +149,79 @@ class SkillTextTests(unittest.TestCase):
                        "this rule wins over any project workflow"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, rule)
+
+
+def normalized(text: str) -> str:
+    return " ".join(text.split())
+
+
+class ExampleTests(unittest.TestCase):
+    """The worked example: install command, unhinted prompt, executed result and shipped limits."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.example = yaml.safe_load(EXAMPLE.read_text(encoding="utf-8"))
+
+    def test_the_example_names_this_skill_and_its_fixture(self) -> None:
+        self.assertEqual(self.example["skill"], NAME)
+        self.assertTrue((EXAMPLE.parent / self.example["fixture"]).is_file(), self.example["fixture"])
+
+    def test_install_uses_the_tested_cli(self) -> None:
+        self.assertEqual(self.example["install"], command(NAME, "codex"))
+
+    def test_the_prompt_is_unhinted(self) -> None:
+        prompt = self.example["prompt"].casefold()
+        hints = [skill["name"] for skill in collection()["skills"]]
+        hints += ["accessibility-analysis", "SKILL.md", ".agents/skills"]
+        found = [hint for hint in hints if hint.casefold() in prompt]
+        self.assertEqual(found, [], "the prompt names a skill or its install path")
+
+    def test_the_executed_snippets_give_the_expected_result(self) -> None:
+        text = (SKILL / "references/osm-features.md").read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp) / self.example["output_directory"]
+            db = run_shipped_snippets(out, text=text, substitutions=self.example["substitutions"])
+            try:
+                metadata = {
+                    bytes(key).decode(): bytes(value).decode()
+                    for key, value in db.execute("SELECT key, value FROM parquet_kv_metadata(?)",
+                                                 [str(out / "schools.parquet")]).fetchall()
+                }
+                provenance = json.loads((out / "provenance.json").read_text(encoding="utf-8"))
+                executed = {
+                    "raw_features": db.execute("SELECT count(*) FROM raw_features").fetchone()[0],
+                    "features": db.execute("SELECT count(*) FROM read_parquet(?)",
+                                           [str(out / "schools.parquet")]).fetchone()[0],
+                    "multipolygons_with_holes": db.execute("""
+                        SELECT count(DISTINCT osm_type || '/' || osm_id) FROM (
+                          SELECT osm_type, osm_id, unnest(ST_Dump(geom)) AS part
+                          FROM raw_features WHERE ST_GeometryType(geom)::VARCHAR = 'MULTIPOLYGON'
+                        ) WHERE ST_NInteriorRings(part.geom) > 0
+                    """).fetchone()[0],
+                    "extract_date": metadata.get("osm_extract_date"),
+                    "license": metadata.get("license"),
+                    "attribution": metadata.get("attribution"),
+                }
+            finally:
+                db.close()
+        # The provenance record agrees with the executed tables and the file metadata.
+        for key in ("raw_features", "features", "extract_date", "license", "attribution"):
+            with self.subTest(provenance=key):
+                self.assertEqual(provenance[key], executed[key])
+        self.assertEqual(set(executed), set(self.example["expected"]))
+        for key, expected in self.example["expected"].items():
+            with self.subTest(expected=key):
+                self.assertEqual(executed[key], expected, f"executed {key} is {executed[key]!r}")
+
+    def test_every_limitation_is_shipped_text(self) -> None:
+        shipped = normalized((SKILL / "SKILL.md").read_text(encoding="utf-8") + "\n"
+                             + (SKILL / "references/osm-features.md").read_text(encoding="utf-8"))
+        self.assertTrue(self.example["limitations"])
+        for limitation in self.example["limitations"]:
+            with self.subTest(limitation=limitation):
+                # A limitation may end in a full stop where the shipped sentence leads into a table.
+                self.assertTrue(normalized(limitation).rstrip(".") in shipped,
+                                f"not in the shipped SKILL.md or osm-features.md: {limitation}")
 
 
 if __name__ == "__main__":

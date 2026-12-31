@@ -1,0 +1,32 @@
+# A worked osm-data-analysis example: how to install the skill, an unhinted
+# prompt, the result the shipped snippets give on schools.osm, and the limits
+# of that result. Not shipped. tests/test_osm_data_analysis.py (ExampleTests)
+# runs the snippets with these substitutions and compares every expected value.
+# A later live case can reuse this file and schools.osm as its caller fixture.
+skill: osm-data-analysis
+install: npx skills@1.5.26 add jaakla/openmapstack-skills --skill osm-data-analysis -a codex -y
+prompt: >-
+  In this repository, count the schools in the dated OpenStreetMap extract I
+  pinned. Put the result in one new folder and name it. Keep the extract date
+  and the licence with the result.
+fixture: schools.osm
+output_directory: osm-schools
+# Placeholders in the shipped snippets, and the fixture values that replace them.
+substitutions:
+  "'<pinned extract file>'": "'schools.osm'"
+  "'<source URL>'": "'https://example.invalid/osm/schools.osm'"
+  "'<extract date>'": "'2026-01-01'"
+expected:
+  # One school as a node, a way and a relation, one more school node, and no pharmacy.
+  raw_features: 4
+  features: 2
+  multipolygons_with_holes: 1
+  extract_date: "2026-01-01"
+  license: ODbL-1.0
+  attribution: © OpenStreetMap contributors
+# Each limitation is a sentence of the shipped SKILL.md or osm-features.md.
+limitations:
+  - An OSM result holds only for its pinned extract.
+  - When no comparison between providers was made, state that OSM's fit against other providers was not assessed.
+  - The tag filter decides which features count.
+  - Grid size depends on category footprint.
