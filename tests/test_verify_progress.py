@@ -538,7 +538,7 @@ class VerifyCliProgressTests(unittest.TestCase):
                         payload["summary"]["reason"])
         self.assertRegex(
             stderr[-1],
-            r"finished: failed \(exit 1\); last phase: comparing outputs; duration [0-9.]+s; "
+            r"finished: failed \(exit 1\); last phase: recording the failed rerun; duration [0-9.]+s; "
             r"the pipeline exited with status 3 \(in phase running pipeline\)$",
         )
 
@@ -554,7 +554,8 @@ class VerifyCliProgressTests(unittest.TestCase):
         self.assertIsNone(execution["returncode"])
         self.assertEqual(execution["stdout"], "openmapstack-step: load_trails\n")
         self.assertEqual(payload["clean_rerun"]["error"], "canonical entrypoint timed out after 2.0s")
-        self.assertRegex(stderr[-1], r"the pipeline timed out after 2\.0s \(in phase running pipeline\)$")
+        self.assertRegex(stderr[-1], r"last phase: recording the failed rerun; duration [0-9.]+s; "
+                                     r"the pipeline timed out after 2\.0s \(in phase running pipeline\)$")
         _assert_gone(self, int((self.case / "never-created.waiting").read_text()))
 
     def _signal_mid_pipeline(self, signum: int) -> tuple[int, str, list[str], int, Path]:

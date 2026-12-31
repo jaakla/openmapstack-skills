@@ -769,7 +769,10 @@ def _verify_clean_rerun(
         result.rerun_evidence = perform_clean_rerun(
             root, rerun_root, timeout_s, forbidden_fragments=forbidden_fragments, progress=progress
         )
-        progress.phase("comparing outputs", "the rebuilt workspace against the project")
+        if result.rerun_evidence.get("status") == "passed":
+            progress.phase("comparing outputs", "the rebuilt workspace against the project")
+        else:
+            progress.phase("recording the failed rerun", f"it stopped at stage {result.rerun_evidence.get('stage')}")
         runs = result.checks
         _run(
             runs,
