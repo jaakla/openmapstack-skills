@@ -11,6 +11,9 @@ covers four cells by 0.5, 1.0, 0.4 and 0.8: mean 8.1 / 2.7 = 3.0, count 2.7.
 Zone b2 (x 20..30, y 0..10) is the value-9 cell: mean 9.0, count 1.0. The zones
 come in EPSG:4326 with the index [10, 20], which exposes both exactextract
 traps: another CRS only warns, and the pandas result is indexed 0..n-1.
+
+HandoffTests (#324) runs the Sentinel-2 handoff of sentinel-2-imagery.md and
+gives its files to the alignment and zonal blocks of raster-grids-and-zonal.md.
 """
 
 from __future__ import annotations
@@ -135,6 +138,167 @@ class ZonalSnippetTests(unittest.TestCase):
             run_zonal(zones, ((GUARD, "if False:"),))
         self.assertNotIn(REFUSED, str(caught.exception))
         run_zonal(zones, ((GUARD, "if False:"), (', validate="one_to_one"', "")))
+
+
+RASTER = 'RASTER = "ndvi.tif"'
+ALIGN = "Align rasters to one explicit grid"
+ALIGN_EXAMPLE = '\nwith rasterio.open("a.tif") as src:'  # the block's example use, after the functions
+SCENES_TRANSFORM = '"transform": list(composite.rio.transform())[:6],'
+COMPOSITE_BANDS = 'composite = median.to_dataarray("band")'
+
+
+def alignment_functions():
+    """grid_of, same_grid and on_grid from the shipped alignment block, without its example."""
+    code = located_block(ALIGN, guide=GUIDE)[1]
+    if code.count(ALIGN_EXAMPLE) != 1:
+        raise Drift(f"target {ALIGN_EXAMPLE!r} drifted in {ALIGN!r}")
+    namespace = {"__name__": "__alignment_reference__"}
+    exec(compile(code[:code.index(ALIGN_EXAMPLE)], f"{GUIDE}:align", "exec"), namespace)
+    return namespace
+
+
+@unittest.skipUnless(ENABLED, SKIP)
+class HandoffTests(unittest.TestCase):
+    """#324: the Sentinel-2 handoff files are raster-analysis input as written.
+
+    The sentinel-2-imagery.md sections run on synthetic items and write composite.tif,
+    clear_count.tif and scenes.json. The shipped on_grid of raster-grids-and-zonal.md
+    must take the composite as it is on the grid that scenes.json records, and the
+    shipped zonal block must give each keyed zone the mean reflectance of its clear
+    pixels that have enough observations, with no second calibration.
+    """
+
+    WEST, EAST = "west", "east"
+    INSUFFICIENT = (2, 0)  # clear in the first two scenes only
+    TRUE_ZERO = (0, 2)  # red reflectance 0 in every scene: a value, not NoData
+
+    def setUp(self):
+        import geopandas as gpd
+        import shapely
+
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        cwd = os.getcwd()
+        os.chdir(temp.name)
+        self.addCleanup(os.chdir, cwd)
+        # The load grid's cells: 10 m from (649995, 6470025), 3 x 3 (see fake_load).
+        x0, y0 = 649995.0, 6470025.0
+        native = gpd.GeoDataFrame(
+            {"zone_id": [self.WEST, self.EAST]}, index=[10, 20], crs="EPSG:3301",
+            geometry=[shapely.box(x0, y0 - 30, x0 + 10, y0), shapely.box(x0 + 10, y0 - 30, x0 + 30, y0)])
+        self.zones = native.to_crs("EPSG:4326")
+        self.cells = {self.WEST: [(row, 0) for row in range(3)],
+                      self.EAST: [(row, col) for row in range(3) for col in (1, 2)]}
+
+    def items_and_truth(self):
+        import numpy as np
+        from tests.test_raster_reference_snippets import BANDS, SCENES, WITH_OFFSET, pixels, series
+
+        # Offset -0.1 in every scene, so a true 0 is storable and digital numbers are
+        # far from reflectance (DN 2000 is reflectance 0.1).
+        items, truth = series(WITH_OFFSET)
+        for scene in range(2, SCENES):
+            pixels(items[scene], "scl")[self.INSUFFICIENT] = 9
+            for band in BANDS:
+                truth[band][(scene, *self.INSUFFICIENT)] = np.nan
+        for scene, item in enumerate(items):
+            red = pixels(item, "red")
+            red[self.TRUE_ZERO] = 1000  # (0 - offset) / scale
+            truth["red"][(scene, *self.TRUE_ZERO)] = 0.0
+        return items, truth
+
+    def run_chain(self, handoff=(), raster="composite.tif"):
+        """Write the handoff, take it on its recorded grid, run zonal statistics on it."""
+        import json
+        import numpy as np
+        import rasterio
+        from affine import Affine
+        from rasterio.crs import CRS
+        from tests.test_raster_reference_snippets import BANDS, HANDOFF, SECTIONS, run_snippets
+
+        items, truth = self.items_and_truth()
+        run_snippets(items, sections=SECTIONS + (HANDOFF,), replace={HANDOFF: handoff} if handoff else None)
+        with open("scenes.json", encoding="utf-8") as file:
+            recorded = json.load(file)
+        with rasterio.open("clear_count.tif") as src:  # scenes.json records no shape
+            shape = (src.height, src.width)
+        grid = {"crs": CRS.from_user_input(recorded["grid"]["crs"]),
+                "transform": Affine(*recorded["grid"]["transform"]), "shape": shape}
+        with rasterio.open("composite.tif") as src:
+            as_written = np.ma.filled(src.read(1, masked=True).astype("float64"), np.nan)
+            self.assertEqual(src.count, len(BANDS), "the composite holds the band roles and nothing else")
+            self.assertEqual(set(src.scales), {1.0}, "a later step must not scale the reflectance again")
+            self.assertEqual(set(src.offsets), {0.0}, "a later step must not offset the reflectance again")
+        values = alignment_functions()["on_grid"]("composite.tif", grid, None)
+        np.testing.assert_array_equal(values, as_written, err_msg="on_grid changed the handoff composite")
+        zones = run_zonal(self.zones, ((RASTER, f'RASTER = "{raster}"'),))["zones"]
+        return zones, truth, recorded["min_observations"]
+
+    def oracle(self, truth, minimum):
+        """Per zone and band: the mean of the clear-sky median over the zone's cells that
+        have at least `minimum` scenes with every band valid; masked cells add nothing."""
+        import numpy as np
+        from tests.test_raster_reference_snippets import BANDS
+
+        valid = np.logical_and.reduce([~np.isnan(truth[band]) for band in BANDS])
+        enough = valid.sum(axis=0) >= minimum
+        expected = {}
+        for zone, cells in self.cells.items():
+            kept = [cell for cell in cells if enough[cell]]
+            expected[zone] = {"count": float(len(kept))}
+            for band in BANDS:
+                expected[zone][band] = float(np.mean([np.nanmedian(truth[band][(slice(None), *cell)])
+                                                      for cell in kept]))
+        return expected
+
+    def assert_zone_means(self, zones, truth, minimum):
+        from tests.test_raster_reference_snippets import BANDS
+
+        expected = self.oracle(truth, minimum)
+        stats = zones.set_index("zone_id")
+
+        def column(number, op):  # exactextract leaves out the band prefix for a single-band raster
+            return f"band_{number}_{op}" if f"band_{number}_{op}" in stats else op
+
+        for zone in self.cells:
+            for number, band in enumerate(BANDS, start=1):
+                self.assertAlmostEqual(
+                    float(stats.loc[zone, column(number, "mean")]), expected[zone][band], places=6,
+                    msg=f"zone mean of {band} in {zone}: reflectance of the clear cells with enough observations")
+                self.assertAlmostEqual(float(stats.loc[zone, column(number, "count")]), expected[zone]["count"],
+                                       places=6, msg=f"covered cells of {band} in {zone}")
+        means = [column for column in zones.columns if column.endswith("_mean")]
+        self.assertEqual(means, [f"band_{number}_mean" for number in range(1, len(BANDS) + 1)],
+                         "the count is not a band of the composite")
+        self.assertLess(float(zones[means].max().max()), 1.0, "digital numbers, not reflectance")
+
+    def test_the_handoff_composite_is_zonal_input_on_its_recorded_grid(self):
+        import numpy as np
+
+        zones, truth, minimum = self.run_chain()
+        expected = self.oracle(truth, minimum)
+        self.assertEqual(expected[self.WEST]["count"], 2.0, "the fixture leaves one cell out of the west zone")
+        self.assertEqual(expected[self.EAST]["red"], np.mean([0.0] + [0.1] * 5), "the true 0 is in the east zone")
+        self.assert_zone_means(zones, truth, minimum)
+
+    def test_each_mutation_fails(self):
+        from tests.test_raster_reference_snippets import COMPOSITE_NODATA
+
+        nodata_zero = COMPOSITE_NODATA.replace("write_nodata(NAN", "write_nodata(0.0").replace("nodata=NAN", "nodata=0.0")
+        shifted = '"transform": list(composite.rio.transform() * composite.rio.transform().translation(0.5, 0))[:6],'
+        with self.subTest(mutation="the composite written with NoData 0"):
+            with self.assertRaisesRegex(AssertionError, "zone mean of red in east"):
+                self.assert_zone_means(*self.run_chain(handoff=(COMPOSITE_NODATA, nodata_zero)))
+        with self.subTest(mutation="the count read as data"):
+            with self.assertRaisesRegex(AssertionError, "zone mean of green in west"):
+                self.assert_zone_means(*self.run_chain(raster="clear_count.tif"))
+        with self.subTest(mutation="the count written as a band of the composite"):
+            with self.assertRaisesRegex(AssertionError, "the composite holds the band roles and nothing else"):
+                self.run_chain(handoff=(COMPOSITE_BANDS, COMPOSITE_BANDS.replace(
+                    "median.", 'median.assign(clear_count=clear_count.astype("float32")).')))
+        with self.subTest(mutation="scenes.json records another grid than the file's"):
+            with self.assertRaisesRegex(ValueError, "composite.tif is on another grid"):
+                self.run_chain(handoff=(SCENES_TRANSFORM, shifted))
 
 
 class ZonalSnippetStructureTests(unittest.TestCase):
