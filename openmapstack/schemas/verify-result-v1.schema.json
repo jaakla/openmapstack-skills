@@ -45,6 +45,40 @@
         }
       }
     },
-    "clean_rerun": {"type": "object"}
+    "clean_rerun": {"type": "object"},
+    "summary": {
+      "type": "object",
+      "description": "Why the overall status is what it is; optional, older producers omit it",
+      "required": ["status", "reason", "not_testable"],
+      "properties": {
+        "status": {"enum": ["passed", "failed", "warning", "not_testable"]},
+        "reason": {"type": "string", "minLength": 1},
+        "counts": {"type": "object"},
+        "not_testable": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["check", "cause", "explanation"],
+            "properties": {
+              "check": {"type": "string", "minLength": 1},
+              "code": {"type": ["string", "null"]},
+              "cause": {"enum": ["static_limit", "skipped_fast", "not_run_here"]},
+              "explanation": {"type": "string"}
+            }
+          }
+        },
+        "coordinate_order": {
+          "type": "object",
+          "required": ["static_check", "static_status", "static_limit", "runtime_evidence", "statement"],
+          "properties": {
+            "static_check": {"type": "string"},
+            "static_status": {"enum": ["passed", "failed", "warning", "not_testable"]},
+            "static_limit": {"type": "string"},
+            "runtime_evidence": {"type": "array", "items": {"type": "object", "required": ["check", "status"]}},
+            "statement": {"type": "string"}
+          }
+        }
+      }
+    }
   }
 }

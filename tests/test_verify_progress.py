@@ -4,7 +4,8 @@ Real child processes throughout: a silent one under a controlled clock (the
 heartbeats are counted), a failing one, one that times out, one interrupted
 with SIGINT, and a successful `--json` run whose progress arrives on stderr
 while the pipeline is still blocked, so the ordering is proven rather than
-assumed.
+assumed. The summary tests rebuild the shape of a real project's result
+(91 passed, 0 warnings, 1 not testable, 0 failed) from synthetic checks.
 """
 
 from __future__ import annotations
@@ -29,8 +30,10 @@ import yaml
 from openmapstack import progress as progress_mod
 from openmapstack import rerun as rerun_mod
 from openmapstack.api import validate_verify_result
-from openmapstack.cli import main
+from openmapstack.checks import failed, not_testable, passed
+from openmapstack.cli import _print_verify, main
 from openmapstack.progress import Progress, step_from_line
+from openmapstack.verify import AXIS_ORDER_CHECK, CheckRun, VerifyResult
 from tests.test_verify_foreign import _crossings_project
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -410,6 +413,7 @@ class VerifyCliProgressTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual([line for line in stderr if "openmapstack verify [" in line], [])
         self.assertNotIn("openmapstack verify [", stdout)
+        self.assertIn("WHY   all ", stdout)
 
     def test_failing_pipeline_reports_where_it_failed_and_keeps_exit_code_and_evidence(self) -> None:
         cli = _Cli(["verify", self.manifest, "--rerun", "--json"], {"OMS_TEST_FAIL": "1"})
@@ -421,6 +425,8 @@ class VerifyCliProgressTests(unittest.TestCase):
         self.assertEqual(execution["returncode"], 3)
         self.assertEqual(execution["stderr"], "simulated failure\n")
         self.assertEqual(execution["stdout"], "openmapstack-step: load_trails\n")
+        self.assertTrue(payload["summary"]["reason"].startswith("2 checks failed: rerun.clean_execution_succeeded"),
+                        payload["summary"]["reason"])
         self.assertRegex(
             stderr[-1],
             r"finished: failed \(exit 1\); last phase: comparing outputs; duration [0-9.]+s; "
@@ -468,6 +474,113 @@ class VerifyCliProgressTests(unittest.TestCase):
         self.assertEqual(code, 0)
         json.loads(stdout)
         self.assertEqual([line for line in stderr if "openmapstack verify [" in line], [])
+
+
+def _real_shape_result() -> VerifyResult:
+    """91 passed, 0 warnings, 1 not testable, 0 failed: the real project's counts."""
+    result = VerifyResult(project_file=Path("/workspace/project.yaml"))
+    for index in range(91):
+        result.checks.append(CheckRun(f"synthetic.check_{index:02d}", passed("ok")))
+    result.checks.insert(4, CheckRun(
+        AXIS_ORDER_CHECK,
+        not_testable(
+            "static analysis cannot prove axis order; the runtime coordinate-order assertion is the guarantee",
+            code="axis_order_ambiguous", path="pipeline.py",
+        ),
+        {"pipeline_path": "pipeline.py"},
+    ))
+    return result
+
+
+# A sentence that says a runtime coordinate-order assertion passed, or that
+# coordinate order is confirmed. The summary must never contain one unless a
+# separate runtime check in the result reports it.
+RUNTIME_PASS_CLAIM = re.compile(
+    r"runtime[\w\s-]*(assertion|check|evidence)[^;\n]*\b(passed|held|holds|succeeded)\b"
+    r"|coordinate order (is|was) (confirmed|verified|correct)",
+    re.IGNORECASE,
+)
+
+
+class SelfExplainingSummaryTests(unittest.TestCase):
+    def test_warning_with_zero_warnings_says_why_and_names_the_check(self) -> None:
+        result = _real_shape_result()
+        self.assertEqual(result.counts, {"passed": 91, "warning": 0, "not_testable": 1, "failed": 0})
+        self.assertEqual(result.status, "warning")
+        summary = result.summary()
+        self.assertEqual(
+            summary["reason"],
+            "no check warned or failed, but 1 of 92 applicable checks was not testable: "
+            "project.duckdb_axis_order_explicit; a plan that did not execute every applicable check "
+            "is reported as 'warning', never 'passed'",
+        )
+        self.assertEqual(summary["not_testable"], [{
+            "check": AXIS_ORDER_CHECK, "code": "axis_order_ambiguous", "cause": "static_limit",
+            "explanation": "static limit by design, not a missing dependency: reading the pipeline cannot "
+                           "prove DuckDB axis order, so this check never reports passed and is not a runtime assertion",
+        }])
+        payload = result.to_dict()
+        self.assertEqual(payload["summary"], summary)
+        self.assertEqual(validate_verify_result(payload), [])
+
+    def test_static_limit_is_kept_apart_from_absent_runtime_evidence(self) -> None:
+        summary = _real_shape_result().summary()
+        order = summary["coordinate_order"]
+        self.assertEqual(order["static_status"], "not_testable")
+        self.assertEqual(order["runtime_evidence"], [])
+        self.assertIn("no runtime coordinate-order assertion", order["statement"])
+        self.assertIn("nothing here confirms coordinate order", order["statement"])
+        text = io.StringIO()
+        _print_verify(_real_shape_result(), verbose=False, stream=text)
+        lines = text.getvalue().splitlines()
+        self.assertEqual(lines[0], "N/A  project.duckdb_axis_order_explicit: static analysis cannot prove axis order; "
+                                   "the runtime coordinate-order assertion is the guarantee")
+        self.assertTrue(lines[1].startswith("WARNING: /workspace/project.yaml (91 passed, 0 warnings, 1 not testable, 0 failed; 91/92"))
+        self.assertTrue(lines[2].startswith("  WHY   no check warned or failed, but 1 of 92 applicable checks was not testable"))
+        self.assertTrue(lines[3].startswith("  N/A   project.duckdb_axis_order_explicit: static limit by design"))
+        self.assertTrue(lines[4].startswith("  AXIS  project.duckdb_axis_order_explicit is not_testable; "
+                                            "this result holds no runtime coordinate-order assertion"))
+        # The static limit is not a missing dependency: no install advice.
+        self.assertNotIn("install openmapstack[geo]", text.getvalue())
+        for line in [*lines, summary["reason"], order["statement"], order["static_limit"]]:
+            self.assertIsNone(RUNTIME_PASS_CLAIM.search(line), line)
+
+    def test_claim_detector_catches_a_runtime_pass_claim(self) -> None:
+        # The guard above is only as good as this detector.
+        for claim in ("the runtime coordinate-order assertion passed",
+                      "runtime evidence on coordinate order: geodata.coordinate_pair_equals passed",
+                      "coordinate order is confirmed"):
+            self.assertIsNotNone(RUNTIME_PASS_CLAIM.search(claim), claim)
+
+    def test_separate_runtime_evidence_is_reported_with_its_own_status(self) -> None:
+        result = _real_shape_result()
+        result.checks.append(CheckRun(
+            "expectation.anchor-point",
+            failed("coordinate pair mismatch", code="coordinate_pair_mismatch"),
+            {"check": "geodata.coordinate_pair_equals", "path": "data/derived/anchor.json"},
+        ))
+        order = result.summary()["coordinate_order"]
+        self.assertEqual(order["runtime_evidence"],
+                         [{"check": "expectation.anchor-point [data/derived/anchor.json]", "status": "failed"}])
+        self.assertIn("expectation.anchor-point [data/derived/anchor.json] failed", order["statement"])
+        self.assertIn(f"It is not the result of {AXIS_ORDER_CHECK}, whose static limit stands", order["statement"])
+        self.assertIn("never reports passed", order["static_limit"])
+
+    def test_every_status_has_a_reason(self) -> None:
+        result = VerifyResult(project_file=Path("p.yaml"))
+        self.assertEqual(result.summary()["reason"], "no check is applicable to this manifest")
+        result.checks.append(CheckRun("a.one", passed("ok")))
+        self.assertEqual(result.summary()["reason"], "all 1 applicable checks executed and passed")
+        result.checks.append(CheckRun("geodata.dataset_crs_is", not_testable("no EPSG", code="crs_undeclared"), {"path": "x.geojson"}))
+        summary = result.summary()
+        self.assertEqual(summary["not_testable"][0]["cause"], "not_run_here")
+        self.assertEqual(summary["not_testable"][0]["explanation"], "could not run here: no EPSG")
+        self.assertNotIn("coordinate_order", summary)
+        result.checks.append(CheckRun("a.two", failed("broken")))
+        self.assertEqual(result.summary()["reason"], "1 check failed: a.two")
+        text = io.StringIO()
+        _print_verify(result, verbose=False, stream=text)
+        self.assertIn("install openmapstack[geo]", text.getvalue())
 
 
 if __name__ == "__main__":

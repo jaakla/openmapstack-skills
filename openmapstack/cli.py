@@ -363,13 +363,22 @@ def _print_verify(result: VerifyResult, *, verbose: bool, fast: bool = False, st
         f"{coverage['executed']}/{coverage['applicable']} applicable checks executed)",
         file=out,
     )
+    summary = result.summary()
+    print(f"  WHY   {summary['reason']}", file=out)
+    for item in summary["not_testable"]:
+        if item["cause"] != "skipped_fast":
+            print(f"  N/A   {item['check']}: {item['explanation']}", file=out)
+    coordinate_order = summary.get("coordinate_order")
+    if coordinate_order:
+        print(f"  AXIS  {coordinate_order['static_check']} is {coordinate_order['static_status']}; "
+              f"{coordinate_order['statement']}", file=out)
     if fast:
         print(
             "  NOTE  --fast runs static pre-checks only; run full `openmapstack verify` "
             "(and `--rerun`) before delivery.",
             file=out,
         )
-    elif counts["not_testable"]:
+    elif any(item["cause"] == "not_run_here" for item in summary["not_testable"]):
         print(
             "  NOTE  some checks could not run here; install openmapstack[geo] "
             "for geodata checks, openmapstack[visual] plus `python -m playwright install chromium` "

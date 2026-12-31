@@ -193,5 +193,23 @@
   },
   "project_file": "$PROJECT/project.yaml",
   "schema": "openmapstack-verify-result/v1",
-  "status": "failed"
+  "status": "failed",
+  "summary": {
+    "counts": {
+      "failed": 1,
+      "not_testable": 1,
+      "passed": 25,
+      "warning": 3
+    },
+    "not_testable": [
+      {
+        "cause": "not_run_here",
+        "check": "geodata.dataset_crs_is [data/derived/district-counts.geojson]",
+        "code": "crs_undeclared",
+        "explanation": "could not run here: output 'district_counts' declares no EPSG code in its format string, so its real CRS cannot be cross-checked"
+      }
+    ],
+    "reason": "1 check failed: presentation.layers_reference_outputs",
+    "status": "failed"
+  }
 }
