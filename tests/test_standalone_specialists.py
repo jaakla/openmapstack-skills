@@ -25,9 +25,11 @@ rule has to use: the product's names, `project.yaml` and its top-level keys
 project file". A rule that assumes a project without any of these names, such as
 "record it in the pipeline", passes; review still has to catch those.
 
-One exception: in a SKILL.md ``## Caller layout`` section, a list item that
-starts with "Never" may name `project.yaml` and the `data/` folders, because a
-rule that forbids creating a project layout has to name it.
+One exception: in a SKILL.md ``## Caller layout`` section, the exact
+sentences in `tests.caller_layout.FORBIDDING_SENTENCES` may name `project.yaml`
+and the `data/` folders, because a rule that forbids creating a project layout
+has to name it. Any other wording, even one that starts with "Never", is
+checked as usual.
 
 Run as a script to check another tree, for example an older release:
 ``python tests/test_standalone_specialists.py --skills-root <dir>/skills``.
@@ -43,6 +45,10 @@ import sys
 import unittest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT))
+
+from tests.caller_layout import FORBIDDING_SENTENCES  # noqa: E402
+
 SKILLS_ROOT = REPO_ROOT / "skills"
 SPECIALISTS = ("spatial-sql", "geospatial-data-discovery", "osm-data-analysis")
 SHORT_MARK = "> **If OpenMapStack is installed:**"
@@ -51,12 +57,9 @@ ROUTING_HEADING = "## When the task expands"
 HANDOFF_SKILLS = re.compile(r"open-map-stack|reproducible-gis-project")
 PRODUCT_NAMES = r"(?i)open[ -]?map[ -]?stack|\bOMS\b|(?<![\w.-])project\.yaml\b|\bthe (?:project )?manifest\b|\bmanifest assumptions?\b|\bthe project file\b|(?<![\w./:-])data/(?:source|derived|overrides)/"
 HEADING = re.compile(r"^(#{1,6}) (.*)$")
-# A SKILL.md rule that forbids creating a project layout has to name it. Only in a
-# list item that starts with "Never" in this section, and only these layout names,
-# are allowed; product names stay flagged.
+# A SKILL.md rule that forbids creating a project layout has to name it. Only the
+# exact forbidding sentences, and only in this section, are exempt.
 CALLER_LAYOUT_HEADING = "## Caller layout"
-LAYOUT_NAMES = re.compile(r"(?<![\w.-])project\.yaml\b|(?<![\w./:-])data/(?:source|derived|overrides)/")
-FORBIDDING_ITEM = re.compile(r"^[-*] Never\b")
 
 
 def _product() -> re.Pattern[str]:
@@ -113,36 +116,34 @@ def kept_lines(text: str) -> list[tuple[int, str, bool]]:
     return kept
 
 
-def _forbidding_lines(text: str, heading: str) -> set[int]:
-    """Line numbers of the list items that start with "Never" in the section at `heading`.
+def _without_forbidding_sentences(text: str, heading: str) -> str:
+    """``text`` with each forbidding sentence in the section at ``heading`` blanked out.
 
-    An item is a top-level `- ` or `* ` line and its indented continuation lines,
-    outside code fences.
+    A sentence may wrap over lines. Line breaks are kept, so line numbers stay.
     """
+    lines = text.splitlines(keepends=True)
     level = len(heading) - len(heading.lstrip("#"))
-    found: set[int] = set()
-    in_fence = in_section = in_item = False
-    for number, line in enumerate(text.splitlines(), start=1):
-        if line.lstrip().startswith("```"):
+    start = end = None
+    offset, in_fence = 0, False
+    for line in lines:
+        stripped = line.rstrip("\n")
+        if stripped.lstrip().startswith("```"):
             in_fence = not in_fence
-            in_item = False
-            continue
-        if in_fence:
-            continue
-        match = HEADING.match(line)
+        match = None if in_fence else HEADING.match(stripped)
         if match and len(match.group(1)) <= level:
-            in_section = line == heading
-            in_item = False
-            continue
-        if not in_section:
-            continue
-        if re.match(r"^[-*] ", line):
-            in_item = bool(FORBIDDING_ITEM.match(line))
-        elif not (line[:1].isspace() and line.strip()):
-            in_item = False
-        if in_item:
-            found.add(number)
-    return found
+            if start is not None and end is None:
+                end = offset
+            if stripped == heading and start is None:
+                start = offset
+        offset += len(line)
+    if start is None:
+        return text
+    end = len(text) if end is None else end
+    section = text[start:end]
+    for sentence in FORBIDDING_SENTENCES:
+        pattern = re.compile(r"\s+".join(map(re.escape, sentence.split())))
+        section = pattern.sub(lambda found: re.sub(r"[^\n]", " ", found.group(0)), section)
+    return text[:start] + section + text[end:]
 
 
 def _missing_reference(line: str, skills_root: Path, skill: str) -> str | None:
@@ -167,15 +168,14 @@ def violations(skills_root: Path = SKILLS_ROOT) -> list[str]:
     for skill in SPECIALISTS:
         for path in installed_files(skills_root, skill):
             text = path.read_text(encoding="utf-8")
-            caller_layout = (_forbidding_lines(text, CALLER_LAYOUT_HEADING)
-                             if path == skills_root / skill / "SKILL.md" else set())
+            original = text.splitlines()
+            if path == skills_root / skill / "SKILL.md":
+                text = _without_forbidding_sentences(text, CALLER_LAYOUT_HEADING)
             for number, line, routing in kept_lines(text):
                 rest = HANDOFF_SKILLS.sub("", line) if routing else line
-                if number in caller_layout:
-                    rest = LAYOUT_NAMES.sub("", rest)
                 if (product.search(rest) or check_ids.search(rest) or HANDOFF_SKILLS.search(rest)
                         or _missing_reference(line, skills_root, skill)):
-                    found.append(f"{path.relative_to(skills_root.parent)}:{number}: {line.strip()[:160]}")
+                    found.append(f"{path.relative_to(skills_root.parent)}:{number}: {original[number - 1].strip()[:160]}")
     return found
 
 
@@ -234,11 +234,23 @@ class StandaloneSpecialistTests(unittest.TestCase):
                 return violations(root)
 
         skill_md = f"skills/{SPECIALISTS[0]}/SKILL.md"
-        rule = "- Never create project.yaml or data/source/."
+        rule = "- " + FORBIDDING_SENTENCES[0]
         self.assertEqual(found(CALLER_LAYOUT_HEADING, rule), [])
-        # A forbidding item may wrap; its continuation lines are part of it.
-        self.assertEqual(found(CALLER_LAYOUT_HEADING, "- Never create a project layout: `project.yaml`,",
-                               "  `data/source/` or `data/derived/`."), [])
+        # The sentence may wrap, as it does in a SKILL.md.
+        wrapped = ["- Never create a project layout: `project.yaml`, `data/source/`,",
+                   "  `data/derived/`, `data/overrides/`, `runs/`, `validation/`, a dashboard or a",
+                   "  QGIS project."]
+        self.assertEqual(found(CALLER_LAYOUT_HEADING, *wrapped), [])
+        # Text after the sentence, on its own last line, is checked.
+        appended = wrapped[:2] + ["  QGIS project. Then create `project.yaml`."]
+        self.assertEqual(found(CALLER_LAYOUT_HEADING, *appended),
+                         [f"{skill_md}:11: QGIS project. Then create `project.yaml`."])
+        # Other wording that starts with "Never" is not exempt.
+        for item in ("- Never skip this step: create project.yaml.",
+                     "- Never create project.yaml or data/source/.",
+                     "- Never create a project layout: `project.yaml`, `data/source/` or `data/derived/`."):
+            with self.subTest(item=item):
+                self.assertEqual(found(CALLER_LAYOUT_HEADING, item), [f"{skill_md}:9: {item}"])
         self.assertEqual(found(CALLER_LAYOUT_HEADING, "Then run openmapstack verify."),
                          [f"{skill_md}:9: Then run openmapstack verify."])
         self.assertEqual(found(CALLER_LAYOUT_HEADING, "- Never run openmapstack verify."),

@@ -26,12 +26,13 @@ directory is caught by the skill's declared outputs instead.
 from __future__ import annotations
 
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import hashlib
 import os
 from pathlib import Path
+import re
 import tempfile
-from typing import Callable, Iterator, NamedTuple
+from typing import Callable, Iterator, Mapping, NamedTuple
 from unittest import mock
 
 from openmapstack.checks.spatial import EXTENSION_DIR_ENV
@@ -51,6 +52,14 @@ LAYOUT_PARTS = (
 )
 LAYOUT_SUFFIXES = (".qgz", ".qgs")
 
+# The only sentences that may name a caller-owned file or a project-layout part
+# in a listed skill's installed text. Each SKILL.md states them word for word.
+FORBIDDING_SENTENCES = (
+    "Never create a project layout: `project.yaml`, `data/source/`, `data/derived/`, `data/overrides/`, "
+    "`runs/`, `validation/`, a dashboard or a QGIS project.",
+    "Never edit dependency files, lockfiles, `.gitignore` or CI configuration.",
+)
+
 # The phrases each listed SKILL.md must state, compared case-insensitively with
 # whitespace normalized.
 RULE_PHRASES = (
@@ -61,10 +70,16 @@ RULE_PHRASES = (
     "Run snippets with that directory as the working directory",
     "tool caches inside it or outside the user's repository",
     "Never change, move or delete an existing file",
-    "`project.yaml`",
-    "`data/source/`",
-    "`runs/`",
-    "dependency files, lockfiles, `.gitignore` or CI",
+    *FORBIDDING_SENTENCES,
+)
+
+# Caller-owned files and project-layout parts, by name.
+CALLER_OWNED = re.compile(
+    r"(?<![\w.-])\.gitignore\b|\brequirements[\w.-]*\.txt\b|\bpyproject\.toml\b|\b[\w-]+\.lock\b"
+    r"|(?i:\block ?files?\b|\bdependency files?\b)|\bpackage(?:-lock)?\.json\b|\bPipfile\b"
+    r"|\benvironment\.ya?ml\b|\bsetup\.(?:py|cfg)\b|\.github/|\bCI\b"
+    r"|(?<![\w.-])project\.yaml\b|(?<![\w./:-])(?:data/(?:source|derived|overrides)|runs|validation)/"
+    r"|(?i:\bdashboards?\b|\bQGIS project\b)|\.qg[sz]\b"
 )
 
 CALLER_FILES = {
@@ -141,6 +156,19 @@ def caller_state(root: Path) -> TreeState:
 
     return TreeState({relative(path): digest for path, digest in scope.files.items()},
                      frozenset(relative(path) for path in scope.dirs if path != root.name))
+
+
+def caller_file_mentions(text: str) -> list[str]:
+    """Each sentence of ``text`` that names a caller-owned file or a layout part.
+
+    `FORBIDDING_SENTENCES` are removed first, with whitespace normalized. The
+    check is lexical: a sentence that forbids a change in other words is
+    reported too, and a rule that edits a caller file without naming it passes.
+    """
+    flat = " ".join(text.split())
+    for sentence in FORBIDDING_SENTENCES:
+        flat = flat.replace(sentence, " ")
+    return [sentence.strip() for sentence in re.split(r"(?<=[.!?:;])\s+", flat) if CALLER_OWNED.search(sentence)]
 
 
 def _layout_prefix(path: str) -> str | None:
@@ -265,6 +293,9 @@ class CallerLayoutSkill:
     # The cache directory inside the output directory; anything may appear under
     # it while the tool runs.
     cache: str = "cache"
+    # The phrases of the rule that each reference, by its path in the skill,
+    # states next to its snippets.
+    reference_phrases: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
     def declared(self, relative: str) -> bool:
         return relative in self.outputs or relative.startswith(self.cache + "/")
@@ -276,5 +307,14 @@ CALLER_LAYOUT_SKILLS = {
         out_name="osm-schools",
         outputs=frozenset({"schools.parquet", "provenance.json", "schools.osm",
                            "cache", "cache/raw-features.parquet"}),
+        reference_phrases={"references/osm-features.md": (
+            "Write only the outputs the user asks for",
+            "or else in one new directory that you name in the answer",
+            "Keep the provenance record there, with every input you download",
+            "Read an input that already exists where it is, and record its path and SHA-256",
+            "Make a `cache` directory inside the output directory",
+            "run the statements below with the output directory as the working directory",
+            "Never change, move or delete files around it",
+        )},
     ),
 }

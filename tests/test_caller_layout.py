@@ -19,13 +19,16 @@ import unittest
 
 from tests.caller_layout import (
     CALLER_LAYOUT_SKILLS,
+    FORBIDDING_SENTENCES,
     ROOT,
     RULE_PHRASES,
+    caller_file_mentions,
     caller_state,
     isolated_home,
     layout_problems,
     make_caller_repo,
 )
+from tests.test_standalone_specialists import installed_files, reduced_text
 
 OUT = "osm-schools"
 OSM_SNIPPETS = ROOT / "skills/osm-data-analysis/references/osm-features.md"
@@ -184,6 +187,22 @@ class ShippedSnippetTests(unittest.TestCase):
             with self.subTest(skill=name):
                 self.assertEqual(missing, [], f"skills/{name}/SKILL.md does not state: {missing}")
 
+    def test_every_listed_reference_states_the_rule(self) -> None:
+        for name, skill in CALLER_LAYOUT_SKILLS.items():
+            for reference, phrases in skill.reference_phrases.items():
+                text = normalized((ROOT / "skills" / name / reference).read_text(encoding="utf-8"))
+                missing = [phrase for phrase in phrases if normalized(phrase) not in text]
+                with self.subTest(skill=name, reference=reference):
+                    self.assertEqual(missing, [], f"skills/{name}/{reference} does not state: {missing}")
+
+    def test_only_the_rule_names_caller_files_in_the_installed_text(self) -> None:
+        # Marked OpenMapStack blocks describe a project, so they are left out, as the standalone guard does.
+        for name in CALLER_LAYOUT_SKILLS:
+            for path in installed_files(ROOT / "skills", name):
+                with self.subTest(path=str(path.relative_to(ROOT))):
+                    self.assertEqual(caller_file_mentions(reduced_text(path)), [],
+                                     "a sentence names a caller-owned file outside the rule")
+
     def test_shipped_snippets_keep_the_caller_layout(self) -> None:
         for name, skill in CALLER_LAYOUT_SKILLS.items():
             with self.subTest(skill=name), tempfile.TemporaryDirectory() as temp:
@@ -291,6 +310,28 @@ class RulePhraseTests(unittest.TestCase):
     def test_rule_phrases_are_compared_without_case_or_line_breaks(self) -> None:
         text = normalized("never  change, move\nor delete an existing FILE.")
         self.assertIn(normalized("Never change, move or delete an existing file"), text)
+
+    def test_only_the_forbidding_sentences_may_name_caller_files(self) -> None:
+        wrapped = "- " + FORBIDDING_SENTENCES[0].replace(", `data/derived/`", ",\n  `data/derived/`")
+        self.assertEqual(caller_file_mentions("\n".join([wrapped, "- " + FORBIDDING_SENTENCES[1]])), [])
+        flagged = {
+            "Add the output directory to .gitignore and pin duckdb in requirements.txt.":
+                ["Add the output directory to .gitignore and pin duckdb in requirements.txt."],
+            "- Never skip this step: create project.yaml.": ["create project.yaml."],
+            FORBIDDING_SENTENCES[1] + " Then commit uv.lock.": ["Then commit uv.lock."],
+            "Write the extract to `data/source/`.": ["Write the extract to `data/source/`."],
+            "Never create project.yaml or data/source/.": ["Never create project.yaml or data/source/."],
+            "Update the lockfile.": ["Update the lockfile."],
+            "Add a job to .github/workflows/ci.yml.": ["Add a job to .github/workflows/ci.yml."],
+            "Open the result in a dashboard.": ["Open the result in a dashboard."],
+        }
+        for text, expected in flagged.items():
+            with self.subTest(text=text):
+                self.assertEqual(caller_file_mentions(text), expected)
+        for text in ("Read `.osm.pbf` files.", "Keep tool caches inside it.", "The cache holds raw-features.parquet.",
+                     "Run the statements with DuckDB.", "Record its path and SHA-256."):
+            with self.subTest(text=text):
+                self.assertEqual(caller_file_mentions(text), [])
 
 
 if __name__ == "__main__":
