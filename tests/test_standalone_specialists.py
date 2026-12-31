@@ -25,6 +25,10 @@ rule has to use: the product's names, `project.yaml` and its top-level keys
 project file". A rule that assumes a project without any of these names, such as
 "record it in the pipeline", passes; review still has to catch those.
 
+One exception: in a SKILL.md ``## Caller layout`` section, a list item that
+starts with "Never" may name `project.yaml` and the `data/` folders, because a
+rule that forbids creating a project layout has to name it.
+
 Run as a script to check another tree, for example an older release:
 ``python tests/test_standalone_specialists.py --skills-root <dir>/skills``.
 """
@@ -47,10 +51,12 @@ ROUTING_HEADING = "## When the task expands"
 HANDOFF_SKILLS = re.compile(r"open-map-stack|reproducible-gis-project")
 PRODUCT_NAMES = r"(?i)open[ -]?map[ -]?stack|\bOMS\b|(?<![\w.-])project\.yaml\b|\bthe (?:project )?manifest\b|\bmanifest assumptions?\b|\bthe project file\b|(?<![\w./:-])data/(?:source|derived|overrides)/"
 HEADING = re.compile(r"^(#{1,6}) (.*)$")
-# A SKILL.md section that forbids creating a project layout has to name it. Only
-# there, and only these layout names, are allowed; product names stay flagged.
+# A SKILL.md rule that forbids creating a project layout has to name it. Only in a
+# list item that starts with "Never" in this section, and only these layout names,
+# are allowed; product names stay flagged.
 CALLER_LAYOUT_HEADING = "## Caller layout"
 LAYOUT_NAMES = re.compile(r"(?<![\w.-])project\.yaml\b|(?<![\w./:-])data/(?:source|derived|overrides)/")
+FORBIDDING_ITEM = re.compile(r"^[-*] Never\b")
 
 
 def _product() -> re.Pattern[str]:
@@ -107,24 +113,36 @@ def kept_lines(text: str) -> list[tuple[int, str, bool]]:
     return kept
 
 
-def _section_lines(text: str, heading: str) -> set[int]:
-    """Line numbers inside the section that starts at `heading`, outside code fences."""
+def _forbidding_lines(text: str, heading: str) -> set[int]:
+    """Line numbers of the list items that start with "Never" in the section at `heading`.
+
+    An item is a top-level `- ` or `* ` line and its indented continuation lines,
+    outside code fences.
+    """
     level = len(heading) - len(heading.lstrip("#"))
-    inside: set[int] = set()
-    in_fence = in_section = False
+    found: set[int] = set()
+    in_fence = in_section = in_item = False
     for number, line in enumerate(text.splitlines(), start=1):
         if line.lstrip().startswith("```"):
             in_fence = not in_fence
+            in_item = False
             continue
         if in_fence:
             continue
         match = HEADING.match(line)
         if match and len(match.group(1)) <= level:
             in_section = line == heading
+            in_item = False
             continue
-        if in_section:
-            inside.add(number)
-    return inside
+        if not in_section:
+            continue
+        if re.match(r"^[-*] ", line):
+            in_item = bool(FORBIDDING_ITEM.match(line))
+        elif not (line[:1].isspace() and line.strip()):
+            in_item = False
+        if in_item:
+            found.add(number)
+    return found
 
 
 def _missing_reference(line: str, skills_root: Path, skill: str) -> str | None:
@@ -149,7 +167,7 @@ def violations(skills_root: Path = SKILLS_ROOT) -> list[str]:
     for skill in SPECIALISTS:
         for path in installed_files(skills_root, skill):
             text = path.read_text(encoding="utf-8")
-            caller_layout = (_section_lines(text, CALLER_LAYOUT_HEADING)
+            caller_layout = (_forbidding_lines(text, CALLER_LAYOUT_HEADING)
                              if path == skills_root / skill / "SKILL.md" else set())
             for number, line, routing in kept_lines(text):
                 rest = HANDOFF_SKILLS.sub("", line) if routing else line
@@ -215,13 +233,28 @@ class StandaloneSpecialistTests(unittest.TestCase):
                                "# Skill", "", *body, "", "## Next", "Done."]) + "\n", encoding="utf-8")
                 return violations(root)
 
-        rule = "Never create project.yaml or data/source/."
+        skill_md = f"skills/{SPECIALISTS[0]}/SKILL.md"
+        rule = "- Never create project.yaml or data/source/."
         self.assertEqual(found(CALLER_LAYOUT_HEADING, rule), [])
+        # A forbidding item may wrap; its continuation lines are part of it.
+        self.assertEqual(found(CALLER_LAYOUT_HEADING, "- Never create a project layout: `project.yaml`,",
+                               "  `data/source/` or `data/derived/`."), [])
         self.assertEqual(found(CALLER_LAYOUT_HEADING, "Then run openmapstack verify."),
-                         [f"skills/{SPECIALISTS[0]}/SKILL.md:9: Then run openmapstack verify."])
-        self.assertEqual(found("## Workflow", rule), [f"skills/{SPECIALISTS[0]}/SKILL.md:9: {rule}"])
+                         [f"{skill_md}:9: Then run openmapstack verify."])
+        self.assertEqual(found(CALLER_LAYOUT_HEADING, "- Never run openmapstack verify."),
+                         [f"{skill_md}:9: - Never run openmapstack verify."])
+        self.assertEqual(found("## Workflow", rule), [f"{skill_md}:9: {rule}"])
         self.assertEqual(found(CALLER_LAYOUT_HEADING, rule, "## Workflow", rule),
-                         [f"skills/{SPECIALISTS[0]}/SKILL.md:11: {rule}"])
+                         [f"{skill_md}:11: {rule}"])
+        # An instruction to write the layout stays flagged inside the section.
+        create = "Save the pinned extract in `data/source/` and record it in `project.yaml`."
+        self.assertEqual(found(CALLER_LAYOUT_HEADING, rule, create), [f"{skill_md}:10: {create}"])
+        self.assertEqual(found(CALLER_LAYOUT_HEADING, "- Create `project.yaml` for the run."),
+                         [f"{skill_md}:9: - Create `project.yaml` for the run."])
+        self.assertEqual(found(CALLER_LAYOUT_HEADING, rule, "", "Never mind; write `data/source/`."),
+                         [f"{skill_md}:11: Never mind; write `data/source/`."])
+        self.assertEqual(found(CALLER_LAYOUT_HEADING, rule, "- Write the pin to `data/source/`."),
+                         [f"{skill_md}:10: - Write the pin to `data/source/`."])
         # Only a SKILL.md carries the rule; a reference keeps the full guard.
         self.assertEqual(found(CALLER_LAYOUT_HEADING, rule, file="references/notes.md"),
                          [f"skills/{SPECIALISTS[0]}/references/notes.md:9: {rule}"])
