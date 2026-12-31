@@ -123,7 +123,11 @@ class SpecialistRoutingTests(unittest.TestCase):
         triage = " ".join(self._section("## Quick triage — recognize the request type").split())
         for name in sorted(self.specialists):
             with self.subTest(skill=name):
-                self.assertRegex(triage, rf"→ an installed `{re.escape(name)}`[^.]*; otherwise (?:start with )?`[a-z0-9-]+\.md`")
+                match = re.search(rf"→ an installed `{re.escape(name)}`[^.]*; otherwise (?:start with )?`([a-z0-9-]+\.md)`", triage)
+                self.assertIsNotNone(match, f"triage does not route {name} with a local fallback")
+                # The fallback is named bare, so the `references/x.md` existence test does not see it.
+                self.assertTrue((SKILL_ROOT / "references" / match.group(1)).is_file(),
+                                f"triage falls back to missing references/{match.group(1)} for {name}")
 
     def test_the_bounded_exemption_covers_a_request_one_specialist_covers(self) -> None:
         text = " ".join(self.skill.split())
