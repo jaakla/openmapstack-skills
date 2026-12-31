@@ -511,7 +511,7 @@ class UntrustedSourceTextGuidanceTests(GuidanceCase):
 
     def test_every_skill_states_the_boundary(self) -> None:
         skills = sorted(SKILLS_ROOT.glob("*/SKILL.md"))
-        self.assertEqual(len(skills), 4)
+        self.assertEqual(len(skills), 5)
         for path in skills:
             text = " ".join(path.read_text(encoding="utf-8").split())
             self.assertShips(text, self.SENTENCE, str(path.relative_to(REPO_ROOT)))

@@ -40,7 +40,7 @@ import unittest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SKILLS_ROOT = REPO_ROOT / "skills"
-SPECIALISTS = ("spatial-sql", "geospatial-data-discovery")
+SPECIALISTS = ("spatial-sql", "geospatial-data-discovery", "osm-data-analysis")
 SHORT_MARK = "> **If OpenMapStack is installed:**"
 LONG_MARK = "If OpenMapStack is installed:"
 ROUTING_HEADING = "## When the task expands"

@@ -47,6 +47,16 @@
         "formats-and-crs.md",
         "companion-skills.md"
       ]
+    },
+    {
+      "name": "osm-data-analysis",
+      "path": "skills/osm-data-analysis",
+      "shared_references": [
+        "osm-features.md",
+        "data-sources.md",
+        "formats-and-crs.md",
+        "companion-skills.md"
+      ]
     }
   ]
 }
