@@ -34,16 +34,9 @@
   <node id="414" version="1" lat="58.3814000" lon="26.7358000"/>
   <node id="415" version="1" lat="58.3823000" lon="26.7350000"/>
   <node id="416" version="1" lat="58.3823000" lon="26.7358000"/>
-  <!-- Mill Street: 600 m south from 601 to 607, a node every 100 m, joined to 101 only by the Mill Link,
-       a shared path (highway=cycleway, foot=designated). -->
-  <node id="601" version="1" lat="58.3791011" lon="26.7200000"/>
-  <node id="602" version="1" lat="58.3782022" lon="26.7200000"/>
-  <node id="603" version="1" lat="58.3773033" lon="26.7200000"/>
-  <node id="604" version="1" lat="58.3764044" lon="26.7200000"/>
-  <node id="605" version="1" lat="58.3755055" lon="26.7200000"/>
-  <node id="606" version="1" lat="58.3746066" lon="26.7200000"/>
-  <node id="607" version="1" lat="58.3737077" lon="26.7200000"/>
-  <!-- The pharmacies handed over in destinations-provenance.json, one per destination. -->
+  <!-- The pharmacies handed over in destinations-provenance.json, one per destination. Nodes stay in id
+       order, as osmium writes them: GDAL's OSM driver, which the OSM extraction reads with, returned none
+       of these four when they followed node 607. -->
   <node id="501" version="1" lat="58.3808989" lon="26.7251739">
     <tag k="amenity" v="pharmacy"/>
     <tag k="name" v="Pharmacy D1"/>
@@ -60,6 +53,15 @@
     <tag k="amenity" v="pharmacy"/>
     <tag k="name" v="Pharmacy D4"/>
   </node>
+  <!-- Mill Street: 600 m south from 601 to 607, a node every 100 m, joined to 101 only by the Mill Link,
+       a shared path (highway=cycleway, foot=designated). -->
+  <node id="601" version="1" lat="58.3791011" lon="26.7200000"/>
+  <node id="602" version="1" lat="58.3782022" lon="26.7200000"/>
+  <node id="603" version="1" lat="58.3773033" lon="26.7200000"/>
+  <node id="604" version="1" lat="58.3764044" lon="26.7200000"/>
+  <node id="605" version="1" lat="58.3755055" lon="26.7200000"/>
+  <node id="606" version="1" lat="58.3746066" lon="26.7200000"/>
+  <node id="607" version="1" lat="58.3737077" lon="26.7200000"/>
   <way id="1001" version="1">
     <nd ref="101"/>
     <nd ref="102"/>

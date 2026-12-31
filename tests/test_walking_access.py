@@ -26,7 +26,8 @@ import unittest
 from unittest import mock
 import warnings
 
-from tests.test_osm_features import github_slug, no_network, section_body, working_directory
+from tests.test_osm_features import github_slug, no_network, recorded_distance, section_body, spatial_connection_or_skip
+from tests.test_osm_features import run_shipped_snippets as run_osm_features_snippets, working_directory
 from tests.test_standalone_specialists import HANDOFF_SKILLS, _check_ids, _product, kept_lines
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -591,6 +592,33 @@ def producer_feature_columns(text: str) -> list[str]:
     return [part.strip().rsplit(" AS ", 1)[-1] for part in re.split(r",\s*(?![^()]*\))", segment)]
 
 
+# Record keys that describe the DuckDB build that ran the extraction, not the extract or the dedup.
+RUNTIME_KEYS = {"osm_config", "duckdb_version", "spatial_version"}
+
+
+def producer_text_for(text: str, tag_filter: str, distance_m: int) -> str:
+    """osm-features.md with its school example turned into ``tag_filter`` at ``distance_m``."""
+    key, value = tag_filter.split("=", 1)
+    shipped = recorded_distance(text)
+    for old, new in (('"amenity"=>"school"', f'"{key}"=>"{value}"'), ("amenity = 'school'", f"{key} = '{value}'"),
+                     ("'amenity=school'", f"'{tag_filter}'"),
+                     (f"ST_DWithin(a.geom_m, b.geom_m, {shipped})", f"ST_DWithin(a.geom_m, b.geom_m, {distance_m})"),
+                     (f"{shipped} AS dedup_distance_m", f"{distance_m} AS dedup_distance_m"),
+                     (f"{shipped} / (SELECT any_value(metres_per_crs_unit)", f"{distance_m} / (SELECT any_value(metres_per_crs_unit)")):
+        if text.count(old) != 1:
+            raise AssertionError(f"expected {old!r} once in {OSM_FEATURES.name}, found {text.count(old)}")
+        text = text.replace(old, new)
+    return text
+
+
+def duckdb_count(parquet: Path) -> int:
+    connection = spatial_connection_or_skip()
+    try:
+        return connection.execute("SELECT count(*) FROM read_parquet(?)", [str(parquet)]).fetchone()[0]
+    finally:
+        connection.close()
+
+
 class HandedOverFixtureTests(unittest.TestCase):
     """The handed-over record is one an OSM extraction would write for these destinations. Needs no osmnx."""
 
@@ -606,6 +634,39 @@ class HandedOverFixtureTests(unittest.TestCase):
 
     def test_the_record_has_the_producer_keys(self):
         self.assertEqual(list(self.record), producer_record_keys(OSM_FEATURES.read_text(encoding="utf-8")))
+
+    def test_the_record_is_the_one_the_producer_writes_on_the_extract(self):
+        """osm-features.md's snippets, run on the walk network's extract for the record's tag filter and
+        distance, write this record: the extraction can read the destinations from the extract, and the
+        metres per CRS unit and the distance in CRS units are what the dedup measures. Needs DuckDB Spatial."""
+        text = producer_text_for(OSM_FEATURES.read_text(encoding="utf-8"), self.record["tag_filter"],
+                                 self.record["dedup_distance_m"])
+        substitutions = {"'<pinned extract file>'": f"'{FIXTURE.name}'",
+                         "'<source URL>'": f"'{self.record['source_url']}'",
+                         "'<extract date>'": f"'{self.record['extract_date']}'"}
+        with tempfile.TemporaryDirectory() as temp:
+            try:
+                run_osm_features_snippets(Path(temp), text=text, substitutions=substitutions, fixture=FIXTURE).close()
+            except Exception as error:
+                # A DuckDB error; duckdb is imported only where it is installed, so it is matched by module.
+                if not type(error).__module__.startswith(("duckdb", "_duckdb")):
+                    raise
+                # The parsed features are cached before the first statement that can fail on none of them.
+                cached = Path(temp) / "cache/raw-features.parquet"
+                read = "" if not cached.is_file() else (
+                    f" it reads {duckdb_count(cached)} {self.record['tag_filter']} feature(s) from the extract, "
+                    f"the record says {self.record['raw_features']};")
+                self.fail(f"{OSM_FEATURES.name} does not run on {FIXTURE.name}:{read} "
+                          f"{str(error).splitlines()[0]}")
+            produced = json.loads((Path(temp) / "provenance.json").read_text(encoding="utf-8"))
+        self.assertEqual(list(produced), list(self.record))
+        for key in sorted(set(self.record) - RUNTIME_KEYS):
+            with self.subTest(key=key):
+                if isinstance(self.record[key], float):
+                    self.assertAlmostEqual(produced[key], self.record[key], places=9,
+                                           msg=f"the extraction writes another {key}")
+                else:
+                    self.assertEqual(produced[key], self.record[key], f"the extraction writes another {key}")
 
     def test_the_record_names_the_network_extract(self):
         self.assertEqual(self.record["sha256"], hashlib.sha256(FIXTURE.read_bytes()).hexdigest(),
