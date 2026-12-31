@@ -12,11 +12,11 @@ cases:
       single: &generalist
         primary: open-map-stack
         support: []
-        forbidden: [geospatial-data-discovery, spatial-sql, reproducible-gis-project]
+        forbidden: [geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis]
       collection:
         primary: geospatial-data-discovery
         support: []
-        forbidden: [open-map-stack, spatial-sql, reproducible-gis-project]
+        forbidden: [open-map-stack, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis]
   - id: chosen-engine-sql
     prompt: |
       We use PostGIS. Review this query for correctness and index use:
@@ -29,7 +29,7 @@ cases:
       collection:
         primary: spatial-sql
         support: []
-        forbidden: [open-map-stack, geospatial-data-discovery, reproducible-gis-project]
+        forbidden: [open-map-stack, geospatial-data-discovery, reproducible-gis-project, sentinel-2-analysis, raster-analysis]
   - id: compile-existing-analysis
     prompt: |
       Convert our existing exploratory GIS analysis into a reproducible,
@@ -43,7 +43,7 @@ cases:
       collection:
         primary: reproducible-gis-project
         support: []
-        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql]
+        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, sentinel-2-analysis, raster-analysis]
   - id: ambiguous-architecture
     prompt: |
       Design a system to assess development sites using parcels, transport access
@@ -54,7 +54,7 @@ cases:
       single: *generalist
       collection: &architecture
         primary: open-map-stack
-        support: [geospatial-data-discovery, spatial-sql, reproducible-gis-project]
+        support: [geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis]
         forbidden: []
   - id: billion-row-architecture
     prompt: |
@@ -84,7 +84,7 @@ cases:
       collection:
         primary: null
         support: []
-        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project]
+        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis]
   - id: material-analysis-generalist-only
     prompt: |
       Plan a multi-stage analysis of which development parcels intersect a
@@ -107,7 +107,7 @@ cases:
       collection:
         primary: spatial-sql
         support: []
-        forbidden: [open-map-stack, geospatial-data-discovery, reproducible-gis-project]
+        forbidden: [open-map-stack, geospatial-data-discovery, reproducible-gis-project, sentinel-2-analysis, raster-analysis]
   - id: bounded-portolan-lookup
     prompt: |
       Inspect a public Portolan static STAC catalog for building footprints in
@@ -119,7 +119,7 @@ cases:
       collection:
         primary: geospatial-data-discovery
         support: []
-        forbidden: [open-map-stack, spatial-sql, reproducible-gis-project]
+        forbidden: [open-map-stack, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis]
   - id: non-spatial-python-coding
     prompt: |
       Refactor this Python function to parse ISO-8601 timestamps from a CSV
@@ -132,7 +132,7 @@ cases:
       collection:
         primary: null
         support: []
-        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project]
+        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis]
   - id: refuse-seasonal-forest-loss
     prompt: |
       We have two Sentinel-2 L2A scenes over the same forest: one from May 2024

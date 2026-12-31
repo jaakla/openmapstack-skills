@@ -211,6 +211,8 @@ collection installs these skills:
 | `reproducible-gis-project` | For project execution and validation |
 | `geospatial-data-discovery` | No |
 | `spatial-sql` | No |
+| `sentinel-2-analysis` | No |
+| `raster-analysis` | No |
 
 Use `-a claude-code` for Claude Code or `-a cursor` for Cursor, `-g` for global
 installation and `--copy` for independent copies. To choose several skills but

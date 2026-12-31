@@ -13,6 +13,9 @@ on:
       - 'tests/test_raster_stack_review.py'
       - 'skills/**/references/raster-grids-and-zonal.md'
       - 'tests/test_raster_zonal_snippets.py'
+      - 'skills/**/references/sentinel-2-imagery.md'
+      - 'tests/test_raster_reference_snippets.py'
+      - 'skills/raster-analysis/**'
       - 'evals/requirements-raster-stack.txt'
       - '.github/workflows/raster-stack-review.yml'
   workflow_dispatch:

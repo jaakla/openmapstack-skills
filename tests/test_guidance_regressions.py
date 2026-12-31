@@ -577,6 +577,93 @@ class UntrustedSourceTextGuidanceTests(GuidanceCase):
             self.assertShips(text, self.SENTENCE, str(path.relative_to(REPO_ROOT)))
 
 
+class RasterSpecialistSkillTests(GuidanceCase):
+    """`sentinel-2-analysis` and `raster-analysis` (#324, decision 0012).
+
+    Each refuses what it has no method for and names where the work goes;
+    `open-map-stack` is a route only in `## When the task expands`. Both state
+    one handoff contract: a raster on an explicit grid with NaN NoData, a
+    clear-observation count and a scene list, which the raster skill does not
+    calibrate again."""
+
+    ROUTES = {
+        "sentinel-2-analysis": ("`raster-analysis`", "`geospatial-data-discovery`"),
+        "raster-analysis": ("`sentinel-2-analysis`", "`spatial-sql`", "`geospatial-data-discovery`"),
+    }
+
+    @staticmethod
+    def _section(text: str, heading: str) -> str:
+        start = text.index(f"\n{heading}\n")
+        end = text.find("\n## ", start + 1)
+        return " ".join(text[start:end if end != -1 else len(text)].split())
+
+    def _skill(self, name: str) -> str:
+        return (SKILLS_ROOT / name / "SKILL.md").read_text(encoding="utf-8")
+
+    def test_each_skill_routes_its_refusals(self) -> None:
+        for name, routes in self.ROUTES.items():
+            path = f"skills/{name}/SKILL.md"
+            text = self._skill(name)
+            with self.subTest(skill=name):
+                refusals = self._section(text, "## Refusals")
+                self.assertShips(refusals, "Say which method this skill does not have, and route the part on:", path)
+                for route in routes:
+                    self.assertShips(refusals, route, path)
+                expands = self._section(text, "## When the task expands")
+                self.assertShips(expands, "need methods this skill does not have. Route them to an installed `open-map-stack`, "
+                                          "or name the missing step and stop there.", path)
+                self.assertShips(refusals, 'The methods that "When the task expands" lists.', path)
+
+    def test_sentinel_refuses_and_routes_the_record_methods(self) -> None:
+        path, text = "skills/sentinel-2-analysis/SKILL.md", self._skill("sentinel-2-analysis")
+        refusals = self._section(text, "## Refusals")
+        self.assertShips(refusals, "this skill has no regridding or zonal method. Hand the outputs to `raster-analysis`.", path)
+        self.assertShips(refusals, "this skill has no source assessment. Route it to `geospatial-data-discovery`.", path)
+        expands = self._section(text, "## When the task expands")
+        for method in ("Other sensors (Landsat, SAR)", "change thresholds", "post-classification comparison",
+                       "trend significance", "error-adjusted area", "any project, delivery or multi-method task"):
+            self.assertShips(expands, method, path)
+
+    def test_raster_refuses_and_routes_the_record_methods(self) -> None:
+        path, text = "skills/raster-analysis/SKILL.md", self._skill("raster-analysis")
+        refusals = self._section(text, "## Refusals")
+        self.assertShips(refusals, "this skill has no calibration method. Route it to `sentinel-2-analysis`.", path)
+        self.assertShips(refusals, "Zonal statistics written as SQL in a database such as PostGIS: route them to `spatial-sql`.", path)
+        expands = self._section(text, "## When the task expands")
+        for method in ("Terrain", "hydrology", "interpolation", "classification and machine learning",
+                       "production-scale execution", "any project, delivery or multi-method task"):
+            self.assertShips(expands, method, path)
+
+    def test_both_skills_state_one_handoff_contract(self) -> None:
+        sentinel = self._section(self._skill("sentinel-2-analysis"), "## Handoff")
+        raster = self._section(self._skill("raster-analysis"), "## Handoff")
+        for needle in ("on an explicit grid (CRS, transform and resolution) with NaN as NoData",
+                       "the per-pixel count of clear observations", "`scenes.json` with each scene id, its acquisition time and the grid",
+                       "`raster-analysis` starts from these files and does not calibrate them again."):
+            self.assertShips(sentinel, needle, "skills/sentinel-2-analysis/SKILL.md")
+        for needle in ("starts from a raster on an explicit grid", "with NaN as NoData, a clear-observation count and a scene list",
+                       "does not calibrate them again."):
+            self.assertShips(raster, needle, "skills/raster-analysis/SKILL.md")
+        for name, section in (("sentinel-2-analysis", sentinel), ("raster-analysis", raster)):
+            self.assertShips(section, "When only these two skills are installed, finish this part, name the next step, "
+                                      "and do not claim the whole analysis.", f"skills/{name}/SKILL.md")
+
+    def test_sentinel_withholds_or_qualifies_a_changed_area(self) -> None:
+        text = " ".join(self._skill("sentinel-2-analysis").split())
+        self.assertShips(text, "Do not report a changed area from raw pixel counts or from dates that fail step 4. "
+                               "Withhold the area claim, or qualify it: name the failed check and say that the number "
+                               "is not an area estimate.", "skills/sentinel-2-analysis/SKILL.md")
+
+    def test_every_sentinel_imagery_copy_keeps_comparability_and_phenology(self) -> None:
+        copies = _shipped_copies("sentinel-2-imagery.md")
+        self.assertEqual(sorted(copies), ["skills/open-map-stack/references/sentinel-2-imagery.md",
+                                          "skills/sentinel-2-analysis/references/sentinel-2-imagery.md"])
+        for path, text in copies.items():
+            with self.subTest(path=path):
+                self.assertShips(text, "so only mutually valid pixels are analyzed", path)
+                self.assertShips(text, "Withhold the area claim and require matched-season scenes", path)
+
+
 class ScientificMethodologyGuidanceTests(GuidanceCase):
     """Tier 1 GIS methodology fixes: terrain, point clouds, spatial stats/ML,
     change detection, MCDA, trajectories, cartographic honesty and claim refusal.
