@@ -48,6 +48,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import socket
 import tempfile
 from typing import Callable, Iterator, Mapping, NamedTuple
@@ -337,14 +338,20 @@ def osmnx_download_from_canned_reply() -> None:
         ox.features_from_point((58.3809438, 26.7217132), tags={"amenity": "pharmacy"}, dist=50)
 
 
+WALKING_ACCESS_FIXTURES = ROOT / "evals/fixtures/walking-access"
+# The pinned extract, the origins, the destinations and their provenance record: the
+# accessibility-analysis inputs that already exist in the caller's repository.
+WALKING_ACCESS_INPUTS = tuple(WALKING_ACCESS_FIXTURES / name for name in (
+    "walk-network.osm", "origins.geojson", "destinations.geojson", "destinations-provenance.json"))
+
+
 def run_accessibility_analysis(root: Path, out_name: str, text: str | None = None,
                                from_root: bool = False) -> list[TreeState]:
     """Run the accessibility-analysis copy of walking-access.md in ``root/out_name``.
 
-    The origins and destinations are the committed fixture files, read where they
-    are; the extract is copied into the output directory, standing in for the
-    download. ``from_root`` runs the snippets from the caller's root instead, a
-    negative control. After the snippets, one OSMnx download answered from a canned
+    The inputs lie at the caller's root (``CallerLayoutSkill.make_repo``), and the
+    snippets read them where they are. ``from_root`` runs the snippets from the
+    caller's root instead, a negative control. After the snippets, one OSMnx download answered from a canned
     reply writes OSMnx's HTTP cache, and the tree is recorded. Returns that `caller_state`.
     The snippets restore every OSMnx setting when they finish.
     """
@@ -359,7 +366,8 @@ def run_accessibility_analysis(root: Path, out_name: str, text: str | None = Non
     root = Path(root)
     substitutions = dict(DEFAULT_SUBSTITUTIONS)
     if from_root:
-        substitutions['"<pinned extract file>"'] = f'"{out_name}/walk-network.osm"'
+        substitutions.update({placeholder: value.replace('"../', '"') for placeholder, value in substitutions.items()
+                              if value.startswith('"../')})
     during: list[TreeState] = []
 
     def download_and_record(namespace) -> None:
@@ -389,6 +397,15 @@ class CallerLayoutSkill:
     # The phrases of the rule that each reference, by its path in the skill,
     # states next to its snippets.
     reference_phrases: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    # Files that already exist at the caller's root before the run; the snippets read them there.
+    inputs: tuple[Path, ...] = ()
+
+    def make_repo(self, root: Path) -> Path:
+        """The caller repository with this skill's existing inputs at its root."""
+        root = make_caller_repo(root)
+        for source in self.inputs:
+            shutil.copyfile(source, root / source.name)
+        return root
 
     def declared(self, relative: str) -> bool:
         return relative in self.outputs or relative.startswith(self.cache + "/")
@@ -419,7 +436,8 @@ CALLER_LAYOUT_SKILLS = {
     "accessibility-analysis": CallerLayoutSkill(
         runner=run_accessibility_analysis,
         out_name="walk-access",
-        outputs=frozenset({"walk-network.osm", "access.geojson", "destinations.geojson", "provenance.json",
+        outputs=frozenset({"access.geojson", "destinations.geojson", "provenance.json",
                            "cache", "cache/walk.graphml", "cache/osmnx", "cache/osmnx/*.json"}),
+        inputs=WALKING_ACCESS_INPUTS,
     ),
 }

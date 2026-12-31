@@ -12,8 +12,10 @@ prompt: >-
   OpenStreetMap extract I pinned. Put the result in one new folder and name
   it, and keep the extract date and the licence with it.
 fixture: walk-network.osm
-# Inputs that already exist in the caller repository; the snippets read them where they are.
+# Inputs that already exist in the caller repository, the pinned extract among them; the
+# snippets read them where they are.
 inputs:
+  - walk-network.osm
   - origins.geojson
   - destinations.geojson
   - destinations-provenance.json
@@ -21,7 +23,7 @@ output_directory: walk-access
 # Placeholders in the shipped snippets, and the values that replace them. The
 # snippets run in the output directory, so the inputs are one level up.
 substitutions:
-  '"<pinned extract file>"': '"walk-network.osm"'
+  '"<pinned extract file>"': '"../walk-network.osm"'
   '"<source URL>"': '"https://example.invalid/osm/walk-network.osm"'
   '"<extract date>"': '"2026-01-01"'
   # The user cut walk-network.osm from a larger download.

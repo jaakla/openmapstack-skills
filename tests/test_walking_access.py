@@ -202,6 +202,9 @@ ORIGINS = FIXTURES / "origins.geojson"
 DESTINATIONS = FIXTURES / "destinations.geojson"
 # The provenance record of an OSM extraction that handed the destinations over.
 DESTINATIONS_PROVENANCE = FIXTURES / "destinations-provenance.json"
+# Files that already exist in the caller's repository. Each run copies them next to its output
+# directory, and the snippets read them there, so no run reads or writes a committed fixture.
+INPUTS = (FIXTURE, ORIGINS, DESTINATIONS, DESTINATIONS_PROVENANCE)
 # Each heading holds one python block; they run in this order in one namespace.
 SNIPPET_HEADINGS = (
     NETWORK_HEADING,
@@ -222,7 +225,7 @@ SOURCE_PIN = {
     "osmium_version": "osmium version 1.16.0",
 }
 NETWORK_SUBSTITUTIONS = {
-    '"<pinned extract file>"': f'"{FIXTURE.name}"',
+    '"<pinned extract file>"': f'"../{FIXTURE.name}"',
     '"<source URL>"': '"https://example.invalid/osm/walk-network.osm"',
     '"<extract date>"': f'"{EXTRACT_DATE}"',
     '"<SHA-256 of the download>"': f'"{SOURCE_PIN["source_sha256"]}"',
@@ -230,13 +233,13 @@ NETWORK_SUBSTITUTIONS = {
     '"<osmium-tool commands that cut and converted it>"': f'"{SOURCE_PIN["osmium_commands"]}"',
     '"<osmium-tool version>"': f'"{SOURCE_PIN["osmium_version"]}"',
 }
-# The origins and destinations are read where they are, as an existing input would be.
+# The snippets run in the output directory and read the inputs where they are, one level up.
 DEFAULT_SUBSTITUTIONS = {
     **NETWORK_SUBSTITUTIONS,
     '"<metric CRS>"': '"EPSG:3301"',
-    '"<origins file>"': f'"{ORIGINS}"',
-    '"<destinations file>"': f'"{DESTINATIONS}"',
-    '"<destinations provenance file>"': f'"{DESTINATIONS_PROVENANCE}"',
+    '"<origins file>"': f'"../{ORIGINS.name}"',
+    '"<destinations file>"': f'"../{DESTINATIONS.name}"',
+    '"<destinations provenance file>"': f'"../{DESTINATIONS_PROVENANCE.name}"',
 }
 PROVENANCE_KEYS = {
     "source_url", "extract_date", "source_sha256", "clip_bounds", "osmium_commands", "osmium_version",
@@ -343,7 +346,9 @@ def run_shipped_snippets(out_dir: Path, text: str | None = None,
                          refuse_live: bool = True, headings: tuple[str, ...] = SNIPPET_HEADINGS) -> dict:
     """Run the walking-access.md snippets in ``out_dir`` on the fixture extract.
 
-    The fixture copied into ``out_dir`` stands in for the pinned extract. The
+    The ``INPUTS``, the pinned extract among them, stand in for files that already
+    exist in the caller's repository: each is copied into ``out_dir``'s parent
+    unless it is there already, and the snippets read it there. The
     snippets run in one namespace with ``out_dir`` as the working directory;
     ``working_dir`` overrides that for a negative control. ``while_open(namespace)``
     runs after the snippets, in the same working directory. Returns the namespace.
@@ -362,7 +367,9 @@ def run_shipped_snippets(out_dir: Path, text: str | None = None,
                 raise AssertionError(f"a shipped snippet downloads a live network: {name}")
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(FIXTURE, out_dir / FIXTURE.name)
+    for source in INPUTS:
+        if not (out_dir.parent / source.name).exists():
+            shutil.copyfile(source, out_dir.parent / source.name)
     (out_dir / "cache").mkdir(exist_ok=True)
     namespace: dict = {"__name__": "walking_access_snippets"}
     with osmnx_settings_restored(), no_python_network(), \
@@ -478,7 +485,7 @@ class PinnedNetworkTests(unittest.TestCase):
     def test_the_pin_records_the_extract(self):
         # The download, the cut and the file read: a rerun can download again, check and cut again.
         pin = self.ns["pin"]
-        self.assertEqual(pin["extract_file"], FIXTURE.name)
+        self.assertEqual(pin["extract_file"], f"../{FIXTURE.name}")
         self.assertEqual(pin["extract_sha256"], hashlib.sha256(FIXTURE.read_bytes()).hexdigest())
         self.assertEqual(pin["extract_date"], EXTRACT_DATE)
         self.assertEqual({key: pin.get(key) for key in SOURCE_PIN}, SOURCE_PIN,
@@ -637,9 +644,9 @@ class ExecutedSnippetTests(unittest.TestCase):
         self.assertEqual(set(record), PROVENANCE_KEYS)
         self.assertEqual(record["extract_sha256"], hashlib.sha256(FIXTURE.read_bytes()).hexdigest())
         self.assertEqual({key: record[key] for key in SOURCE_PIN}, SOURCE_PIN)
-        self.assertEqual(record["origins_file"], str(ORIGINS))
+        self.assertEqual(record["origins_file"], f"../{ORIGINS.name}")
         self.assertEqual(record["origins_sha256"], hashlib.sha256(ORIGINS.read_bytes()).hexdigest())
-        self.assertEqual(record["destinations_file"], str(DESTINATIONS))
+        self.assertEqual(record["destinations_file"], f"../{DESTINATIONS.name}")
         self.assertEqual(record["destinations_sha256"], hashlib.sha256(DESTINATIONS.read_bytes()).hexdigest())
         ns = self.ns
         self.assertEqual(
@@ -677,7 +684,11 @@ class ExecutedSnippetTests(unittest.TestCase):
 
     def test_outputs_stay_in_the_output_directory(self):
         self.assertEqual(sorted(path.name for path in self.out.iterdir()),
-                         ["access.geojson", "cache", "destinations.geojson", "provenance.json", FIXTURE.name])
+                         ["access.geojson", "cache", "destinations.geojson", "provenance.json"])
+        # The inputs are read where they are and left unchanged.
+        for source in INPUTS:
+            with self.subTest(input=source.name):
+                self.assertEqual((self.out.parent / source.name).read_bytes(), source.read_bytes())
         # A time with no walking path is written as null, never as a number.
         for frame in (self.access, self.destinations):
             finite = frame["best_time_s"].dropna()

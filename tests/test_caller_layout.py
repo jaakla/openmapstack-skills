@@ -211,7 +211,7 @@ class ShippedSnippetTests(unittest.TestCase):
     def test_shipped_snippets_keep_the_caller_layout(self) -> None:
         for name, skill in CALLER_LAYOUT_SKILLS.items():
             with self.subTest(skill=name), tempfile.TemporaryDirectory() as temp:
-                root = make_caller_repo(Path(temp) / "caller")
+                root = skill.make_repo(Path(temp) / "caller")
                 before = caller_state(root)
                 during = skill.runner(root, skill.out_name)
                 self.assertTrue(during, "no tree state was taken while the tool held its caches")
@@ -333,7 +333,7 @@ class AccessibilityMutationTests(unittest.TestCase):
     def setUp(self) -> None:
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.root = make_caller_repo(Path(temp.name) / "caller")
+        self.root = WALK_SKILL.make_repo(Path(temp.name) / "caller")
         self.before = caller_state(self.root)
         self.text = WALK_SNIPPETS.read_text(encoding="utf-8")
         self.runner = WALK_SKILL.runner
@@ -358,6 +358,29 @@ class AccessibilityMutationTests(unittest.TestCase):
             f"project layout created: {WALK_OUT}/project.yaml",
         ])
 
+    def test_the_inputs_lie_in_the_caller_repository(self) -> None:
+        # Every file the snippets read one level up exists at the caller's root before the run.
+        from tests.test_walking_access import DEFAULT_SUBSTITUTIONS
+
+        read = sorted(value.strip('"')[len("../"):] for value in DEFAULT_SUBSTITUTIONS.values()
+                      if value.startswith('"../'))
+        self.assertEqual(read, ["destinations-provenance.json", "destinations.geojson", "origins.geojson",
+                                "walk-network.osm"])
+        self.assertEqual([name for name in read if name not in self.before.files], [],
+                         "an input the snippets read is not in the caller repository")
+
+    def test_a_snippet_that_overwrites_an_input_in_place(self) -> None:
+        overwrite = 'origins.drop(columns=["node"]).to_crs("EPSG:4326").to_file(ORIGINS, driver="GeoJSON")'
+        mutated = self.text.replace(PROVENANCE_WRITE, PROVENANCE_WRITE + "\n" + overwrite, 1)
+        self.assertEqual(self.run_mutated(mutated), ["changed existing file: origins.geojson"])
+
+    def test_a_snippet_that_moves_the_extract_into_the_output_directory(self) -> None:
+        mutated = self.text.replace(PROVENANCE_WRITE, PROVENANCE_WRITE + '\nPath(EXTRACT).rename("walk-network.osm")', 1)
+        self.assertEqual(self.run_mutated(mutated), [
+            "deleted existing file: walk-network.osm",
+            f"undeclared path in the output directory: {WALK_OUT}/walk-network.osm",
+        ])
+
     def test_a_network_saved_in_the_repository_cache_folder(self) -> None:
         mutated = self.text.replace('"cache/walk.graphml"', '"../cache/walk.graphml"')
         self.assertEqual(self.run_mutated(mutated), ["new path outside the output directory: cache/walk.graphml"])
@@ -378,13 +401,14 @@ class AccessibilityMutationTests(unittest.TestCase):
             self.run_mutated(mutated)
 
     def test_running_from_the_caller_root(self) -> None:
-        # The rule is needed: from the caller's root the same snippets write into it.
+        # The rule is needed: from the caller's root the same snippets write into it, and the
+        # destinations output overwrites the input of the same name.
         problems = self.problems(self.runner(self.root, WALK_OUT, from_root=True))
         self.assertEqual(problems, [
+            "changed existing file: destinations.geojson",
             "new path outside the output directory: access.geojson",
             "new path outside the output directory: cache/osmnx",
             "new path outside the output directory: cache/walk.graphml",
-            "new path outside the output directory: destinations.geojson",
             "new path outside the output directory: provenance.json",
         ])
 
