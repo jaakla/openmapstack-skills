@@ -693,6 +693,8 @@ class RasterSpecialistSkillTests(GuidanceCase):
             "Regrid counts with a sum, never an average, and compare the totals before and after.",
             "Density is not a count: convert it to counts first.",
             "A pixel count in another CRS is not an area.",
+            "For zonal statistics, use `exactextract`. Reproject the zones to the raster CRS, carry a key column "
+            "that names each zone once, and join the result on that key.",
         ),
     }
     # The sentence that ends each description: where the methods neither skill has go.
