@@ -230,6 +230,19 @@ class ExampleTests(unittest.TestCase):
             with self.subTest(expected=key):
                 self.assertEqual(executed[key], expected, f"executed {key} is {executed[key]!r}")
 
+    def test_the_readme_shows_the_example(self) -> None:
+        # The user-facing copy: a bullet under "Try these prompts" with the same prompt, route and limit.
+        text = (ROOT / "README.md").read_text(encoding="utf-8")
+        section = text.split("## Try these prompts", 1)[1].split("\n## ", 1)[0]
+        bullets = [line for line in section.splitlines() if f"`{NAME}`" in line]
+        self.assertEqual(len(bullets), 1, bullets)
+        bullet = normalized(bullets[0])
+        self.assertIn(f'*"{normalized(self.example["prompt"])}"*', bullet)
+        for needle in ("routes to `osm-data-analysis`", "extract date", "ODbL attribution", "provenance record",
+                       "one new folder", "without project files", "The count holds only for that extract."):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, bullet)
+
     def test_every_limitation_is_shipped_text(self) -> None:
         shipped = normalized((SKILL / "SKILL.md").read_text(encoding="utf-8") + "\n"
                              + (SKILL / "references/osm-features.md").read_text(encoding="utf-8"))
