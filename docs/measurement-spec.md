@@ -580,17 +580,21 @@ when:
 - the forbidden field names, name parts and substrings are exactly the pinned lists;
 - the default sentence, the `off` default, the terminal check's limit, the four rules, the
   exact-`yes` answer, the refusal without a terminal, the off-only override, the fail-closed state
-  file, the success and repeat-use definitions, the three options and the proposal of decision 7,
-  the consent text's sentence on the IP address, the rule for layers in front of the collector,
-  the operator's privacy duties, the gate sentence and the sentence that merging is not the
-  approval are present word for word, and no approval or decision is given to anyone but the
-  repository owner;
-- the option proposed in decision 7 agrees with the field table, the success definition, the
-  exclusion of unsuccessful runs and the consent text;
+  file, the repeat-use definition, the three options of decision 7 in full, its proposal and what
+  options 1 and 2 would change, the note that `verify_status` is sent only with option 3, the
+  consent text's sentence on the IP address, the rule for layers in front of the collector, the
+  operator's privacy duties, the gate sentence and the sentence that merging is not the approval
+  are present word for word, and no approval or decision is given to anyone but the repository
+  owner;
+- the success definition and the exclusion row for unsuccessful runs are exactly the pinned text,
+  so a sentence added to either fails too;
+- decision 7 proposes the same option in the definitions and in the list of owner decisions, and
+  that option agrees with the field table, the success definition, the exclusion of unsuccessful
+  runs, the consent text and its decision, the collector's enum check and the step-2 acceptance;
 - the event-field table holds exactly the seven fields above with their pinned types and
   never-contains cells, each row has one backticked name and all five columns filled, no field is
-  forbidden by name, part or substring, and the examples match the value patterns the collector
-  enforces;
+  forbidden by name, part or substring, the examples match the value patterns the collector
+  enforces, and each enum example is one of its type's values;
 - the reserved names are exactly the pinned list, and no Python file in `openmapstack/`, `evals/` or
   `scripts/` contains one of them or the string `"measurement"` as a whole literal (a subcommand
   name);
@@ -605,5 +609,6 @@ It does not check: network access through libraries outside the pinned list (for
 extension, GDAL's `/vsicurl/` and other virtual file systems, pandas, geopandas or fsspec reading a
 URL, a browser driven by the visual checks, or QGIS), subprocesses other than `curl` and `wget`,
 deliberately obfuscated code such as a command name assembled from pieces, a measurement
-subcommand under a name other than the reserved ones, code outside the scanned directories, or
-whether the wording of this specification is right. Review covers those.
+subcommand under a name other than the reserved ones, code outside the scanned directories, a
+sentence added elsewhere that contradicts a pinned one, or whether the wording of this
+specification is right. Review covers those.

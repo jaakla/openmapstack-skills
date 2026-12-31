@@ -3,13 +3,14 @@
 What this checks:
 - the forbidden field names, name parts and substrings are exactly the pinned lists;
 - the default (no collection, opt-in only), the four rules, the consent mechanics, the fail-closed
-  state file, the success and repeat-use definitions, decision 7 (what counts as a success), the
-  operator's privacy duties, the step-2 gate and that merging is not the approval are stated word
-  for word;
-- the option proposed in decision 7 agrees with the field table, the success definition, the
-  exclusion of unsuccessful runs and the consent text;
+  state file, the repeat-use definition, decision 7 (what counts as a success), the operator's
+  privacy duties, the step-2 gate and that merging is not the approval are stated word for word;
+- the success definition and the exclusion row for unsuccessful runs are exactly the pinned text;
+- decision 7 proposes the same option in the definitions and in the list of owner decisions, and
+  that option agrees with the field table, the success definition, the exclusion of unsuccessful
+  runs, the consent text and its decision, the collector's enum check and the step-2 acceptance;
 - the event-field table holds exactly the seven pinned fields and types, none forbidden by name,
-  part or substring;
+  part or substring, and each enum example is one of its type's values;
 - the reserved names are pinned and absent from openmapstack/, evals/ and scripts/;
 - openmapstack/ imports exactly the pinned network-capable modules (as imports or as attributes of an
   imported package), loads no module dynamically outside openmapstack.*, calls no exec, eval or
@@ -20,7 +21,8 @@ What it does not check: network access through other libraries (DuckDB extension
 and other virtual file systems, pandas, geopandas or fsspec reading a URL, the browser of the visual
 checks, QGIS), other subprocesses, deliberately obfuscated code (a command name assembled from
 pieces), a measurement subcommand under a name other than the reserved ones, code outside the
-scanned directories, or whether the specification's wording is right.
+scanned directories, a sentence added elsewhere that contradicts a pinned one, or whether the
+specification's wording is right.
 """
 
 from __future__ import annotations
@@ -132,7 +134,10 @@ PINNED_SENTENCES = (
                     "was missing or the check itself stopped with an error. This option counts those runs "
                     "too."),
     ("Definitions", "3. As option 2, with the final status sent as one more enum field, `verify_status` "
-                    "(`passed` or `warning`), only in `verified` events. The report can give both rates."),
+                    "(`passed` or `warning`), only in `verified` events. The report can give both rates. The "
+                    "cost is one more field, which tells the collector only whether a verified project had a "
+                    "check that warned or could not be tested."),
+    ("Event fields", "`verify_status` follows decision 7: it is sent only with option 3."),
     ("Definitions", "Proposal: option 3, because it makes the wider rate possible and keeps a first-success "
                     "rate on `passed` alone, as a lower bound (see [What the measurement cannot show]"
                     "(#what-the-measurement-cannot-show)), for a field with two values."),
@@ -160,18 +165,30 @@ NOTHING_TURNS_IT_ON = ("No environment variable, command-line option, configurat
                        "installer step turns measurement on.")
 TERMINAL_CHECK_LIMIT = "It does not prove that a person answered"
 # Decision 7: what each option means for the definition, the exclusion row and the field table.
+# "excluded" is the whole cell of the "Unsuccessful runs" row; "named" is how the list of owner decisions
+# names the proposed option.
 SUCCESS_RULES = {
     "1": {"definition": "whose final status is `passed`.",
-          "excluded": "The final status is not `passed`, or the run used `--fast`",
-          "status_field": False},
+          "excluded": "The final status is not `passed`, or the run used `--fast` (decision 7).",
+          "named": "the first", "status_field": False},
     "2": {"definition": "whose final status is `passed` or `warning`.",
-          "excluded": "The final status is `failed` or `not_testable`, or the run used `--fast`",
-          "status_field": False},
+          "excluded": "The final status is `failed` or `not_testable`, or the run used `--fast` (decision 7).",
+          "named": "the second", "status_field": False},
     "3": {"definition": "whose final status is `passed` or `warning`.",
-          "excluded": "The final status is `failed` or `not_testable`, or the run used `--fast`",
-          "status_field": True},
+          "excluded": "The final status is `failed` or `not_testable`, or the run used `--fast` (decision 7).",
+          "named": "the last", "status_field": True},
 }
+# The whole success definition, so that a sentence added to it fails too (whitespace collapsed).
+SUCCESS_DEFINITION = (
+    "**Successful verification** (owner decision 7): an `openmapstack verify` run, with or without `--rerun` "
+    "or `--metamorphic`, and without `--fast`, whose final status is `passed` or `warning`. `verify` reports "
+    "`warning` only when no check failed, so a success never has a failed check. The statuses `failed` and "
+    "`not_testable` are not successes. `--strict` changes the exit code, not the final status, so it does "
+    "not change this rule.")
 CONSENT_STATUS_WORDS = "whether every check passed"
+# Option-3 mentions of `verify_status` in the consent decision and the collector's enum check.
+CONSENT_DECISION_STATUS = "`verify_level`, `verify_status`, the sending limits"
+COLLECTOR_ENUM_STATUS = "`event`, `verify_level` and `verify_status` are from their enums"
 # The step-2 test of `verify_status`, limited to runs that no exclusion rule matches (option 3 only).
 STEP2_STATUS_TEST = ("a run that none of the exclusion rules matches, whose final status is therefore `passed` "
                      "or `warning`, queues one `verified` event with that status as `verify_status`")
@@ -242,6 +259,24 @@ def event_fields(text: str) -> list[list[str]]:
     if len(lines) < 3 or not re.fullmatch(r"\|(\s*:?-+:?\s*\|)+", lines[1]):
         raise AssertionError("the 'Event fields' section has no table with a header and a rule row")
     return [[cell.strip() for cell in line.strip("|").split("|")] for line in lines[2:]]
+
+
+def success_definition(text: str) -> str:
+    """The first paragraph of the 'Successful verification' bullet, whitespace collapsed."""
+    match = re.search(r"^- (\*\*Successful verification\*\*.*?)(?:\n\s*\n|\Z)", section(text, "Definitions"),
+                      flags=re.M | re.S)
+    if not match:
+        raise AssertionError("the 'Definitions' section has no 'Successful verification' bullet")
+    return flat(match.group(1))
+
+
+def table_cell(text: str, heading: str, first: str, column: int) -> str | None:
+    """A cell of the table row in `heading` whose first cell is `first`."""
+    for line in section(text, heading).splitlines():
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if line.strip().startswith("|") and cells[0] == first and len(cells) > column:
+            return cells[column]
+    return None
 
 
 def flat(text: str) -> str:
@@ -368,6 +403,8 @@ class MeasurementSpecTest(unittest.TestCase):
             with self.subTest(sentence=sentence[:40]):
                 body = preamble(self.text) if heading == PREAMBLE else section(self.text, heading)
                 self.assertIn(sentence, flat(body))
+        self.assertEqual(success_definition(self.text), SUCCESS_DEFINITION,
+                         "the success definition changed, or a sentence was added to it")
 
     def test_proposed_success_rule_agrees_with_the_table(self):
         definitions = flat(section(self.text, "Definitions"))
@@ -379,19 +416,27 @@ class MeasurementSpecTest(unittest.TestCase):
             return
         self.assertIn(rule["definition"], definitions,
                       f"the success definition does not match option {proposals[0]} of decision 7")
-        self.assertIn(rule["excluded"], flat(section(self.text, "Exclusions")),
-                      f"the exclusion of unsuccessful runs does not match option {proposals[0]} of decision 7")
+        self.assertEqual(table_cell(self.text, "Exclusions", "Unsuccessful runs", 1), rule["excluded"],
+                         f"the exclusion of unsuccessful runs does not match option {proposals[0]} of decision 7")
+        listed = re.findall(r"(?:^| )7\. What counts as a successful verification:.*?\(proposal: ([^)]*)\)",
+                            flat(section(self.text, "Decisions left to the owner")))
+        self.assertEqual(listed, [rule["named"]],
+                         f"the list of owner decisions does not propose option {proposals[0]} of decision 7")
         names = {row[0].strip("`") for row in event_fields(self.text)}
         consent = flat(section(self.text, "Consent text"))
+        collector = flat(section(self.text, "Collector"))
         step2 = flat(section(self.text, "Step 2 acceptance"))
         if rule["status_field"]:
             self.assertIn("verify_status", names, f"option {proposals[0]} of decision 7 sends `verify_status`")
             self.assertIn(CONSENT_STATUS_WORDS, consent, "the consent text names every field that is sent")
+            self.assertIn(CONSENT_DECISION_STATUS, consent, "the consent decision lists every proposed field")
+            self.assertIn(COLLECTOR_ENUM_STATUS, collector, "the collector checks every enum field")
             self.assertIn(STEP2_STATUS_TEST, step2, "step 2 tests `verify_status` on runs no exclusion matches")
         else:
             self.assertNotIn("verify_status", names, f"option {proposals[0]} of decision 7 sends no `verify_status`")
             self.assertNotIn(CONSENT_STATUS_WORDS, consent, "the consent text names only fields that are sent")
-            self.assertNotIn("verify_status", step2, "step 2 tests no field that is not sent")
+            for label, body in (("consent text", consent), ("collector", collector), ("step-2 acceptance", step2)):
+                self.assertNotIn("verify_status", body, f"the {label} names a field that is not sent")
 
     def test_step_two_waits_for_written_approval(self):
         self.assertTrue(GATE_SENTENCE in flat(self.text), f"the gate sentence is missing or changed: {GATE_SENTENCE!r}")
@@ -415,6 +460,11 @@ class MeasurementSpecTest(unittest.TestCase):
                 self.assertEqual(row[1], EVENT_FIELDS.get(field), f"the type of {field!r} changed")
                 self.assertEqual(row[4], EVENT_NEVER_CONTAINS.get(field), f"what {field!r} never contains changed")
         examples = {row[0].strip("`"): row[2].strip("`") for row in rows}
+        for row in rows:
+            if len(row) == 5 and row[1].startswith("enum:"):
+                values = re.findall(r"`([^`]+)`", row[1].split(";")[0])
+                with self.subTest(enum=row[0]):
+                    self.assertIn(row[2].strip("`"), values, f"the example of {row[0]} is not one of its values")
         collector = section(self.text, "Collector")
         for field, pattern in VALUE_PATTERNS.items():
             with self.subTest(pattern=field):
