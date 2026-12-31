@@ -45,7 +45,7 @@ CRS_WARNING = "does not exactly match"
 REFUSED = "zone_id must name each zone exactly once"
 
 TAKEN = "if taken:"
-COVERAGE = "MIN_COVERAGE = 0.001"
+COVERAGE = "MIN_COVERAGE = 1e-6"
 SLIVER_OPS = '[f"{op}(min_coverage_frac={MIN_COVERAGE})" for op in OPS]'
 
 # Each mutation and the exception or oracle failure it must cause.
@@ -189,6 +189,26 @@ class ZonalSnippetTests(unittest.TestCase):
                 stats.loc["corner", ["mean", "min", "max"]] = 1.0
                 with self.assertRaisesRegex(AssertionError, "a NoData zone got its neighbours' mean"):
                     self.assert_no_sliver(stats)
+
+    def tiny_statistics(self, replace=()):
+        """A zone of 0.2 m x 0.2 m inside the centre cell (value 5) of ndvi.tif: it covers
+        4e-4 of that cell, like a small parcel over a coarse raster. In EPSG:3301 already,
+        so no reprojection adds a sliver."""
+        import geopandas as gpd
+        import shapely
+
+        zones = gpd.GeoDataFrame({"zone_id": ["tiny"]}, crs="EPSG:3301", geometry=[shapely.box(14, 14, 14.2, 14.2)])
+        return run_zonal(zones, replace)["zones"].set_index("zone_id").loc["tiny"]
+
+    def assert_tiny_zone_counts(self, tiny):
+        self.assertEqual(float(tiny["mean"]), 5.0, "a zone smaller than a cell lost its cell")
+        self.assertAlmostEqual(float(tiny["count"]), 4e-4, places=9)
+
+    def test_a_zone_smaller_than_a_cell_gets_its_cells_value(self):
+        self.assert_tiny_zone_counts(self.tiny_statistics())
+        with self.subTest(mutation="a minimum of 0.001, above the zone's 4e-4"):
+            with self.assertRaisesRegex(AssertionError, "a zone smaller than a cell lost its cell"):
+                self.assert_tiny_zone_counts(self.tiny_statistics(((COVERAGE, "MIN_COVERAGE = 0.001"),)))
 
     def test_each_mutation_fails(self):
         """The shipped block passes the oracle; each mutation of it fails as stated."""
@@ -393,6 +413,9 @@ class ZonalSnippetStructureTests(unittest.TestCase):
                       text)
         self.assertIn("Carry a key column into the result and join on that key.", text)
         self.assertIn("Count a cell only where the zone covers at least `MIN_COVERAGE` of it.", text)
+        self.assertIn("A zone that covers less than that of every cell it touches gets no statistics, the same as "
+                      "a zone over NoData. Keep the minimum far below the share of a cell that the smallest zone "
+                      "covers.", text)
 
     def test_every_statistic_has_the_minimum_coverage(self):
         block = zonal_block()

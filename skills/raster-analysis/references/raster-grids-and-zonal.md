@@ -171,7 +171,10 @@ A third trap comes from the reprojection: it moves zone edges by rounding, so a
 zone can cover a neighbouring cell by a sliver, such as 1e-10 of the cell. That
 cell then sets the zone's min or max, and a zone whose own cells are NoData gets
 the neighbour's mean. Count a cell only where the zone covers at least
-`MIN_COVERAGE` of it. The minimum is a choice; report it with the results.
+`MIN_COVERAGE` of it. A zone that covers less than that of every cell it
+touches gets no statistics, the same as a zone over NoData. Keep the minimum
+far below the share of a cell that the smallest zone covers. The minimum is a
+choice; report it with the results.
 
 ```python
 from exactextract import exact_extract
@@ -180,7 +183,7 @@ import rasterio
 
 RASTER = "ndvi.tif"
 ZONE_KEY = "zone_id"  # a column that names each zone exactly once
-MIN_COVERAGE = 0.001  # share of a cell the zone must cover; a choice to report, not a standard
+MIN_COVERAGE = 1e-6  # share of a cell the zone must cover; a choice to report, not a standard
 OPS = ["mean", "stdev", "min", "max", "count"]
 
 zones = gpd.read_file("zones.gpkg")
