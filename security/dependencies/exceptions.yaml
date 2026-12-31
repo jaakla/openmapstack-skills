@@ -17,6 +17,14 @@
 schema: openmapstack-security-exceptions/v1
 check: dependencies
 exceptions:
+  - id: dep-python-analysis-pillow-imagemath-division
+    path: evals/requirements-python-analysis.txt
+    package: pillow
+    rules:
+      - GHSA-rr9w-vmjp-9cg9  # MEDIUM
+    reason: >-
+      GHSA-rr9w-vmjp-9cg9 (MEDIUM, published 2026-12-22): ImageMath's integer divide and modulo on mode-I images check only for a zero divisor, so INT32_MIN divided by -1 overflows and the process dies with SIGFPE; a crafted TIFF can supply such a pixel. No fixed release exists: every release up to 13.0.0, the newest on PyPI, is affected; the fix (python-pillow/Pillow#10641) is merged for 13.1.0, not released as of 2026-12-31. The file is eval-only tooling, the pinned runtime of tests/test_python_analysis_tools.py in python-analysis-tools.yml, not installed by users; pillow is there for matplotlib and contextily. The tests do not reach the affected code: no installed package outside Pillow imports ImageMath, and a traced run of the job's import step and its 23 tests on 2026-12-31 never imported PIL.ImageMath or PIL._imagingmath. Remove when Pillow 13.1.0 or later is published: bump the pin and delete this entry.
+    expires: 2027-03-31
   - id: dep-baseline-established-stack-esbuild
     path: examples/established-stack/observable/package-lock.json
     package: esbuild
@@ -42,6 +50,14 @@ exceptions:
       - GHSA-ph72-6qx5-m2gq  # MEDIUM
     reason: >-
       GHSA-ph72-6qx5-m2gq (MEDIUM, published 2026-12-30): with includeChildMatches: false, glob builds its internal ignore pattern from the unescaped directory name, so a directory whose name holds glob magic leaks its children or hides its siblings from the result. The only fix is glob 15.0.5 (affected 10.4.0 to 15.0.4; 10.5.0 is the last 10.x), and Observable Framework 1.13.4, the newest release, requires glob ^10.3.10. The affected path is not reached when the example is built: Framework's only glob calls (dist/route.js, dist/jsr.js) pass only cwd, or cwd and nodir, and never includeChildMatches, the other glob in the lockfile (8.1.0 under @rollup/plugin-commonjs) is not affected, and instrumented builds of 2026-12-30 never entered the branch. No observablehq/framework issue or pull request on this advisory or on glob 15 exists as of 2026-12-30. Remove when a Framework release allows glob >=15.0.5 and the lockfile is refreshed at the source (the skill copies follow from scripts/sync_skill_assets.py).
+    expires: 2027-03-31
+  - id: dep-established-stack-glob-children-ignored
+    path: examples/established-stack/observable/package-lock.json
+    package: glob
+    rules:
+      - GHSA-w4g8-mp59-hhc3  # LOW
+    reason: >-
+      GHSA-w4g8-mp59-hhc3 (LOW, published 2026-12-31): glob checks an ignore option's childrenIgnored() only on the directory a walk step starts from, not on literal path prefixes, root-anchored starts, '**/..' parents or subwalk targets, so a custom ignore object's subtree exclusion can be bypassed, and a string ignore pattern still reads the ignored directories. The only fix is glob 15.0.14 (affected 9.2.0 to 15.0.13; 10.5.0 is the last 10.x), and Observable Framework 1.13.4, the newest release, requires glob ^10.3.10. The affected code is not reached when the example is built, by code reading of 2026-12-31: Framework's only glob calls (dist/route.js, dist/jsr.js) pass only cwd, or cwd and nodir, and never ignore, so glob creates no ignore object and excludes nothing, and the other glob in the lockfile (8.1.0 under @rollup/plugin-commonjs) is not affected. No observablehq/framework issue or pull request on this advisory or on glob 15 exists as of 2026-12-31. Remove when a Framework release allows glob >=15.0.14 and the lockfile is refreshed at the source (the skill copies follow from scripts/sync_skill_assets.py).
     expires: 2027-03-31
   - id: dep-baseline-established-stack-minimatch
     path: examples/established-stack/observable/package-lock.json
@@ -137,6 +153,14 @@ exceptions:
       - GHSA-ph72-6qx5-m2gq  # MEDIUM
     reason: >-
       GHSA-ph72-6qx5-m2gq (MEDIUM, published 2026-12-30): with includeChildMatches: false, glob builds its internal ignore pattern from the unescaped directory name, so a directory whose name holds glob magic leaks its children or hides its siblings from the result. The only fix is glob 15.0.5 (affected 10.4.0 to 15.0.4; 10.5.0 is the last 10.x), and Observable Framework 1.13.4, the newest release, requires glob ^10.3.10. The affected path is not reached when the example is built: Framework's only glob calls (dist/route.js, dist/jsr.js) pass only cwd, or cwd and nodir, and never includeChildMatches, the other glob in the lockfile (8.1.0 under @rollup/plugin-commonjs) is not affected, and instrumented builds of 2026-12-30 never entered the branch. No observablehq/framework issue or pull request on this advisory or on glob 15 exists as of 2026-12-30. Remove when a Framework release allows glob >=15.0.5 and the lockfile is refreshed at the source (the skill copies follow from scripts/sync_skill_assets.py).
+    expires: 2027-03-31
+  - id: dep-observable-cities-glob-children-ignored
+    path: examples/observable-cities/observable/package-lock.json
+    package: glob
+    rules:
+      - GHSA-w4g8-mp59-hhc3  # LOW
+    reason: >-
+      GHSA-w4g8-mp59-hhc3 (LOW, published 2026-12-31): glob checks an ignore option's childrenIgnored() only on the directory a walk step starts from, not on literal path prefixes, root-anchored starts, '**/..' parents or subwalk targets, so a custom ignore object's subtree exclusion can be bypassed, and a string ignore pattern still reads the ignored directories. The only fix is glob 15.0.14 (affected 9.2.0 to 15.0.13; 10.5.0 is the last 10.x), and Observable Framework 1.13.4, the newest release, requires glob ^10.3.10. The affected code is not reached when the example is built, by code reading of 2026-12-31: Framework's only glob calls (dist/route.js, dist/jsr.js) pass only cwd, or cwd and nodir, and never ignore, so glob creates no ignore object and excludes nothing, and the other glob in the lockfile (8.1.0 under @rollup/plugin-commonjs) is not affected. No observablehq/framework issue or pull request on this advisory or on glob 15 exists as of 2026-12-31. Remove when a Framework release allows glob >=15.0.14 and the lockfile is refreshed at the source (the skill copies follow from scripts/sync_skill_assets.py).
     expires: 2027-03-31
   - id: dep-baseline-observable-cities-minimatch
     path: examples/observable-cities/observable/package-lock.json
