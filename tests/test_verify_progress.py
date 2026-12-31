@@ -24,6 +24,7 @@ import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 import yaml
 
@@ -691,6 +692,47 @@ class VerifyCliProgressTests(unittest.TestCase):
                     (case / "release").write_text("go")
                 self.assertEqual(proc.wait(WAIT_S * 3), expected, (mode, gate))
 
+    def test_progress_file_is_readable_line_by_line_while_the_pipeline_runs(self) -> None:
+        # Review #346 item 4: a caller polling the file sees whole lines
+        # before verify exits, not one block written at the end.
+        release = self.case / "release"
+        progress_file = self.case / "progress.txt"
+        cli = self.cli(["verify", self.manifest, "--rerun", "--json", "--progress-file", str(progress_file)],
+                       {"OMS_TEST_RELEASE": str(release)})
+        deadline = time.monotonic() + WAIT_S
+        lines: list[str] = []
+        while time.monotonic() < deadline:
+            text = progress_file.read_text(encoding="utf-8") if progress_file.exists() else ""
+            lines = text.splitlines()
+            if ((self.case / "release.waiting").exists() and text.endswith("\n")
+                    and any("step load_trails (1 of 3" in line for line in lines)):
+                break
+            time.sleep(0.02)
+        self.assertIsNone(cli.proc.poll())  # the pipeline still waits on its gate
+        self.assertTrue(text.endswith("\n"), text)
+        self.assertTrue(all(line.startswith("openmapstack verify [") for line in lines), lines)
+        self.assertRegex(lines[0], r"\] starting: ")
+        self.assertRegex(lines[-1], r"running pipeline: step load_trails \(1 of 3 in processing\.steps")
+        self.assertFalse(any("finished:" in line for line in lines), lines)
+        release.write_text("go")
+        code, stdout, _ = cli.finish()
+        self.assertEqual(code, 0)
+        json.loads(stdout)
+        self.assertIn("finished: passed (exit 0)", progress_file.read_text(encoding="utf-8").splitlines()[-1])
+
+    def test_a_second_run_replaces_its_progress_file(self) -> None:
+        # Review #346 item 4: an earlier progress file is replaced, never
+        # appended to (item 1 lets verify reuse only such a file).
+        progress_file = self.case / "progress.txt"
+        for run in range(2):
+            cli = self.cli(["verify", self.manifest, "--json", "--progress-file", str(progress_file)], {})
+            code, stdout, _ = cli.finish()
+            self.assertEqual(code, 0, run)
+            json.loads(stdout)
+            lines = progress_file.read_text(encoding="utf-8").splitlines()
+            self.assertEqual([line for line in lines if "] starting: " in line], [lines[0]], (run, lines))
+            self.assertEqual([line for line in lines if "] finished: " in line], [lines[-1]], (run, lines))
+
     def test_docs_say_merged_streams_are_not_json(self) -> None:
         # Review #346 item 3: the README and the skill's quickstart line say
         # that `2>&1` with `--json` is not JSON, and what to use instead.
@@ -932,6 +974,23 @@ class RunOutputParityTests(unittest.TestCase):
         self.assertEqual(payload["schema"], "openmapstack-run-result/v1")
         self.assertEqual(payload["phase"], "complete")
         self.assertIn(f"Wrote {output}", stdout.getvalue())
+
+    def test_run_output_records_a_failing_pipeline(self) -> None:
+        # Review #346 item 4: the failed-pipeline path writes --output too.
+        for mode in (["--json"], []):
+            output = Path(self.tmp.name) / "failed" / f"run{len(mode)}.json"
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with mock.patch.dict(os.environ, {"OMS_TEST_FAIL": "1"}), redirect_stdout(stdout), redirect_stderr(stderr):
+                code = main(["run", str(self.project / "project.yaml"), *mode, "--output", str(output)])
+            self.assertEqual(code, 1, mode)
+            payload = json.loads(output.read_text(encoding="utf-8"))
+            self.assertEqual((payload["status"], payload["phase"], payload["returncode"]), ("failed", "execute", 3))
+            if mode:
+                self.assertEqual(payload, json.loads(stdout.getvalue()))
+                self.assertEqual(payload["stderr"], "simulated failure\n")
+            else:
+                self.assertIn("Pipeline failed with exit code 3.", stderr.getvalue())
+                self.assertIn(f"Wrote {output}", stdout.getvalue())
 
     def test_run_output_records_a_preflight_failure(self) -> None:
         output = Path(self.tmp.name) / "preflight" / "run.json"
