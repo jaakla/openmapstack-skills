@@ -399,6 +399,49 @@ class HandoffTextTests(unittest.TestCase):
         self.assertIn(SKILL_HANDOFF_SENTENCE, flat(text))
 
 
+OSM_FEATURES = REFERENCES / "osm-features.md"
+
+
+def producer_record_keys(text: str) -> list[str]:
+    """The keys of the provenance record that osm-features.md writes, in order."""
+    segment = text.split("'<source URL>' AS source_url", 1)[1].split("TO 'provenance.json'", 1)[0]
+    return ["source_url", *re.findall(r" AS (\w+)", segment)]
+
+
+class HandedOverFixtureTests(unittest.TestCase):
+    """The handed-over record is one an OSM extraction would write for these destinations. Needs no osmnx."""
+
+    def setUp(self) -> None:
+        import xml.etree.ElementTree as ElementTree
+
+        self.record = json.loads(DESTINATIONS_PROVENANCE.read_text(encoding="utf-8"))
+        key, value = self.record["tag_filter"].split("=", 1)
+        self.tagged = [(float(node.get("lon")), float(node.get("lat")))
+                       for node in ElementTree.parse(FIXTURE).getroot().iter("node")
+                       if any(tag.get("k") == key and tag.get("v") == value for tag in node.iter("tag"))]
+        self.destinations = json.loads(DESTINATIONS.read_text(encoding="utf-8"))["features"]
+
+    def test_the_record_has_the_producer_keys(self):
+        self.assertEqual(list(self.record), producer_record_keys(OSM_FEATURES.read_text(encoding="utf-8")))
+
+    def test_the_record_names_the_network_extract(self):
+        self.assertEqual(self.record["sha256"], hashlib.sha256(FIXTURE.read_bytes()).hexdigest(),
+                         "the handed-over record names another extract than the walk network's")
+
+    def test_the_counts_match_the_extract_and_the_destinations(self):
+        self.assertEqual((self.record["raw_features"], self.record["features"]),
+                         (len(self.tagged), len(self.destinations)))
+        points = [tuple(feature["geometry"]["coordinates"]) for feature in self.destinations]
+        far = [point for point in points
+               if not any(abs(point[0] - lon) < 1e-7 and abs(point[1] - lat) < 1e-7 for lon, lat in self.tagged)]
+        self.assertEqual(far, [], f"destinations without a {self.record['tag_filter']} node in the extract")
+
+    def test_the_key_reader_follows_the_producer(self):
+        self.assertEqual(producer_record_keys("COPY (\n  SELECT\n    '<source URL>' AS source_url,\n"
+                                              "    (SELECT 1) AS b,\n    version() AS c\n) TO 'provenance.json'"),
+                         ["source_url", "b", "c"])
+
+
 class LiveNetworkTextTests(unittest.TestCase):
     """No shipped copy builds the walk network from a live download (#333). Needs no osmnx."""
 

@@ -30,6 +30,23 @@
   <node id="410" version="1" lat="58.3796000" lon="26.7358000"/>
   <node id="411" version="1" lat="58.3805000" lon="26.7350000"/>
   <node id="412" version="1" lat="58.3805000" lon="26.7358000"/>
+  <!-- The pharmacies handed over in destinations-provenance.json, one per destination. -->
+  <node id="501" version="1" lat="58.3808989" lon="26.7251739">
+    <tag k="amenity" v="pharmacy"/>
+    <tag k="name" v="Pharmacy D1"/>
+  </node>
+  <node id="502" version="1" lat="58.3814382" lon="26.7217132">
+    <tag k="amenity" v="pharmacy"/>
+    <tag k="name" v="Pharmacy D2"/>
+  </node>
+  <node id="503" version="1" lat="58.3682966" lon="26.7234264">
+    <tag k="amenity" v="pharmacy"/>
+    <tag k="name" v="Pharmacy D3"/>
+  </node>
+  <node id="504" version="1" lat="58.3862000" lon="26.7148604">
+    <tag k="amenity" v="pharmacy"/>
+    <tag k="name" v="Pharmacy D4"/>
+  </node>
   <way id="1001" version="1">
     <nd ref="101"/>
     <nd ref="102"/>

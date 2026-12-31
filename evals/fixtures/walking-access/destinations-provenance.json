@@ -1,13 +1,15 @@
 {
   "source_url": "https://example.invalid/osm/walk-network.osm",
   "extract_date": "2026-01-01",
-  "sha256": "c2ea359db27097a9a732342f40cdbd781dfb7e9eb38743970c0669001cb0af03",
+  "sha256": "306ee5ac11f1ccd4cba37dc0c89ef5bee8265a21e9eddd7e75899c199eb0c0ef",
   "tag_filter": "amenity=pharmacy",
-  "raw_features": 3,
-  "features": 3,
+  "raw_features": 4,
+  "features": 4,
   "dedup_grid_m": 80,
   "metric_crs": "EPSG:3301",
   "osm_config": "default",
+  "duckdb_version": "v2.0.1",
+  "spatial_version": "37bff11aea",
   "license": "ODbL-1.0",
   "attribution": "© OpenStreetMap contributors"
 }
