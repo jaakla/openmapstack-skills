@@ -155,8 +155,7 @@ contain it.
      project template proposes, never reaches `passed`, because `project.duckdb_axis_order_explicit`
      never reports `passed`.
   2. `passed`, or `warning` with no failed check. This counts those projects, but the reports
-     cannot tell the two apart, so a change in the share of warnings would look like a change in
-     success. A `warning` also comes from a check that warns about a result, for example a raster
+     cannot tell the two apart, so a shift between `passed` and `warning` does not show. A `warning` also comes from a check that warns about a result, for example a raster
      with no valid pixel, and this option counts those runs too.
   3. As option 2, with the final status sent as one more enum field, `verify_status` (`passed` or
      `warning`), only in `verified` events. The report can give both rates. The cost is one more

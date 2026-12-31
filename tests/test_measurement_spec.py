@@ -122,8 +122,8 @@ PINNED_SENTENCES = (
                     "overall `warning`) never reaches a first success. The rates then undercount projects "
                     "whose only gaps are static limits or missing optional tools."),
     ("Definitions", "2. `passed`, or `warning` with no failed check. This counts those projects, but the "
-                    "reports cannot tell the two apart, so a change in the share of warnings would look like "
-                    "a change in success."),
+                    "reports cannot tell the two apart, so a shift between `passed` and `warning` does not "
+                    "show."),
     ("Definitions", "3. As option 2, with the final status sent as one more enum field, `verify_status` "
                     "(`passed` or `warning`), only in `verified` events. The report can give both rates."),
     ("Definitions", "Proposal: option 3, because it makes the wider rate possible and keeps a first-success "
