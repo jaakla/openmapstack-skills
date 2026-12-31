@@ -24,25 +24,27 @@ the item, never from constants in your code:
    (STAC 1.1).
 2. When the asset declares neither, use ESA's encoding for the item's
    processing baseline: reflectance × 10000, plus 1000 from baseline 04.00 on.
-3. Never apply an offset that the catalog says it has already applied. Earth
-   Search's `sentinel-2-l2a` subtracts the 1000 from the pixels of baseline
-   04.00 and later scenes and sets `earthsearch:boa_offset_applied: true`, but
-   still declares offset −0.1 in `raster:bands`.
+3. Never apply an offset that the catalog says it has already applied. Some
+   catalogs subtract the 1000 from the pixels and say so in an item property,
+   while `raster:bands` still declares offset −0.1.
 
-Asset keys and these properties differ by catalog and change with
-reprocessing. On 2026-12-16 the red band was `red` in Earth Search, `B04` in
-Planetary Computer (with no declared scale) and `B04_10m` in the Copernicus
-Data Space Ecosystem, whose baseline property is `processing:version`. Print
-one live item's assets and properties before you trust any key. The snippets
-below use Earth Search keys, like the search example in `data-sources.md`;
-Earth Search needs no account and no URL signing.
+Asset keys and item properties differ by catalog and change with
+reprocessing. Print one live item's assets and properties before you trust
+any key. Then fill two inputs, like `items` and `bbox`: `ASSET_KEYS` maps each
+band role below to that catalog's asset key, and `OFFSET_ALREADY_APPLIED`
+lists each property that says the pixels are already shifted. The function
+refuses an item with an unlisted property whose name contains "offset".
 
 ```python
 BASELINE_PROPERTIES = ("s2:processing_baseline", "processing:version")
-OFFSET_ALREADY_APPLIED = ("earthsearch:boa_offset_applied",)
+OFFSET_ALREADY_APPLIED = ()  # fill from a live item's properties
 
 def reflectance_coefficients(item, key):
     """Return (scale, offset) such that reflectance = DN * scale + offset."""
+    unread = [name for name in item.properties
+              if "offset" in name.lower() and name not in OFFSET_ALREADY_APPLIED]
+    if unread:
+        raise ValueError(f"{item.id}: {unread[0]} is not read: is the offset already applied?")
     asset = item.assets[key].extra_fields
     band = (asset.get("raster:bands") or [{}])[0]
     scale = asset.get("raster:scale", band.get("scale"))
@@ -66,10 +68,8 @@ def reflectance_coefficients(item, key):
 
 **Long series.** Removing the offset does not make scenes from different
 processing baselines comparable in every other respect. For a trend that
-crosses January 2022, prefer a reprocessed collection such as ESA's
-Collection 1 (Earth Search `sentinel-2-c1-l2a`; in the items sampled on
-2026-12-16, scenes before 2022 were reprocessed with baseline 05.00, and every
-item declared the same offset).
+crosses January 2022, prefer a collection reprocessed at one baseline, such as
+ESA's Collection 1, and check that every item declares the same offset.
 Prefer NASA's Harmonized Landsat and Sentinel-2 (HLS), at 30 m, when the series
 also needs Landsat or a denser revisit.
 
@@ -88,7 +88,8 @@ with one scale and offset:
 import rioxarray  # registers .rio, used to set NoData below
 import xarray as xr
 
-BANDS = ["green", "red", "nir", "swir16"]  # Earth Search keys for B03, B04, B08, B11
+BANDS = ["green", "red", "nir", "swir16"]  # roles for B03, B04, B08, B11
+ROLES = BANDS + ["scl"]  # ASSET_KEYS maps each role to the catalog's asset key
 grid = {"bbox": bbox, "crs": "EPSG:3301", "resolution": 10}  # the same grid for every load
 
 # SCL classes: 0=NoData, 1=Saturated, 3=CloudShadow, 8=CloudMedium, 9=CloudHigh, 10=ThinCirrus
@@ -96,12 +97,13 @@ NOT_CLEAR = [0, 1, 3, 8, 9, 10]
 
 groups = {}
 for item in items:
-    coefficients = tuple(reflectance_coefficients(item, band) for band in BANDS)
+    coefficients = tuple(reflectance_coefficients(item, ASSET_KEYS[band]) for band in BANDS)
     groups.setdefault(coefficients, []).append(item)
 
 scenes = []
 for coefficients, group in groups.items():
-    ds = odc.stac.load(group, bands=BANDS + ["scl"], chunks={"x": 1024}, **grid)
+    ds = odc.stac.load(group, bands=[ASSET_KEYS[b] for b in ROLES], chunks={"x": 1024}, **grid)
+    ds = ds.rename({ASSET_KEYS[b]: b for b in ROLES})  # back to the roles
     clear_sky = ds.scl.notnull() & ~ds.scl.isin(NOT_CLEAR)  # a missing class is not clear
     clear = ds[BANDS].where(clear_sky)  # mask first: SCL holds class codes
     for band, (scale, offset) in zip(BANDS, coefficients):
@@ -134,11 +136,11 @@ numbers. xarray makes this trivial — no need for `gdal_calc.py` for anything
 Python-side. Reflectance can be negative over dark surfaces: a negative band
 gives an index outside −1 to 1, and a band sum near zero gives a huge one, and
 either can win a maximum composite. Mask both, which also drops some very dark
-pixels, such as deep water and shadow. On 2026-12-16, Earth Search's
-`sentinel-2-l2a` had already clipped negative reflectance to 0.0001 in the
-scenes checked, so the sign test cannot find those pixels there: use Collection
-1 (`sentinel-2-c1-l2a`) when very dark surfaces matter. The threshold below is
-a choice; report it with the results.
+pixels, such as deep water and shadow. A catalog may clip negative reflectance
+to a small positive value, and the sign test cannot find those pixels there.
+Check a live item over dark water, and use a collection that keeps negative
+values when very dark surfaces matter. The threshold below is a choice; report
+it with the results.
 
 ```python
 import rioxarray  # registers .rio, used for the write below

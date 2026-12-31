@@ -9,8 +9,10 @@ network service or model account is required.
 The items copy how four catalogs encoded Sentinel-2 L2A on live items checked
 on 2026-12-16 (#191): where scale and offset are declared, which property holds
 the processing baseline, and what the pixels really hold. CDSE's data needs an
-account, so its pixel encoding is inferred from its metadata, not read. Every
-item uses the snippets' asset keys: only the metadata conventions vary.
+account, so its pixel encoding is inferred from its metadata, not read. Each
+item is keyed by its catalog's asset keys, and the snippets get them as their
+ASSET_KEYS input (#328). registry/reviews/sentinel-2-catalogues.md records
+these observations; the shipped text keeps only the rules.
 """
 
 from __future__ import annotations
@@ -27,6 +29,7 @@ REFERENCES = Path(__file__).resolve().parents[1] / "skills/open-map-stack/refere
 GUIDE = REFERENCES / "sentinel-2-imagery.md"
 REMOTE_SENSING = REFERENCES / "remote-sensing-and-change.md"
 PROCESSING = REFERENCES / "processing.md"
+CATALOGUE_NOTE = Path(__file__).resolve().parents[1] / "registry/reviews/sentinel-2-catalogues.md"
 NDVI_START, NDVI_PER_YEAR = 0.30, 0.02
 CLOUD = (3, 0, 0)  # (scene, y, x): one bright cloud, flagged SCL=9
 NODATA = (2, 2, 2)  # (scene, y, x): red is NoData (DN 0) under a clear SCL class
@@ -38,6 +41,7 @@ REFLECTANCE = "Sentinel-2 reflectance from item metadata"
 MASKING, INDICES = "Cloud masking for Sentinel-2", "Vegetation indices and band math"
 REDUCTIONS = "Time-series reductions"
 BANDS = ("green", "red", "nir", "swir16")
+ROLES = BANDS + ("scl",)
 SURFACE = {"green": 0.08, "red": 0.10, "swir16": 0.20}  # nir follows the NDVI trend
 
 
@@ -120,6 +124,26 @@ CATALOGS = {
              properties={"s2:processing_baseline": "05.10"}),
     ),
 }
+# Each catalog's asset key per band role. The red keys are the ones the registry note
+# records; the others follow the same pattern. Keys that differ from the roles make a
+# snippet that loads by role, or forgets to rename back to roles, fail.
+EARTH_SEARCH_KEYS = dict(zip(ROLES, ROLES))
+PLANETARY_KEYS = dict(zip(ROLES, ("B03", "B04", "B08", "B11", "SCL")))
+CDSE_KEYS = dict(zip(ROLES, ("B03_10m", "B04_10m", "B08_10m", "B11_20m", "SCL_20m")))
+ASSET_KEYS = {
+    "earth-search sentinel-2-l2a": EARTH_SEARCH_KEYS,
+    "earth-search sentinel-2-c1-l2a": EARTH_SEARCH_KEYS,
+    "planetary-computer sentinel-2-l2a": PLANETARY_KEYS,
+    "planetary-computer at baseline 04.00": PLANETARY_KEYS,
+    "cdse sentinel-2-l2a": CDSE_KEYS,
+    "a catalog declaring another scale and offset": dict(zip(ROLES, ("b3", "b4", "b8", "b11", "classes"))),
+}
+# The property Earth Search sets once it has subtracted the offset. The shipped tuple is
+# empty, to be filled from a live item; run_snippets fills it with this flag, and
+# SnippetExtractionTests checks that the registry note records it.
+OFFSET_FLAG = "earthsearch:boa_offset_applied"
+OFFSET_TUPLE = "OFFSET_ALREADY_APPLIED = ()  # fill from a live item's properties"
+GUARD = "if unread:"
 BASELINE_04 = (2022, 1, 25)
 WITH_OFFSET, WITHOUT_OFFSET = "earth-search sentinel-2-c1-l2a", "earth-search sentinel-2-l2a"
 # Masking uint16 digital numbers gives float32, as odc.stac.load's output does in
@@ -142,9 +166,9 @@ def encode(reflectance, scale, offset):
     return np.where(valid, digital, 0).astype("uint16")
 
 
-def synthetic_item(name, when, encoding, surface, scl):
+def synthetic_item(name, when, encoding, surface, scl, keys=EARTH_SEARCH_KEYS):
     """A STAC-item stand-in: id, datetime, properties, assets[key].extra_fields, plus
-    the uint16 digital numbers the fake loader serves."""
+    the uint16 digital numbers the fake loader serves, both by the catalog's asset keys."""
     import numpy as np
 
     if encoding["declared"] == "raster:bands":
@@ -155,13 +179,18 @@ def synthetic_item(name, when, encoding, surface, scl):
                  "raster:scale": encoding["scale"], "raster:offset": encoding["offset"]}
     else:
         extra = {}
-    digital = {band: encode(surface[band], *encoding["pixels"]) for band in BANDS}
+    digital = {keys[band]: encode(surface[band], *encoding["pixels"]) for band in BANDS}
     scl = np.asarray(scl)
-    digital["scl"] = scl if scl.dtype.kind == "f" else scl.astype("uint8")  # float: NaN is missing
-    assets = {band: SimpleNamespace(extra_fields=dict(extra)) for band in BANDS}
-    assets["scl"] = SimpleNamespace(extra_fields={})
+    digital[keys["scl"]] = scl if scl.dtype.kind == "f" else scl.astype("uint8")  # float: NaN is missing
+    assets = {keys[band]: SimpleNamespace(extra_fields=dict(extra)) for band in BANDS}
+    assets[keys["scl"]] = SimpleNamespace(extra_fields={})
     return SimpleNamespace(id=name, datetime=when, properties=dict(encoding["properties"]),
-                           assets=assets, digital=digital)
+                           assets=assets, digital=digital, asset_keys=dict(keys))
+
+
+def pixels(item, role):
+    """The digital numbers of one band role, whatever the catalog calls it."""
+    return item.digital[item.asset_keys[role]]
 
 
 def series(catalog, time_unit="ns"):
@@ -189,7 +218,8 @@ def series(catalog, time_unit="ns"):
         when = start + dt.timedelta(days=365.25 * scene)
         encoding = CATALOGS[catalog][when >= dt.datetime(*BASELINE_04, tzinfo=dt.timezone.utc)]
         surface = {band: truth[band][scene] for band in BANDS}
-        items.append(synthetic_item(f"{catalog}-{scene}", when, encoding, surface, scl[scene]))
+        items.append(synthetic_item(f"{catalog}-{scene}", when, encoding, surface, scl[scene],
+                                    ASSET_KEYS[catalog]))
     for band in BANDS:
         truth[band][CLOUD] = np.nan  # what the snippets must leave there
     return items, truth
@@ -223,22 +253,32 @@ INDEX_NODATA = 'ndvi_max = ndvi_max.rio.write_nodata(float("nan"), encoded=False
 SECTIONS = (REFLECTANCE, MASKING, INDICES, REDUCTIONS)
 
 
-def run_snippets(items, time_unit="ns", replace=None, text=None, sections=SECTIONS, write=False):
+def run_snippets(items, time_unit="ns", replace=None, text=None, sections=SECTIONS, write=False,
+                 asset_keys=None, offset_flags=(OFFSET_FLAG,)):
     """Run the named blocks in one namespace, in document order.
 
     A reader copies the blocks top to bottom, so the harness does too: a
     composite placed before the mask fails here exactly as it would for them.
     replace maps a section to (old, new) applied to its block, or to new code.
-    The index block runs without its file write.
+    The index block runs without its file write. The free inputs are items,
+    bbox and ASSET_KEYS (by default the first item's catalog keys), and
+    OFFSET_ALREADY_APPLIED is filled with offset_flags, as a reader fills both
+    from a live item.
     """
     calls = []
     namespace = {
         "__name__": "__analytics_reference__",
         "items": items,
         "bbox": [26.70, 58.36, 26.75, 58.39],
+        "ASSET_KEYS": asset_keys or (items[0].asset_keys if items else EARTH_SEARCH_KEYS),
         "odc": SimpleNamespace(stac=SimpleNamespace(load=fake_load(time_unit, calls))),
     }
     blocks = {name: located_block(name, text) for name in sections}
+    if REFLECTANCE in blocks:
+        position, code = blocks[REFLECTANCE]
+        if code.count(OFFSET_TUPLE) != 1:
+            raise AssertionError(f"{OFFSET_TUPLE!r} drifted in {REFLECTANCE!r}")
+        blocks[REFLECTANCE] = (position, code.replace(OFFSET_TUPLE, f"OFFSET_ALREADY_APPLIED = {tuple(offset_flags)!r}"))
     if INDICES in blocks and not write:
         position, code = blocks[INDICES]
         if code.count(WRITE) != 1:
@@ -340,10 +380,11 @@ def same_surface_pair(catalog, red=0.10, nir=0.30):
     surface["red"] = np.full((3, 3), red)
     scl = np.full((3, 3), 4, "uint8")
     old, new = CATALOGS[catalog]
+    keys = ASSET_KEYS[catalog]
     return [synthetic_item(f"{catalog}-2021", dt.datetime(2021, 7, 30, 9, 30, tzinfo=dt.timezone.utc),
-                           old, surface, scl),
+                           old, surface, scl, keys),
             synthetic_item(f"{catalog}-2023", dt.datetime(2023, 7, 30, 9, 30, tzinfo=dt.timezone.utc),
-                           new, surface, scl)]
+                           new, surface, scl, keys)]
 
 
 def assert_same_ndvi(result):
@@ -400,17 +441,38 @@ class Sentinel2ReflectanceSnippetTests(unittest.TestCase):
             "a catalog declaring another scale and offset": ((2e-5, -0.05), (2e-5, -0.05)),
         }
         self.assertEqual(set(expected), set(CATALOGS))
+        self.assertEqual(set(ASSET_KEYS), set(CATALOGS))
         for catalog, pair in expected.items():
             with self.subTest(catalog=catalog):
                 items = same_surface_pair(catalog)
-                self.assertEqual(tuple(coefficients(item, "red") for item in items), pair)
+                self.assertEqual(tuple(coefficients(item, ASSET_KEYS[catalog]["red"]) for item in items), pair)
+
+    def test_an_unread_offset_property_is_refused(self):
+        """#328: the shipped tuple is empty, to be filled from a live item. An Earth Search
+        item whose offset flag nobody listed must stop the run, not be converted."""
+        items = same_surface_pair(WITHOUT_OFFSET)
+        coefficients = run_snippets([], sections=(REFLECTANCE,), offset_flags=())["reflectance_coefficients"]
+        refused = re.escape(f"{OFFSET_FLAG} is not read: is the offset already applied?")
+        for item in items:  # flag false before 2022, true after: both are refused unread
+            with self.subTest(item=item.id):
+                with self.assertRaisesRegex(ValueError, refused):
+                    coefficients(item, item.asset_keys["red"])
+        with self.assertRaisesRegex(ValueError, refused):
+            run_snippets(items, sections=(REFLECTANCE, MASKING), offset_flags=())
+        # Listed, the flag is read and the pair gives the same NDVI.
+        assert_same_ndvi(run_snippets(items, sections=(REFLECTANCE, MASKING)))
+        # Without the guard the unread flag is ignored and the offset is applied twice.
+        unguarded = run_snippets(items, sections=(REFLECTANCE, MASKING), offset_flags=(),
+                                 replace={REFLECTANCE: (GUARD, "if False:")})
+        with self.assertRaisesRegex(AssertionError, "NDVI before and after 2022"):
+            assert_same_ndvi(unguarded)
 
     def test_no_metadata_at_all_is_an_error_not_a_guess(self):
         coefficients = run_snippets([], sections=(REFLECTANCE,))["reflectance_coefficients"]
         bare = same_surface_pair("planetary-computer sentinel-2-l2a")[1]
         bare.properties = {}
         with self.assertRaisesRegex(ValueError, "no scale, offset or processing baseline"):
-            coefficients(bare, "red")
+            coefficients(bare, bare.asset_keys["red"])
 
     def test_an_offset_without_a_scale_is_an_error(self):
         coefficients = run_snippets([], sections=(REFLECTANCE,))["reflectance_coefficients"]
@@ -418,10 +480,10 @@ class Sentinel2ReflectanceSnippetTests(unittest.TestCase):
                     "asset": {"nodata": 0, "raster:offset": -0.1}}
         for where, extra in declared.items():
             item = same_surface_pair("cdse sentinel-2-l2a")[1]  # has a processing baseline
-            item.assets["red"].extra_fields = extra
+            item.assets[item.asset_keys["red"]].extra_fields = extra
             with self.subTest(declared=where):
                 with self.assertRaisesRegex(ValueError, "declares an offset but no scale"):
-                    coefficients(item, "red")
+                    coefficients(item, item.asset_keys["red"])
 
     def test_zero_reflectance_and_the_threshold_sum_in_every_encoding(self):
         """Float32 must not move a pixel across a guard. DN * scale + offset made the
@@ -441,7 +503,7 @@ class Sentinel2ReflectanceSnippetTests(unittest.TestCase):
                     with_offset.add((catalog, era))
                     surface["red"][0, 0] = 0.0
                 items[catalog, era] = synthetic_item(f"{catalog} {era}", when, encoding, surface,
-                                                     np.full((3, 3), 4))
+                                                     np.full((3, 3), 4), ASSET_KEYS[catalog])
 
         def check(key, replace=None):
             result = run_snippets([items[key]], sections=(REFLECTANCE, MASKING, INDICES), replace=replace)
@@ -470,7 +532,7 @@ class Sentinel2ReflectanceSnippetTests(unittest.TestCase):
         for catalog in CATALOGS:
             with self.subTest(catalog=catalog):
                 items = same_surface_pair(catalog)
-                self.assertEqual({item.digital["red"].dtype.name for item in items}, {"uint16"})
+                self.assertEqual({pixels(item, "red").dtype.name for item in items}, {"uint16"})
                 result = run_snippets(items, sections=(REFLECTANCE, MASKING))
                 assert_same_ndvi(result)
 
@@ -502,7 +564,8 @@ class Sentinel2ReflectanceSnippetTests(unittest.TestCase):
         items, _ = series("planetary-computer sentinel-2-l2a")
         calls = run_snippets(items)["load_calls"]
         self.assertEqual(sorted(len(call["ids"]) for call in calls), [2, 3], "before and after 04.00")
-        self.assertEqual({call["bands"] for call in calls}, {BANDS + ("scl",)})
+        # Loaded by the catalog's asset keys, then renamed back to the roles.
+        self.assertEqual({call["bands"] for call in calls}, {tuple(PLANETARY_KEYS[role] for role in ROLES)})
         grids = [call["grid"] for call in calls]
         self.assertEqual(grids[0], grids[1])
         self.assertEqual(set(grids[0]), {"bbox", "crs", "resolution"})
@@ -614,9 +677,9 @@ class AnalyticsIndexSnippetTests(unittest.TestCase):
         import numpy as np
 
         items, truth = series(WITH_OFFSET)
-        scl = items[1].digital["scl"].astype("float32")
+        scl = pixels(items[1], "scl").astype("float32")
         scl[1, 1] = np.nan  # SCL missing here, the bands are valid
-        items[1].digital["scl"] = scl
+        items[1].digital[items[1].asset_keys["scl"]] = scl
         for band in BANDS:
             truth[band][1, 1, 1] = np.nan
         assert_reflectance(run_snippets(items)["clean"], truth)
@@ -710,7 +773,7 @@ class AnalyticsTimeSeriesSnippetTests(unittest.TestCase):
         clear_scenes = {(0, 0): 0, (0, 1): 1, (0, 2): 2, (1, 0): 3}  # the first n scenes
         for (y, x), count in clear_scenes.items():
             for scene in range(count, SCENES):
-                items[scene].digital["scl"][y, x] = 9
+                pixels(items[scene], "scl")[y, x] = 9
                 for band in BANDS:
                     truth[band][scene, y, x] = np.nan
         result = run_snippets(items)
@@ -762,10 +825,8 @@ class ProcessingIngestSnippetTests(unittest.TestCase):
         analytics = run_snippets(same_surface_pair(WITH_OFFSET), sections=(REFLECTANCE, MASKING, INDICES))
         block = located_block("STAC → xarray (the canonical satellite ingest pattern)", guide=PROCESSING)[1]
         self.assertEqual(block.count(WRITE), 1)
-        keys = {"red": "B04", "nir": "B08", "scl": "SCL"}
-        for item in items:  # Planetary Computer keys
-            item.assets = {keys.get(band, band): asset for band, asset in item.assets.items()}
-            item.digital = {keys.get(band, band): data for band, data in item.digital.items()}
+        for item in items:  # the block uses Planetary Computer keys
+            self.assertEqual(item.asset_keys, PLANETARY_KEYS)
         load = fake_load("ns", [])
         search = SimpleNamespace(item_collection=lambda: items)
         client = SimpleNamespace(search=lambda **query: search)
@@ -800,8 +861,8 @@ class ProcessingIngestSnippetTests(unittest.TestCase):
         bright, dark = same_surface_pair("planetary-computer sentinel-2-l2a")[1], \
             same_surface_pair("planetary-computer sentinel-2-l2a", red=0.40, nir=0.30)[1]
         dark.datetime = dark.datetime.replace(day=31)
-        bright.digital["scl"][...] = 9  # the scene with NDVI 0.5 is all cloud
-        bright.digital["scl"][0, 0] = 4  # but one pixel
+        pixels(bright, "scl")[...] = 9  # the scene with NDVI 0.5 is all cloud
+        pixels(bright, "scl")[0, 0] = 4  # but one pixel
         result = self.run_block([bright, dark])
         expected = np.full((3, 3), (0.30 - 0.40) / (0.30 + 0.40))
         expected[0, 0] = 0.5
@@ -812,7 +873,7 @@ class ProcessingIngestSnippetTests(unittest.TestCase):
         import numpy as np
 
         item = same_surface_pair("planetary-computer sentinel-2-l2a")[1]  # baseline 05.10
-        item.digital["red"][0, 0] = 1000  # run_block renames it B04
+        pixels(item, "red")[0, 0] = 1000
         result = self.run_block([item])
         self.assertEqual(float(result["ndvi_max"].values[0, 0]), 1.0)
 
@@ -829,7 +890,7 @@ class ProcessingIngestSnippetTests(unittest.TestCase):
         dark.datetime = dark.datetime.replace(day=31)
         scl = np.full((3, 3), np.nan, "float32")  # SCL missing for the NDVI 0.5 scene
         scl[0, 0] = 4
-        bright.digital["scl"] = scl
+        bright.digital[bright.asset_keys["scl"]] = scl
         result = self.run_block([bright, dark])
         expected = np.full((3, 3), (0.30 - 0.40) / (0.30 + 0.40))
         expected[0, 0] = 0.5
@@ -851,10 +912,25 @@ class SnippetExtractionTests(unittest.TestCase):
                 "## Two\n```python\nb = 2\n```\n")
         self.assertEqual(python_block("One", text), "# not a heading\na = 1")
 
-    def test_the_sign_test_names_the_catalog_that_clips(self):
+    def test_the_sign_test_rule_ships_and_the_clipping_catalog_is_in_the_registry(self):
+        """#328: the rule ships; which catalog clipped, and when, is a dated registry note."""
         text = " ".join(GUIDE.read_text(encoding="utf-8").split())
-        self.assertIn("`sentinel-2-l2a` had already clipped negative reflectance to 0.0001", text)
-        self.assertIn("use Collection 1 (`sentinel-2-c1-l2a`) when very dark surfaces matter", text)
+        self.assertIn("A catalog may clip negative reflectance to a small positive value, and the sign "
+                      "test cannot find those pixels there.", text)
+        self.assertIn("use a collection that keeps negative values when very dark surfaces matter", text)
+        note = " ".join(CATALOGUE_NOTE.read_text(encoding="utf-8").split())
+        self.assertIn("Observed 2026-12-16", note)
+        self.assertIn("Earth Search `sentinel-2-l2a` had clipped negative reflectance to 0.0001", note)
+
+    def test_the_offset_flag_the_harness_fills_is_the_one_the_registry_note_records(self):
+        """run_snippets fills the empty shipped tuple with OFFSET_FLAG: it must be the observed one."""
+        note = " ".join(CATALOGUE_NOTE.read_text(encoding="utf-8").split())
+        self.assertIn(f"`{OFFSET_FLAG}: true`", note,
+                      f"{CATALOGUE_NOTE.name} does not record the flag the tests fill in")
+        reflectance = python_block(REFLECTANCE)
+        self.assertEqual(reflectance.count(OFFSET_TUPLE), 1, "the shipped tuple is empty, filled from a live item")
+        self.assertEqual(reflectance.count(GUARD), 1)
+        self.assertNotIn(OFFSET_FLAG, reflectance)
 
     def test_shipped_reference_masks_then_converts_then_composites(self):
         reflectance_at, reflectance = located_block(REFLECTANCE)

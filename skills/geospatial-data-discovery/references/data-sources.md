@@ -69,10 +69,8 @@ items = client.search(
 ).item_collection()
 ```
 
-Asset keys differ by catalog: the red band was `red` in Earth Search, `B04` in
-Planetary Computer and `B04_10m` in the Copernicus Data Space Ecosystem on
-2026-12-16. Print one item's `assets` before you choose band names. Planetary
-Computer signs asset URLs: open it with
+Asset keys differ by catalog. Print one item's `assets` before you choose band
+names. Planetary Computer signs asset URLs: open it with
 `modifier=planetary_computer.sign_inplace`.
 
 ### Lazy load to xarray (preferred over manual download)
@@ -91,7 +89,7 @@ ds = odc.stac.load(
 
 The loaded values are digital numbers. Before computing indices or comparing
 scenes across dates, mask them, then convert them to reflectance. Mask before
-converting: load the scene classification band (`scl` in Earth Search) with the
+converting: load the scene classification band (SCL) with the
 others and drop pixels whose class is missing, NoData, saturated, cloud shadow,
 cloud or cirrus (classes 0, 1, 3, 8, 9 and 10). Also drop each band's own
 NoData (digital number 0), which a clear class does not rule out. Since
@@ -101,10 +99,9 @@ Reflectance = DN × scale + offset, from each
 item's asset metadata (`raster:bands`, or `raster:scale` and `raster:offset` in
 STAC 1.1). When the asset declares neither, use the item's processing baseline:
 DN / 10000, minus 0.1 from baseline 04.00 on. Never apply an offset the item
-says is already applied: on 2026-12-16, Earth Search's `sentinel-2-l2a` marked
-those scenes `earthsearch:boa_offset_applied: true` and had already subtracted
-the offset from the pixels, although `raster:bands` still declared −0.1.
-Applying it again lowers every reflectance by 0.1.
+says is already applied. Some catalogs subtract the offset from the pixels and
+say so in an item property, while `raster:bands` still declares −0.1. Print a
+live item's properties. Applying the offset again lowers every reflectance by 0.1.
 
 `stackstac` is an alternative; `odc-stac` is generally more featureful.
 

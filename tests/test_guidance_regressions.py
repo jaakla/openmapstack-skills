@@ -191,8 +191,13 @@ class AcceptanceGuidanceTests(GuidanceCase):
                 self.assertShips(text, "(classes 0, 1, 3, 8, 9 and 10)", path)
                 self.assertShips(text, "drop each band's own\nNoData (digital number 0)", path)
                 self.assertShips(text, "minus 0.1 from baseline 04.00 on", path)
-                self.assertShips(text, "`earthsearch:boa_offset_applied: true`", path)
                 self.assertShips(text, "Never apply an offset the item\nsays is already applied", path)
+                # #328: the rule without the dated catalogue property, which moved to the registry.
+                flat = " ".join(text.split())
+                self.assertShips(flat, "Some catalogs subtract the offset from the pixels and say so in an "
+                                       "item property, while `raster:bands` still declares −0.1.", path)
+                self.assertShips(flat, "Print a live item's properties.", path)
+                self.assertShips(flat, "Applying the offset again lowers every reflectance by 0.1.", path)
 
     def test_every_pinning_rule_names_retention_and_an_own_copy(self) -> None:
         copies = {**_shipped_copies("validation-and-ops.md"), **_shipped_copies("project-spec.md")}
@@ -306,6 +311,59 @@ class AcceptanceGuidanceTests(GuidanceCase):
                 self.assertShips(text, "does not by itself produce GeoParquet", path)
                 self.assertShips(text, "Reopen the written artifact", path)
                 self.assertShips(text, "including empty outputs", path)
+
+
+class SentinelCatalogueObservationTests(GuidanceCase):
+    """#328: dated catalogue observations live in a registry note, not in shipped text.
+
+    Asset keys, vendor properties, clipping and collection ids change with
+    reprocessing. The shipped files keep each rule and say how to read the rest
+    from a live item; the note keeps what was seen, with its date.
+    """
+
+    NOTE = "registry/reviews/sentinel-2-catalogues.md"
+    RETRACTED = ("2026-12-16", "earthsearch:", "B04_10m", "sentinel-2-c1-l2a",
+                 "clipped negative reflectance to 0.0001")
+    OBSERVED = (
+        "Observed 2026-12-16",
+        "The red band was `red` in Earth Search, `B04` in Planetary Computer (with no declared scale) "
+        "and `B04_10m` in the Copernicus Data Space Ecosystem",
+        "CDSE's baseline property is `processing:version`.",
+        "Earth Search `sentinel-2-l2a` sets `earthsearch:boa_offset_applied: true`",
+        "It has already subtracted the 1000 from the pixels, yet still declares offset −0.1 in `raster:bands`.",
+        "Earth Search `sentinel-2-l2a` had clipped negative reflectance to 0.0001",
+        "In Earth Search `sentinel-2-c1-l2a` (ESA's Collection 1), scenes before 2022 were reprocessed "
+        "at baseline 05.00, and every item sampled declared the same offset.",
+        "The scene classification (SCL) key is `scl` in Earth Search.",
+        "Earth Search needs no account and no URL signing. Planetary Computer signs asset URLs.",
+    )
+
+    def test_shipped_copies_hold_no_dated_catalogue_observation(self) -> None:
+        copies = {**_shipped_copies("data-sources.md"), **_shipped_copies("sentinel-2-imagery.md")}
+        for path, text in copies.items():
+            flat = " ".join(text.split())
+            for needle in self.RETRACTED:
+                with self.subTest(path=path, needle=needle):
+                    self.assertRetracted(flat, needle, path)
+
+    def test_the_rules_stay_in_sentinel_2_imagery(self) -> None:
+        for path, text in _shipped_copies("sentinel-2-imagery.md").items():
+            flat = " ".join(text.split())
+            with self.subTest(path=path):
+                self.assertShips(flat, "Never apply an offset that the catalog says it has already applied.", path)
+                self.assertShips(text, "offset = 0.0  # the pixels are already shifted: never apply the offset twice", path)
+                self.assertShips(flat, "is the offset already applied?", path)
+                self.assertShips(flat, "Print one live item's assets and properties before you trust any key.", path)
+                self.assertShips(flat, "prefer a collection reprocessed at one baseline", path)
+                self.assertShips(flat, "check that every item declares the same offset", path)
+                self.assertShips(flat, "A catalog may clip negative reflectance", path)
+                self.assertShips(flat, "Check a live item over dark water", path)
+
+    def test_the_registry_note_keeps_each_observation_with_its_date(self) -> None:
+        text = " ".join((REPO_ROOT / self.NOTE).read_text(encoding="utf-8").split())
+        for needle in self.OBSERVED:
+            with self.subTest(needle=needle):
+                self.assertTrue(needle in text, f"{self.NOTE} lost the observation: {needle!r}")
 
 
 class PaginationCompletenessGuidanceTests(GuidanceCase):

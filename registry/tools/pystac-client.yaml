@@ -29,6 +29,7 @@ review:
     two that support it.
   evidence:
     - registry/reviews/raster-stack.md
+    - registry/reviews/sentinel-2-catalogues.md
     - tests/test_raster_stack_review.py
     - evals/raster_stack_live_probe.py
   traps:

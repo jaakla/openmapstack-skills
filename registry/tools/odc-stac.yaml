@@ -33,6 +33,7 @@ review:
     Planetary Computer loads on the same grid with identical values.
   evidence:
     - registry/reviews/raster-stack.md
+    - registry/reviews/sentinel-2-catalogues.md
     - tests/test_raster_stack_review.py
     - evals/raster_stack_live_probe.py
   traps:

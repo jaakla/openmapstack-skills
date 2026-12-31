@@ -20,6 +20,7 @@ on:
       - 'openmapstack/verify.py'
       - 'tests/test_raster_access.py'
       - 'tests/test_raster_reference_snippets.py'
+      - 'registry/reviews/sentinel-2-catalogues.md'
       - 'tests/test_raster_totals.py'
       - 'tests/test_rerun_raster.py'
       - 'tests/test_raster_checks.py'
