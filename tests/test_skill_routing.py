@@ -144,6 +144,30 @@ class SpecialistRoutingTests(unittest.TestCase):
             with self.subTest(sentence=sentence[:40]):
                 self.assertIn(sentence, text)
 
+    def _named_skills(self) -> list[tuple[str, str]]:
+        """(position, name) for each skill the generalist sends work to: the description's list of
+        installed skills, the routing table's owner column, and every "installed `name`" in the body, also as a list."""
+        description = re.search(r'^description: "(.*)"$', self.skill, re.MULTILINE).group(1)
+        preferred = re.search(r"prefer installed (.*?) for their bounded tasks\.", description)
+        named = [("description", name) for name in re.split(r", (?:or )?| or ", preferred.group(1))] if preferred else []
+        for row in self._section("## Choose a primary skill").splitlines():
+            if row.startswith("| "):
+                named += [("routing table", name) for name in re.findall(r"`([^`]+)` \|$", row.rstrip())]
+        body = " ".join(self.skill.split("\n---\n", 1)[1].split())
+        for listed in re.findall(r"\binstalled ((?:`[^`]+`(?:,? or |, ))*`[^`]+`)", body):
+            named += [("body", name) for name in re.findall(r"`([^`]+)`", listed)]
+        return named
+
+    def test_every_skill_the_generalist_names_is_in_the_collection(self) -> None:
+        """A route to a skill that `collection.json` does not ship sends an agent nowhere (#336 review).
+
+        The other direction, every collection skill named, is the table, description and triage tests above."""
+        named = self._named_skills()
+        positions = {position for position, _ in named}
+        self.assertEqual(positions, {"description", "routing table", "body"}, "a naming position was not found")
+        missing = sorted({f"{position}: {name}" for position, name in named if name not in self.names})
+        self.assertEqual(missing, [], f"the generalist names skill(s) that collection.json does not list: {missing}")
+
     def test_the_generalist_states_the_work_it_keeps(self) -> None:
         """0012 and 0013: the generalist keeps multi-method, project and delivery work (#336 review).
 
