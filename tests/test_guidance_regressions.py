@@ -26,6 +26,7 @@ re-running the owning live case, not just relaxing the string.
 
 from __future__ import annotations
 
+import json
 import re
 import unittest
 from pathlib import Path
@@ -569,7 +570,8 @@ class UntrustedSourceTextGuidanceTests(GuidanceCase):
 
     def test_every_skill_states_the_boundary(self) -> None:
         skills = sorted(SKILLS_ROOT.glob("*/SKILL.md"))
-        self.assertEqual(len(skills), 4)
+        collection = json.loads((REPO_ROOT / "collection.json").read_text(encoding="utf-8"))
+        self.assertEqual({path.parent.name for path in skills}, {skill["name"] for skill in collection["skills"]})
         for path in skills:
             text = " ".join(path.read_text(encoding="utf-8").split())
             self.assertShips(text, self.SENTENCE, str(path.relative_to(REPO_ROOT)))

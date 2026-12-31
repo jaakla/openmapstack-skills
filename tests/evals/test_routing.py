@@ -122,7 +122,8 @@ class RoutingEvidenceTests(unittest.TestCase):
 
     def test_case_matrix_keeps_prompts_unhinted_and_profiles_distinct(self):
         generalist = "open-map-stack"
-        specialists = {"geospatial-data-discovery", "spatial-sql", "reproducible-gis-project"}
+        collection = json.loads((REPO_ROOT / "collection.json").read_text(encoding="utf-8"))
+        specialists = {skill["name"] for skill in collection["skills"]} - {generalist}
         everyone = specialists | {generalist}
         # Which skill owns each case in the collection profile; None means no skill.
         owners = {

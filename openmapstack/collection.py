@@ -24,6 +24,12 @@ def find_collection_root(start=None):
     return next((p for p in (current, *current.parents) if (p / "collection.json").is_file()), None)
 
 
+def collection_skill_names(root):
+    """The skill names that `root`/collection.json lists, in its order."""
+    collection = json.loads((Path(root) / "collection.json").read_text(encoding="utf-8"))
+    return tuple(skill["name"] for skill in collection["skills"])
+
+
 def skill_metadata(root):
     if root.is_symlink() or (root / "SKILL.md").is_symlink():
         raise SnapshotError("skill root/entrypoint must not be a symlink")

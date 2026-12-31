@@ -38,6 +38,7 @@ if str(ROOT) not in sys.path:
 
 from evals.integrations.langsmith import inline_assets  # noqa: E402
 from openmapstack.api import run_check  # noqa: E402
+from openmapstack.collection import collection_skill_names  # noqa: E402
 from openmapstack.checks.project import load_project_yaml  # noqa: E402
 
 SKIP_DIRS = {".agents", ".claude", ".git", ".venv", "venv", "node_modules", "__pycache__"}
@@ -501,8 +502,9 @@ def _capture_workspace(
     return record
 
 
-def _detect_skills_used(metadata: dict[str, Any]) -> list[str]:
+def _detect_skills_used(metadata: dict[str, Any], root: Path = ROOT) -> list[str]:
     found: list[str] = []
+    known_skills = collection_skill_names(root)
     for key in ("skillsUsed", "skills_used"):
         val = metadata.get(key)
         if isinstance(val, list):
@@ -532,7 +534,7 @@ def _detect_skills_used(metadata: dict[str, Any]) -> list[str]:
                 if isinstance(skill, str) and skill not in found:
                     found.append(skill)
             blob = json.dumps(call, default=str)
-            for known in ("open-map-stack", "spatial-sql", "geospatial-data-discovery", "reproducible-gis-project"):
+            for known in known_skills:
                 if f"{known}/SKILL.md" in blob and known not in found:
                     found.append(known)
     return found

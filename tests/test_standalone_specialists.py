@@ -1,7 +1,7 @@
-"""`spatial-sql` and `geospatial-data-discovery` must read as standalone skills (#209).
+"""Every skill without `project_assets` in `collection.json` must read as a standalone skill (#209).
 
-Both are installed alone into repositories that have no OpenMapStack CLI, Python
-package or `project.yaml`. Every file installed with them therefore states each
+Each is installed alone into repositories that have no OpenMapStack CLI, Python
+package or `project.yaml`. Every file installed with one therefore states each
 rule as a fact about the engine, format or source. Where OpenMapStack automates
 a rule, that sits in a marked optional block that can be removed whole:
 
@@ -40,7 +40,8 @@ import unittest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SKILLS_ROOT = REPO_ROOT / "skills"
-SPECIALISTS = ("spatial-sql", "geospatial-data-discovery")
+SPECIALISTS = tuple(skill["name"] for skill in json.loads((REPO_ROOT / "collection.json").read_text(encoding="utf-8"))["skills"]
+                    if not skill.get("project_assets"))
 SHORT_MARK = "> **If OpenMapStack is installed:**"
 LONG_MARK = "If OpenMapStack is installed:"
 ROUTING_HEADING = "## When the task expands"
@@ -212,7 +213,7 @@ class StandaloneSpecialistTests(unittest.TestCase):
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="List unmarked OpenMapStack mentions in the two specialist skills.")
+    parser = argparse.ArgumentParser(description="List unmarked OpenMapStack mentions in every skill without project_assets.")
     parser.add_argument("--skills-root", type=Path, default=SKILLS_ROOT)
     args = parser.parse_args(argv)
     found = violations(args.skills_root)

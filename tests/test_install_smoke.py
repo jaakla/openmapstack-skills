@@ -7,6 +7,7 @@ OPENMAPSTACK_INSTALL_SMOKE=1 is set and `npx` is available, as in CI.
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 import shutil
@@ -76,6 +77,14 @@ class SmokeCheckTests(unittest.TestCase):
         result = self.run_fake("good", ONE_SKILL)
         self.assertEqual(result["installed"], [f"project/.agents/skills/{ONE_SKILL}"])
         self.assertIn("--skill '*'", self.run_fake("good")["command"])
+
+    def test_each_bounded_specialist_installs_alone(self):
+        collection = json.loads((ROOT / "collection.json").read_text(encoding="utf-8"))
+        specialists = [entry["name"] for entry in collection["skills"] if not entry.get("project_assets")]
+        self.assertTrue(specialists)
+        for name in specialists:
+            with self.subTest(skill=name):
+                self.assertEqual(self.run_fake("good", name)["installed"], [f"project/.agents/skills/{name}"])
 
     def test_every_wrong_result_fails(self):
         for mode, message in (

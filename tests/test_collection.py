@@ -18,6 +18,29 @@ from scripts.sync_skill_assets import sync
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def bounded_specialists() -> list[dict]:
+    """collection.json entries without project_assets: installed alone, with no project contract."""
+    collection = json.loads((ROOT / "collection.json").read_text(encoding="utf-8"))
+    return [entry for entry in collection["skills"] if not entry.get("project_assets")]
+
+
+def unresolved_links(skill: Path) -> list[str]:
+    """Local Markdown links and `references/...` mentions in an installed skill that do not resolve inside it."""
+    found = []
+    for path in [skill / "SKILL.md", *(skill / "references").glob("*.md")]:
+        text = path.read_text(encoding="utf-8")
+        for link in re.findall(r"\]\(([^)#]+)(?:#[^)]*)?\)", text):
+            if "://" in link or link.startswith(("mailto:", "#")):
+                continue
+            target = (path.parent / link).resolve()
+            if not target.is_relative_to(skill.resolve()) or not target.exists():
+                found.append(f"{path.relative_to(skill)}: {link}")
+        for relative in re.findall(r"`((?:references|templates|examples|schemas)/[a-zA-Z0-9_./-]+)`", text):
+            if not (skill / relative).exists():
+                found.append(f"{path.relative_to(skill)}: {relative}")
+    return found
+
+
 class CollectionTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -139,6 +162,31 @@ class InstalledPayloadTests(unittest.TestCase):
                         self.assertTrue(target.exists(), f"{path.name}: missing local link {link}")
                     for relative in re.findall(r"`((?:references|templates|examples|schemas)/[a-zA-Z0-9_./-]+)`", text):
                         self.assertTrue((skill / relative).exists(), f"{name}/{path.name}: missing {relative}")
+
+    def test_bounded_specialists_ship_exactly_their_shared_references(self):
+        specialists = bounded_specialists()
+        self.assertTrue(specialists)
+        for entry in specialists:
+            with self.subTest(skill=entry["name"]):
+                skill = ROOT / entry["path"]
+                shipped = sorted(path.name for path in (skill / "references").iterdir())
+                self.assertEqual(shipped, sorted(entry["shared_references"]),
+                                 f"{entry['name']}/references must hold exactly its collection.json shared_references")
+                text = (skill / "SKILL.md").read_text(encoding="utf-8")
+                unnamed = [name for name in entry["shared_references"] if f"references/{name}" not in text]
+                self.assertEqual(unnamed, [], f"{entry['name']}/SKILL.md does not name these references")
+
+    def test_each_bounded_specialist_installs_alone_and_with_the_generalist(self):
+        for entry in bounded_specialists():
+            for selected in ([entry["name"]], [entry["name"], "open-map-stack"]):
+                with self.subTest(selected=selected), tempfile.TemporaryDirectory() as tmp:
+                    output = Path(tmp) / "install"
+                    manifest = create_collection_snapshot(ROOT, output, selected=selected)
+                    self.assertEqual(sorted(s["name"] for s in manifest["skills"]), sorted(selected))
+                    report = inspect_skill_snapshot(output)
+                    self.assertTrue(report["intact"], report)
+                    for name in selected:
+                        self.assertEqual(unresolved_links(output / "skills" / name), [], name)
 
     def test_no_stray_skills_outside_collection(self):
         expected = {
