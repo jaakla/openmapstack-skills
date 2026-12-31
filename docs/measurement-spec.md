@@ -527,11 +527,14 @@ when:
   name);
 - the Python modules in `openmapstack/` import exactly the pinned set of network-capable modules
   (a loopback server for delivery checks and the database clients of two connectors, all used for
-  the person's own work), load no module dynamically except `openmapstack.*`, and hold no string
-  literal that starts with `curl` or `wget`;
+  the person's own work), whether as an import or as an attribute of an imported package, load no
+  module dynamically except `openmapstack.*`, call no `exec`, `eval` or `compile` builtin, and hold
+  no string literal that starts with `curl` or `wget`;
 - no text file under `skills/`, `templates/` or `examples/` contains `openmapstack measurement`.
 
 It does not check: network access through libraries outside the pinned list (for example a DuckDB
-extension, a browser driven by the visual checks, or QGIS), subprocesses other than `curl` and
-`wget`, code outside the scanned directories, or whether the wording of this specification is
-right. Review covers those.
+extension, GDAL's `/vsicurl/` and other virtual file systems, pandas, geopandas or fsspec reading a
+URL, a browser driven by the visual checks, or QGIS), subprocesses other than `curl` and `wget`,
+deliberately obfuscated code such as a command name assembled from pieces, a measurement
+subcommand under a name other than the reserved ones, code outside the scanned directories, or
+whether the wording of this specification is right. Review covers those.

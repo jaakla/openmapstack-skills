@@ -7,13 +7,16 @@ What this checks:
 - the event-field table holds exactly the six pinned fields and types, none forbidden by name, part
   or substring;
 - the reserved names are pinned and absent from openmapstack/, evals/ and scripts/;
-- openmapstack/ imports exactly the pinned network-capable modules, loads no module dynamically
-  outside openmapstack.*, and names no curl or wget command;
+- openmapstack/ imports exactly the pinned network-capable modules (as imports or as attributes of an
+  imported package), loads no module dynamically outside openmapstack.*, calls no exec, eval or
+  compile builtin, and names no curl or wget command;
 - no file in skills/, templates/ or examples/ mentions the opt-in command.
 
-What it does not check: network access through other libraries (DuckDB extensions, the browser of
-the visual checks, QGIS), other subprocesses, code outside the scanned directories, or whether the
-specification's wording is right.
+What it does not check: network access through other libraries (DuckDB extensions, GDAL's /vsicurl/
+and other virtual file systems, pandas, geopandas or fsspec reading a URL, the browser of the visual
+checks, QGIS), other subprocesses, deliberately obfuscated code (a command name assembled from
+pieces), a measurement subcommand under a name other than the reserved ones, code outside the
+scanned directories, or whether the specification's wording is right.
 """
 
 from __future__ import annotations
@@ -217,6 +220,30 @@ def imported_modules(tree: ast.AST) -> set[str]:
     return names
 
 
+def attribute_modules(tree: ast.AST) -> set[str]:
+    """Dotted attribute chains rooted at a module the file imports: `import urllib` then `urllib.request.x`."""
+    roots = {alias.asname or alias.name.split(".")[0]: alias.name.split(".")[0]
+             for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
+    chains = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Attribute):
+            continue
+        parts, base = [], node
+        while isinstance(base, ast.Attribute):
+            parts.append(base.attr)
+            base = base.value
+        if isinstance(base, ast.Name) and base.id in roots:
+            chains.add(".".join([roots[base.id], *reversed(parts)]))
+    return chains
+
+
+def code_from_strings(tree: ast.AST) -> list[str]:
+    """Calls of the builtins exec, eval and compile, which can import anything from a string."""
+    return [node.func.id for node in ast.walk(tree)
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+            and node.func.id in {"exec", "eval", "compile"}]
+
+
 def network_matches(module: str) -> set[str]:
     return {net for net in NETWORK_MODULES if module == net or module.startswith(net + ".")}
 
@@ -322,18 +349,20 @@ class MeasurementSpecTest(unittest.TestCase):
         self.assertEqual(hits, [], "step 1 adds no measurement code; step 2 waits for approval on #343")
 
     def test_openmapstack_imports_only_the_pinned_network_modules(self):
-        found, dynamic, shell = set(), [], []
+        found, dynamic, shell, from_strings = set(), [], [], []
         for path in python_files("openmapstack"):
             relative = path.relative_to(ROOT).as_posix()
             tree = ast.parse(path.read_text(encoding="utf-8"))
-            for module in imported_modules(tree):
+            for module in imported_modules(tree) | attribute_modules(tree):
                 found.update((relative, net) for net in network_matches(module))
             dynamic += [f"{relative}: {target}" for target in dynamic_imports(tree)]
+            from_strings += [f"{relative}: {name}()" for name in code_from_strings(tree)]
             shell += [f"{relative}: {value[:40]!r}" for value in string_literals(tree)
                       if re.match(r"(curl|wget)(\s|$)", value)]
         self.assertEqual(found, ALLOWED_NETWORK_IMPORTS, "a network-capable import was added or removed")
         self.assertEqual(dynamic, [], "dynamic imports outside openmapstack.* cannot be checked")
         self.assertEqual(shell, [], "curl or wget commands in openmapstack/")
+        self.assertEqual(from_strings, [], "exec, eval or compile can import a network module unseen")
 
     def test_shipped_skills_templates_and_examples_never_mention_the_opt_in_command(self):
         suffixes = {".md", ".py", ".yaml", ".yml", ".json", ".html", ".txt", ".sh", ".sql", ".toml",
@@ -369,6 +398,11 @@ class GuardSelfTest(unittest.TestCase):
         found = set().union(*(network_matches(m) for m in imported_modules(tree)))
         self.assertEqual(found, {"urllib.request"})
         self.assertEqual(dynamic_imports(tree), ["requests"])
+        tree = ast.parse("import urllib\nurllib.request.urlopen(u)\nimport os.path as osp\nosp.join\n"
+                         "exec('import socket')\nre.compile('x')\n")
+        found = set().union(*(network_matches(m) for m in attribute_modules(tree)))
+        self.assertEqual(found, {"urllib.request"})
+        self.assertEqual(code_from_strings(tree), ["exec"])
 
 
 if __name__ == "__main__":
