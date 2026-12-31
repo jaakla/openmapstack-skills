@@ -41,7 +41,7 @@ SELECT osm_type || '/' || osm_id AS osm_id, name,
 FROM 'cache/raw-features.parquet';
 ```
 
-The dedup below measures distances between the features themselves, so a building inside a campus area lies at distance 0 from it. Each feature also gets a point on its surface, which places the output: the centroid of an area with a courtyard can fall outside the area. Transform both to a metric CRS whose area of use holds the data. Transform with `ST_Transform(geom, '<metric CRS>', always_xy := true)`, which keeps the CRS on the geometry and reads longitude first also in a session that has not set `geometry_always_xy`, such as a rerun from the cache: the dedup reads the CRS there and stops when one unit of it is not a metre, as in a geographic CRS such as EPSG:4326, where the distance would count in degrees and merge whole cities. EPSG:3301 fits Estonia only; choose the CRS as in [formats-and-crs.md](formats-and-crs.md).
+The dedup below measures distances between the features themselves, so a building inside a campus area lies at distance 0 from it. Each feature also gets a point on its surface, which places the output: the centroid of an area with a courtyard can fall outside the area. Transform both to a metric CRS whose area of use holds the data. Transform with `ST_Transform(geom, '<metric CRS>', always_xy := true)`, which keeps the CRS on the geometry and reads longitude first also in a session that has not set `geometry_always_xy`, such as a rerun from the cache: the dedup reads the CRS there and stops when one unit of it is a degree or another angle, as in a geographic CRS such as EPSG:4326, where the distance would count in degrees and merge whole cities. It does not check that a unit is a metre on the ground: in a CRS in US survey feet, such as EPSG:2263, a distance of 100 is about 30 m, and in EPSG:3857 about 52 m at Tartu. The four-argument form, `ST_Transform(geom, '<source CRS>', '<metric CRS>', always_xy := true)`, returns a geometry with no CRS, which the dedup cannot read: wrap it in `ST_SetCRS(…, '<metric CRS>')`. EPSG:3301 fits Estonia only; choose the CRS as in [formats-and-crs.md](formats-and-crs.md).
 
 ### OSM POIs need spatial dedup before counting
 
@@ -96,7 +96,8 @@ WITH RECURSIVE
     UNION
     SELECT pairs.near_id, reach.group_id FROM reach JOIN pairs ON pairs.osm_id = reach.osm_id
   ),
-  -- a group takes the smallest id that its features reach
+  -- a group's label: the smallest osm_id, as text, that its features reach; it only tells groups
+  -- apart, and the kept feature is chosen below
   grouped AS (
     SELECT metric_pois.*, groups.group_id,
            list_position(['node', 'way', 'relation'], split_part(osm_id, '/', 1)) AS type_order,

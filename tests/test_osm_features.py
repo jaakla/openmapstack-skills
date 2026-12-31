@@ -3,7 +3,7 @@
 The dedup section moved from analytics.md stays whole and linked, and the
 shipped SQL snippets run offline on a synthetic extract: duplicate encodings of
 one POI collapse, also across what was a grid-cell edge (#335), a building
-inside a campus area joins the campus, a CRS whose unit is not a metre is
+inside a campus area joins the campus, a CRS whose unit is an angle is
 refused before grouping, the kept feature is pinned, a multipolygon
 assembles with its hole, and the output carries the extract date, the ODbL license and the
 credit, each with its URL, and a provenance record; the text states
@@ -22,6 +22,7 @@ import hashlib
 import http.server
 import itertools
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -718,11 +719,11 @@ class DistanceGroupingTests(unittest.TestCase):
                   ('node/4', '', ST_Point(1.8 * $d, 0)), ('node/2', 'B', ST_Point(2.7 * $d, 0)),
                   ('node/5', 'C', ST_Point(10 * $d, 0))
                 ) AS t(osm_id, name, geom)
-            """, {"d": distance})
+            """, {"d": distance}, columns="osm_id, name, merged_count")
         finally:
             connection.close()
-        # Equal name lengths: the smaller id represents the group.
-        self.assertEqual(rows, [("node/2", "B"), ("node/5", "C")])
+        # Equal name lengths: the smaller id represents the group, which stands for the four chained features.
+        self.assertEqual(rows, [("node/2", "B", 4), ("node/5", "C", 1)])
 
     def test_encodings_on_both_sides_of_a_multiple_of_the_distance_count_once(self):
         # A grid with cells of the snippet's distance would put these 12 m apart points in two cells.
@@ -812,7 +813,7 @@ class RepresentativeTests(unittest.TestCase):
 
 
 class GeographicCrsTests(unittest.TestCase):
-    """The dedup refuses a CRS whose unit is not a metre (#336 review).
+    """The dedup refuses a CRS whose unit is an angle, such as a degree (#336 review).
 
     One school in each of Tartu, Tallinn and Pärnu, each as a node and a building
     about 20 m apart. In lon/lat the distance counts in degrees, and before the
@@ -928,6 +929,69 @@ class GeographicCrsTests(unittest.TestCase):
                                       ST_Point(ST_X(geom), ST_Y(geom)) AS point_3301
                                FROM 'cache/raw-features.parquet'""",
                             "Source geometry must have a coordinate reference system")
+
+    def test_the_four_argument_form_runs_once_labelled_as_the_text_states(self):
+        text = CANONICAL.read_text(encoding="utf-8")
+        self.assertIn("returns a geometry with no CRS, which the dedup cannot read: wrap it in "
+                      "`ST_SetCRS(…, '<metric CRS>')`.", text)
+        sql, crs = self.shipped_raw_pois()
+        transform = f"ST_Transform(geom, '{crs}', always_xy := true)"
+        point_transform = f"ST_Transform(ST_PointOnSurface(geom), '{crs}', always_xy := true)"
+        self.assertIn(transform, sql)
+        self.assertIn(point_transform, sql)
+
+        def four_argument(label: bool) -> str:
+            result = sql
+            for old in (transform, point_transform):
+                new = old.replace(f", '{crs}'", f", 'EPSG:4326', '{crs}'")
+                result = result.replace(old, f"ST_SetCRS({new}, '{crs}')" if label else new)
+            return result
+
+        with self.subTest(label=False):
+            self.assert_refused(four_argument(False), "Source geometry must have a coordinate reference system")
+        with self.subTest(label=True):
+            self.assertEqual(self.run_dedup(four_argument(True)),
+                             [("node/1", "Tartu school"), ("node/2", "Tallinn school"), ("node/3", "Pärnu school")])
+
+    def test_other_angular_crs_are_refused(self):
+        # Lon/lat on other datums and axis conventions, and grads, all labelled on untransformed coordinates.
+        wkt = ('GEOGCRS["WGS 84",DATUM["World Geodetic System 1984",ELLIPSOID["WGS 84",6378137,298.257223563,'
+               'LENGTHUNIT["metre",1]]],PRIMEM["Greenwich",0,ANGLEUNIT["degree",0.0174532925199433]],'
+               'CS[ellipsoidal,2],AXIS["geodetic latitude (Lat)",north,ORDER[1],'
+               'ANGLEUNIT["degree",0.0174532925199433]],AXIS["geodetic longitude (Lon)",east,ORDER[2],'
+               'ANGLEUNIT["degree",0.0174532925199433]]]')
+        for crs in ("EPSG:4258", "OGC:CRS84", "EPSG:4807", wkt, "+proj=longlat +datum=WGS84 +no_defs"):
+            with self.subTest(crs=crs[:30]):
+                self.assert_refused(self.labelled_raw_pois(self.city_rows(), crs),
+                                    " is not a metric CRS: one unit spans ")
+
+    def test_a_unit_that_is_not_a_metre_passes_as_the_text_states(self):
+        # The check catches an angle only. The ground length of 100 units, as the text states it.
+        text = CANONICAL.read_text(encoding="utf-8")
+        self.assertIn("in a CRS in US survey feet, such as EPSG:2263, a distance of 100 is about 30 m, "
+                      "and in EPSG:3857 about 52 m at Tartu.", text)
+        connection = spatial_connection_or_skip()
+        try:
+            connection.execute("SET geometry_always_xy = true")
+            for crs, lon, lat, metres in (("EPSG:2263", -73.98, 40.75, 30), ("EPSG:3857", 26.729, 58.378, 52)):
+                with self.subTest(crs=crs):
+                    query = sql_blocks_by_heading(text)[DEDUP_HEADING][0].rstrip().rstrip(";")
+                    connection.execute(f"""
+                        CREATE OR REPLACE TABLE raw_pois AS
+                        SELECT 'node/1' AS osm_id, '' AS name, p AS geom_3301, p AS point_3301
+                        FROM (SELECT ST_Transform(ST_SetCRS(ST_Point({lon}, {lat}), 'EPSG:4326'), '{crs}',
+                                                  always_xy := true) AS p)""")
+                    self.assertEqual(connection.execute(f"SELECT count(*) FROM ({query})").fetchone(), (1,))
+                    # Lon/lat of the point and of the point moved 100 units east, then the length along the parallel.
+                    x0, y0, x1, y1 = connection.execute("""
+                        SELECT ST_X(a), ST_Y(a), ST_X(b), ST_Y(b) FROM (
+                          SELECT ST_Transform(point_3301, 'EPSG:4326', always_xy := true) AS a,
+                                 ST_Transform(ST_Translate(point_3301, 100, 0), 'EPSG:4326', always_xy := true) AS b
+                          FROM raw_pois)""").fetchone()
+                    ground = 6_371_008.8 * math.radians(x1 - x0) * math.cos(math.radians((y0 + y1) / 2))
+                    self.assertAlmostEqual(ground, metres, delta=1)
+        finally:
+            connection.close()
 
 
 class DistanceAgreementTests(unittest.TestCase):
