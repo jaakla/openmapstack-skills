@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <osm version="0.6" generator="openmapstack-test">
-  <!-- Synthetic test data, not OpenStreetMap data. Built in EPSG:3301 around one 80 m cell centre. -->
+  <!-- Synthetic test data, not OpenStreetMap data. Built in EPSG:3301. -->
   <bounds minlat="58.3770000" minlon="26.7180000" maxlat="58.3800000" maxlon="26.7460000"/>
   <node id="1" version="1" lat="58.3772075" lon="26.7185603"/>
   <node id="2" version="1" lat="58.3771856" lon="26.7195850"/>

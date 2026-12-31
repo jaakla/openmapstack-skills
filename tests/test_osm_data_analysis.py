@@ -6,9 +6,11 @@ unchanged from the canonical files. Its SKILL.md stays thin: sibling skill
 names appear only in the description and in `## When the task expands`, the
 description states the scope and every route out, the workflow pins and dates
 the extract, deduplicates and states the limits of an OSM result, and the
-response format carries both counts, the pin and the ODbL attribution. The worked example in
+response format carries both counts with the dedup distance and its limits, the
+pin and the ODbL attribution. The worked example in
 evals/fixtures/osm-features/example.yaml installs with the tested CLI, has an
-unhinted prompt, matches the executed snippets and quotes the shipped limits.
+unhinted prompt, matches the executed snippets and quotes the shipped limits,
+the limits of distance grouping among them.
 """
 from __future__ import annotations
 
@@ -24,7 +26,7 @@ import yaml
 from openmapstack.collection import create_collection_snapshot
 from openmapstack.snapshot import inspect_skill_snapshot
 from tests.test_install_docs import command
-from tests.test_osm_features import run_shipped_snippets
+from tests.test_osm_features import DISTANCE_LIMITS, run_shipped_snippets
 
 ROOT = Path(__file__).resolve().parents[1]
 NAME = "osm-data-analysis"
@@ -161,8 +163,14 @@ class SkillTextTests(unittest.TestCase):
                        "Report the count before and after deduplication."):
             with self.subTest(needle=needle):
                 self.assertIn(needle, workflow)
-        self.assertIn("- Result: <count before and after deduplication, deduplication rule, output path>",
+        self.assertIn("- Result: <count before and after deduplication, deduplication rule and distance, output path>",
                       flat(self.sections[RESPONSE_HEADING]))
+
+    def test_the_response_format_states_the_limits_of_the_dedup_distance(self) -> None:
+        # The answer an agent gives carries the three limits that osm-features.md states for distance grouping.
+        self.assertIn("- Limits: <holds only for the pinned extract; limits of the dedup distance: distinct places "
+                      "within it count once, chains merge, one place spread wider than it counts more than once; "
+                      "provider fit assessed, or not assessed>", flat(self.sections[RESPONSE_HEADING]))
 
     def test_the_workflow_pins_the_extract_and_dates_every_count(self) -> None:
         workflow = flat(self.sections["## Workflow"])
@@ -299,6 +307,12 @@ class ExampleTests(unittest.TestCase):
                 # A limitation may end in a full stop where the shipped sentence leads into a table.
                 self.assertTrue(normalized(limitation).rstrip(".") in shipped,
                                 f"not in the shipped SKILL.md or osm-features.md: {limitation}")
+
+    def test_the_limits_of_distance_grouping_are_listed(self) -> None:
+        listed = {normalized(limitation).rstrip(".") for limitation in self.example["limitations"]}
+        for sentence in DISTANCE_LIMITS:
+            with self.subTest(sentence=sentence):
+                self.assertIn(sentence.rstrip(".,"), listed)
 
 
 if __name__ == "__main__":

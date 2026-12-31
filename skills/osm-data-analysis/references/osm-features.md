@@ -36,11 +36,12 @@ COPY raw_features TO 'cache/raw-features.parquet' (FORMAT parquet);
 
 CREATE TABLE raw_pois AS
 SELECT osm_type || '/' || osm_id AS osm_id, name,
-       ST_Transform(ST_PointOnSurface(geom), 'EPSG:4326', 'EPSG:3301', always_xy := true) AS geom_3301
+       ST_Transform(geom, 'EPSG:4326', 'EPSG:3301', always_xy := true) AS geom_3301,
+       ST_Transform(ST_PointOnSurface(geom), 'EPSG:4326', 'EPSG:3301', always_xy := true) AS point_3301
 FROM 'cache/raw-features.parquet';
 ```
 
-The dedup below measures distances between points, so reduce each area to a point on its surface first. Do this in a metric CRS whose area of use holds the data. EPSG:3301 fits Estonia only; choose the CRS as in [formats-and-crs.md](formats-and-crs.md).
+The dedup below measures distances between the features themselves, so a building inside a campus area lies at distance 0 from it. Each feature also gets a point on its surface, which places the output: the centroid of an area with a courtyard can fall outside the area. Transform both to a metric CRS whose area of use holds the data. EPSG:3301 fits Estonia only; choose the CRS as in [formats-and-crs.md](formats-and-crs.md).
 
 ### OSM POIs need spatial dedup before counting
 
@@ -57,7 +58,7 @@ OSM's tagging conventions mean a single real-world POI is frequently encoded as 
 | healthcare | 50 m |
 | public-transport stops | 30 m |
 
-Distance grouping has two limits. Two distinct places within the distance of each other count once. A chain of features, each within the distance of the next, merges into one group however long it is. State the distance with the count.
+Distance grouping has three limits. Two distinct places within the distance of each other count once. A chain of features, each within the distance of the next, merges into one group however long it is. One place whose features lie farther apart than the distance counts more than once, such as a campus mapped as separate buildings with no area around them. State the distance with the count. A group with many features is a sign that the distance is too large for the area, and it slows the query: check the size of the largest group.
 
 DuckDB Spatial pattern (Estonia / EPSG:3301), with the distance for schools:
 
@@ -83,7 +84,7 @@ SELECT
   -- prefer a representative with a non-empty name
   FIRST(osm_id ORDER BY (CASE WHEN name = '' THEN 1 ELSE 0 END), length(name) DESC, osm_id) AS osm_id,
   FIRST(name   ORDER BY (CASE WHEN name = '' THEN 1 ELSE 0 END), length(name) DESC, osm_id) AS name,
-  ST_Centroid(ST_Union_Agg(geom_3301)) AS centroid_3301
+  ST_Centroid(ST_Union_Agg(point_3301)) AS centroid_3301
 FROM grouped
 GROUP BY group_id;
 ```

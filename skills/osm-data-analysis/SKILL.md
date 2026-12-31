@@ -59,9 +59,9 @@ For a bounded request, this rule wins over any project workflow.
 ## OSM extraction: <features & area>
 - Source & pin: <source URL, extract date, SHA-256 of the pinned file>
 - Tag filter & element types: <tags and their meaning; element types read; geometry assembly>
-- Result: <count before and after deduplication, deduplication rule, output path>
+- Result: <count before and after deduplication, deduplication rule and distance, output path>
 - Provenance & attribution: <provenance record path; ODbL-1.0, https://opendatacommons.org/licenses/odbl/1-0/; © OpenStreetMap contributors, https://www.openstreetmap.org/copyright>
-- Limits: <holds only for the pinned extract; provider fit assessed, or not assessed>
+- Limits: <holds only for the pinned extract; limits of the dedup distance: distinct places within it count once, chains merge, one place spread wider than it counts more than once; provider fit assessed, or not assessed>
 ```
 
 ## When the task expands

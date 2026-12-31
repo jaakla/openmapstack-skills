@@ -37,3 +37,4 @@ limitations:
   - The tag filter decides which features count.
   - Two distinct places within the distance of each other count once.
   - A chain of features, each within the distance of the next, merges into one group however long it is.
+  - One place whose features lie farther apart than the distance counts more than once.

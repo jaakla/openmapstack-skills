@@ -2,13 +2,14 @@
 
 The dedup section moved from analytics.md stays whole and linked, and the
 shipped SQL snippets run offline on a synthetic extract: duplicate encodings of
-one POI collapse, also across what was a grid-cell edge (#335), a multipolygon
+one POI collapse, also across what was a grid-cell edge (#335), a building
+inside a campus area joins the campus, a multipolygon
 assembles with its hole, and the output carries the extract date, the ODbL license and the
 credit, each with its URL, and a provenance record; the text states
 ODbL's share-alike terms. schools.osm.pbf, the fixture for ST_ReadOSM, holds the
 same elements as schools.osm. The dedup table, the snippet and the
-provenance record state one distance, and the text states the limits of
-distance grouping.
+provenance record state one distance, and the text states the rule, the three
+limits of distance grouping and the check against an independent register.
 """
 from __future__ import annotations
 
@@ -45,7 +46,8 @@ PBF_FIXTURE = ROOT / "evals/fixtures/osm-features/schools.osm.pbf"
 READ_OSM_SENTENCE = ("`ST_ReadOSM` reads a `.osm.pbf` file faster, but it returns raw nodes, ways and relations: "
                      "tags and member references, with no geometry for ways or relations. "
                      "Use `ST_Read` when areas or relations count.")
-# One school as a node and a building 12 m apart, on both sides of an 80 m grid-cell edge.
+# One school as a node and a building 12 m apart, on both sides of an 80 m grid-cell edge: the grid the
+# snippet used before #335. DistanceGroupingTests builds the same case from the snippet's own distance.
 STRADDLE_FIXTURE = ROOT / "evals/fixtures/osm-features/straddle.osm"
 # GDAL's osmconf.ini, for a DuckDB Spatial build without GDAL's data files.
 OSM_CONFIG_FIXTURE = ROOT / "evals/fixtures/osm-features/gdal-data/osmconf.ini"
@@ -115,7 +117,23 @@ SNIPPET_CATEGORY = ("amenity=school", "schools")
 DISTANCE_LIMITS = (
     "Two distinct places within the distance of each other count once.",
     "A chain of features, each within the distance of the next, merges into one group however long it is.",
+    "One place whose features lie farther apart than the distance counts more than once,",
 )
+# The rule, what to report and how to check the count, under the dedup heading of every shipped copy.
+DEDUP_RULE_SENTENCES = (
+    "A feature joins a group when it lies within the distance of any feature in that group.",
+    "Each group counts once.",
+    "Distance grouping has three limits.",
+    "State the distance with the count.",
+    "A group with many features is a sign that the distance is too large for the area, and it slows the "
+    "query: check the size of the largest group.",
+    "Check the count against an independent register of the same features for the same area, such as an "
+    "official register of schools, and report both counts.",
+    "A large gap means the distance or the tag filter does not fit the area.",
+)
+# Before the dedup heading: distances are measured between the features, not their points.
+DISTANCE_BASIS = ("The dedup below measures distances between the features themselves, so a building inside a "
+                  "campus area lies at distance 0 from it.")
 
 
 def sql_blocks_by_heading(text: str) -> dict[str, list[str]]:
@@ -280,11 +298,27 @@ def dedup_parameters(text: str) -> tuple[int, str]:
     """The distance and the metric CRS that the shipped dedup snippets use."""
     blocks = sql_blocks_by_heading(text)
     distances = set(re.findall(r"ST_DWithin\(a\.geom_3301, b\.geom_3301, (\d+)\)", blocks[DEDUP_HEADING][0]))
-    crs = set(re.findall(r"ST_Transform\(ST_PointOnSurface\(geom\), 'EPSG:4326', '([^']+)'",
+    crs = set(re.findall(r"ST_Transform\((?:ST_PointOnSurface\(geom\)|geom), 'EPSG:4326', '([^']+)'",
                          blocks["## Tags, element types and geometry"][0]))
     if len(distances) != 1 or len(crs) != 1:
         raise AssertionError(f"expected one distance and one metric CRS, found {distances} and {crs}")
     return int(distances.pop()), crs.pop()
+
+
+def raw_pois_statement(text: str) -> str:
+    """The shipped statement that makes table raw_pois from the cached features."""
+    block = sql_blocks_by_heading(text)["## Tags, element types and geometry"][0]
+    found = re.findall(r"^CREATE TABLE raw_pois AS\n.*?;", block, re.M | re.S)
+    if len(found) != 1:
+        raise AssertionError(f"expected one CREATE TABLE raw_pois statement, found {len(found)}")
+    return found[0]
+
+
+def dedup_rows(connection, text: str, raw_pois_sql: str, parameters: dict) -> list[tuple]:
+    """(osm_id, name) per group: the shipped dedup query run on a synthetic raw_pois table."""
+    connection.execute(f"CREATE OR REPLACE TABLE raw_pois AS {raw_pois_sql}", parameters)
+    query = sql_blocks_by_heading(text)[DEDUP_HEADING][0].rstrip().rstrip(";")
+    return connection.execute(f"SELECT osm_id, name FROM ({query}) ORDER BY 1").fetchall()
 
 
 def table_distances(text: str) -> dict[str, int]:
@@ -440,10 +474,13 @@ class ExecutedSnippetTests(unittest.TestCase):
             SELECT p.osm_id FROM raw_pois p
             JOIN raw_features f ON f.osm_type || '/' || f.osm_id = p.osm_id
             WHERE ST_GeometryType(f.geom)::VARCHAR <> 'POINT'
-              AND NOT ST_Intersects(ST_Transform(f.geom, 'EPSG:4326', 'EPSG:3301', always_xy := true), p.geom_3301)
+              AND NOT ST_Intersects(ST_Transform(f.geom, 'EPSG:4326', 'EPSG:3301', always_xy := true), p.point_3301)
             ORDER BY 1
         """).fetchall()
         self.assertEqual(outside, [], "the point that stands for an area lies outside it")
+        kinds = dict(self.db.execute(
+            "SELECT osm_id, ST_GeometryType(geom_3301)::VARCHAR FROM raw_pois ORDER BY 1").fetchall())
+        self.assertEqual(kinds["relation/200"], "MULTIPOLYGON", "the dedup must measure from the area itself")
 
     def test_multipolygon_assembles_with_its_hole(self):
         row = self.db.execute("""
@@ -598,7 +635,8 @@ class DistanceGroupingTests(unittest.TestCase):
 
     The grid-cell dedup it replaced split the encodings of one POI that fell on
     both sides of a cell edge. straddle.osm puts one school's node and building
-    12 m apart across such an edge.
+    12 m apart across an edge of the 80 m grid used before #335; the synthetic
+    cases below take the snippet's own distance, so a grid at that distance fails them too.
     """
 
     @classmethod
@@ -621,7 +659,7 @@ class DistanceGroupingTests(unittest.TestCase):
         ids = {row[0] for row in self.db.execute("SELECT osm_id FROM raw_pois").fetchall()}
         self.assertEqual(ids, {"node/1", "way/20"})
         distance = self.db.execute("""
-            SELECT ST_Distance(a.geom_3301, b.geom_3301) FROM raw_pois a, raw_pois b
+            SELECT ST_Distance(a.point_3301, b.point_3301) FROM raw_pois a, raw_pois b
             WHERE a.osm_id = 'node/1' AND b.osm_id = 'way/20'
         """).fetchone()[0]
         self.assertAlmostEqual(distance, 12, delta=0.5)
@@ -635,21 +673,66 @@ class DistanceGroupingTests(unittest.TestCase):
         # at one end, so its label must travel three pairs; a one-step label would leave two groups.
         text = CANONICAL.read_text(encoding="utf-8")
         distance, _ = dedup_parameters(text)
-        query = sql_blocks_by_heading(text)[DEDUP_HEADING][0]
         connection = spatial_connection_or_skip()
         try:
-            connection.execute("""
-                CREATE TABLE raw_pois AS SELECT * FROM (VALUES
+            rows = dedup_rows(connection, text, """
+                SELECT osm_id, name, geom AS geom_3301, geom AS point_3301 FROM (VALUES
                   ('node/1', '', ST_Point(0, 0)), ('node/3', 'A', ST_Point(0.9 * $d, 0)),
                   ('node/4', '', ST_Point(1.8 * $d, 0)), ('node/2', 'B', ST_Point(2.7 * $d, 0)),
                   ('node/5', 'C', ST_Point(10 * $d, 0))
-                ) AS t(osm_id, name, geom_3301)
+                ) AS t(osm_id, name, geom)
             """, {"d": distance})
-            rows = connection.execute(f"SELECT osm_id, name FROM ({query.rstrip().rstrip(';')}) ORDER BY 1").fetchall()
         finally:
             connection.close()
         # Equal name lengths: the smaller id represents the group.
         self.assertEqual(rows, [("node/2", "B"), ("node/5", "C")])
+
+    def test_encodings_on_both_sides_of_a_multiple_of_the_distance_count_once(self):
+        # A grid with cells of the snippet's distance would put these 12 m apart points in two cells.
+        text = CANONICAL.read_text(encoding="utf-8")
+        distance, _ = dedup_parameters(text)
+        connection = spatial_connection_or_skip()
+        try:
+            rows = dedup_rows(connection, text, """
+                SELECT osm_id, name, geom AS geom_3301, geom AS point_3301 FROM (VALUES
+                  ('node/1', 'School C', ST_Point(6590 * $d - 6, 64745 * $d - 6)),
+                  ('node/2', '', ST_Point(6590 * $d + 6, 64745 * $d + 6))
+                ) AS t(osm_id, name, geom)
+            """, {"d": distance})
+        finally:
+            connection.close()
+        self.assertEqual(rows, [("node/1", "School C")],
+                         "two encodings 17 m apart, across a multiple of the distance, must count once")
+
+    def test_a_building_inside_a_campus_area_joins_the_campus(self):
+        # The shipped raw_pois statement runs on a cached features file. The campus is 4 d wide, so its
+        # point lies 1.5 d from each building inside it; the distance between the areas is 0. The two
+        # buildings with no campus area, 1.5 d apart, count twice: the third limit the text states.
+        text = CANONICAL.read_text(encoding="utf-8")
+        distance, crs = dedup_parameters(text)
+        connection = spatial_connection_or_skip()
+        try:
+            with tempfile.TemporaryDirectory() as temp, working_directory(Path(temp)):
+                Path("cache").mkdir()
+                connection.execute(f"""
+                    CREATE TABLE raw_features AS
+                      SELECT osm_type, osm_id, name,
+                             ST_Transform(geom, '{crs}', 'EPSG:4326', always_xy := true) AS geom
+                      FROM (VALUES
+                        ('relation', 1, 'Big campus', ST_MakeEnvelope($x - 2 * $d, $y - 2 * $d, $x + 2 * $d, $y + 2 * $d)),
+                        ('way', 2, '', ST_MakeEnvelope($x + 1.4 * $d, $y - 0.1 * $d, $x + 1.6 * $d, $y + 0.1 * $d)),
+                        ('way', 3, '', ST_MakeEnvelope($x - 0.1 * $d, $y + 1.4 * $d, $x + 0.1 * $d, $y + 1.6 * $d)),
+                        ('way', 4, 'Site', ST_MakeEnvelope($x + 9.9 * $d, $y - 0.1 * $d, $x + 10.1 * $d, $y + 0.1 * $d)),
+                        ('way', 5, '', ST_MakeEnvelope($x + 11.4 * $d, $y - 0.1 * $d, $x + 11.6 * $d, $y + 0.1 * $d))
+                      ) AS t(osm_type, osm_id, name, geom)
+                """, {"d": distance, "x": 659000, "y": 6474500})
+                connection.execute("COPY raw_features TO 'cache/raw-features.parquet' (FORMAT parquet)")
+                rows = dedup_rows(connection, text, raw_pois_statement(text)
+                                  .removeprefix("CREATE TABLE raw_pois AS").rstrip(";"), {})
+        finally:
+            connection.close()
+        self.assertEqual(rows, [("relation/1", "Big campus"), ("way/4", "Site"), ("way/5", "")],
+                         "the buildings inside the campus area must join it; separate buildings stay apart")
 
 
 class DistanceAgreementTests(unittest.TestCase):
@@ -675,6 +758,16 @@ class DistanceAgreementTests(unittest.TestCase):
             for sentence in DISTANCE_LIMITS:
                 with self.subTest(path=str(path.relative_to(ROOT)), sentence=sentence):
                     self.assertIn(sentence, body)
+
+    def test_every_shipped_copy_states_the_rule_and_the_check(self):
+        for path in sorted(ROOT.glob("skills/*/references/osm-features.md")):
+            text = path.read_text(encoding="utf-8")
+            body = " ".join(" ".join(section_body(text, DEDUP_HEADING)).split())
+            for sentence in DEDUP_RULE_SENTENCES:
+                with self.subTest(path=str(path.relative_to(ROOT)), sentence=sentence):
+                    self.assertIn(sentence, body)
+            with self.subTest(path=str(path.relative_to(ROOT)), sentence=DISTANCE_BASIS):
+                self.assertIn(DISTANCE_BASIS, " ".join(text.split()))
 
 
 class NetworkStubTests(unittest.TestCase):
