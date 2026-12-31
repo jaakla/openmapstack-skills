@@ -30,6 +30,14 @@
   <node id="410" version="1" lat="58.3796000" lon="26.7358000"/>
   <node id="411" version="1" lat="58.3805000" lon="26.7350000"/>
   <node id="412" version="1" lat="58.3805000" lon="26.7358000"/>
+  <!-- Mill Street: 600 m south from 601 to 607, a node every 100 m, joined to 101 only by the Mill Link. -->
+  <node id="601" version="1" lat="58.3791011" lon="26.7200000"/>
+  <node id="602" version="1" lat="58.3782022" lon="26.7200000"/>
+  <node id="603" version="1" lat="58.3773033" lon="26.7200000"/>
+  <node id="604" version="1" lat="58.3764044" lon="26.7200000"/>
+  <node id="605" version="1" lat="58.3755055" lon="26.7200000"/>
+  <node id="606" version="1" lat="58.3746066" lon="26.7200000"/>
+  <node id="607" version="1" lat="58.3737077" lon="26.7200000"/>
   <!-- The pharmacies handed over in destinations-provenance.json, one per destination. -->
   <node id="501" version="1" lat="58.3808989" lon="26.7251739">
     <tag k="amenity" v="pharmacy"/>
@@ -167,5 +175,22 @@
     <tag k="highway" v="service"/>
     <tag k="service" v="private"/>
     <tag k="name" v="Service Road, service=private"/>
+  </way>
+  <way id="6001" version="1">
+    <nd ref="101"/>
+    <nd ref="601"/>
+    <tag k="highway" v="footway"/>
+    <tag k="name" v="Mill Link"/>
+  </way>
+  <way id="6002" version="1">
+    <nd ref="601"/>
+    <nd ref="602"/>
+    <nd ref="603"/>
+    <nd ref="604"/>
+    <nd ref="605"/>
+    <nd ref="606"/>
+    <nd ref="607"/>
+    <tag k="highway" v="residential"/>
+    <tag k="name" v="Mill Street"/>
   </way>
 </osm>

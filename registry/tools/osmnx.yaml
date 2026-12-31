@@ -41,11 +41,16 @@ review:
     Overpass; the default is the library's own name.
     On 2026-12-31, offline (sockets, name lookups and requests.Session.send stubbed,
     nothing sent): graph_from_xml on a synthetic .osm extract with bidirectional=True,
-    simplify=False and retain_all=True, then the walk filter and simplify_graph, kept a
+    simplify=False and retain_all=True, then the walk filter, kept a
     walkable island and a separate footway as their own components, dropped the motorway,
     building and river ways, and made a oneway=yes street walkable both ways. With
     bidirectional=False only the mapped direction remained; with retain_all=False the
     separate footway was dropped before the filter ran.
+    On 2026-12-31, offline: with simplify_graph after the walk filter, a point 10 m beside
+    the middle of a 600 m street with a node every 100 m was more than 100 m from every
+    remaining node, and a point beside a side street snapped 95.6 m away to its dead end
+    (810 s for a walk of about 648 s at 4 km/h); without simplify_graph they snapped at
+    10 m and 11.2 m (283 s and 644 s).
   evidence:
     - registry/reviews/osmnx-overture-pyrosm-pandana.md
     - tests/test_osm_network_tools.py
@@ -59,6 +64,7 @@ review:
     - graph_from_xml takes no network_type and applies no walk, drive or bike filter; filter the edges yourself.
     - graph_from_xml defaults to bidirectional=False, which keeps oneway=yes streets one-way for pedestrians too.
     - graph_from_xml defaults to retain_all=False, which keeps only the largest weakly connected component, before any filter you apply afterwards.
+    - simplify_graph removes every node that is neither a junction nor a dead end, a street corner included; points snapped to nodes afterwards can land hundreds of metres away or beyond a snap limit.
     - Requires Python >=3.12 as of 2.2.0.
     - Sends "OSMnx Python package (...)" as its User-Agent unless settings.http_user_agent is set before the first network call; the public Nominatim and Overpass services expect one that names the application (overpass-api.de answered requests' default with HTTP 406 on 2026-12-30, seen from one host).
   next_review: "2027-06-21"

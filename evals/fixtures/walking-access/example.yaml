@@ -36,13 +36,14 @@ substitutions:
   '"<destinations file>"': '"../destinations.geojson"'
   '"<destinations provenance file>"': '"../destinations-provenance.json"'
 expected:
-  # O3 lies in a field beyond the snap distance; O4 is snapped to a path that reaches no pharmacy.
-  origins: 4
-  snapped: 3
+  # O3 lies in a field beyond the snap distance; O4 is snapped to a path that reaches no pharmacy;
+  # O5 stands beside the middle of a 600 m street and snaps to the node there.
+  origins: 5
+  snapped: 4
   unsnapped: 1
-  covered: 2
+  covered: 3
   # covered / snapped, compared to four decimal places
-  reachable_fraction: 0.6667
+  reachable_fraction: 0.75
   # D2 is on an island across the river, 55 m from O1 in a straight line.
   unreachable_destinations: [D2]
   # D3 is 21 minutes away on foot.

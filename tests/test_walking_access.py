@@ -40,6 +40,10 @@ MEMORY_WARNING = ("> `osmnx` builds the graph entirely in memory, so it cannot h
                   "Cut a country-sized PBF to the study area with `osmium-tool` first, or stream it with "
                   "`pyosmium` handlers; `pyrosm` can then read the city- or region-sized extract into "
                   "GeoDataFrames or a graph.")
+# Points snap to nodes, so the network keeps every node (#338 review, blocker 1).
+NO_SIMPLIFY_SENTENCE = ("Do not simplify the graph with `ox.simplify_graph`: it removes every node that is not a "
+                        "junction or a dead end, and points snap to nodes, so a point beside the middle of a long "
+                        "street would be unsnapped or snapped to a far dead end.")
 PANDANA_SENTENCE = ("For many origins, use **pandana** (contraction hierarchies, very fast on a static network; "
                     "it snaps points by planar distance, so pass projected coordinates, and check its licence "
                     "before using it in a hosted service).")
@@ -105,6 +109,7 @@ class MovedSectionTests(unittest.TestCase):
                 self.assertIn(MEMORY_WARNING, text)
                 self.assertIn(PANDANA_SENTENCE, text)
                 self.assertIn(EUCLIDEAN_SENTENCE, text)
+                self.assertIn(NO_SIMPLIFY_SENTENCE, flat(text))
 
     def test_analytics_keeps_a_short_stub_that_links_to_the_section(self, text: str | None = None):
         text = ANALYTICS.read_text(encoding="utf-8") if text is None else text
@@ -256,6 +261,15 @@ LIVE_NETWORK = re.compile(r"\b(graph_from_(?!xml\b)\w+|features_from_(?!xml\b)\w
 ONEWAY_ENDS = (106, 107)       # One-way Street, mapped from 107 to 106 with oneway=yes
 ISLAND = {201, 202}            # Island Path, across the river; a motorway and a building touch it
 FIELD_PATH = {301, 302}        # a small walkable component near origin O4; nothing touches it
+# O5 stands 10 m beside node 604, the middle of the 600 m Mill Street (601-607, a node every 100 m),
+# which joins the grid at 101 through the 100 m Mill Link. Its nearest junction or dead end is 300 m
+# away, beyond the snap limit. The hand-computed walk to D1, the nearest pharmacy, in metres:
+MID_BLOCK = "O5"
+MID_BLOCK_WALK_M = (10     # O5 to node 604
+                    + 300  # 604 to 601 along Mill Street
+                    + 100  # 601 to 101 along the Mill Link
+                    + 400  # 101 to 104 to 106 to 107 along West, North and One-way Street
+                    + 2)   # 107 to D1
 # One fixture way per walk-filter rule, far from every origin and destination: way id -> kept?
 FILTER_WAYS = {
     4001: False,  # footway, foot=no
@@ -617,7 +631,8 @@ class ExecutedSnippetTests(unittest.TestCase):
     """Run every shipped snippet offline: snapping, reachability, coverage and provenance (#325).
 
     Fixture layout (see evals/fixtures/walking-access/): O1 and O2 on the grid, O3 in a field
-    beyond the snap distance, O4 beside a separate footway; D1 at the end of a one-way street,
+    beyond the snap distance, O4 beside a separate footway, O5 beside the middle of a 600 m
+    street; D1 at the end of a one-way street,
     D2 on an island across a river, D3 at the end of a 1.3 km spur with maxspeed=50, D4 in a
     field beyond the snap distance.
     """
@@ -666,7 +681,8 @@ class ExecutedSnippetTests(unittest.TestCase):
         self.assertTrue(pd_isna(self.destinations.loc["D4", "best_time_s"]))
         self.assertNotIn("D4", self.ns["to_destination"], "an unsnapped destination was routed to")
         # Only D1 is within the limit, from O1 and O2; D4 adds nothing to any origin's count.
-        self.assertEqual(self.access["reachable_destinations"].to_dict(), {"O1": 1, "O2": 1, "O3": 0, "O4": 0})
+        self.assertEqual(self.access["reachable_destinations"].to_dict(),
+                         {"O1": 1, "O2": 1, "O3": 0, "O4": 0, "O5": 1})
 
     def test_times_include_the_walks_between_each_point_and_its_node(self):
         # An independent computation: network time between the nodes plus both snap walks at the speed.
@@ -687,6 +703,15 @@ class ExecutedSnippetTests(unittest.TestCase):
                 self.assertGreater(o.snap_m, 1, "the fixture no longer puts the origin off its node")
                 self.assertAlmostEqual(self.access.loc[origin, "best_time_s"], min(times), places=6,
                                        msg="the walking time leaves out the walk between a point and its node")
+
+    def test_a_mid_block_origin_gets_the_hand_computed_walk(self):
+        # Simplifying the graph removes 602-606; O5 is then 300 m from every node left and is unsnapped.
+        status, seconds, snap_m = self.access.loc[MID_BLOCK, ["status", "best_time_s", "snap_m"]]
+        self.assertEqual(status, "covered", f"the mid-block origin {MID_BLOCK} is {status}, snapped at {snap_m} m")
+        self.assertAlmostEqual(snap_m, 10, delta=0.1)
+        # 812 m at 4 km/h is 730.8 s; edge lengths are great-circle and snaps planar, within a second of it.
+        self.assertAlmostEqual(seconds, MID_BLOCK_WALK_M / (4 / 3.6), delta=1.0,
+                               msg=f"{MID_BLOCK} gets {seconds} s, not the hand-computed walk of {MID_BLOCK_WALK_M} m")
 
     def test_a_tie_between_two_nodes_snaps_once(self):
         # Two nodes 2 m apart and a point midway: sjoin_nearest gives one row per tied node.
@@ -712,13 +737,13 @@ class ExecutedSnippetTests(unittest.TestCase):
 
     def test_origin_statuses(self):
         self.assertEqual(self.access["status"].to_dict(),
-                         {"O1": "covered", "O2": "covered", "O3": "unsnapped", "O4": "unreachable"})
+                         {"O1": "covered", "O2": "covered", "O3": "unsnapped", "O4": "unreachable", "O5": "covered"})
         self.assertEqual(self.access.loc["O1", "reachable_destinations"], 1)
 
     def test_coverage_counts(self):
         counts = {key: self.record[key] for key in ("origins", "snapped", "unsnapped", "covered")}
-        self.assertEqual(counts, {"origins": 4, "snapped": 3, "unsnapped": 1, "covered": 2})
-        self.assertAlmostEqual(self.record["reachable_fraction"], 2 / 3)
+        self.assertEqual(counts, {"origins": 5, "snapped": 4, "unsnapped": 1, "covered": 3})
+        self.assertAlmostEqual(self.record["reachable_fraction"], 3 / 4)
 
     def test_provenance_record(self):
         record = self.record
