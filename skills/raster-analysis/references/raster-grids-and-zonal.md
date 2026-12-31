@@ -92,14 +92,20 @@ Two rasters share a grid only when their CRS, transform and shape are all
 equal. Compare them before any cell-wise operation, such as a difference, a
 ratio or a mask. Equal shapes are not evidence of alignment: a raster shifted
 by half a cell has the same shape, and combining the arrays gives wrong values
-without an error. When the grids differ, warp the raster onto one explicit grid
-with a method from the [table above](#resampling-method-selection), and record
-the grid and the method with the results. Otherwise stop and report the
-mismatch. A target cell that valid source cells cover only in part, at the edge
-or next to NoData, gets a value from one side. `on_grid` sets such cells to NaN:
-it warps the valid area by its average and keeps only fully covered cells.
+without an error. Measure a transform difference in cells, never in CRS units:
+a fixed tolerance such as 1e-5 is a whole cell on a grid of 1e-5 degree cells.
+`same_grid` accepts two transforms when each corner of one grid lies within a
+millionth of a cell of the other's. When the grids differ, warp the raster onto
+one explicit grid with a method from the
+[table above](#resampling-method-selection), and record the grid and the method
+with the results. Otherwise stop and report the mismatch. A target cell that
+valid source cells cover only in part, at the edge or next to NoData, gets a
+value from one side. `on_grid` sets such cells to NaN: it warps the valid area
+by its average and keeps only fully covered cells.
 
 ```python
+import math
+
 import numpy as np
 import rasterio
 from rasterio.warp import Resampling, reproject
@@ -108,9 +114,15 @@ def grid_of(src):
     """The grid of an open raster: CRS, transform and shape."""
     return {"crs": src.crs, "transform": src.transform, "shape": (src.height, src.width)}
 
-def same_grid(a, b):
-    return (a["crs"] == b["crs"] and a["transform"].almost_equals(b["transform"])
-            and a["shape"] == b["shape"])
+def same_grid(a, b, tolerance=1e-6):
+    """Same CRS and shape, and each corner of one grid within tolerance cells of the other's."""
+    if a["crs"] != b["crs"] or a["shape"] != b["shape"]:
+        return False
+    rows, cols = a["shape"]
+    ta, tb = a["transform"], b["transform"]
+    cell = min(math.hypot(ta.a, ta.d), math.hypot(ta.b, ta.e))
+    corners = [(0, 0), (cols, 0), (0, rows), (cols, rows)]
+    return all(math.dist(ta @ corner, tb @ corner) <= tolerance * cell for corner in corners)
 
 def on_grid(path, grid, resampling=None):
     """Band 1 as float64 on grid, NaN where invalid. Another grid needs a resampling method."""
@@ -129,7 +141,7 @@ def on_grid(path, grid, resampling=None):
     # around the source makes the area outside it count as not covered.
     valid = np.pad(np.isfinite(values).astype("float64"), 1)
     coverage = np.zeros(grid["shape"])
-    reproject(valid, coverage, src_transform=source["transform"] * source["transform"].translation(-1, -1),
+    reproject(valid, coverage, src_transform=source["transform"] @ source["transform"].translation(-1, -1),
               src_crs=source["crs"], dst_transform=grid["transform"], dst_crs=grid["crs"],
               resampling=Resampling.average)
     out[coverage < 1 - 1e-6] = np.nan  # partly covered: a value from one side

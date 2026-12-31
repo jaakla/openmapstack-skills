@@ -10,6 +10,11 @@ plane sampled on a grid shifted by half a cell (5 m) east. Both have the same
 shape, so only the transform tells them apart. Bilinear interpolation of a
 linear plane is exact, so warping the shifted copy back must give the plane
 wherever the copy covers a whole cell.
+
+A second fixture has fine geographic cells: 1e-5 degree in EPSG:4326, about a
+metre. A fixed tolerance of 1e-5 in CRS units, as Affine.almost_equals uses,
+takes a grid shifted by half a cell, by 0.99 cell, or with cells 1.9 times as
+large for the same grid (#330 review). Each must be refused, or warped.
 """
 
 from __future__ import annotations
@@ -29,13 +34,29 @@ ALIGN = "Align rasters to one explicit grid"
 X0, Y0, CELL, SHIFT = 650000.0, 6470040.0, 10.0, 5.0
 NODATA = -9999.0
 NODATA_CELL = (2, 2)  # in b.tif
-SAME_GRID = ('return (a["crs"] == b["crs"] and a["transform"].almost_equals(b["transform"])\n'
-             '            and a["shape"] == b["shape"])')
+SAME_GRID = '''def same_grid(a, b, tolerance=1e-6):
+    """Same CRS and shape, and each corner of one grid within tolerance cells of the other's."""
+    if a["crs"] != b["crs"] or a["shape"] != b["shape"]:
+        return False
+    rows, cols = a["shape"]
+    ta, tb = a["transform"], b["transform"]
+    cell = min(math.hypot(ta.a, ta.d), math.hypot(ta.b, ta.e))
+    corners = [(0, 0), (cols, 0), (0, rows), (cols, rows)]
+    return all(math.dist(ta @ corner, tb @ corner) <= tolerance * cell for corner in corners)'''
+# The rule a6bdc96 shipped: an absolute 1e-5 per transform element, in CRS units.
+ABSOLUTE_SAME_GRID = '''def same_grid(a, b):
+    return (a["crs"] == b["crs"] and a["transform"].almost_equals(b["transform"])
+            and a["shape"] == b["shape"])'''
 MASKED_READ = "src.read(1, masked=True)"
 COVERAGE_MASK = "out[coverage < 1 - 1e-6] = np.nan  # partly covered: a value from one side"
 # The tested prompt's expected refusal (evals/specialist-tasks/raster-analysis.yaml).
 SHIFTED = task("raster-analysis", "raster-shifted-grid-without-target")["expected"]
 REFUSAL = SHIFTED["refusal"]
+# The fine geographic fixture: 4 x 4 cells of 1e-5 degree. Each case is b's grid,
+# as (x shift, cell size) in units of a's cell; a and b have the same shape.
+GEO_X0, GEO_Y0, GEO_CELL = 26.72, 58.38, 1e-5
+FINE_CASES = {"half a cell east": (0.5, 1.0), "0.99 cell east": (0.99, 1.0), "cells 1.9 times as large": (0.0, 1.9)}
+NOISE = 1e-9  # a shift of 1e-9 cell is float noise: the same grid
 
 
 def raster_tests(cls):
@@ -67,13 +88,33 @@ def plane(x0):
     return 0.1 * (xs[None, :] - X0) + 0.01 * (Y0 - ys[:, None])
 
 
-def write(path, values, x0, nodata=None):
+def write(path, values, x0, nodata=None, y0=Y0, cell=CELL, crs="EPSG:3301"):
     import rasterio
     from rasterio.transform import from_origin
 
     with rasterio.open(path, "w", driver="GTiff", width=4, height=4, count=1, dtype=values.dtype.name,
-                       crs="EPSG:3301", transform=from_origin(x0, Y0, CELL, CELL), nodata=nodata) as dst:
+                       crs=crs, transform=from_origin(x0, y0, cell, cell), nodata=nodata) as dst:
         dst.write(values, 1)
+
+
+def geo_centres(shift=0.0, size=1.0):
+    """Cell centres (x, y) in degrees of the 4 x 4 fine grid shifted and scaled in units of a cell."""
+    import numpy as np
+
+    cell = size * GEO_CELL
+    x0 = GEO_X0 + shift * GEO_CELL
+    return x0 + cell * (0.5 + np.arange(4)), GEO_Y0 - cell * (0.5 + np.arange(4))
+
+
+def geo_plane(shift=0.0, size=1.0):
+    """A linear plane, one unit per cell of a's grid east and 0.1 south, at those centres."""
+    xs, ys = geo_centres(shift, size)
+    return (xs[None, :] - GEO_X0) / GEO_CELL + 0.1 * (GEO_Y0 - ys[:, None]) / GEO_CELL
+
+
+def write_geo(path, shift=0.0, size=1.0):
+    write(path, geo_plane(shift, size), GEO_X0 + shift * GEO_CELL, y0=GEO_Y0, cell=size * GEO_CELL,
+          crs="EPSG:4326")
 
 
 @raster_tests
@@ -156,9 +197,9 @@ class GridAlignmentSnippetTests(unittest.TestCase):
 
     def test_each_mutation_fails(self):
         mutations = {
-            "same_grid compares shape only": (SAME_GRID, 'return a["shape"] == b["shape"]'),
+            "same_grid compares shape only": (SAME_GRID, 'def same_grid(a, b):\n    return a["shape"] == b["shape"]'),
             "same_grid drops the transform": (
-                SAME_GRID, 'return a["crs"] == b["crs"] and a["shape"] == b["shape"]'),
+                SAME_GRID, 'def same_grid(a, b):\n    return a["crs"] == b["crs"] and a["shape"] == b["shape"]'),
         }
         for name, change in mutations.items():
             with self.subTest(mutation=name):
@@ -181,6 +222,85 @@ class GridAlignmentSnippetTests(unittest.TestCase):
             np.testing.assert_allclose(namespace["b"][:, 0] - plane(X0)[:, 0], 0.1 * SHIFT, atol=1e-9)
 
 
+@raster_tests
+class FineGeographicGridTests(unittest.TestCase):
+    """EPSG:4326 cells of 1e-5 degree: a tolerance in CRS units is as large as a cell (#330)."""
+
+    def setUp(self):
+        import numpy as np
+
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        cwd = os.getcwd()
+        os.chdir(temp.name)
+        self.addCleanup(os.chdir, cwd)
+        # The block's own example reads a.tif and b.tif.
+        write("a.tif", plane(X0), X0)
+        write("b.tif", plane(X0 + SHIFT), X0 + SHIFT)
+        write_geo("geo_a.tif")
+        for number, (shift, size) in enumerate(FINE_CASES.values()):
+            write_geo(f"geo_b{number}.tif", shift, size)
+        write_geo("geo_noise.tif", NOISE)
+        self.np = np
+
+    def run_block(self, replace=()):
+        namespace = {"__name__": "__alignment_reference__"}
+        exec(compile(alignment_block(replace), f"{GUIDE}:align", "exec"), namespace)
+        return namespace
+
+    def assert_fine_grids_refused_or_warped(self, namespace):
+        """Each fine case is another grid: refused without a method, and warped with one.
+        Its unwarped array is never returned."""
+        import rasterio
+
+        np = self.np
+        with rasterio.open("geo_a.tif") as src:
+            grid = namespace["grid_of"](src)
+        expected = geo_plane()
+        xs, ys = geo_centres()
+        for number, (name, (shift, size)) in enumerate(FINE_CASES.items()):
+            path = f"geo_b{number}.tif"
+            with rasterio.open(path) as src:
+                self.assertFalse(namespace["same_grid"](namespace["grid_of"](src), grid),
+                                 f"{name}: counted as the same grid")
+            with self.assertRaisesRegex(ValueError, REFUSAL, msg=f"{name}: not refused without a method"):
+                namespace["on_grid"](path, grid)
+            warped = namespace["on_grid"](path, grid, namespace["Resampling"].bilinear)
+            # Bilinear is exact on a plane where a's cell centre lies between b's centres.
+            bx, by = geo_centres(shift, size)
+            inside = (((xs >= bx[0]) & (xs <= bx[-1]))[None, :] & ((ys <= by[0]) & (ys >= by[-1]))[:, None])
+            self.assertTrue(inside.any(), f"{name}: the fixture checks no cell")
+            np.testing.assert_allclose(warped[inside], expected[inside], rtol=0, atol=1e-6,
+                                       err_msg=f"{name}: b is not on a's grid")
+
+    def test_each_fine_grid_is_refused_or_warped(self):
+        self.assert_fine_grids_refused_or_warped(self.run_block())
+
+    def test_float_noise_is_the_same_grid(self):
+        """A shift of 1e-9 cell: the array is returned as read, with no method needed."""
+        import rasterio
+
+        np = self.np
+        namespace = self.run_block()
+        with rasterio.open("geo_a.tif") as src:
+            grid = namespace["grid_of"](src)
+        with rasterio.open("geo_noise.tif") as src:
+            self.assertTrue(namespace["same_grid"](namespace["grid_of"](src), grid))
+        self.assertTrue(np.array_equal(namespace["on_grid"]("geo_noise.tif", grid), geo_plane(NOISE)))
+
+    def test_each_mutation_fails(self):
+        mutations = {
+            "an absolute 1e-5 per element, as a6bdc96 shipped": (SAME_GRID, ABSOLUTE_SAME_GRID),
+            "a tolerance in CRS units, not in cells": ("<= tolerance * cell", "<= 1e-5"),
+            "the origin only": ("corners = [(0, 0), (cols, 0), (0, rows), (cols, rows)]", "corners = [(0, 0)]"),
+        }
+        for name, change in mutations.items():
+            with self.subTest(mutation=name):
+                namespace = self.run_block((change,))
+                with self.assertRaisesRegex(AssertionError, "counted as the same grid"):
+                    self.assert_fine_grids_refused_or_warped(namespace)
+
+
 class GridAlignmentStructureTests(unittest.TestCase):
     """Run without raster dependencies."""
 
@@ -200,6 +320,7 @@ class GridAlignmentStructureTests(unittest.TestCase):
         text = " ".join(GUIDE.read_text(encoding="utf-8").split())
         for needle in ("Two rasters share a grid only when their CRS, transform and shape are all equal.",
                        "Equal shapes are not evidence of alignment",
+                       "Measure a transform difference in cells, never in CRS units:",
                        "Otherwise stop and report the mismatch.",
                        "`on_grid` sets such cells to NaN"):
             with self.subTest(needle=needle):
