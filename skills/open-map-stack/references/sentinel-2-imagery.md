@@ -30,22 +30,30 @@ the item, never from constants in your code:
 
 Asset keys and item properties differ by catalog and change with
 reprocessing. Print one live item's assets and properties before you trust
-any key. Then set two values from that item, as you set `items` and `bbox`.
+any key. Then set these values from that item, as you set `items` and `bbox`.
 `ASSET_KEYS` maps each band role below to the catalog's asset key.
-`OFFSET_ALREADY_APPLIED` lists each property that says the pixels are already
-shifted. The function refuses an item with an unlisted property whose name
-contains "offset".
+`OFFSET_ALREADY_APPLIED` lists each property that says, true or false, whether
+the pixels are already shifted. `OTHER_OFFSET_PROPERTIES` lists each other
+property whose name contains "offset" and that you have read. The function
+refuses an item with an unlisted offset property, and a listed flag whose value
+is not true or false, such as the text "false". An item without a listed flag
+gets the offset it declares.
 
 ```python
 BASELINE_PROPERTIES = ("s2:processing_baseline", "processing:version")
 OFFSET_ALREADY_APPLIED = ()  # fill from a live item's properties
+OTHER_OFFSET_PROPERTIES = ()  # offset properties you have read that are not such a flag
 
 def reflectance_coefficients(item, key):
     """Return (scale, offset) such that reflectance = DN * scale + offset."""
-    unread = [name for name in item.properties
-              if "offset" in name.lower() and name not in OFFSET_ALREADY_APPLIED]
+    unread = [name for name in item.properties if "offset" in name.lower()
+              and name not in OFFSET_ALREADY_APPLIED + OTHER_OFFSET_PROPERTIES]
     if unread:
         raise ValueError(f"{item.id}: {unread[0]} is not read: is the offset already applied?")
+    flags = {name: item.properties[name] for name in OFFSET_ALREADY_APPLIED if name in item.properties}
+    for name, value in flags.items():
+        if not isinstance(value, bool):  # the text "false" is not False
+            raise ValueError(f"{item.id}: {name} is {value!r}, not true or false")
     asset = item.assets[key].extra_fields
     band = (asset.get("raster:bands") or [{}])[0]
     scale = asset.get("raster:scale", band.get("scale"))
@@ -62,7 +70,7 @@ def reflectance_coefficients(item, key):
         scale, offset = 1e-4, (-0.1 if baseline >= (4, 0) else 0.0)
     if offset is None:
         offset = 0.0  # a scale without an offset: STAC's default offset is 0
-    if any(item.properties.get(name) for name in OFFSET_ALREADY_APPLIED):
+    if any(flags.values()):
         offset = 0.0  # the pixels are already shifted: never apply the offset twice
     return scale, offset
 ```

@@ -130,6 +130,7 @@ ASSET_KEYS = {
 OFFSET_FLAG = "earthsearch:boa_offset_applied"
 OFFSET_TUPLE = "OFFSET_ALREADY_APPLIED = ()  # fill from a live item's properties"
 GUARD = "if unread:"
+OTHER_TUPLE = "OTHER_OFFSET_PROPERTIES = ()"
 BASELINE_04 = (2022, 1, 25)
 WITH_OFFSET, WITHOUT_OFFSET = "earth-search sentinel-2-c1-l2a", "earth-search sentinel-2-l2a"
 # Masking uint16 digital numbers gives float32, as odc.stac.load's output does in
@@ -457,6 +458,58 @@ class Sentinel2ReflectanceSnippetTests(unittest.TestCase):
                                  replace={REFLECTANCE: (GUARD, "if False:")})
         with self.assertRaisesRegex(AssertionError, "NDVI before and after 2022"):
             assert_same_ndvi(unguarded)
+
+    def test_the_offset_flag_is_read_by_its_value(self):
+        """#328: only a real true says the offset is applied; a value that is not true or
+        false is refused, and an item without the flag gets the offset it declares."""
+        coefficients = run_snippets([], sections=(REFLECTANCE,))["reflectance_coefficients"]
+        declared = (1e-4, -0.1)  # what the 2023 Earth Search item declares in raster:bands
+        cases = {"true": (True, (1e-4, 0.0)), "false": (False, declared), "missing": (None, declared)}
+        for name, (value, expected) in cases.items():
+            item = same_surface_pair(WITHOUT_OFFSET)[1]
+            if name == "missing":
+                del item.properties[OFFSET_FLAG]
+            else:
+                item.properties[OFFSET_FLAG] = value
+            with self.subTest(flag=name):
+                self.assertEqual(coefficients(item, item.asset_keys["red"]), expected)
+        for value in ("false", "true", "False", 0, 1, None):
+            item = same_surface_pair(WITHOUT_OFFSET)[1]
+            item.properties[OFFSET_FLAG] = value
+            with self.subTest(flag=repr(value)):
+                with self.assertRaisesRegex(ValueError, re.escape(f"{OFFSET_FLAG} is {value!r}, not true or false")):
+                    coefficients(item, item.asset_keys["red"])
+
+    def test_another_offset_property_is_read_not_taken_as_the_flag(self):
+        """An offset property that is not the flag: refused until listed, refused as a flag,
+        and read as listed in OTHER_OFFSET_PROPERTIES."""
+        other = "s2:boa_add_offset"  # hypothetical: a property that describes the encoding
+
+        def coefficients_of(replace=None, offset_flags=(OFFSET_FLAG,)):
+            item = same_surface_pair(WITH_OFFSET)[1]
+            item.properties[other] = -1000
+            run = run_snippets([], sections=(REFLECTANCE,), replace=replace,
+                               offset_flags=offset_flags)["reflectance_coefficients"]
+            return run(item, item.asset_keys["red"])
+
+        with self.assertRaisesRegex(ValueError, re.escape(f"{other} is not read")):
+            coefficients_of()
+        with self.assertRaisesRegex(ValueError, re.escape(f"{other} is -1000, not true or false")):
+            coefficients_of(offset_flags=(OFFSET_FLAG, other))
+        listed = {REFLECTANCE: (OTHER_TUPLE, f"OTHER_OFFSET_PROPERTIES = {(other,)!r}")}
+        self.assertEqual(coefficients_of(listed), (1e-4, -0.1))
+
+    def test_the_flag_read_as_truthy_fails(self):
+        """The rule before #328's round: any truthy value zeroed the offset, the text "false" too."""
+        truthy = ("    for name, value in flags.items():\n"
+                  "        if not isinstance(value, bool):  # the text \"false\" is not False\n"
+                  "            raise ValueError(f\"{item.id}: {name} is {value!r}, not true or false\")\n")
+        coefficients = run_snippets([], sections=(REFLECTANCE,),
+                                    replace={REFLECTANCE: (truthy, "")})["reflectance_coefficients"]
+        item = same_surface_pair(WITHOUT_OFFSET)[1]
+        item.properties[OFFSET_FLAG] = "false"
+        self.assertEqual(coefficients(item, item.asset_keys["red"]), (1e-4, 0.0),
+                         "without the check the text 'false' zeroes the declared offset")
 
     def test_no_metadata_at_all_is_an_error_not_a_guess(self):
         coefficients = run_snippets([], sections=(REFLECTANCE,))["reflectance_coefficients"]
@@ -1265,6 +1318,10 @@ class SnippetExtractionTests(unittest.TestCase):
         self.assertEqual(reflectance.count(OFFSET_TUPLE), 1, "the shipped tuple is empty, filled from a live item")
         self.assertEqual(reflectance.count(GUARD), 1)
         self.assertNotIn(OFFSET_FLAG, reflectance)
+        self.assertEqual(reflectance.count(OTHER_TUPLE), 1, "other offset properties are listed by the reader")
+        text = " ".join(GUIDE.read_text(encoding="utf-8").split())
+        self.assertIn('refuses an item with an unlisted offset property, and a listed flag whose value is not '
+                      'true or false, such as the text "false".', text)
 
     def test_shipped_reference_masks_then_converts_then_composites(self):
         reflectance_at, reflectance = located_block(REFLECTANCE)
