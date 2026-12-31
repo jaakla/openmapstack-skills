@@ -54,9 +54,11 @@ HANDOFF_SENTENCE = ("Destinations handed over from an OSM extraction keep their 
 RESULT_LIMIT_SENTENCE = "A walking-access result holds only for its pinned extract, preset, speed and time limit."
 # Record 0013 files `ox.graph_from_place`, which downloads a live network from Overpass, as a method
 # fault: data-sources.md, shared whole, still offers Overpass for ad-hoc queries, so the skill's own
-# workflow rules it out for the network and the destinations of a reported result.
-OVERPASS_SENTENCE = ("A live Overpass query is not a pinned extract: never build the network or the destinations "
-                     "of a reported result from one.")
+# workflow rules it out for the network and the destinations of a reported result. Its "Overpass via
+# Python" snippet saves the response and records a SHA-256; a saved response is still a query result,
+# not a dated extract, so the sentence covers it too.
+OVERPASS_SENTENCE = ("An Overpass response, live or saved, is not a pinned extract: never build the network or the "
+                     "destinations of a reported result from one.")
 # The same licence and credit links as osm-data-analysis's response format (#338 review, item 7).
 SHIPPED_ATTRIBUTION = ("ODbL-1.0, https://opendatacommons.org/licenses/odbl/1-0/; "
                        "© OpenStreetMap contributors, https://www.openstreetmap.org/copyright")
