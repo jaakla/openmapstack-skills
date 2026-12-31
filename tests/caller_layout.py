@@ -1,0 +1,205 @@
+"""A caller repository with its own layout, and a check that a skill's snippets keep it.
+
+Record 0013's caller-layout rule: for a bounded request, a specialist skill writes
+only the outputs the user asks for, at the path the user names or in one new
+directory named in the answer. It never changes, moves or deletes an existing
+file, never creates a project layout, and never edits dependency files,
+lockfiles, `.gitignore` or CI. Tool caches stay inside the output directory or
+outside the user's repository.
+
+The caller repository is written at test time, not committed: its manifests
+would otherwise count as this repository's dependency manifests.
+
+`CALLER_LAYOUT_SKILLS` lists each skill whose shipped snippets run in such a
+repository. A new specialist with snippets adds its own entry.
+"""
+from __future__ import annotations
+
+from contextlib import contextmanager
+from dataclasses import dataclass
+import hashlib
+import os
+from pathlib import Path
+import tempfile
+from typing import Callable, Iterator, NamedTuple
+from unittest import mock
+
+from openmapstack.checks.spatial import EXTENSION_DIR_ENV
+
+ROOT = Path(__file__).resolve().parents[1]
+
+# Each part matches whole path components, anywhere in a new path.
+LAYOUT_PARTS = (
+    "project.yaml",
+    "data/source",
+    "data/derived",
+    "data/overrides",
+    "runs",
+    "validation",
+    "dashboard.html",
+)
+LAYOUT_SUFFIXES = (".qgz", ".qgs")
+
+# The phrases each listed SKILL.md must state, compared case-insensitively with
+# whitespace normalized.
+RULE_PHRASES = (
+    "Write only the outputs the user asks for",
+    "one new directory that you name in the answer",
+    "tool caches inside it or outside the user's repository",
+    "Never change, move or delete an existing file",
+    "`project.yaml`",
+    "`data/source/`",
+    "`runs/`",
+    "dependency files, lockfiles, `.gitignore` or CI",
+)
+
+CALLER_FILES = {
+    "README.md": "# Caller app\n\nThis repository has its own layout.\n",
+    "pyproject.toml": '[project]\nname = "caller-app"\nversion = "0.1.0"\n',
+    "uv.lock": "version = 1\n",
+    "requirements.txt": "# pinned by the caller\n",
+    ".gitignore": "__pycache__/\n",
+    ".github/workflows/ci.yml": "name: ci\non: [push]\njobs: {}\n",
+    "src/app/__init__.py": '"""The caller\'s own package."""\n',
+    "data/raw/stops.csv": "stop_id,name\n1,Central\n",
+    # A tool default that writes to ./cache would land next to this file.
+    "cache/README.md": "The caller's own cache folder.\n",
+}
+
+
+class TreeState(NamedTuple):
+    files: dict[str, str]
+    dirs: frozenset[str]
+
+
+def make_caller_repo(root: Path) -> Path:
+    """Write the caller repository under ``root`` and return ``root``."""
+    root = Path(root)
+    for relative, content in CALLER_FILES.items():
+        path = root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+    return root
+
+
+def tree_state(root: Path) -> TreeState:
+    """{relative path: sha256} for every file, plus the set of directories."""
+    root = Path(root)
+    files: dict[str, str] = {}
+    dirs: set[str] = set()
+    for current, dirnames, filenames in os.walk(root):
+        base = Path(current)
+        for name in dirnames:
+            path = base / name
+            relative = path.relative_to(root).as_posix()
+            if path.is_symlink():
+                files[relative] = "symlink:" + os.readlink(path)
+            else:
+                dirs.add(relative)
+        for name in filenames:
+            path = base / name
+            relative = path.relative_to(root).as_posix()
+            if path.is_symlink():
+                files[relative] = "symlink:" + os.readlink(path)
+            else:
+                files[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return TreeState(files, frozenset(dirs))
+
+
+def _layout_prefix(path: str) -> str | None:
+    """The leading part of ``path`` that forms a project layout, if any."""
+    parts = path.split("/")
+    for index in range(len(parts)):
+        if parts[index].endswith(LAYOUT_SUFFIXES):
+            return "/".join(parts[:index + 1])
+        for layout in LAYOUT_PARTS:
+            pattern = layout.split("/")
+            if parts[index:index + len(pattern)] == pattern:
+                return "/".join(parts[:index + len(pattern)])
+    return None
+
+
+def _parent(path: str) -> str:
+    return path.rpartition("/")[0]
+
+
+def layout_problems(root: Path, before: TreeState, out_name: str) -> list[str]:
+    """What changed in ``root`` since ``before``, against the caller-layout rule."""
+    after = tree_state(root)
+    problems = []
+    if out_name in before.files or out_name in before.dirs:
+        problems.append(f"output directory already existed: {out_name}")
+    for path, digest in sorted(before.files.items()):
+        if path not in after.files:
+            problems.append(f"deleted existing file: {path}")
+        elif after.files[path] != digest:
+            problems.append(f"changed existing file: {path}")
+    old = set(before.files) | before.dirs
+    new = (set(after.files) | after.dirs) - old
+    inside = {path for path in new if path == out_name or path.startswith(out_name + "/")}
+    for path in sorted(new - inside):
+        if _parent(path) not in new:
+            problems.append(f"new path outside the output directory: {path}")
+    layouts = {prefix for path in new if (prefix := _layout_prefix(path)) and prefix in new}
+    problems += [f"project layout created: {prefix}" for prefix in sorted(layouts)]
+    return problems
+
+
+@contextmanager
+def isolated_home() -> Iterator[Path]:
+    """Point HOME and XDG_CACHE_HOME at a new directory outside any caller repository.
+
+    A tool default that writes under the home directory then lands outside the
+    caller's repository. DuckDB looks for extensions under HOME, so the current
+    extension directory is pinned first.
+    """
+    with tempfile.TemporaryDirectory(prefix="caller-home-") as home:
+        env = {"HOME": home, "XDG_CACHE_HOME": str(Path(home) / ".cache")}
+        if not os.environ.get(EXTENSION_DIR_ENV):
+            env[EXTENSION_DIR_ENV] = str(Path.home() / ".duckdb" / "extensions")
+        with mock.patch.dict(os.environ, env):
+            yield Path(home)
+
+
+@contextmanager
+def _working_directory(path: Path) -> Iterator[None]:
+    previous = Path.cwd()
+    os.chdir(path)
+    try:
+        yield
+    finally:
+        os.chdir(previous)
+
+
+def run_osm_data_analysis(root: Path, out_name: str, text: str | None = None) -> None:
+    """Run the osm-data-analysis copy of osm-features.md in ``root/out_name``."""
+    from tests.test_osm_features import run_shipped_snippets, spatial_connection_or_skip
+
+    if text is None:
+        text = (ROOT / "skills/osm-data-analysis/references/osm-features.md").read_text(encoding="utf-8")
+    # Skip before HOME moves when Spatial is absent and no extension directory is set.
+    spatial_connection_or_skip().close()
+    out = Path(root) / out_name
+    out.mkdir(exist_ok=True)
+    with isolated_home() as home:
+        if Path(home).resolve().is_relative_to(Path(root).resolve()):
+            raise AssertionError("the patched home directory lies inside the caller repository")
+        with _working_directory(out):
+            run_shipped_snippets(out, text=text).close()
+
+
+@dataclass(frozen=True)
+class CallerLayoutSkill:
+    runner: Callable[..., None]
+    out_name: str
+    # Top-level entries the run leaves in the output directory, and nothing else.
+    outputs: frozenset[str]
+
+
+CALLER_LAYOUT_SKILLS = {
+    "osm-data-analysis": CallerLayoutSkill(
+        runner=run_osm_data_analysis,
+        out_name="osm-schools",
+        outputs=frozenset({"schools.parquet", "provenance.json", "cache", "schools.osm"}),
+    ),
+}

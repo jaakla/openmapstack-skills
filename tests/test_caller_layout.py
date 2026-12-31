@@ -1,0 +1,174 @@
+"""The caller-layout rule of record 0013, checked on a caller repository.
+
+A bounded request runs in a repository with its own layout. Each skill in
+`CALLER_LAYOUT_SKILLS` states the rule in its SKILL.md, and its shipped
+snippets, run offline in a new output directory, leave every existing file
+byte-identical, add new paths only inside that directory, and create no project
+layout. Two mutations of the shipped text stay here as negative controls.
+"""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import tempfile
+import unittest
+
+from tests.caller_layout import (
+    CALLER_LAYOUT_SKILLS,
+    ROOT,
+    RULE_PHRASES,
+    isolated_home,
+    layout_problems,
+    make_caller_repo,
+    tree_state,
+)
+
+OUT = "osm-schools"
+OSM_SNIPPETS = ROOT / "skills/osm-data-analysis/references/osm-features.md"
+CACHE_COPY = "COPY raw_features TO 'cache/raw-features.parquet' (FORMAT parquet);"
+
+
+def normalized(text: str) -> str:
+    return " ".join(text.split()).casefold()
+
+
+class CallerRepoTestCase(unittest.TestCase):
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = make_caller_repo(Path(temp.name) / "caller")
+        self.before = tree_state(self.root)
+
+    def problems_after(self, runner, out_name: str = OUT) -> list[str]:
+        with isolated_home():
+            runner(self.root, out_name)
+        return layout_problems(self.root, self.before, out_name)
+
+
+def write(path: Path, content: str = "x\n") -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+
+
+class CheckerTests(CallerRepoTestCase):
+    """Synthetic runners, one problem each, and a healthy control."""
+
+    def test_the_caller_repo_has_its_own_layout(self) -> None:
+        for path in ("README.md", "pyproject.toml", "uv.lock", "requirements.txt", ".gitignore",
+                     ".github/workflows/ci.yml", "src/app/__init__.py", "data/raw/stops.csv",
+                     "cache/README.md"):
+            self.assertIn(path, self.before.files)
+
+    def test_outputs_only_in_a_new_directory_pass(self) -> None:
+        def runner(root, out):
+            write(root / out / "result.csv")
+            write(root / out / "cache" / "tool.db")
+        self.assertEqual(self.problems_after(runner), [])
+
+    def test_writing_under_the_patched_home_is_allowed(self) -> None:
+        def runner(root, out):
+            write(root / out / "result.csv")
+            write(Path(os.environ["HOME"]) / ".cache" / "tool" / "index.db")
+            write(Path(os.environ["XDG_CACHE_HOME"]) / "tool" / "tiles.db")
+        self.assertEqual(self.problems_after(runner), [])
+
+    def test_project_yaml_inside_the_output_directory(self) -> None:
+        def runner(root, out):
+            write(root / out / "project.yaml", "name: x\n")
+        self.assertEqual(self.problems_after(runner), [f"project layout created: {OUT}/project.yaml"])
+
+    def test_a_cache_at_the_repository_root(self) -> None:
+        def runner(root, out):
+            write(root / out / "result.csv")
+            write(root / "cache" / "x")
+        self.assertEqual(self.problems_after(runner), ["new path outside the output directory: cache/x"])
+
+    def test_appending_to_gitignore(self) -> None:
+        def runner(root, out):
+            write(root / out / "result.csv")
+            with open(root / ".gitignore", "a", encoding="utf-8") as handle:
+                handle.write(f"{out}/\n")
+        self.assertEqual(self.problems_after(runner), ["changed existing file: .gitignore"])
+
+    def test_deleting_an_existing_file(self) -> None:
+        def runner(root, out):
+            write(root / out / "result.csv")
+            (root / "README.md").unlink()
+        self.assertEqual(self.problems_after(runner), ["deleted existing file: README.md"])
+
+    def test_writing_a_lockfile_at_the_root(self) -> None:
+        def runner(root, out):
+            write(root / out / "result.csv")
+            write(root / "uv.lock", "version = 1\nrequires-python = '>=3.10'\n")
+        self.assertEqual(self.problems_after(runner), ["changed existing file: uv.lock"])
+
+    def test_a_data_source_folder_at_the_root(self) -> None:
+        def runner(root, out):
+            write(root / out / "result.csv")
+            write(root / "data" / "source" / "extract.osm.pbf")
+        self.assertEqual(self.problems_after(runner), [
+            "new path outside the output directory: data/source",
+            "project layout created: data/source",
+        ])
+
+    def test_reusing_an_existing_directory_as_the_output(self) -> None:
+        def runner(root, out):
+            write(root / out / "result.csv")
+        self.assertEqual(self.problems_after(runner, out_name="src"), ["output directory already existed: src"])
+
+
+class ShippedSnippetTests(unittest.TestCase):
+    """Each listed skill states the rule, and its shipped snippets keep the caller's layout."""
+
+    def test_every_skill_md_states_the_rule(self) -> None:
+        for name in CALLER_LAYOUT_SKILLS:
+            text = normalized((ROOT / "skills" / name / "SKILL.md").read_text(encoding="utf-8"))
+            missing = [phrase for phrase in RULE_PHRASES if normalized(phrase) not in text]
+            with self.subTest(skill=name):
+                self.assertEqual(missing, [], f"skills/{name}/SKILL.md does not state: {missing}")
+
+    def test_shipped_snippets_keep_the_caller_layout(self) -> None:
+        for name, skill in CALLER_LAYOUT_SKILLS.items():
+            with self.subTest(skill=name), tempfile.TemporaryDirectory() as temp:
+                root = make_caller_repo(Path(temp) / "caller")
+                before = tree_state(root)
+                skill.runner(root, skill.out_name)
+                self.assertEqual(layout_problems(root, before, skill.out_name), [])
+                out = root / skill.out_name
+                self.assertEqual({path.name for path in out.iterdir()}, set(skill.outputs))
+
+
+class ShippedTextMutationTests(unittest.TestCase):
+    """Permanent negative controls: a mutated osm-features.md breaks the caller layout."""
+
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = make_caller_repo(Path(temp.name) / "caller")
+        self.before = tree_state(self.root)
+        self.text = OSM_SNIPPETS.read_text(encoding="utf-8")
+        self.runner = CALLER_LAYOUT_SKILLS["osm-data-analysis"].runner
+
+    def run_mutated(self, text: str) -> list[str]:
+        self.assertNotEqual(text, self.text, "the mutation did not change the shipped text")
+        self.runner(self.root, OUT, text=text)
+        return layout_problems(self.root, self.before, OUT)
+
+    def test_a_snippet_that_writes_project_yaml(self) -> None:
+        mutated = self.text.replace(CACHE_COPY, CACHE_COPY + "\nCOPY (SELECT 1 AS x) TO 'project.yaml';", 1)
+        self.assertEqual(self.run_mutated(mutated), [f"project layout created: {OUT}/project.yaml"])
+
+    def test_a_snippet_that_uses_the_repository_cache_folder(self) -> None:
+        mutated = self.text.replace("'cache/raw-features.parquet'", "'../cache/raw-features.parquet'")
+        self.assertEqual(self.run_mutated(mutated),
+                         ["new path outside the output directory: cache/raw-features.parquet"])
+
+
+class RulePhraseTests(unittest.TestCase):
+    def test_rule_phrases_are_compared_without_case_or_line_breaks(self) -> None:
+        text = normalized("never  change, move\nor delete an existing FILE.")
+        self.assertIn(normalized("Never change, move or delete an existing file"), text)
+
+
+if __name__ == "__main__":
+    unittest.main()
