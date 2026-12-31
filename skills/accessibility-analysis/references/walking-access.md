@@ -38,7 +38,7 @@ pin = {
 G = ox.graph_from_xml(EXTRACT, bidirectional=True, simplify=False, retain_all=True)
 
 # A walk filter based on OSMnx's. A way is dropped when one of its tags has one of these values.
-# Unlike OSMnx's, it compares whole values, and it keeps a private way that allows walkers.
+# Unlike OSMnx's, it compares whole values, and it keeps a private way or a cycleway that allows walkers.
 WALK_EXCLUDED = {
     "highway": ["abandoned", "bus_guideway", "construction", "cycleway", "motorway", "motorway_link",
                 "no", "planned", "platform", "proposed", "raceway", "razed", "rest_area", "services"],
@@ -52,6 +52,8 @@ def walkable(tags):
     if "highway" not in tags:  # the extract holds buildings, rivers and other ways too
         return False
     excluded = [key for key, values in WALK_EXCLUDED.items() if tags.get(key) in values]
+    if tags["highway"] == "cycleway" and tags.get("foot") in ("yes", "designated"):
+        excluded.remove("highway")  # a shared path: walkers may use it
     # A private way that allows walkers (foot=yes) stays.
     return not excluded or (excluded == ["access"] and tags.get("foot") == "yes")
 
@@ -189,7 +191,8 @@ for frame, name, extra in ((origins, "access.geojson", ["reachable_destinations"
 
 provenance = {
     **pin,
-    "walk_filter": {"drop_when": WALK_EXCLUDED, "keep_private_with_foot_yes": True},
+    "walk_filter": {"drop_when": WALK_EXCLUDED, "keep_private_with_foot_yes": True,
+                    "keep_cycleway_with_foot": ["yes", "designated"]},
     "preset": PRESET,
     "profile": PROFILE,
     "walking_speed_kmh": WALK_KMH,

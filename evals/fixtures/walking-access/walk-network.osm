@@ -30,7 +30,12 @@
   <node id="410" version="1" lat="58.3796000" lon="26.7358000"/>
   <node id="411" version="1" lat="58.3805000" lon="26.7350000"/>
   <node id="412" version="1" lat="58.3805000" lon="26.7358000"/>
-  <!-- Mill Street: 600 m south from 601 to 607, a node every 100 m, joined to 101 only by the Mill Link. -->
+  <node id="413" version="1" lat="58.3814000" lon="26.7350000"/>
+  <node id="414" version="1" lat="58.3814000" lon="26.7358000"/>
+  <node id="415" version="1" lat="58.3823000" lon="26.7350000"/>
+  <node id="416" version="1" lat="58.3823000" lon="26.7358000"/>
+  <!-- Mill Street: 600 m south from 601 to 607, a node every 100 m, joined to 101 only by the Mill Link,
+       a shared path (highway=cycleway, foot=designated). -->
   <node id="601" version="1" lat="58.3791011" lon="26.7200000"/>
   <node id="602" version="1" lat="58.3782022" lon="26.7200000"/>
   <node id="603" version="1" lat="58.3773033" lon="26.7200000"/>
@@ -176,10 +181,24 @@
     <tag k="service" v="private"/>
     <tag k="name" v="Service Road, service=private"/>
   </way>
+  <way id="4007" version="1">
+    <nd ref="413"/>
+    <nd ref="414"/>
+    <tag k="highway" v="cycleway"/>
+    <tag k="foot" v="yes"/>
+    <tag k="name" v="Cycleway, foot=yes"/>
+  </way>
+  <way id="4008" version="1">
+    <nd ref="415"/>
+    <nd ref="416"/>
+    <tag k="highway" v="cycleway"/>
+    <tag k="name" v="Cycleway"/>
+  </way>
   <way id="6001" version="1">
     <nd ref="101"/>
     <nd ref="601"/>
-    <tag k="highway" v="footway"/>
+    <tag k="highway" v="cycleway"/>
+    <tag k="foot" v="designated"/>
     <tag k="name" v="Mill Link"/>
   </way>
   <way id="6002" version="1">

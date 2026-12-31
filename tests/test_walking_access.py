@@ -265,9 +265,10 @@ FIELD_PATH = {301, 302}        # a small walkable component near origin O4; noth
 # which joins the grid at 101 through the 100 m Mill Link. Its nearest junction or dead end is 300 m
 # away, beyond the snap limit. The hand-computed walk to D1, the nearest pharmacy, in metres:
 MID_BLOCK = "O5"
+SHARED_PATH = (101, 601)  # the Mill Link, the only way from Mill Street to the grid
 MID_BLOCK_WALK_M = (10     # O5 to node 604
                     + 300  # 604 to 601 along Mill Street
-                    + 100  # 601 to 101 along the Mill Link
+                    + 100  # 601 to 101 along the Mill Link, a shared path (cycleway, foot=designated)
                     + 400  # 101 to 104 to 106 to 107 along West, North and One-way Street
                     + 2)   # 107 to D1
 # One fixture way per walk-filter rule, far from every origin and destination: way id -> kept?
@@ -278,6 +279,8 @@ FILTER_WAYS = {
     4004: False,  # residential, sidewalk=separate: the sidewalk is mapped as its own way
     4005: False,  # pedestrian, area=yes
     4006: False,  # service, service=private
+    4007: True,   # cycleway, foot=yes: a shared path
+    4008: False,  # cycleway without a foot tag
 }
 
 
@@ -713,6 +716,14 @@ class ExecutedSnippetTests(unittest.TestCase):
         self.assertAlmostEqual(seconds, MID_BLOCK_WALK_M / (4 / 3.6), delta=1.0,
                                msg=f"{MID_BLOCK} gets {seconds} s, not the hand-computed walk of {MID_BLOCK_WALK_M} m")
 
+    def test_a_shared_cycleway_that_is_the_only_link_is_walked(self):
+        # highway=cycleway with foot=designated: without it Mill Street is a component of its own.
+        edges = self.ns["G"].get_edge_data(*SHARED_PATH)
+        self.assertIsNotNone(edges, "the shared path (highway=cycleway, foot=designated) was dropped")
+        self.assertEqual({data["highway"] for data in edges.values()}, {"cycleway"})
+        self.assertEqual(self.access.loc[MID_BLOCK, "status"], "covered",
+                         f"{MID_BLOCK}, which reaches the grid only by the shared path, is not covered")
+
     def test_a_tie_between_two_nodes_snaps_once(self):
         # Two nodes 2 m apart and a point midway: sjoin_nearest gives one row per tied node.
         import geopandas as gpd
@@ -754,6 +765,8 @@ class ExecutedSnippetTests(unittest.TestCase):
         self.assertEqual(record["origins_sha256"], hashlib.sha256(ORIGINS.read_bytes()).hexdigest())
         self.assertEqual(record["destinations_file"], f"../{DESTINATIONS.name}")
         self.assertEqual(record["destinations_sha256"], hashlib.sha256(DESTINATIONS.read_bytes()).hexdigest())
+        self.assertEqual((record["walk_filter"]["keep_private_with_foot_yes"],
+                          record["walk_filter"]["keep_cycleway_with_foot"]), (True, ["yes", "designated"]))
         ns = self.ns
         self.assertEqual(
             (record["preset"], record["profile"], record["walking_speed_kmh"], record["time_limit_min"],
