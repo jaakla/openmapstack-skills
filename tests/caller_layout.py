@@ -11,7 +11,13 @@ The caller repository is written at test time, not committed: its manifests
 would otherwise count as this repository's dependency manifests.
 
 `CALLER_LAYOUT_SKILLS` lists each skill whose shipped snippets run in such a
-repository. A new specialist with snippets adds its own entry.
+repository. A new specialist with snippets adds its own entry. Its runner
+returns the tree states it took while the tool still held its caches, since a
+tool such as DuckDB removes its temporary files when it closes.
+
+The project-layout check is name-based: it knows the names in `LAYOUT_PARTS`
+and the QGIS suffixes. A new file with any other name inside the output
+directory is caught by the skill's declared outputs instead.
 """
 from __future__ import annotations
 
@@ -36,6 +42,7 @@ LAYOUT_PARTS = (
     "data/overrides",
     "runs",
     "validation",
+    "dashboard",
     "dashboard.html",
 )
 LAYOUT_SUFFIXES = (".qgz", ".qgs")
@@ -126,9 +133,16 @@ def _parent(path: str) -> str:
     return path.rpartition("/")[0]
 
 
-def layout_problems(root: Path, before: TreeState, out_name: str) -> list[str]:
-    """What changed in ``root`` since ``before``, against the caller-layout rule."""
-    after = tree_state(root)
+def layout_problems(root: Path, before: TreeState, out_name: str, *, after: TreeState | None = None,
+                    declared: Callable[[str], bool] | None = None) -> list[str]:
+    """What changed in ``root`` since ``before``, against the caller-layout rule.
+
+    ``after`` defaults to the tree now. ``declared(relative)`` says whether a path
+    relative to the output directory is one the skill declares; every other new
+    path inside it is reported.
+    """
+    if after is None:
+        after = tree_state(root)
     problems = []
     if out_name in before.files or out_name in before.dirs:
         problems.append(f"output directory already existed: {out_name}")
@@ -143,6 +157,12 @@ def layout_problems(root: Path, before: TreeState, out_name: str) -> list[str]:
     for path in sorted(new - inside):
         if _parent(path) not in new:
             problems.append(f"new path outside the output directory: {path}")
+    if declared is not None:
+        def is_declared(path: str) -> bool:
+            return path == out_name or declared(path[len(out_name) + 1:])
+        for path in sorted(inside):
+            if not is_declared(path) and is_declared(_parent(path)):
+                problems.append(f"undeclared path in the output directory: {path}")
     layouts = {prefix for path in new if (prefix := _layout_prefix(path)) and prefix in new}
     problems += [f"project layout created: {prefix}" for prefix in sorted(layouts)]
     return problems
@@ -164,45 +184,68 @@ def isolated_home() -> Iterator[Path]:
             yield Path(home)
 
 
-@contextmanager
-def _working_directory(path: Path) -> Iterator[None]:
-    previous = Path.cwd()
-    os.chdir(path)
-    try:
-        yield
-    finally:
-        os.chdir(previous)
+def run_osm_data_analysis(root: Path, out_name: str, text: str | None = None,
+                          from_root: bool = False) -> list[TreeState]:
+    """Run the osm-data-analysis copy of osm-features.md in ``root/out_name``.
 
-
-def run_osm_data_analysis(root: Path, out_name: str, text: str | None = None) -> None:
-    """Run the osm-data-analysis copy of osm-features.md in ``root/out_name``."""
-    from tests.test_osm_features import run_shipped_snippets, spatial_connection_or_skip
+    The text says to run the statements with the output directory as the
+    working directory; ``from_root`` runs them from the caller's root instead, a
+    negative control. After the snippets, a sort forces DuckDB to spill into the
+    temp directory the snippets set, and the tree is recorded before DuckDB
+    removes those files. Returns that state.
+    """
+    from tests.test_osm_features import (DEFAULT_SUBSTITUTIONS, force_spill, run_shipped_snippets,
+                                         spatial_connection_or_skip, working_directory)
 
     if text is None:
         text = (ROOT / "skills/osm-data-analysis/references/osm-features.md").read_text(encoding="utf-8")
     # Skip before HOME moves when Spatial is absent and no extension directory is set.
     spatial_connection_or_skip().close()
-    out = Path(root) / out_name
-    out.mkdir(exist_ok=True)
+    root = Path(root)
+    out = root / out_name
+    substitutions = dict(DEFAULT_SUBSTITUTIONS)
+    if from_root:
+        substitutions["'<pinned extract file>'"] = f"'{out_name}/schools.osm'"
+    during: list[TreeState] = []
+
+    def spill_and_record(connection) -> None:
+        force_spill(connection)
+        during.append(tree_state(root))
+
     with isolated_home() as home:
-        if Path(home).resolve().is_relative_to(Path(root).resolve()):
+        if Path(home).resolve().is_relative_to(root.resolve()):
             raise AssertionError("the patched home directory lies inside the caller repository")
-        with _working_directory(out):
-            run_shipped_snippets(out, text=text).close()
+        connection = run_shipped_snippets(out, text=text, substitutions=substitutions,
+                                          working_dir=root if from_root else None,
+                                          while_open=spill_and_record)
+        # DuckDB resolves a relative temp directory against the working directory
+        # when it closes, so close it where the statements ran.
+        with working_directory(root if from_root else out):
+            connection.close()
+    return during
 
 
 @dataclass(frozen=True)
 class CallerLayoutSkill:
-    runner: Callable[..., None]
+    # runner(root, out_name) runs the shipped snippets and returns the tree states
+    # it took while the tool held its caches.
+    runner: Callable[..., list[TreeState]]
     out_name: str
-    # Top-level entries the run leaves in the output directory, and nothing else.
+    # Every path, relative to the output directory, that the run leaves there.
     outputs: frozenset[str]
+    # The cache directory inside the output directory; anything may appear under
+    # it while the tool runs.
+    cache: str = "cache"
+
+    def declared(self, relative: str) -> bool:
+        return relative in self.outputs or relative.startswith(self.cache + "/")
 
 
 CALLER_LAYOUT_SKILLS = {
     "osm-data-analysis": CallerLayoutSkill(
         runner=run_osm_data_analysis,
         out_name="osm-schools",
-        outputs=frozenset({"schools.parquet", "provenance.json", "cache", "schools.osm"}),
+        outputs=frozenset({"schools.parquet", "provenance.json", "schools.osm",
+                           "cache", "cache/raw-features.parquet"}),
     ),
 }

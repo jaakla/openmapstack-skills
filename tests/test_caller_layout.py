@@ -4,7 +4,9 @@ A bounded request runs in a repository with its own layout. Each skill in
 `CALLER_LAYOUT_SKILLS` states the rule in its SKILL.md, and its shipped
 snippets, run offline in a new output directory, leave every existing file
 byte-identical, add new paths only inside that directory, and create no project
-layout. Two mutations of the shipped text stay here as negative controls.
+layout. The tree is checked twice: while the tool holds its caches (DuckDB is
+made to spill into its temp directory) and after it closes. Mutations of the
+shipped text, and a run from the caller's root, stay here as negative controls.
 """
 from __future__ import annotations
 
@@ -25,7 +27,18 @@ from tests.caller_layout import (
 
 OUT = "osm-schools"
 OSM_SNIPPETS = ROOT / "skills/osm-data-analysis/references/osm-features.md"
+OSM_SKILL = CALLER_LAYOUT_SKILLS["osm-data-analysis"]
 CACHE_COPY = "COPY raw_features TO 'cache/raw-features.parquet' (FORMAT parquet);"
+TEMP_DIRECTORY = "SET temp_directory = 'cache/duckdb';"
+CWD_SENTENCE = (", and run the statements below with the output directory as the working directory. "
+                "Relative paths and caches then stay inside it")
+
+
+def new_paths_inside(root: Path, before, out_name: str) -> set[str]:
+    """Every new path under the output directory, relative to it."""
+    after = tree_state(root)
+    new = (set(after.files) | after.dirs) - (set(before.files) | before.dirs)
+    return {path[len(out_name) + 1:] for path in new if path.startswith(out_name + "/")}
 
 
 def normalized(text: str) -> str:
@@ -111,6 +124,22 @@ class CheckerTests(CallerRepoTestCase):
             "project layout created: data/source",
         ])
 
+    def test_a_dashboard_folder_inside_the_output_directory(self) -> None:
+        def runner(root, out):
+            write(root / out / "dashboard" / "index.html")
+        self.assertEqual(self.problems_after(runner), [f"project layout created: {OUT}/dashboard"])
+
+    def test_an_undeclared_file_inside_the_output_directory(self) -> None:
+        def runner(root, out):
+            write(root / out / "result.csv")
+            write(root / out / "map.html")
+            write(root / out / "cache" / "tool.db")
+        with isolated_home():
+            runner(self.root, OUT)
+        problems = layout_problems(self.root, self.before, OUT,
+                                   declared=lambda path: path == "result.csv" or path.startswith("cache"))
+        self.assertEqual(problems, [f"undeclared path in the output directory: {OUT}/map.html"])
+
     def test_reusing_an_existing_directory_as_the_output(self) -> None:
         def runner(root, out):
             write(root / out / "result.csv")
@@ -132,10 +161,22 @@ class ShippedSnippetTests(unittest.TestCase):
             with self.subTest(skill=name), tempfile.TemporaryDirectory() as temp:
                 root = make_caller_repo(Path(temp) / "caller")
                 before = tree_state(root)
-                skill.runner(root, skill.out_name)
-                self.assertEqual(layout_problems(root, before, skill.out_name), [])
-                out = root / skill.out_name
-                self.assertEqual({path.name for path in out.iterdir()}, set(skill.outputs))
+                during = skill.runner(root, skill.out_name)
+                self.assertTrue(during, "no tree state was taken while the tool held its caches")
+                for state in during:
+                    self.assertEqual(layout_problems(root, before, skill.out_name, after=state,
+                                                     declared=skill.declared), [])
+                self.assertEqual(layout_problems(root, before, skill.out_name, declared=skill.declared), [])
+                self.assertEqual(new_paths_inside(root, before, skill.out_name), set(skill.outputs))
+
+    def test_the_spill_lands_in_the_cache_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = make_caller_repo(Path(temp) / "caller")
+            before = tree_state(root)
+            during = OSM_SKILL.runner(root, OUT)
+            spilled = {path for path in set(during[0].files) - set(before.files)
+                       if path.startswith(f"{OUT}/cache/duckdb/")}
+            self.assertTrue(spilled, "DuckDB wrote no temporary file under the output directory's cache")
 
 
 class ShippedTextMutationTests(unittest.TestCase):
@@ -147,21 +188,60 @@ class ShippedTextMutationTests(unittest.TestCase):
         self.root = make_caller_repo(Path(temp.name) / "caller")
         self.before = tree_state(self.root)
         self.text = OSM_SNIPPETS.read_text(encoding="utf-8")
-        self.runner = CALLER_LAYOUT_SKILLS["osm-data-analysis"].runner
+        self.runner = OSM_SKILL.runner
+
+    def problems(self, during) -> list[str]:
+        found = []
+        for state in [*during, None]:
+            for problem in layout_problems(self.root, self.before, OUT, after=state, declared=OSM_SKILL.declared):
+                if problem not in found:
+                    found.append(problem)
+        return found
 
     def run_mutated(self, text: str) -> list[str]:
         self.assertNotEqual(text, self.text, "the mutation did not change the shipped text")
-        self.runner(self.root, OUT, text=text)
-        return layout_problems(self.root, self.before, OUT)
+        return self.problems(self.runner(self.root, OUT, text=text))
 
     def test_a_snippet_that_writes_project_yaml(self) -> None:
         mutated = self.text.replace(CACHE_COPY, CACHE_COPY + "\nCOPY (SELECT 1 AS x) TO 'project.yaml';", 1)
-        self.assertEqual(self.run_mutated(mutated), [f"project layout created: {OUT}/project.yaml"])
+        self.assertEqual(self.run_mutated(mutated), [f"undeclared path in the output directory: {OUT}/project.yaml",
+                                                     f"project layout created: {OUT}/project.yaml"])
 
     def test_a_snippet_that_uses_the_repository_cache_folder(self) -> None:
         mutated = self.text.replace("'cache/raw-features.parquet'", "'../cache/raw-features.parquet'")
         self.assertEqual(self.run_mutated(mutated),
                          ["new path outside the output directory: cache/raw-features.parquet"])
+
+    def test_a_temp_directory_in_the_repository_cache_folder(self) -> None:
+        mutated = self.text.replace(TEMP_DIRECTORY, "SET temp_directory = '../cache/duckdb';", 1)
+        self.assertEqual(self.run_mutated(mutated), ["new path outside the output directory: cache/duckdb"])
+
+    def test_no_temp_directory_setting(self) -> None:
+        # DuckDB's default temp directory, `.tmp` in the working directory, is not the declared cache.
+        mutated = self.text.replace(TEMP_DIRECTORY + "\n", "", 1)
+        self.assertEqual(self.run_mutated(mutated), [f"undeclared path in the output directory: {OUT}/.tmp"])
+
+    def test_the_text_without_the_working_directory_rule(self) -> None:
+        mutated = self.text.replace(CWD_SENTENCE, "", 1)
+        with self.assertRaisesRegex(AssertionError, "the text no longer says: run the statements below"):
+            self.run_mutated(mutated)
+
+    def test_running_from_the_caller_root(self) -> None:
+        # The rule is needed: from the caller's root the same statements write into it.
+        problems = self.problems(self.runner(self.root, OUT, from_root=True))
+        self.assertEqual(problems, [
+            "new path outside the output directory: cache/duckdb",
+            "new path outside the output directory: cache/raw-features.parquet",
+            "new path outside the output directory: provenance.json",
+            "new path outside the output directory: schools.parquet",
+        ])
+
+    def test_a_run_without_the_parsed_cache(self) -> None:
+        mutated = self.text.replace(CACHE_COPY + "\n", "", 1).replace("FROM 'cache/raw-features.parquet'",
+                                                                      "FROM raw_features", 1)
+        self.assertEqual(self.run_mutated(mutated), [])
+        self.assertEqual(set(OSM_SKILL.outputs) - new_paths_inside(self.root, self.before, OUT),
+                         {"cache/raw-features.parquet"})
 
 
 class RulePhraseTests(unittest.TestCase):

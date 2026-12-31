@@ -67,6 +67,7 @@ SNIPPET_HEADINGS = (
     "## Count and write with provenance",
 )
 CACHE_INSTRUCTION = "Make a `cache` directory inside the output directory"
+CWD_INSTRUCTION = "run the statements below with the output directory as the working directory"
 OSM_CONFIG_ERROR = "Could not parse configuration file for OSM import"
 OSM_CONFIG_REMEDY = "open_options = ['CONFIG_FILE=<path to osmconf.ini>']"
 EXTRACT_DATE = "2026-01-01"
@@ -205,18 +206,40 @@ def apply_shipped_osm_config_remedy(text: str, snippets: list[str]) -> list[str]
     return fixed
 
 
+def force_spill(connection) -> list[str]:
+    """Make DuckDB write temporary files, and return their paths as DuckDB reports them.
+
+    DuckDB creates its temp directory only when a query spills, and the fixture
+    is too small to spill. A sort larger than a small memory limit does. DuckDB
+    removes the files and the directory it made when the connection closes.
+    """
+    connection.execute("SET memory_limit = '32MB'; SET threads = 1")
+    connection.execute("CREATE TEMP TABLE spill_probe AS "
+                       "SELECT md5(i::VARCHAR) AS h FROM range(2000000) r(i) ORDER BY h")
+    paths = [row[0] for row in connection.execute("SELECT path FROM duckdb_temporary_files()").fetchall()]
+    if not paths:
+        raise AssertionError("the sort did not spill: DuckDB wrote no temporary file")
+    return paths
+
+
 def run_shipped_snippets(out_dir: Path, text: str | None = None,
-                         substitutions: dict[str, str] = DEFAULT_SUBSTITUTIONS):
+                         substitutions: dict[str, str] = DEFAULT_SUBSTITUTIONS,
+                         working_dir: Path | None = None, while_open=None):
     """Run the osm-features.md snippets in ``out_dir`` on the fixture extract.
 
     The fixture copied into ``out_dir`` stands in for the downloaded, pinned
-    extract. Returns the open DuckDB connection.
+    extract. The statements run with ``out_dir`` as the working directory, as
+    the text says; ``working_dir`` overrides that for a negative control.
+    ``while_open(connection)`` runs after the snippets, in the same working
+    directory, before the caller sees the connection. Returns the open DuckDB
+    connection.
     """
     if text is None:
         text = CANONICAL.read_text(encoding="utf-8")
     snippets = shipped_snippets(text, substitutions)
-    if CACHE_INSTRUCTION not in text:
-        raise AssertionError(f"the text no longer says: {CACHE_INSTRUCTION}")
+    for instruction in (CACHE_INSTRUCTION, CWD_INSTRUCTION):
+        if instruction not in text:
+            raise AssertionError(f"the text no longer says: {instruction}")
     connection = spatial_connection_or_skip()
     try:
         snippets = apply_shipped_osm_config_remedy(text, snippets)
@@ -225,9 +248,11 @@ def run_shipped_snippets(out_dir: Path, text: str | None = None,
         out_dir.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(FIXTURE, out_dir / "schools.osm")
         (out_dir / "cache").mkdir(exist_ok=True)
-        with no_network(), working_directory(out_dir):
+        with no_network(), working_directory(out_dir if working_dir is None else working_dir):
             for snippet in snippets:
                 connection.execute(snippet)
+            if while_open is not None:
+                while_open(connection)
     except BaseException:
         connection.close()
         raise
