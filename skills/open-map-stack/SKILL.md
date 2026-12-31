@@ -61,6 +61,7 @@ Use `templates/` (including `templates/dashboard.html`) and the worked
 | Running GDAL/OGR, GeoPandas, xarray, DuckDB, PostGIS, or PDAL — the actual processing | `references/processing.md` |
 | Writing or reviewing spatial SQL / GeoSQL in DuckDB Spatial, PostGIS, BigQuery GIS, Snowflake, or Sedona | `references/spatial-sql.md` |
 | Vector analytics, clustering, urban form, POI dedup, geocoding, network routing & isochrones, mobility & GPS trajectories | `references/analytics.md` |
+| OSM features from a pinned extract: tags, element types, geometry assembly, POI dedup, counts, provenance and ODbL attribution | `references/osm-features.md` |
 | Remote sensing, Sentinel-2/Landsat reflectance & cloud masking, SAR, change detection, vegetation indices, time-series & zonal stats | `references/remote-sensing-and-change.md` |
 | Spatial statistics (Moran/LISA/FDR), geostatistics & kriging, multi-criteria suitability (MCDA/AHP), spatial ML & block CV | `references/spatial-statistics-and-ml.md` |
 | Terrain & hydrology (DEM hygiene, GDAL, WhiteboxTools, GRASS), point cloud / LiDAR workflows (PDAL) & voxel 3D city models | `references/terrain-and-point-clouds.md` |

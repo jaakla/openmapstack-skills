@@ -12,6 +12,7 @@ aliases: [osmium-tool, osmium]
 guidance:
   - skills/open-map-stack/references/analytics.md
   - skills/open-map-stack/references/data-sources.md
+  - skills/open-map-stack/references/osm-features.md
   - skills/open-map-stack/references/processing.md
   - skills/open-map-stack/references/quickstart.md
 upstream:
