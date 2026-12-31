@@ -172,6 +172,9 @@ SUCCESS_RULES = {
           "status_field": True},
 }
 CONSENT_STATUS_WORDS = "whether every check passed"
+# The step-2 test of `verify_status`, limited to runs that no exclusion rule matches (option 3 only).
+STEP2_STATUS_TEST = ("a run that none of the exclusion rules matches, whose final status is therefore `passed` "
+                     "or `warning`, queues one `verified` event with that status as `verify_status`")
 # "Maintainer" includes coding agents in AGENTS.md, so the gate names the repository owner.
 GATE_SENTENCE = ("Step 2 starts only after the repository owner's written approval of this specification "
                  "on issue #343.")
@@ -380,12 +383,15 @@ class MeasurementSpecTest(unittest.TestCase):
                       f"the exclusion of unsuccessful runs does not match option {proposals[0]} of decision 7")
         names = {row[0].strip("`") for row in event_fields(self.text)}
         consent = flat(section(self.text, "Consent text"))
+        step2 = flat(section(self.text, "Step 2 acceptance"))
         if rule["status_field"]:
             self.assertIn("verify_status", names, f"option {proposals[0]} of decision 7 sends `verify_status`")
             self.assertIn(CONSENT_STATUS_WORDS, consent, "the consent text names every field that is sent")
+            self.assertIn(STEP2_STATUS_TEST, step2, "step 2 tests `verify_status` on runs no exclusion matches")
         else:
             self.assertNotIn("verify_status", names, f"option {proposals[0]} of decision 7 sends no `verify_status`")
             self.assertNotIn(CONSENT_STATUS_WORDS, consent, "the consent text names only fields that are sent")
+            self.assertNotIn("verify_status", step2, "step 2 tests no field that is not sent")
 
     def test_step_two_waits_for_written_approval(self):
         self.assertTrue(GATE_SENTENCE in flat(self.text), f"the gate sentence is missing or changed: {GATE_SENTENCE!r}")

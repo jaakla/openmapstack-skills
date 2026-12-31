@@ -549,8 +549,9 @@ when:
   and shows that the child sees `OPENMAPSTACK_MEASUREMENT=off`; a verification function called in
   process does not measure;
 - a test fails if a field outside the field table, or a forbidden field, appears in an event;
-- tests show that a run whose final status is `passed` or `warning` queues a `verified` event with
-  that `verify_status`, and that a `failed` or `not_testable` run queues nothing;
+- tests show that a run that none of the exclusion rules matches, whose final status is therefore
+  `passed` or `warning`, queues one `verified` event with that status as `verify_status`, and that a
+  `failed` or `not_testable` run queues nothing;
 - reports label days outside the observed period and outage days unknown, never zero;
 - the operator gives a written description of the collector and of every layer in front of it
   that shows the collector requirements hold, including that no layer keeps IP addresses, and the
