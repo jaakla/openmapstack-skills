@@ -40,15 +40,15 @@ SELECT osm_type || '/' || osm_id AS osm_id, name,
 FROM 'cache/raw-features.parquet';
 ```
 
-The dedup below bins points, so reduce each area to a point on its surface first. Do this in a metric CRS whose area of use holds the data. EPSG:3301 fits Estonia only; choose the CRS as in [formats-and-crs.md](formats-and-crs.md).
+The dedup below measures distances between points, so reduce each area to a point on its surface first. Do this in a metric CRS whose area of use holds the data. EPSG:3301 fits Estonia only; choose the CRS as in [formats-and-crs.md](formats-and-crs.md).
 
 ### OSM POIs need spatial dedup before counting
 
 OSM's tagging conventions mean a single real-world POI is frequently encoded as multiple features. A school typically has the campus polygon tagged `amenity=school`, plus each individual building inside it, plus sometimes entrance nodes — every one of which `osmium tags-filter nwr/amenity=school` will return. Naive counts of "schools in Tartu" come back ~5× higher than the real number for this reason. Bus stops are similar (`highway=bus_stop` node + `public_transport=platform` polygon + `public_transport=stop_position` node for the same shelter).
 
-**Rule of thumb: dedup every category by snap-to-grid in a metric CRS before treating it as a POI set.** Grid size depends on category footprint:
+**Rule of thumb: dedup every category by grouping the features that lie within a stated distance of each other, in a metric CRS, before treating it as a POI set.** A feature joins a group when it lies within the distance of any feature in that group. Each group counts once. The distance depends on category footprint:
 
-| Category | Grid size in metric CRS |
+| Category | Distance in metric CRS |
 |---|---|
 | schools | 100 m (campus-sized) |
 | kindergartens | 80 m |
@@ -57,30 +57,42 @@ OSM's tagging conventions mean a single real-world POI is frequently encoded as 
 | healthcare | 50 m |
 | public-transport stops | 30 m |
 
-DuckDB Spatial pattern (Estonia / EPSG:3301):
+Distance grouping has two limits. Two distinct places within the distance of each other count once. A chain of features, each within the distance of the next, merges into one group however long it is. State the distance with the count.
+
+DuckDB Spatial pattern (Estonia / EPSG:3301), with the distance for schools:
 
 ```sql
-WITH binned AS (
-  SELECT *,
-    CAST(ST_X(geom_3301) / 80 AS INTEGER) AS gx,
-    CAST(ST_Y(geom_3301) / 80 AS INTEGER) AS gy
-  FROM raw_pois
-)
+WITH RECURSIVE
+  pairs AS (
+    SELECT a.osm_id, b.osm_id AS near_id
+    FROM raw_pois a JOIN raw_pois b ON ST_DWithin(a.geom_3301, b.geom_3301, 100)
+  ),
+  -- each feature reaches every feature of its group through the pairs
+  reach(osm_id, group_id) AS (
+    SELECT osm_id, osm_id FROM raw_pois
+    UNION
+    SELECT pairs.near_id, reach.group_id FROM reach JOIN pairs ON pairs.osm_id = reach.osm_id
+  ),
+  -- a group takes the smallest id that its features reach
+  grouped AS (
+    SELECT raw_pois.*, groups.group_id
+    FROM raw_pois
+    JOIN (SELECT osm_id, min(group_id) AS group_id FROM reach GROUP BY osm_id) AS groups USING (osm_id)
+  )
 SELECT
-  gx, gy,
   -- prefer a representative with a non-empty name
-  FIRST(osm_id ORDER BY (CASE WHEN name = '' THEN 1 ELSE 0 END), length(name) DESC) AS osm_id,
-  FIRST(name   ORDER BY (CASE WHEN name = '' THEN 1 ELSE 0 END), length(name) DESC) AS name,
+  FIRST(osm_id ORDER BY (CASE WHEN name = '' THEN 1 ELSE 0 END), length(name) DESC, osm_id) AS osm_id,
+  FIRST(name   ORDER BY (CASE WHEN name = '' THEN 1 ELSE 0 END), length(name) DESC, osm_id) AS name,
   ST_Centroid(ST_Union_Agg(geom_3301)) AS centroid_3301
-FROM binned
-GROUP BY gx, gy;
+FROM grouped
+GROUP BY group_id;
 ```
 
-Spot-check the output: counts should match local intuition (Tartu has ~25 primary/secondary schools; if the dedup leaves 188, the grid is too tight or the filter is too loose).
+Check the count against an independent register of the same features for the same area, such as an official register of schools, and report both counts. A large gap means the distance or the tag filter does not fit the area.
 
 ## Count and write with provenance
 
-Save the dedup query above as table `pois` (`CREATE TABLE pois AS ...`). The count is the number of rows in `pois`, not in `raw_features`. Write the features with the extract date and the ODbL attribution, then write the provenance record. The grid size, the metric CRS and the OSM driver configuration each change the count, so the record states them:
+Save the dedup query above as table `pois` (`CREATE TABLE pois AS ...`). The count is the number of rows in `pois`, not in `raw_features`. Write the features with the extract date and the ODbL attribution, then write the provenance record. The dedup distance, the metric CRS and the OSM driver configuration each change the count, so the record states them:
 
 ```sql
 COPY (
@@ -104,7 +116,7 @@ COPY (
     'amenity=school' AS tag_filter,
     (SELECT count(*) FROM raw_features) AS raw_features,
     (SELECT count(*) FROM pois) AS features,
-    80 AS dedup_grid_m,
+    100 AS dedup_distance_m,
     'EPSG:3301' AS metric_crs,
     'default' AS osm_config,  -- or the path and SHA-256 of the osmconf.ini passed as CONFIG_FILE
     version() AS duckdb_version,

@@ -33,4 +33,5 @@ limitations:
   - An OSM result holds only for its pinned extract.
   - When no comparison between providers was made, state that OSM's fit against other providers was not assessed.
   - The tag filter decides which features count.
-  - Grid size depends on category footprint.
+  - Two distinct places within the distance of each other count once.
+  - A chain of features, each within the distance of the next, merges into one group however long it is.

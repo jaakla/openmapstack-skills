@@ -2,8 +2,11 @@
 
 The dedup section moved from analytics.md stays whole and linked, and the
 shipped SQL snippets run offline on a synthetic extract: duplicate encodings of
-one POI collapse, a multipolygon assembles with its hole, and the output carries
-the extract date, ODbL attribution and a provenance record.
+one POI collapse, also across what was a grid-cell edge (#335), a multipolygon
+assembles with its hole, and the output carries the extract date, ODbL
+attribution and a provenance record. The dedup table, the snippet and the
+provenance record state one distance, and the text states the limits of
+distance grouping.
 """
 from __future__ import annotations
 
@@ -37,13 +40,13 @@ PBF_FIXTURE = ROOT / "evals/fixtures/osm-features/schools.osm.pbf"
 READ_OSM_SENTENCE = ("`ST_ReadOSM` reads a `.osm.pbf` file faster, but it returns raw nodes, ways and relations: "
                      "tags and member references, with no geometry for ways or relations. "
                      "Use `ST_Read` when areas or relations count.")
-# One school as a node and a building 12 m apart, on both sides of an 80 m cell edge.
+# One school as a node and a building 12 m apart, on both sides of an 80 m grid-cell edge.
 STRADDLE_FIXTURE = ROOT / "evals/fixtures/osm-features/straddle.osm"
 # GDAL's osmconf.ini, for a DuckDB Spatial build without GDAL's data files.
 OSM_CONFIG_FIXTURE = ROOT / "evals/fixtures/osm-features/gdal-data/osmconf.ini"
 DEDUP_HEADING = "### OSM POIs need spatial dedup before counting"
 DEDUP_ANCHOR = "osm-pois-need-spatial-dedup-before-counting"
-GRID_ROWS = (
+DISTANCE_ROWS = (
     "| schools | 100 m (campus-sized) |",
     "| kindergartens | 80 m |",
     "| pharmacies | 30 m |",
@@ -92,10 +95,16 @@ DEFAULT_SUBSTITUTIONS = {
 }
 PROVENANCE_KEYS = {
     "source_url", "extract_date", "sha256", "tag_filter", "raw_features", "features",
-    "dedup_grid_m", "metric_crs", "osm_config",
+    "dedup_distance_m", "metric_crs", "osm_config",
     "duckdb_version", "spatial_version", "license", "attribution",
 }
 ATTRIBUTION = "© OpenStreetMap contributors"
+# The snippet's tag filter and the table row that gives its distance.
+SNIPPET_CATEGORY = ("amenity=school", "schools")
+DISTANCE_LIMITS = (
+    "Two distinct places within the distance of each other count once.",
+    "A chain of features, each within the distance of the next, merges into one group however long it is.",
+)
 
 
 def sql_blocks_by_heading(text: str) -> dict[str, list[str]]:
@@ -257,14 +266,29 @@ def apply_shipped_osm_config_remedy(text: str, snippets: list[str]) -> list[str]
 
 
 def dedup_parameters(text: str) -> tuple[int, str]:
-    """The grid size and the metric CRS that the shipped dedup snippets use."""
+    """The distance and the metric CRS that the shipped dedup snippets use."""
     blocks = sql_blocks_by_heading(text)
-    divisors = set(re.findall(r"CAST\(ST_[XY]\(geom_3301\) / (\d+) AS INTEGER\)", blocks[DEDUP_HEADING][0]))
+    distances = set(re.findall(r"ST_DWithin\(a\.geom_3301, b\.geom_3301, (\d+)\)", blocks[DEDUP_HEADING][0]))
     crs = set(re.findall(r"ST_Transform\(ST_PointOnSurface\(geom\), 'EPSG:4326', '([^']+)'",
                          blocks["## Tags, element types and geometry"][0]))
-    if len(divisors) != 1 or len(crs) != 1:
-        raise AssertionError(f"expected one grid size and one metric CRS, found {divisors} and {crs}")
-    return int(divisors.pop()), crs.pop()
+    if len(distances) != 1 or len(crs) != 1:
+        raise AssertionError(f"expected one distance and one metric CRS, found {distances} and {crs}")
+    return int(distances.pop()), crs.pop()
+
+
+def table_distances(text: str) -> dict[str, int]:
+    """Category to distance in metres, from the table under the dedup heading."""
+    rows = re.findall(r"^\| ([^|]+?) \| (\d+) m\b[^|]*\|$", "\n".join(section_body(text, DEDUP_HEADING)), re.M)
+    return {category: int(metres) for category, metres in rows}
+
+
+def recorded_distance(text: str) -> int:
+    """The dedup distance that the provenance snippet writes."""
+    found = re.findall(r"^\s*(\d+) AS dedup_distance_m,", sql_blocks_by_heading(text)["## Count and write with provenance"][0],
+                       re.M)
+    if len(found) != 1:
+        raise AssertionError(f"expected one dedup_distance_m in the provenance snippet, found {found}")
+    return int(found[0])
 
 
 def force_spill(connection) -> list[str]:
@@ -331,7 +355,7 @@ class MovedSectionTests(unittest.TestCase):
             with self.subTest(path=str(path.relative_to(ROOT))):
                 text = path.read_text(encoding="utf-8")
                 self.assertTrue(DEDUP_HEADING in text.splitlines(), f"heading line missing: {DEDUP_HEADING}")
-                for row in GRID_ROWS:
+                for row in DISTANCE_ROWS:
                     self.assertIn(row, text)
                 self.assertIn("ST_Union_Agg", text)
 
@@ -450,8 +474,8 @@ class ExecutedSnippetTests(unittest.TestCase):
         self.assertEqual((record["license"], record["attribution"]), ("ODbL-1.0", ATTRIBUTION))
         self.assertTrue(record["duckdb_version"] and record["spatial_version"], record)
         # The record states the dedup that produced the count, as the query ran it.
-        grid, crs = dedup_parameters(CANONICAL.read_text(encoding="utf-8"))
-        self.assertEqual((record["dedup_grid_m"], record["metric_crs"]), (grid, crs))
+        distance, crs = dedup_parameters(CANONICAL.read_text(encoding="utf-8"))
+        self.assertEqual((record["dedup_distance_m"], record["metric_crs"]), (distance, crs))
         self.assertEqual(record["osm_config"], expected_osm_config())
 
 
@@ -482,12 +506,12 @@ class ReadOsmTests(unittest.TestCase):
         self.assertEqual((list(relation[2]), relation[3]), ([110, 111], None))
 
 
-class KnownMethodFaultTests(unittest.TestCase):
-    """Known faults of the moved dedup method (#335), kept as expected failures until they are fixed.
+class DistanceGroupingTests(unittest.TestCase):
+    """The dedup groups features within the stated distance of each other (#335).
 
-    The snap-to-grid dedup splits the encodings of one POI that fall on both
-    sides of a cell edge, whatever the grid size. The main fixture puts School
-    A's encodings well inside one 80 m cell, so it cannot show this.
+    The grid-cell dedup it replaced split the encodings of one POI that fell on
+    both sides of a cell edge. straddle.osm puts one school's node and building
+    12 m apart across such an edge.
     """
 
     @classmethod
@@ -515,10 +539,55 @@ class KnownMethodFaultTests(unittest.TestCase):
         """).fetchone()[0]
         self.assertAlmostEqual(distance, 12, delta=0.5)
 
-    @unittest.expectedFailure
     def test_duplicates_on_both_sides_of_a_cell_edge_collapse(self):
         count = self.db.execute("SELECT count(*) FROM pois").fetchone()[0]
         self.assertEqual(count, 1, "the node and the building of one school, 12 m apart, must count once")
+
+    def test_a_chain_within_the_distance_merges_as_the_text_states(self):
+        # Points 0.9 d apart on a line: the ends are 2.7 d apart, and still one group. The smallest id sits
+        # at one end, so its label must travel three pairs; a one-step label would leave two groups.
+        text = CANONICAL.read_text(encoding="utf-8")
+        distance, _ = dedup_parameters(text)
+        query = sql_blocks_by_heading(text)[DEDUP_HEADING][0]
+        connection = spatial_connection_or_skip()
+        try:
+            connection.execute("""
+                CREATE TABLE raw_pois AS SELECT * FROM (VALUES
+                  ('node/1', '', ST_Point(0, 0)), ('node/3', 'A', ST_Point(0.9 * $d, 0)),
+                  ('node/4', '', ST_Point(1.8 * $d, 0)), ('node/2', 'B', ST_Point(2.7 * $d, 0)),
+                  ('node/5', 'C', ST_Point(10 * $d, 0))
+                ) AS t(osm_id, name, geom_3301)
+            """, {"d": distance})
+            rows = connection.execute(f"SELECT osm_id, name FROM ({query.rstrip().rstrip(';')}) ORDER BY 1").fetchall()
+        finally:
+            connection.close()
+        # Equal name lengths: the smaller id represents the group.
+        self.assertEqual(rows, [("node/2", "B"), ("node/5", "C")])
+
+
+class DistanceAgreementTests(unittest.TestCase):
+    """The table, the snippet and the provenance record state one distance, and the text states its limits."""
+
+    def test_the_snippet_and_the_record_use_the_table_distance(self):
+        tag_filter, category = SNIPPET_CATEGORY
+        for path in sorted(ROOT.glob("skills/*/references/osm-features.md")):
+            with self.subTest(path=str(path.relative_to(ROOT))):
+                text = path.read_text(encoding="utf-8")
+                self.assertIn(f"'{tag_filter}' AS tag_filter", text)
+                table = table_distances(text)
+                self.assertEqual(len(table), len(DISTANCE_ROWS), table)
+                snippet, _ = dedup_parameters(text)
+                self.assertEqual(snippet, table[category],
+                                 f"the snippet groups {category} within {snippet} m, the table says {table[category]} m")
+                self.assertEqual(recorded_distance(text), snippet,
+                                 "the provenance record states another distance than the snippet uses")
+
+    def test_every_shipped_copy_states_the_limits_of_distance_grouping(self):
+        for path in sorted(ROOT.glob("skills/*/references/osm-features.md")):
+            body = " ".join(" ".join(section_body(path.read_text(encoding="utf-8"), DEDUP_HEADING)).split())
+            for sentence in DISTANCE_LIMITS:
+                with self.subTest(path=str(path.relative_to(ROOT)), sentence=sentence):
+                    self.assertIn(sentence, body)
 
 
 class NetworkStubTests(unittest.TestCase):
