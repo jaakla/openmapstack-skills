@@ -11,7 +11,7 @@ import subprocess
 import sys
 import threading
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 import yaml
@@ -326,6 +326,28 @@ def _same_file(first: Path, second: Path) -> bool:
     )
 
 
+def _print_flushed(write: Callable[[], Any]) -> None:
+    """Run ``write`` and flush stdout; a reader that closed early ends nothing.
+
+    When the reader of stdout has gone, the rest of stdout goes to the null
+    device, so the command still writes ``--output`` and its final progress
+    line and keeps its exit code; a failed flush at exit would make it 120.
+    """
+    try:
+        write()
+        sys.stdout.flush()
+    except BrokenPipeError:
+        try:
+            fd = sys.stdout.fileno()
+        except (AttributeError, OSError, ValueError):
+            return
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        try:
+            os.dup2(devnull, fd)
+        finally:
+            os.close(devnull)
+
+
 class _TerminateOnSigterm:
     """Turn the first SIGTERM into ``Terminated`` while verify runs.
 
@@ -402,14 +424,15 @@ def _cmd_verify(args: argparse.Namespace) -> int:
             raise
         payload = result.to_dict()
         code = 0 if result.ok(strict=args.strict) else 1
-        if args.json:
-            print(_json(payload))
-        else:
-            _print_verify(result, verbose=args.verbose, fast=args.fast)
+        # Each print is flushed before the final progress line: with 2>&1
+        # stdout and progress share one stream, and the report must not be
+        # cut by that line.
+        _print_flushed(lambda: print(_json(payload)) if args.json
+                       else _print_verify(result, verbose=args.verbose, fast=args.fast))
         if args.output:
             _write_output(args.output, payload)
             if not args.json:
-                print(f"Wrote {args.output}")
+                _print_flushed(lambda: print(f"Wrote {args.output}"))
         progress.finish(result.status + (" (strict)" if args.strict else ""), exit_code=code)
         return code
     finally:

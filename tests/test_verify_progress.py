@@ -646,6 +646,51 @@ class VerifyCliProgressTests(unittest.TestCase):
             self.assertNotIn("Traceback", stderr.getvalue())
             self.assertEqual(stdout.getvalue(), "")
 
+    def test_merged_streams_keep_the_report_whole_and_the_final_line_last(self) -> None:
+        # Review #346 item 2: with 2>&1 the final progress line landed on the
+        # JSON's last line (`}openmapstack verify [0.6s] finished: ...`).
+        env = dict(os.environ, PYTHONPATH=str(REPO_ROOT))
+        for mode in (["--json"], []):
+            proc = subprocess.run([sys.executable, "-m", "openmapstack", "verify", self.manifest, "--rerun", *mode],
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env,
+                                  timeout=WAIT_S * 3)
+            self.assertEqual(proc.returncode, 0, proc.stdout)
+            lines = proc.stdout.splitlines()
+            progress = [i for i, line in enumerate(lines) if line.startswith("openmapstack verify [")]
+            report = [i for i in range(len(lines)) if i not in progress]
+            self.assertEqual(report, list(range(report[0], report[-1] + 1)), mode)  # one unbroken block
+            self.assertEqual([lines[i] for i in report if "openmapstack verify [" in lines[i]], [], mode)
+            self.assertGreater(progress[-1], report[-1], mode)
+            self.assertRegex(lines[-1], r"^openmapstack verify \[[0-9.]+s\] finished: passed \(exit 0\); ")
+            if mode:
+                self.assertEqual(validate_verify_result(json.loads("\n".join(lines[i] for i in report))), [])
+            else:
+                self.assertTrue(lines[report[-1]].startswith("  AXIS ") or lines[report[-1]].startswith("  WHY "),
+                                lines[report[-1]])
+
+    def test_a_reader_that_closes_merged_output_early_keeps_the_exit_code(self) -> None:
+        # Review #346 item 2: a reader that takes the first line of 2>&1 and
+        # closes got exit 120 (the flush at exit failed), where verify
+        # without progress exits with its own code. The gate keeps verify
+        # running until the reader has closed; the timeout case fails (exit 1).
+        env = dict(os.environ, PYTHONPATH=str(REPO_ROOT))
+        for mode in ([], ["--json"]):
+            for gate, extra, expected in (("release", [], 0), ("never-created", ["--rerun-timeout", "2"], 1)):
+                case = Path(tempfile.mkdtemp(dir=self.case))
+                proc = subprocess.Popen(
+                    [sys.executable, "-m", "openmapstack", "verify", self.manifest, "--rerun", *mode, *extra],
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                    env=dict(env, OMS_TEST_RELEASE=str(case / gate)),
+                )
+                self.addCleanup(lambda p=proc, c=case: ((c / "release").write_text("go"),
+                                                        (c / "never-created").write_text("go"),
+                                                        p.poll() is None and p.kill(), p.wait(WAIT_S)))
+                self.assertTrue(proc.stdout.readline().startswith(b"openmapstack verify ["))
+                proc.stdout.close()
+                if gate == "release":
+                    (case / "release").write_text("go")
+                self.assertEqual(proc.wait(WAIT_S * 3), expected, (mode, gate))
+
     def _refused(self, args: list[str], message: str, cwd: Path | None = None) -> None:
         env = dict(os.environ, PYTHONPATH=str(REPO_ROOT))
         proc = subprocess.run([sys.executable, "-m", "openmapstack", "verify", *args], cwd=cwd, env=env,
