@@ -12,10 +12,19 @@ A pipeline names its active step by writing a line ``openmapstack-step: <id>``
 to stdout or stderr. When ``<id>`` is a ``processing.steps`` id the line also
 gives its position in the manifest. The manifest alone cannot say which step is
 running; without a marker the progress says that the pipeline reports no step.
+
+Writing a progress line never blocks the caller. A reader that stops reading
+stderr (a paused terminal, a caller that reads stdout to the end first) must
+not stall the threads that drain the pipeline's pipes, or the timeout path:
+lines go through a bounded queue to a writer thread, and when the queue is
+full they are dropped and counted.
 """
 
 from __future__ import annotations
 
+import collections
+import io
+import os
 import re
 import threading
 import time
@@ -27,6 +36,11 @@ from typing import Callable, Sequence, TextIO
 HEARTBEAT_S = 20.0
 POLL_S = 1.0
 MAX_SILENCE_S = 30.0
+
+# Lines waiting for a slow reader; more are dropped and counted.
+MAX_QUEUED_LINES = 1024
+# How long the final line may wait for a reader before the command exits anyway.
+FLUSH_TIMEOUT_S = 5.0
 
 STEP_MARKER = re.compile(r"^\s*openmapstack-step:\s*(\S(?:.*\S)?)\s*$")
 
@@ -48,6 +62,113 @@ def _duration(seconds: float) -> str:
     return f"{hours}h{minutes:02d}m{secs:02d}s"
 
 
+class _Writer(threading.Thread):
+    """Write queued progress lines so that no caller ever waits on the reader.
+
+    ``put`` never blocks: a full queue drops the line and counts it. On POSIX a
+    stream with a file descriptor is written with ``os.write``, so a writer
+    stuck on a full pipe holds no Python stream lock and cannot stop the
+    interpreter from exiting.
+    """
+
+    def __init__(self, stream: TextIO, label: str, max_lines: int) -> None:
+        super().__init__(name="openmapstack-progress-writer", daemon=True)
+        self.stream = stream
+        self.label = label
+        self.max_lines = max_lines
+        self.dropped = 0
+        self.dropped_total = 0
+        self.failed = False
+        self._queue: collections.deque[str] = collections.deque()
+        self._cond = threading.Condition()
+        self._busy = False
+        self._closed = False
+        self._fd: int | None = None
+        if os.name == "posix":
+            try:
+                self._fd = stream.fileno()
+            except (AttributeError, OSError, ValueError, io.UnsupportedOperation):
+                self._fd = None
+        self._encoding = getattr(stream, "encoding", None) or "utf-8"
+
+    def put(self, line: str) -> bool:
+        with self._cond:
+            if self._closed or self.failed:
+                return False
+            if len(self._queue) >= self.max_lines:
+                self.dropped += 1
+                self.dropped_total += 1
+                return False
+            self._queue.append(line)
+            self._cond.notify_all()
+            return True
+
+    def _write(self, text: str) -> None:
+        if self._fd is not None:
+            data = text.encode(self._encoding, errors="backslashreplace")
+            while data:
+                data = data[os.write(self._fd, data):]
+        else:
+            self.stream.write(text)
+            self.stream.flush()
+
+    def run(self) -> None:
+        if self._fd is not None:
+            try:
+                # Anything already buffered in the stream goes out first.
+                self.stream.flush()
+            except (OSError, ValueError):
+                pass
+        while True:
+            with self._cond:
+                while not self._queue and not self._closed:
+                    self._cond.wait()
+                if not self._queue:
+                    return
+                lines = list(self._queue)
+                self._queue.clear()
+                dropped, self.dropped = self.dropped, 0
+                self._busy = True
+            text = "".join(lines)
+            if dropped:
+                text += (f"openmapstack {self.label}: {dropped} progress line{'' if dropped == 1 else 's'} "
+                         "dropped; the progress stream was not being read\n")
+            try:
+                self._write(text)
+            except (OSError, ValueError):
+                # A closed or broken progress stream must never fail the command.
+                with self._cond:
+                    self.failed = True
+                    self._busy = False
+                    self._queue.clear()
+                    self._cond.notify_all()
+                return
+            with self._cond:
+                self._busy = False
+                self._cond.notify_all()
+
+    def flush(self, timeout: float) -> bool:
+        """Wait until every queued line is written; ``False`` on timeout."""
+        deadline = time.monotonic() + timeout
+        with self._cond:
+            while (self._queue or self._busy) and not self.failed:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return False
+                self._cond.wait(remaining)
+            return True
+
+    def close(self, timeout: float) -> bool:
+        """Flush, then let the thread end; ``True`` when it wrote everything."""
+        done = self.flush(timeout)
+        with self._cond:
+            self._closed = True
+            self._cond.notify_all()
+        if done:
+            self.join(timeout=max(0.0, timeout))
+        return done and not self.is_alive()
+
+
 class Progress:
     """Phase, step, heartbeat and final-status lines for one command.
 
@@ -64,8 +185,13 @@ class Progress:
         clock: Callable[[], float] = time.monotonic,
         heartbeat_s: float = HEARTBEAT_S,
         poll_s: float = POLL_S,
+        max_queued_lines: int = MAX_QUEUED_LINES,
+        flush_timeout_s: float = FLUSH_TIMEOUT_S,
     ) -> None:
         self.stream = stream
+        self.max_queued_lines = max_queued_lines
+        self.flush_timeout_s = flush_timeout_s
+        self._writer: _Writer | None = None
         self.label = label
         self.clock = clock
         self.heartbeat_s = heartbeat_s
@@ -86,18 +212,41 @@ class Progress:
 
     # -- output -----------------------------------------------------------
     def emit(self, text: str) -> None:
+        """Queue one line; never waits for the stream (see ``_Writer``)."""
         with self._lock:
             now = self.clock()
             self._last_line = now
             if self.stream is None:
                 return
-            self.lines += 1
-            try:
-                self.stream.write(f"openmapstack {self.label} [{_duration(now - self.started)}] {text}\n")
-                self.stream.flush()
-            except (OSError, ValueError):
-                # A closed or broken progress stream must never fail the command.
-                self.stream = None
+            if self._writer is None:
+                self._writer = _Writer(self.stream, self.label, self.max_queued_lines)
+                self._writer.start()
+            if self._writer.put(f"openmapstack {self.label} [{_duration(now - self.started)}] {text}\n"):
+                self.lines += 1
+
+    @property
+    def dropped(self) -> int:
+        """Lines dropped because the stream was not being read."""
+        return self._writer.dropped_total if self._writer is not None else 0
+
+    def flush(self, timeout: float | None = None) -> bool:
+        """Wait, at most ``timeout`` seconds, until every queued line is written."""
+        writer = self._writer
+        if writer is None:
+            return True
+        return writer.flush(self.flush_timeout_s if timeout is None else timeout)
+
+    def close(self, timeout: float | None = None) -> bool:
+        """Stop the heartbeat and the writer; ``True`` when nothing is left unwritten.
+
+        A stream whose reader never came back is given up after ``timeout``:
+        the command still exits, and its remaining lines are lost.
+        """
+        self.stop()
+        writer = self._writer
+        if writer is None:
+            return True
+        return writer.close(self.flush_timeout_s if timeout is None else timeout)
 
     # -- state changes ----------------------------------------------------
     def phase(self, name: str, detail: str | None = None) -> None:
@@ -201,7 +350,8 @@ class Progress:
             if detail:
                 text += f"; {detail}"
             self.emit(text)
-            return text
+        self.flush()
+        return text
 
     def __enter__(self) -> "Progress":
         return self.start()

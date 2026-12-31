@@ -319,8 +319,9 @@ def _cmd_verify(args: argparse.Namespace) -> int:
         progress.finish(result.status + (" (strict)" if args.strict else ""), exit_code=code)
         return code
     finally:
-        progress.stop()
-        if handle is not None:
+        # A writer still stuck on an unread stream keeps its handle open
+        # until exit rather than writing into a reused descriptor.
+        if progress.close() and handle is not None:
             handle.close()
 
 

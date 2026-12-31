@@ -45,6 +45,8 @@ WAIT_S = 20.0
 GATE = '''import os as _os, sys as _sys, time as _time
 from pathlib import Path as _Path
 print("openmapstack-step: load_trails", flush=True)
+for _i in range(int(_os.environ.get("OMS_TEST_MARKERS", "0"))):
+    print(f"openmapstack-step: marker_{_i}", flush=True)
 if _os.environ.get("OMS_TEST_FAIL"):
     print("simulated failure", file=_sys.stderr, flush=True)
     _sys.exit(3)
@@ -157,6 +159,7 @@ class ProgressReporterTests(unittest.TestCase):
         reporter.phase("running pipeline")
         reporter.pipeline_line("openmapstack-step: select_crossings")
         reporter.pipeline_line("openmapstack-step: write_extra")
+        self.assertTrue(reporter.flush())
         lines = stream.lines()
         self.assertIn("step select_crossings (3 of 3 in processing.steps; named by the pipeline)", lines[1])
         self.assertIn("step write_extra (named by the pipeline; not a processing.steps id)", lines[2])
@@ -213,6 +216,7 @@ class ExecuteWithProgressTests(unittest.TestCase):
             while reporter.ticks < seen + 20 and time.monotonic() < deadline:
                 time.sleep(0.01)
             self.assertGreaterEqual(reporter.ticks, seen + 20)
+            self.assertTrue(reporter.flush())
             self.assertEqual(len(heartbeats(stream.lines())), 2)
             self.assertTrue(worker.is_alive(), "the child must still be running while heartbeats arrive")
         finally:
@@ -248,6 +252,7 @@ class ExecuteWithProgressTests(unittest.TestCase):
         self.assertEqual(record["stdout"], expected.stdout)
         self.assertEqual(record["stderr"], expected.stderr)
         self.assertFalse(record["timed_out"])
+        self.assertTrue(reporter.flush())
         self.assertIn("step load_trails", stream.lines()[1])
         self.assertEqual(reporter.failure, "the pipeline exited with status 3 (in phase running pipeline)")
 
@@ -276,6 +281,52 @@ class ExecuteWithProgressTests(unittest.TestCase):
         self.assertEqual(record["stdout"], expected_stdout)
         self.assertEqual(record["stdout"], "partial \u00e4\r\n")  # undecoded newlines, as run() gave
         self.assertEqual(reporter.failure, "the pipeline timed out after 1.5s (in phase running pipeline)")
+        _assert_gone(self, int(pid_file.read_text()))
+
+    def test_an_unread_progress_stream_never_stalls_the_pipeline_or_the_timeout(self) -> None:
+        # Review #139 finding 1: a progress write that blocks (a paused
+        # terminal, a caller reading stdout to the end first) must not stop
+        # the drains, the child or the timeout. Once armed, the stream blocks
+        # every write until the test releases it.
+        armed, release = threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+
+        class Stuck(io.TextIOBase):
+            def write(self, text: str) -> int:
+                if armed.is_set():
+                    release.wait()
+                return len(text)
+
+        pid_file = self.root / "pid"
+        code = (
+            "import os, pathlib, sys, time\n"
+            "for i in range(3000):\n"
+            "    print(f'openmapstack-step: s{i}', flush=True)\n"
+            f"pathlib.Path({str(pid_file)!r}).write_text(str(os.getpid()))\n"
+            "time.sleep(600)\n"
+        )
+        reporter = Progress(Stuck(), clock=FakeClock(), max_queued_lines=64, flush_timeout_s=0.5)
+        reporter.phase("running pipeline")
+        self.assertTrue(reporter.flush())
+        armed.set()
+        record: dict = {}
+        worker = threading.Thread(
+            target=lambda: record.update(rerun_mod._execute_argv(_child(code), self.root, 3, dict(os.environ), reporter)),
+            daemon=True,
+        )
+        worker.start()
+        worker.join(15)
+        self.assertFalse(worker.is_alive(), "the timeout path waited on the progress stream")
+        self.assertTrue(record["timed_out"])
+        # Every marker reached the evidence: the drains never waited (3000
+        # lines are more than a pipe holds).
+        self.assertEqual(record["stdout"].count("openmapstack-step: s"), 3000)
+        self.assertEqual(reporter.failure, "the pipeline timed out after 3s (in phase running pipeline)")
+        self.assertGreater(reporter.dropped, 0)
+        started = time.monotonic()
+        reporter.finish("failed", exit_code=1)
+        self.assertLess(time.monotonic() - started, 5)  # gives up on the reader after flush_timeout_s
+        self.assertFalse(reporter.close(timeout=0.2))
         _assert_gone(self, int(pid_file.read_text()))
 
     def test_unstartable_command_keeps_its_record(self) -> None:
@@ -492,6 +543,28 @@ class VerifyCliProgressTests(unittest.TestCase):
         )
         self.assertEqual(stderr[-1], "openmapstack: interrupted")
         _assert_gone(self, child_pid)
+
+    def test_a_caller_reading_stdout_first_is_not_deadlocked_by_progress(self) -> None:
+        # Review #139 finding 1, as a caller meets it: read stdout to EOF,
+        # only then stderr, while the pipeline names 2000 steps (more progress
+        # than a pipe holds). Before the fix this hung until the rerun timeout.
+        env = dict(os.environ, PYTHONPATH=str(REPO_ROOT), OMS_TEST_MARKERS="2000")
+        proc = subprocess.Popen(
+            [sys.executable, "-m", "openmapstack", "verify", self.manifest, "--rerun", "--json"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
+        )
+        self.addCleanup(lambda: (proc.poll() is None and proc.kill(), proc.wait(WAIT_S),
+                                 proc.stdout.close(), proc.stderr.close()))
+        out: list[bytes] = []
+        reader = threading.Thread(target=lambda: out.append(proc.stdout.read()), daemon=True)
+        reader.start()
+        reader.join(120)
+        self.assertFalse(reader.is_alive(), "verify never closed stdout while its stderr was unread")
+        self.assertEqual(proc.wait(WAIT_S), 0)
+        payload = json.loads(out[0])
+        self.assertEqual(payload["clean_rerun"]["status"], "passed")
+        self.assertEqual(payload["clean_rerun"]["execution"]["stdout"].count("openmapstack-step: marker_"), 2000)
+        self.assertIn(b"running pipeline: step load_trails", proc.stderr.read())
 
     def test_static_verify_without_rerun_prints_no_progress_by_default(self) -> None:
         cli = self.cli(["verify", self.manifest, "--json"], {})
