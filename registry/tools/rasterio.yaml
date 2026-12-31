@@ -13,6 +13,7 @@ modules: [rasterio]
 guidance:
   - skills/open-map-stack/references/processing.md
   - skills/open-map-stack/references/project-spec.md
+  - skills/open-map-stack/references/raster-grids-and-zonal.md
   - skills/open-map-stack/references/services-and-scale.md
   - skills/open-map-stack/references/validation-and-ops.md
 upstream:
@@ -50,14 +51,20 @@ review:
     digit, so the NoData cells read as data and a valid cell holding that
     digit was hidden; the rest round-tripped, and gdal_translate
     -a_nodata wrote -2**63 and 2**60 exactly.
+    On 2026-12-31 (#330), with rasterio 1.5.2: affine 2.4.0 multiplies
+    transforms with `*` and raises a TypeError for `@` on a transform and a
+    point or on two transforms; affine 3.0.1 accepts `@` and gives a
+    PendingDeprecationWarning for `*`.
   evidence:
     - registry/reviews/raster-stack.md
     - tests/test_raster_stack_review.py
     - tests/test_raster_totals.py
+    - tests/test_raster_grid_alignment.py
     - evals/requirements-raster-stack.txt
   traps:
     - A COG opened in r+ mode raises unless IGNORE_COG_LAYOUT_BREAK=YES; write a new COG instead of updating one.
     - The wheel bundles its own GDAL, which can differ from the GDAL command line on the same host.
+    - Rasterio 1.5.2 requires `affine` with no lower bound. `@` on a transform (`transform @ (col, row)`) needs affine 3 or later and raises a TypeError on affine 2; affine 3 deprecates `*` for it. Pin affine 3 or later where code uses `@`.
     - Resampling.sum works only in warp operations (reproject, WarpedVRT), not DatasetReader.read() or build_overviews().
     - Resampling.sum is not guaranteed exact; totals can drop across CRSs (even on padded grids), on aligned geographic same-CRS grids (GDAL drops half-pixels on coinciding geographic cell edges, e.g. 9,984 vs 10,000 in EPSG:4326), or by small slivers on unpadded projected edges. Always check the float64 total difference, load with read(1, masked=True) to honour internal validity masks, apply band scales/offsets after masking (read() does not unscale), and use a float64 destination and explicit src_nodata/dst_nodata as safeguards.
     - Rasterio 1.5.2 writes a 64-bit integer NoData through GDAL's double API. Beyond 2^53 it is rounded to the nearest double, so the file can declare a neighbouring valid code (nodata=2**53+5 is declared as 2**53+4) and the mask hides that code; once the double reaches 1e17 only its leading digit is written (nodata=-2**63 is declared as -9), so the NoData cells read as data and every valid cell holding that digit is masked. Check the written NoData with gdalinfo, or set it with gdal_translate -a_nodata. src.nodata is a float and reports an int64 NoData beyond 2^53 rounded; read(masked=True) uses the exact value.

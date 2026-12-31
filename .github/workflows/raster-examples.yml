@@ -8,6 +8,13 @@ on:
       - 'skills/**/references/processing.md'
       - 'skills/**/references/analytics.md'
       - 'skills/**/references/remote-sensing-and-change.md'
+      - 'skills/**/references/sentinel-2-imagery.md'
+      - 'skills/**/references/raster-grids-and-zonal.md'
+      - 'skills/**/references/data-sources.md'
+      - 'skills/**/references/formats-and-crs.md'
+      - 'skills/**/references/companion-skills.md'
+      - 'skills/sentinel-2-analysis/**'
+      - 'skills/raster-analysis/**'
       - 'skills/**/references/validation-and-ops.md'
       - 'pyproject.toml'
       - 'openmapstack/api.py'
@@ -18,7 +25,12 @@ on:
       - 'openmapstack/verify.py'
       - 'tests/test_raster_access.py'
       - 'tests/test_raster_reference_snippets.py'
+      - 'tests/markdown_blocks.py'
+      - 'registry/reviews/sentinel-2-catalogues.md'
       - 'tests/test_raster_totals.py'
+      - 'tests/test_raster_grid_alignment.py'
+      - 'evals/specialist-tasks/**'
+      - 'tests/test_specialist_tasks.py'
       - 'tests/test_rerun_raster.py'
       - 'tests/test_raster_checks.py'
       - 'scripts/sync_skill_assets.py'
@@ -47,7 +59,7 @@ jobs:
       - name: Run local raster integration and mutation controls
         env:
           OPENMAPSTACK_RASTER_TESTS: '1'
-        run: python -m unittest -v tests.test_raster_access tests.test_raster_reference_snippets tests.test_raster_totals tests.test_rerun_raster tests.test_raster_checks
+        run: python -m unittest -v tests.test_raster_access tests.test_raster_reference_snippets tests.test_raster_totals tests.test_rerun_raster tests.test_raster_checks tests.test_raster_grid_alignment
 
   whitebox-hydrology:
     # Runs the shipped watershed recipe of terrain-and-point-clouds.md with the

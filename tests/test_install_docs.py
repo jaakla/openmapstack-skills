@@ -123,6 +123,30 @@ class InstallDocumentationTests(unittest.TestCase):
         homepage = (ROOT / "site/index.html").read_text(encoding="utf-8")
         self.assertNotRegex(homepage, r"(?<!uv )pip install")
 
+    def test_a_stated_skill_count_is_the_collection_count(self):
+        """A count such as "four skills" goes stale when the collection grows: the
+        public text states none, or the current one. Release history is exempt."""
+        import json
+
+        skills = json.loads((ROOT / "collection.json").read_text(encoding="utf-8"))["skills"]
+        expected = {"skills": len(skills),
+                    "specialists": sum(not skill.get("project_assets") for skill in skills)}
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        readme = re.sub(r"\n## What changed in .*?(?=\n## )", "\n", readme, flags=re.S)
+        homepage = (ROOT / "site/index.html").read_text(encoding="utf-8")
+        for name, text in (("README.md", readme), ("site/index.html", homepage)):
+            for number, noun in re.findall(
+                    r"\b(two|three|four|five|six|seven|eight|nine|ten|\d+)\s+"
+                    r"(?:(?:independently installable|bounded)\s+)?(skills|specialists)\b", text, flags=re.I):
+                stated = int(number) if number.isdigit() else COUNT_WORDS[number.lower()]
+                with self.subTest(file=name, stated=f"{number} {noun}"):
+                    self.assertEqual(stated, expected[noun.lower()],
+                                     f"{name} says {number} {noun}; collection.json has {expected[noun.lower()]}")
+
+
+COUNT_WORDS = {word: value for value, word in enumerate(
+    ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"])}
+
 
 if __name__ == "__main__":
     unittest.main()
