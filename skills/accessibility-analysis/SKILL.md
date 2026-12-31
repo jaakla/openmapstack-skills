@@ -48,6 +48,10 @@ For a bounded request, read any file you need, and write as follows:
   provenance record there, with every input you download.
 - Read an input that already exists where it is, and record its path and
   SHA-256.
+- Read a database table with a plain query of its rows, and keep the rows
+  read with the provenance record, as an input you download. Record the
+  database, the table, the query, the row count and the SHA-256 of the kept
+  copy; never record a password.
 - Run snippets with that directory as the working directory. Keep tool caches
   inside it or outside the user's repository.
 - Never change, move or delete an existing file.
