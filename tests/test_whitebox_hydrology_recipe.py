@@ -24,10 +24,13 @@ recipe's 30 m reaches one 10 m cell to each side, not three.
 
 from __future__ import annotations
 
+import contextlib
+import io
 import math
 import os
 from pathlib import Path
 import shutil
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -60,6 +63,62 @@ POINTER_FLAG = ", pntr=True)"
 WORKING_DIR = "wbt.set_working_dir(str(Path.cwd()))\n"
 RECIPE_TOOLS = ["breach_depressions_least_cost", "fill_depressions", "d8_pointer", "d8_flow_accumulation",
                 "extract_streams", "jenson_snap_pour_points", "watershed"]
+
+# A race in the program, not in the tests (#320): FillDepressions unwraps the shared
+# raster as soon as the last worker thread has sent its pits, sometimes before that
+# thread has dropped its reference (fill_depressions.rs:318-369 in v2.4.0), and then
+# panics and writes nothing. One thread does not avoid it. The rate is in
+# registry/tools/whitebox.yaml. The wrapper reruns that run, and no other failure.
+FILL_RACE_PANIC = ("fill_depressions.rs:368:", "Error unwrapping 'output'")
+FILL_RACE_RETRIES = 2
+# The program deletes these strings anywhere in its --wd value, path included
+# (main.rs:145-152), so a folder named whitebox-recipe-cd... became another folder.
+WD_MANGLED = ("-cd", "-wd", "-working_directory")
+FOLDER_PREFIX = "whitebox_recipe_"
+
+
+def lost_the_fill_race(tool_name, lines, output):
+    """True only for the FillDepressions panic of #320 with its output file missing."""
+    text = "\n".join(lines)
+    return (tool_name == "fill_depressions" and all(part in text for part in FILL_RACE_PANIC)
+            and output is not None and not output.exists())
+
+
+def run_retrying_the_fill_race(run_once, tool_name, output, runs=None):
+    """Call run_once() -> (output lines, status); after a lost fill race, again, at most twice.
+
+    Every attempt goes to `runs`, and every retry is printed to stderr so that the CI
+    log shows how often the race occurs. Any other result is returned at once.
+    """
+    attempt = 1
+    while True:
+        lines, status = run_once()
+        if runs is not None:
+            runs.append((tool_name, lines, status))
+        if attempt > FILL_RACE_RETRIES or not lost_the_fill_race(tool_name, lines, output):
+            return status
+        attempt += 1
+        print(f"whitebox retry: {tool_name} attempt {attempt} of {FILL_RACE_RETRIES + 1}: the program panicked "
+              f"with \"Error unwrapping 'output'\" at fill_depressions.rs:368 and wrote no {output.name} (#320)",
+              file=sys.stderr, flush=True)
+
+
+def output_file(args, work_dir):
+    """The file a tool run writes to, from its --output argument, or None."""
+    for arg in args:
+        if arg.startswith("--output="):
+            return Path(work_dir or os.getcwd()) / arg[len("--output="):].strip("'\"")
+    return None
+
+
+def working_folder():
+    folder = Path(tempfile.mkdtemp(prefix=FOLDER_PREFIX))
+    mangled = [part for part in WD_MANGLED if part in str(folder)]
+    if mangled:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise AssertionError(f"WhiteboxTools would read {folder} as another folder: it deletes {mangled} "
+                             "from its working directory; set TMPDIR to a path without them")
+    return folder
 
 
 def whitebox_tests(cls):
@@ -122,6 +181,34 @@ def cell_centre(row, col):
     return WEST + (col + 0.5) * CELL, NORTH - (row + 0.5) * CELL
 
 
+def preinstalled(base, program, runs=None):
+    """The class the recipe gets as whitebox.WhiteboxTools: `base` held to `program`.
+
+    Each tool run is recorded in `runs` and a lost fill race is run again (#320).
+    """
+    class PreinstalledWhiteboxTools(base):
+        def __init__(self):
+            super().__init__()
+            self.set_whitebox_dir(program)
+
+        def run_tool(self, tool_name, args, callback=None):
+            forward = callback or self.default_callback
+            run = super().run_tool
+
+            def run_once():
+                lines = []
+
+                def record(line):
+                    lines.append(line)
+                    forward(line)
+
+                return lines, run(tool_name, args, record)
+
+            return run_retrying_the_fill_race(run_once, tool_name, output_file(args, self.work_dir), runs)
+
+    return PreinstalledWhiteboxTools
+
+
 def run_recipe(folder, replace=(), runs=None):
     """Run the shipped block in `folder`; replace is a list of (old, new) edits.
 
@@ -152,29 +239,11 @@ def run_recipe(folder, replace=(), runs=None):
             raise AssertionError(f"mutation target {old!r} drifted in {SECTION!r}")
         code = code.replace(old, new)
 
-    class PreinstalledWhiteboxTools(whitebox.WhiteboxTools):
-        def __init__(self):
-            super().__init__()
-            self.set_whitebox_dir(program)
-
-        def run_tool(self, tool_name, args, callback=None):
-            lines = []
-            forward = callback or self.default_callback
-
-            def record(line):
-                lines.append(line)
-                forward(line)
-
-            status = super().run_tool(tool_name, args, record)
-            if runs is not None:
-                runs.append((tool_name, lines, status))
-            return status
-
     cwd = os.getcwd()
     os.chdir(folder)
     try:
         with mock.patch.dict(os.environ, {"WBT_PATH": program}), \
-                mock.patch.object(whitebox, "WhiteboxTools", PreinstalledWhiteboxTools):
+                mock.patch.object(whitebox, "WhiteboxTools", preinstalled(whitebox.WhiteboxTools, program, runs)):
             exec(compile(code, f"{GUIDE}:{SECTION}", "exec"), {"__name__": "__terrain_reference__"})
     finally:
         os.chdir(cwd)
@@ -194,7 +263,7 @@ class WatershedRecipeTests(unittest.TestCase):
 
         self.np = np
         self.accumulation, self.receiver = independent_d8(valley())
-        self.folder = Path(tempfile.mkdtemp(prefix="whitebox-recipe-"))
+        self.folder = working_folder()
         self.addCleanup(shutil.rmtree, self.folder, ignore_errors=True)
 
     def test_the_independent_d8_agrees_with_the_closed_form(self):
@@ -265,6 +334,146 @@ class WatershedRecipeTests(unittest.TestCase):
         self.assertIn("No such file or directory", breach_output)
         for name in ("breached.tif", "filled.tif", "d8.tif", "flowacc.tif", "streams.tif", "watersheds.tif"):
             self.assertFalse((self.folder / name).exists(), name)
+
+
+class FillRaceRetryTests(unittest.TestCase):
+    """Always runs: the wrapper's retry, with a stand-in for the program (#320)."""
+
+    RACE = ["Finding pit cells: 100%",
+            "thread 'main' panicked at whitebox-tools-app/src/tools/hydro_analysis/fill_depressions.rs:368:23:",
+            "Error unwrapping 'output'"]
+    MISSING_INPUT = ["thread 'main' panicked at whitebox-tools-app/src/main.rs:72:21:",
+                     "No such file or directory (os error 2)"]
+
+    def setUp(self):
+        self.folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.folder, ignore_errors=True)
+        self.output = self.folder / "filled.tif"
+
+    def run_attempts(self, *attempts, tool="fill_depressions", output=True):
+        """Each attempt is (output lines, whether it writes the output); output=None is a run without --output."""
+        queue, runs, err = list(attempts), [], io.StringIO()
+
+        def run_once():
+            lines, writes = queue.pop(0)
+            if writes:
+                self.output.write_bytes(b"raster")
+            return list(lines), 0
+
+        with contextlib.redirect_stderr(err):
+            status = run_retrying_the_fill_race(run_once, tool, self.output if output else None, runs)
+        return status, runs, err.getvalue().splitlines(), queue
+
+    def test_a_lost_race_is_run_again_once_and_printed(self):
+        status, runs, printed, _left = self.run_attempts((self.RACE, False), (["ok"], True))
+        self.assertEqual(status, 0)
+        self.assertEqual([lines for _name, lines, _status in runs], [self.RACE, ["ok"]])
+        self.assertEqual(len(printed), 1, printed)
+        self.assertRegex(printed[0], r"^whitebox retry: fill_depressions attempt 2 of 3: .*"
+                                     r"Error unwrapping 'output'.* wrote no filled\.tif")
+        self.assertTrue(self.output.exists())
+
+    def test_another_panic_fails_at_once(self):
+        status, runs, printed, left = self.run_attempts((self.MISSING_INPUT, False), (["ok"], True))
+        self.assertEqual((len(runs), printed, len(left)), (1, [], 1))
+        self.assertFalse(self.output.exists())
+
+    def test_the_panic_of_another_tool_fails_at_once(self):
+        _status, runs, printed, _left = self.run_attempts((self.RACE, False), (["ok"], True),
+                                                          tool="breach_depressions_least_cost")
+        self.assertEqual((len(runs), printed), (1, []))
+
+    def test_a_near_miss_of_the_race_fails_at_once(self):
+        cases = {
+            "the message at another line": dict(lines=[*self.RACE[:1], self.RACE[1].replace(":368:23:", ":400:23:"),
+                                                       *self.RACE[2:]]),
+            "another message at that line": dict(lines=[*self.RACE[:2], "Error reading 'input'"]),
+            "another fill tool": dict(tool="fill_depressions_wang_and_liu"),
+            "a run without --output": dict(output=None),
+        }
+        for name, case in cases.items():
+            with self.subTest(name):
+                _status, runs, printed, left = self.run_attempts(
+                    (case.get("lines", self.RACE), False), (["ok"], True),
+                    tool=case.get("tool", "fill_depressions"), output=case.get("output", True))
+                self.assertEqual((len(runs), printed, len(left)), (1, [], 1))
+
+    def test_the_panic_with_the_output_present_is_not_retried(self):
+        self.output.write_bytes(b"raster")
+        _status, runs, printed, _left = self.run_attempts((self.RACE, False), (["ok"], True))
+        self.assertEqual((len(runs), printed), (1, []))
+
+    def test_after_two_retries_the_failure_stands(self):
+        status, runs, printed, left = self.run_attempts(*[(self.RACE, False)] * 4)
+        self.assertEqual((len(runs), len(printed), len(left)), (3, 2, 1))
+        self.assertEqual(status, 0)  # what the wrapper's run_tool returns; the recipe's output check fails
+        self.assertFalse(self.output.exists())
+        self.assertIn("attempt 3 of 3", printed[-1])
+
+    def test_the_output_file_comes_from_the_working_directory(self):
+        self.assertEqual(output_file(["--dem='breached.tif'", "--output='filled.tif'", "--fix_flats"], "/data/wd"),
+                         Path("/data/wd/filled.tif"))
+        self.assertIsNone(output_file(["--dem='breached.tif'"], "/data/wd"))
+
+    def test_the_recipe_gets_a_wrapper_that_retries_in_its_working_directory(self):
+        """preinstalled() builds the class run_recipe hands the recipe; a stand-in plays the program."""
+        attempts = []
+
+        class StandIn:
+            def __init__(self):
+                self.work_dir, self.exe_dir = "", None
+
+            def set_whitebox_dir(self, path):
+                self.exe_dir = path
+
+            def set_working_dir(self, path):
+                self.work_dir = path
+
+            def default_callback(self, line):
+                pass
+
+            def run_tool(self, tool_name, args, callback=None):
+                lines, writes = attempts.pop(0)
+                for line in lines:
+                    callback(line)
+                if writes:
+                    (Path(self.work_dir) / "filled.tif").write_bytes(b"raster")
+                return 0
+
+        args = ["--dem='breached.tif'", "--output='filled.tif'", "--fix_flats"]
+        runs, forwarded, err = [], [], io.StringIO()
+        wbt = preinstalled(StandIn, "/opt/WBT", runs)()
+        self.assertEqual(wbt.exe_dir, "/opt/WBT")
+        wbt.set_working_dir(str(self.folder))  # not the current directory: the output is looked for here
+        attempts[:] = [(self.RACE, False), (["ok"], True)]
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(wbt.run_tool("fill_depressions", args, forwarded.append), 0)
+        self.assertEqual([lines for _name, lines, _status in runs], [self.RACE, ["ok"]])
+        self.assertEqual(forwarded, [*self.RACE, "ok"])
+        self.assertEqual(len(err.getvalue().splitlines()), 1, err.getvalue())
+        self.assertTrue(self.output.exists())
+
+        # The same panic with filled.tif already in the working directory is not the lost race.
+        runs.clear()
+        attempts[:] = [(self.RACE, False), (["ok"], True)]
+        with contextlib.redirect_stderr(err):
+            wbt.run_tool("fill_depressions", args, forwarded.append)
+        self.assertEqual((len(runs), len(attempts)), (1, 1))
+
+    def test_the_working_folder_is_not_one_the_program_rewrites(self):
+        # mkdtemp's random part is drawn from a-z, 0-9 and "_", so with no "-" in the prefix the
+        # name holds no flag. The old "whitebox-recipe-" did whenever that part began with "cd" or "wd".
+        self.assertNotIn("-", FOLDER_PREFIX)
+        # Stand-ins for mkdtemp and rmtree, so that the real TMPDIR's name cannot decide this test.
+        clean, mangled = "/nowhere/tmp/whitebox_recipe_abcd1234", "/nowhere/x-cdabef/whitebox_recipe_abcd1234"
+        with mock.patch.object(tempfile, "mkdtemp", return_value=clean) as made:
+            self.assertEqual(working_folder(), Path(clean))
+        made.assert_called_once_with(prefix=FOLDER_PREFIX)
+        with mock.patch.object(tempfile, "mkdtemp", return_value=mangled), \
+                mock.patch.object(shutil, "rmtree") as removed:
+            with self.assertRaisesRegex(AssertionError, r"deletes \['-cd'\]"):
+                working_folder()
+        removed.assert_called_once_with(Path(mangled), ignore_errors=True)
 
 
 class WorkflowWiringTests(unittest.TestCase):

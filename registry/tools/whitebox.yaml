@@ -46,5 +46,31 @@ review:
     - d8_flow_accumulation reads its input as a DEM unless pntr=True; given a D8 pointer without the flag it routes the direction codes as elevations and every later step is wrong.
     - Bare file names resolve in the tool's working directory, not the script's. That directory persists in settings.json in the program folder, so without set_working_dir() a run uses the folder of an earlier run (or the archive author's path); it can write nothing, or read and overwrite another project's files, and still return 0. Call set_working_dir() in every run and check that every output exists.
     - jenson_snap_pour_points and watershed read vector input as Shapefile only; given a GeoPackage path, watershed writes no output and returns 0.
+    - >-
+      FillDepressions sometimes panics with "Error unwrapping 'output'" at
+      fill_depressions.rs:368 and writes no output, while run_tool returns 0
+      (#320). It is a race in the program: the main thread calls
+      Arc::try_unwrap as soon as it has received every worker's pits,
+      sometimes before the last worker has dropped its clone (lines 318-369 in v2.4.0;
+      unchanged on master as read on 2026-12-31). Measured 2026-12-31 with the
+      v2.4.0 program on the test valley, Linux x86_64, shared 8-vCPU VM, 1000
+      direct runs each: 1.0 % with 8 threads, 3.1 % pinned to 4 CPUs (the CI
+      runner's count), 1.9 % pinned to one CPU. In the recipe test, 70 of 1670
+      FillDepressions runs (4.2 %) over 800 module runs, and 1 of 10 CI job
+      attempts. One thread (max_procs 1, as set_max_procs(1) sets it) does not
+      remove it: 1.6 % on one CPU and 3.8 % unpinned. The recipe's output
+      check stops the script, and running it again succeeds.
+      BreachDepressionsLeastCost has the same code in its fill step (read in
+      the source, not observed). The recipe test reruns only this panic with
+      the output missing, at most twice, and prints each rerun.
+    - >-
+      The program deletes "-cd", "-wd" and "-working_directory" anywhere in its
+      --wd value, path included (main.rs:145-152 in v2.4.0), so
+      set_working_dir() on a folder such as .../site-cdf/ makes the program use
+      .../sitef/ and store it in settings.json. Checked 2026-12-31 with FillDepressions:
+      when .../sitef/ held the input, it read it, wrote the output there and
+      exited 0; when that folder did not exist, exit 101 and no output (#320).
+      The recipe's output check stops the script when the output is missing
+      from the intended folder.
     - Pure sink filling across road embankments creates artificial flat lakes; prefer least-cost breaching first and snap pour points to modeled streams before watershed delineation.
   next_review: "2027-06-30"
