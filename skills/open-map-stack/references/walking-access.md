@@ -152,7 +152,7 @@ ROUTER = {"name": "networkx", "version": nx.__version__}
 
 ### Many origins with pandana
 
-The networkx block searches the whole network once for each destination and keeps every time it finds, so its run time and memory grow with the destinations times the nodes of `G`; the number of origins adds little. Watch the node count, the destination count and the memory of the run. When that block is too slow or too large, run this one in its place. pandana finds the destinations within the time limit of every node in one search. Its memory also grows with the nodes times the destinations, because `nearest_pois` returns a row for every node and two columns for every destination. Exact times beyond the limit are computed pair by pair, only for the origins and destinations that reach nothing within it; when many origins reach nothing within the limit, the block costs about as much as the networkx one. The block snaps nothing itself: it routes from the nodes the snap block chose. It fills `best_origin`, `best_destination` and `reached` as the networkx block does, so the blocks after it run unchanged. pandana cuts every edge's time down to a whole millisecond, so its times run short by up to a millisecond per edge, and a walk that ends just past the limit can count as within it. Before the result is used, networkx recomputes every origin's walk to a sample of destinations on the same cut edge times, and the block stops when the two disagree by more than `TOLERANCE_S`.
+The networkx block searches the whole network once for each destination and keeps every time it finds, so its run time and memory grow with the destinations times the nodes of `G`; the number of origins adds little. Watch the node count, the destination count and the memory of the run. When that block is too slow or too large, run this one in its place. pandana finds the destinations within the time limit of every node in one search. Its memory also grows with the nodes times the destinations, because `nearest_pois` returns a row for every node and two columns for every destination. Exact times beyond the limit are computed pair by pair, only for the origins and destinations that reach nothing within it; when many origins reach nothing within the limit, the block costs about as much as the networkx one. The block snaps nothing itself: it routes from the nodes the snap block chose. It fills `best_origin`, `best_destination` and `reached` as the networkx block does, so the blocks after it run unchanged. pandana cuts every edge's time down to a whole millisecond, so its times run short by up to a millisecond per edge, and a walk that ends just past the limit can count as within it. Before the result is used, networkx recomputes every origin's walk to a sample of destinations on the same cut edge times, and the block stops when a time it reports or a status within the limit disagrees with networkx by more than `TOLERANCE_S`.
 
 ```python
 import math
@@ -219,8 +219,10 @@ for j in check:
     expected = np.array([exact.get(int(n), np.inf) for n in o_nodes]) + o_walk + d_walk[j]
     got = lengths(o_nodes, np.full(len(o_nodes), d_nodes[j])) + o_walk + d_walk[j]
     both = np.isfinite(expected) & np.isfinite(got)
+    have = np.isfinite(times[:, j])  # the times the block reports, from nearest_pois and pair by pair
     clear = np.abs(expected - LIMIT_S) > TOLERANCE_S  # not a tie with the limit
     if ((np.isinf(expected) != np.isinf(got)).any() or (np.abs(got[both] - expected[both]) > TOLERANCE_S).any()
+            or (np.abs(times[have, j] - expected[have]) > TOLERANCE_S).any()
             or ((expected <= LIMIT_S) != within[:, j])[clear].any()):
         raise RuntimeError(f"pandana and networkx disagree on the walks to {targets['id'][j]}: "
                            "do not report this result")

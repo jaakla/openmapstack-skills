@@ -1023,6 +1023,24 @@ class PandanaSnippetTests(unittest.TestCase):
                 run_shipped_snippets(out, headings=PANDANA_SNIPPET_HEADINGS)
             self.assertEqual(sorted(path.name for path in out.iterdir()), ["cache"], "a result was written")
 
+    def test_a_wrong_time_within_the_limit_stops_the_run(self):
+        # nearest_pois's times 20 s too long: they become the best times of covered origins and reached
+        # destinations, and shortest_path_lengths never recomputes them (#338 review, F1).
+        real = pandana.Network.nearest_pois
+
+        def twenty_seconds_more(net, *args, **kwargs):
+            near = real(net, *args, **kwargs)
+            ranks = [column for column in near.columns if not str(column).startswith("poi")]
+            near[ranks] += 20
+            return near
+
+        with tempfile.TemporaryDirectory() as temp, \
+                mock.patch.object(pandana.Network, "nearest_pois", twenty_seconds_more):
+            out = Path(temp) / "walk-access"
+            with self.assertRaisesRegex(RuntimeError, "pandana and networkx disagree .*do not report this result"):
+                run_shipped_snippets(out, headings=PANDANA_SNIPPET_HEADINGS)
+            self.assertEqual(sorted(path.name for path in out.iterdir()), ["cache"], "a result was written")
+
     def test_a_long_walk_is_checked_on_pandana_s_own_edge_times(self):
         # One footway of 3,000 edges, nodes 5-15 m apart: pandana cuts each edge's time down to a whole 0.001 s,
         # so its walk along the whole street runs about 1.5 s short of networkx's on the exact times, more than
