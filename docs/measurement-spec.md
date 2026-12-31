@@ -163,8 +163,10 @@ contain it.
      field, which tells the collector only whether a verified project had a check that warned or
      could not be tested.
 
-  Proposal: option 3, because it keeps the rate on `passed` alone computable and makes the wider
-  rate possible, for a field with two values. With option 1 or 2, `verify_status` leaves the field
+  Proposal: option 3, because it makes the wider rate possible and keeps a first-success rate on
+  `passed` alone, as a lower bound (see
+  [What the measurement cannot show](#what-the-measurement-cannot-show)), for a field with two
+  values. With option 1 or 2, `verify_status` leaves the field
   table, and this definition and the exclusion of unsuccessful runs change to match.
 - **Own project**: a project that none of the [exclusion rules](#exclusions) recognises.
 - **First success**: for a consenting installation, the earliest `day` of a `verified` event on or
@@ -520,6 +522,12 @@ These names belong to the measurement feature. Until step 2 is approved, no code
   use, so the missing events make both rates lower than they are. The report cannot tell such an
   installation from one that stopped before verifying.
 - **UTC days.** "A different day" uses UTC calendar days, not the person's local day.
+- **One `verified` event per day.** Only the first successful verification of a UTC day is sent
+  (see Retries under [Exclusions](#exclusions)). With option 3 of decision 7, a `warning` run
+  followed by a `passed` run on the same day is sent as `warning`; an `artifacts` run followed by a
+  `rerun` run is sent as `artifacts`. A first success on `passed` alone, or with a clean rerun, can
+  therefore show up later than it happened or not at all: those first-success rates are lower
+  bounds, and their repeat-use rates can be off in either direction.
 
 ## Step 2 acceptance
 

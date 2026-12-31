@@ -126,8 +126,13 @@ PINNED_SENTENCES = (
                     "a change in success."),
     ("Definitions", "3. As option 2, with the final status sent as one more enum field, `verify_status` "
                     "(`passed` or `warning`), only in `verified` events. The report can give both rates."),
-    ("Definitions", "Proposal: option 3, because it keeps the rate on `passed` alone computable and makes "
-                    "the wider rate possible, for a field with two values."),
+    ("Definitions", "Proposal: option 3, because it makes the wider rate possible and keeps a first-success "
+                    "rate on `passed` alone, as a lower bound (see [What the measurement cannot show]"
+                    "(#what-the-measurement-cannot-show)), for a field with two values."),
+    ("What the measurement cannot show", "A first success on `passed` alone, or with a clean rerun, can "
+                                         "therefore show up later than it happened or not at all: those "
+                                         "first-success rates are lower bounds, and their repeat-use rates "
+                                         "can be off in either direction."),
     ("Decisions left to the owner", "7. What counts as a successful verification:"),
     ("Definitions", "a `verified` event of the same installation whose `day` is 1 to 30 days after its "
                     "first-success `day`."),
