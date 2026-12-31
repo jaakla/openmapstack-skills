@@ -1,0 +1,68 @@
+# Prompts with executed method oracles for a bounded specialist skill. These are
+# not routing cases and not project fixture cases, and no agent answers them yet.
+# Prompts contain no skill name, SKILL.md or install path. The executed test
+# named in `evidence` builds the offline `fixture`, runs the shipped method text
+# on it and compares the output with the values in `expected`, which it reads
+# from this file. `statements` are not graded: they describe the expected answer.
+# See evals/README.md, "Specialist tasks".
+schema: openmapstack-specialist-tasks/v1
+skill: sentinel-2-analysis
+cases:
+  - id: s2-masked-median-composite
+    kind: answerable
+    prompt: |
+      I have five Sentinel-2 L2A scenes of a small field, one each July from 2020
+      to 2024, found in a STAC catalogue. Make a cloud-free median composite of
+      the green, red, NIR and SWIR bands on 10 m cells in EPSG:3301. Save it, with
+      what a later zonal step needs, as files. What is the median red reflectance
+      of the first two pixels in the top row?
+    fixture:
+      name: >-
+        Five synthetic yearly L2A scenes on 3 x 3 cells of 10 m; the encoding
+        offset changes after 2021, so the scenes load in two coefficient groups.
+        Red at the first pixel of the top row is a true 0 in the last three
+        scenes, the centre pixel is cloudy in every scene, and the south-east
+        pixel is clear in the first two scenes only.
+      builder: tests.test_raster_reference_snippets.handoff_items
+    expected:
+      grid: {crs: "EPSG:3301", resolution: 10, shape: [3, 3]}
+      nodata: .nan
+      min_observations: 3
+      median:  # band role, [row, column], unitless reflectance
+        - {band: red, pixel: [0, 0], value: 0.0}
+        - {band: red, pixel: [0, 1], value: 0.1}
+      no_value_at: [[1, 1]]  # cloudy in every scene: NaN in every band
+      clear_count: [[5, 5, 5], [5, 0, 5], [5, 5, 2]]
+      min_clear_share: 0.6
+      scenes:  # clear-pixel share: 8 of 9 pixels, then 7 of 9
+        - {id: planetary-computer sentinel-2-l2a-2020, datetime: "2020-07-10T09:30:00+00:00", clear_share: 0.8889, used: true}
+        - {id: planetary-computer sentinel-2-l2a-2021, datetime: "2021-07-10T09:30:00+00:00", clear_share: 0.8889, used: true}
+        - {id: planetary-computer sentinel-2-l2a-2022, datetime: "2022-07-10T09:30:00+00:00", clear_share: 0.7778, used: true}
+        - {id: planetary-computer sentinel-2-l2a-2023, datetime: "2023-07-10T09:30:00+00:00", clear_share: 0.7778, used: true}
+        - {id: planetary-computer sentinel-2-l2a-2024, datetime: "2024-07-10T09:30:00+00:00", clear_share: 0.7778, used: true}
+      statements:
+        - The median red reflectance is 0.0 at the first pixel of the top row and 0.1 at the second.
+        - 0.0 is a reflectance, not NoData; NoData in the composite is NaN.
+        - The centre pixel has no value, because it is cloudy in every scene.
+        - The composite, the clear-observation count and scenes.json are written on one grid.
+        - Each scene's clear-pixel share is reported, and every scene is above the minimum of 0.6.
+    evidence: tests.test_raster_reference_snippets.SpecialistTaskTests.test_s2_masked_median_composite
+
+  - id: s2-too-few-clear-observations
+    kind: insufficient-data
+    prompt: |
+      Using the same five July scenes, what is the median red reflectance of the
+      south-east pixel? Clouds cover it in 2022, 2023 and 2024.
+    fixture:
+      name: The fixture of s2-masked-median-composite; the south-east pixel is clear in two scenes.
+      builder: tests.test_raster_reference_snippets.handoff_items
+    expected:
+      pixel: [2, 2]
+      clear_count: 2
+      min_observations: 3
+      value: .nan  # in every band of the composite
+      statements:
+        - The pixel has 2 clear observations, below the stated minimum of 3.
+        - The answer states the minimum and the count, and gives no median.
+        - It does not fill the value from the two clear scenes or from other pixels.
+    evidence: tests.test_raster_reference_snippets.SpecialistTaskTests.test_s2_too_few_clear_observations

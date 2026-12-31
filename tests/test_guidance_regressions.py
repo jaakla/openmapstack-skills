@@ -26,12 +26,14 @@ re-running the owning live case, not just relaxing the string.
 
 from __future__ import annotations
 
+import json
 import re
 import unittest
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SKILLS_ROOT = REPO_ROOT / "skills"
+RECORD_0012 = REPO_ROOT / "docs/maintainers/decisions/0012-sentinel-2-and-raster-specialist-skills.md"
 
 
 def _shipped_copies(name: str) -> dict[str, str]:
@@ -191,8 +193,13 @@ class AcceptanceGuidanceTests(GuidanceCase):
                 self.assertShips(text, "(classes 0, 1, 3, 8, 9 and 10)", path)
                 self.assertShips(text, "drop each band's own\nNoData (digital number 0)", path)
                 self.assertShips(text, "minus 0.1 from baseline 04.00 on", path)
-                self.assertShips(text, "`earthsearch:boa_offset_applied: true`", path)
                 self.assertShips(text, "Never apply an offset the item\nsays is already applied", path)
+                # #328: the rule without the dated catalogue property, which moved to the registry.
+                flat = " ".join(text.split())
+                self.assertShips(flat, "Some catalogs subtract the offset from the pixels and say so in an "
+                                       "item property, while `raster:bands` still declares −0.1.", path)
+                self.assertShips(flat, "Print a live item's properties.", path)
+                self.assertShips(flat, "Applying the offset again lowers every reflectance by 0.1.", path)
 
     def test_every_pinning_rule_names_retention_and_an_own_copy(self) -> None:
         copies = {**_shipped_copies("validation-and-ops.md"), **_shipped_copies("project-spec.md")}
@@ -306,6 +313,72 @@ class AcceptanceGuidanceTests(GuidanceCase):
                 self.assertShips(text, "does not by itself produce GeoParquet", path)
                 self.assertShips(text, "Reopen the written artifact", path)
                 self.assertShips(text, "including empty outputs", path)
+
+
+class SentinelCatalogueObservationTests(GuidanceCase):
+    """#328: dated catalogue observations live in a registry note, not in shipped text.
+
+    Asset keys, vendor properties, clipping and collection ids change with
+    reprocessing. The shipped files keep each rule and say how to read the rest
+    from a live item; the note keeps what was seen, with its date.
+    """
+
+    NOTE = "registry/reviews/sentinel-2-catalogues.md"
+    RETRACTED = ("2026-12-16", "earthsearch:", "B04_10m", "sentinel-2-c1-l2a",
+                 "clipped negative reflectance to 0.0001")
+    OBSERVED = (
+        "Observed 2026-12-16",
+        "The red band was `red` in Earth Search, `B04` in Planetary Computer (with no declared scale) "
+        "and `B04_10m` in the Copernicus Data Space Ecosystem",
+        "CDSE's baseline property is `processing:version`.",
+        "Earth Search `sentinel-2-l2a` sets `earthsearch:boa_offset_applied: true`",
+        "It has already subtracted the 1000 from the pixels, yet still declares offset −0.1 in `raster:bands`.",
+        "Earth Search `sentinel-2-l2a` had clipped negative reflectance to 0.0001",
+        "In Earth Search `sentinel-2-c1-l2a` (ESA's Collection 1), scenes before 2022 were reprocessed "
+        "at baseline 05.00, and every item sampled declared the same offset.",
+        "The scene classification (SCL) key is `scl` in Earth Search.",
+        "Earth Search needs no account and no URL signing. Planetary Computer signs asset URLs.",
+    )
+
+    def test_shipped_copies_hold_no_dated_catalogue_observation(self) -> None:
+        copies = {**_shipped_copies("data-sources.md"), **_shipped_copies("sentinel-2-imagery.md")}
+        for path, text in copies.items():
+            flat = " ".join(text.split())
+            for needle in self.RETRACTED:
+                with self.subTest(path=path, needle=needle):
+                    self.assertRetracted(flat, needle, path)
+
+    def test_data_sources_examples_read_catalogue_values_from_the_catalog(self) -> None:
+        """The search and load examples name the collection id and asset keys once, as
+        example values to replace, never inline in the call."""
+        for path, text in _shipped_copies("data-sources.md").items():
+            flat = " ".join(text.split())
+            with self.subTest(path=path):
+                self.assertRetracted(text, 'collections=["', path)
+                self.assertRetracted(text, 'bands=["', path)
+                self.assertShips(text, "collections=[COLLECTION],", path)
+                self.assertShips(text, "bands=list(ASSET_KEYS.values()),", path)
+                self.assertShips(flat, "read the collection id from the catalog's /collections", path)
+                self.assertShips(flat, "print one item's assets and use your catalog's keys", path)
+
+    def test_the_rules_stay_in_sentinel_2_imagery(self) -> None:
+        for path, text in _shipped_copies("sentinel-2-imagery.md").items():
+            flat = " ".join(text.split())
+            with self.subTest(path=path):
+                self.assertShips(flat, "Never apply an offset that the catalog says it has already applied.", path)
+                self.assertShips(text, "offset = 0.0  # the pixels are already shifted: never apply the offset twice", path)
+                self.assertShips(flat, "is the offset already applied?", path)
+                self.assertShips(flat, "Print one live item's assets and properties before you trust any key.", path)
+                self.assertShips(flat, "prefer a collection reprocessed at one baseline", path)
+                self.assertShips(flat, "check that every item declares the same offset", path)
+                self.assertShips(flat, "A catalog may clip negative reflectance", path)
+                self.assertShips(flat, "Check a live item over dark water", path)
+
+    def test_the_registry_note_keeps_each_observation_with_its_date(self) -> None:
+        text = " ".join((REPO_ROOT / self.NOTE).read_text(encoding="utf-8").split())
+        for needle in self.OBSERVED:
+            with self.subTest(needle=needle):
+                self.assertTrue(needle in text, f"{self.NOTE} lost the observation: {needle!r}")
 
 
 class PaginationCompletenessGuidanceTests(GuidanceCase):
@@ -511,10 +584,238 @@ class UntrustedSourceTextGuidanceTests(GuidanceCase):
 
     def test_every_skill_states_the_boundary(self) -> None:
         skills = sorted(SKILLS_ROOT.glob("*/SKILL.md"))
-        self.assertEqual(len(skills), 5)
+        collection = json.loads((REPO_ROOT / "collection.json").read_text(encoding="utf-8"))
+        self.assertEqual({path.parent.name for path in skills}, {skill["name"] for skill in collection["skills"]})
         for path in skills:
             text = " ".join(path.read_text(encoding="utf-8").split())
             self.assertShips(text, self.SENTENCE, str(path.relative_to(REPO_ROOT)))
+
+
+class RasterSpecialistSkillTests(GuidanceCase):
+    """`sentinel-2-analysis` and `raster-analysis` (#324, decision 0012).
+
+    Each refuses what it has no method for and names where the work goes;
+    `open-map-stack` is a route only in `## When the task expands`. Both state
+    one handoff contract: a raster on an explicit grid with NaN NoData, a
+    clear-observation count and a scene list, which the raster skill does not
+    calibrate again."""
+
+    ROUTES = {
+        "sentinel-2-analysis": ("`raster-analysis`", "`geospatial-data-discovery`"),
+        "raster-analysis": ("`sentinel-2-analysis`", "`spatial-sql`", "`geospatial-data-discovery`"),
+    }
+    # 0012, Refusals, "To `open-map-stack`": the methods neither skill has.
+    RECORD_ROUTES = ("other sensors (Landsat, SAR)", "change thresholds", "post-classification comparison",
+                     "trend significance", "error-adjusted area", "terrain", "hydrology", "interpolation",
+                     "classification and ML", "production-scale execution",
+                     "any project, delivery or multi-method task")
+    # One term per concept in shipped text: the record's "ML" ships as "machine learning".
+    SHIPPED_TERM = {"classification and ML": "classification and machine learning"}
+
+    @staticmethod
+    def _section(text: str, heading: str) -> str:
+        start = text.index(f"\n{heading}\n")
+        end = text.find("\n## ", start + 1)
+        return " ".join(text[start:end if end != -1 else len(text)].split())
+
+    def _skill(self, name: str) -> str:
+        return (SKILLS_ROOT / name / "SKILL.md").read_text(encoding="utf-8")
+
+    def test_each_skill_routes_its_refusals(self) -> None:
+        for name, routes in self.ROUTES.items():
+            path = f"skills/{name}/SKILL.md"
+            text = self._skill(name)
+            with self.subTest(skill=name):
+                refusals = self._section(text, "## Refusals")
+                self.assertShips(refusals, "Say which method this skill does not have, and route the part on:", path)
+                for route in routes:
+                    self.assertShips(refusals, route, path)
+                expands = self._section(text, "## When the task expands")
+                self.assertShips(expands, "need methods this skill does not have. Route them to an installed `open-map-stack`, "
+                                          "or name the missing step and stop there.", path)
+                self.assertShips(refusals, 'The methods that "When the task expands" lists.', path)
+
+    def test_sentinel_refuses_and_routes_the_record_methods(self) -> None:
+        path, text = "skills/sentinel-2-analysis/SKILL.md", self._skill("sentinel-2-analysis")
+        refusals = self._section(text, "## Refusals")
+        self.assertShips(refusals, "this skill has no regridding or zonal method. Hand the outputs to `raster-analysis`.", path)
+        self.assertShips(refusals, "this skill has no source assessment. Route it to `geospatial-data-discovery`.", path)
+
+    def test_raster_refuses_and_routes_the_record_methods(self) -> None:
+        path, text = "skills/raster-analysis/SKILL.md", self._skill("raster-analysis")
+        refusals = self._section(text, "## Refusals")
+        self.assertShips(refusals, "this skill has no Sentinel-2 calibration method. Route it to `sentinel-2-analysis`.", path)
+        self.assertShips(refusals, "Zonal statistics written as SQL in a database such as PostGIS: route them to `spatial-sql`.", path)
+
+    def test_the_open_map_stack_routes_are_the_records(self) -> None:
+        """The record's list, as 0012 writes it, read from the record itself."""
+        text = RECORD_0012.read_text(encoding="utf-8")
+        start = text.index("\n- To `open-map-stack`:") + 1
+        end = text.index("\n\n", start)
+        bullet = " ".join(text[start:end].split())
+        self.assertEqual(bullet, "- To `open-map-stack`: " + ", ".join(self.RECORD_ROUTES[:-1])
+                         + ", and " + self.RECORD_ROUTES[-1] + ".",
+                         "0012 changed its open-map-stack routes: update RECORD_ROUTES and both skills")
+
+    def test_each_skill_routes_every_record_method_to_the_generalist(self) -> None:
+        """Each description and each `## When the task expands` names the record's whole list."""
+        for name in self.ROUTES:
+            path, text = f"skills/{name}/SKILL.md", self._skill(name)
+            places = {
+                "description": re.search(r'^description: "(.*)"$', text, re.MULTILINE).group(1).lower(),
+                "When the task expands": self._section(text, "## When the task expands").lower(),
+            }
+            for place, section in places.items():
+                for method in self.RECORD_ROUTES:
+                    shipped = self.SHIPPED_TERM.get(method, method).lower()
+                    with self.subTest(skill=name, place=place, method=method):
+                        self.assertTrue(shipped in section,
+                                        f"{path}: {place} does not route {shipped!r} as 0012 does")
+
+    # The workflow rules each skill states, one entry per rule.
+    WORKFLOW_RULES = {
+        "sentinel-2-analysis": (
+            "Fill the asset keys and the properties that say the offset is already applied from that item, "
+            "not from memory.",
+            "Never apply an offset twice.",
+            "Masked pixels are NaN, not 0.",
+            "Report the clear-pixel share per scene, state the minimum share, and leave out scenes below it.",
+            "For a composite or another per-pixel reduction, count the clear observations per pixel and state "
+            "the minimum. A pixel below the minimum gets no value.",
+        ),
+        "raster-analysis": (
+            "Invalid cells become NaN, never 0.",
+            "Apply a band's declared scale and offset once.",
+            "That includes another sensor's product, such as Landsat Collection 2 Level-2.",
+            # Level-1 reflectance is (M * DN + A) / sin(sun elevation): the declared scale and offset alone are wrong.
+            'The rest of another sensor\'s calibration and masking is what "When the task expands" routes: '
+            "top-of-atmosphere reflectance from a Level-1 product, which also needs the sun elevation, cloud masks "
+            "and QA bits, and SAR calibration.",
+            "A raster handed on as reflectance or index values is already calibrated: do not apply a scale or "
+            "offset to it again.",
+            "Warp a raster on another grid onto it with a method chosen by data type, as "
+            "`references/raster-grids-and-zonal.md` shows, or stop and report the mismatch.",
+            "Regrid counts with a sum, never an average, and compare the totals before and after.",
+            "Density is not a count: convert it to counts first.",
+            "A pixel count in another CRS is not an area.",
+            "For zonal statistics, use `exactextract`. Reproject the zones to the raster CRS, carry a key column "
+            "that names each zone once, and join the result on that key.",
+        ),
+    }
+    # The sentence that ends each description: where the methods neither skill has go.
+    # raster-analysis routes the calibration and masking of other sensors, not the
+    # sensors: it regrids and aggregates a raster of any sensor. This is a deliberate
+    # reading of 0012's "other sensors (Landsat, SAR)" for that skill. Sentinel-2 L1C
+    # (top of atmosphere) is calibrated in neither skill: sentinel-2-analysis covers L2A
+    # only and routes L1C as a whole; raster-analysis routes its calibration and masking,
+    # as for Landsat and SAR, and regrids and aggregates an L1C raster that is already
+    # calibrated. 0012's list does not name L1C and stays as it is.
+    L1C = "Sentinel-2 L1C (top of atmosphere), "
+    RASTER_CALIBRATION = "alibration and masking of other sensors (Landsat, SAR) and of " + L1C
+    DESCRIPTION_ROUTE = {
+        "sentinel-2-analysis": "Route other sensors (Landsat, SAR), " + L1C,
+        "raster-analysis": "Route c" + RASTER_CALIBRATION,
+    }
+    ROUTE_LIST = (
+        "change thresholds, post-classification comparison, trend significance, error-adjusted area, terrain, "
+        "hydrology, interpolation, classification and machine learning, production-scale execution, and any "
+        "project, delivery or multi-method task")
+    DESCRIPTION_ROUTE_END = ROUTE_LIST + " to open-map-stack."
+    # The sentence that opens each `## When the task expands`, with the same reading.
+    EXPANDS_ROUTE = {
+        "sentinel-2-analysis": "Other sensors (Landsat, SAR), " + L1C,
+        "raster-analysis": "C" + RASTER_CALIBRATION,
+    }
+    # raster-analysis applies another sensor's declared scale and offset; its description says so.
+    RASTER_SCALE_OFFSET = ("Starts from an existing raster, such as a Sentinel-2 composite, without calibrating it "
+                           "again, and applies the declared scale and offset of another sensor's product, such as "
+                           "Landsat Collection 2 Level-2.")
+
+    def test_each_skill_states_its_workflow_rules(self) -> None:
+        for name, rules in self.WORKFLOW_RULES.items():
+            path = f"skills/{name}/SKILL.md"
+            workflow = self._section(self._skill(name), "## Workflow")
+            for rule in rules:
+                with self.subTest(skill=name, rule=rule):
+                    self.assertShips(workflow, rule, path)
+
+    def test_each_description_ends_with_its_routing_sentence(self) -> None:
+        for name, start in self.DESCRIPTION_ROUTE.items():
+            path = f"skills/{name}/SKILL.md"
+            description = re.search(r'^description: "(.*)"$', self._skill(name), re.MULTILINE).group(1)
+            with self.subTest(skill=name):
+                self.assertTrue(description.endswith(" " + start + self.DESCRIPTION_ROUTE_END),
+                                f"{path}: the description no longer ends with its routing sentence")
+
+    def test_raster_routes_only_the_calibration_of_l1c(self) -> None:
+        """An L1C raster that is already calibrated is regridded and aggregated here, as any sensor's."""
+        text = self._skill("raster-analysis")
+        places = {
+            "description": re.search(r'^description: "(.*)"$', text, re.MULTILINE).group(1),
+            "When the task expands": self._section(text, "## When the task expands"),
+        }
+        for place, section in places.items():
+            with self.subTest(place=place):
+                self.assertEqual(section.count("L1C"), 1, f"{place} names L1C more than once")
+                self.assertNotIn("), " + self.L1C, section,
+                                 f"skills/raster-analysis/SKILL.md: {place} routes every Sentinel-2 L1C task, "
+                                 "not only its calibration and masking")
+
+    def test_raster_scales_landsat_level_2_only(self) -> None:
+        """Landsat Level-1 reflectance also needs the sun elevation: the declared scale and offset alone are wrong."""
+        text = " ".join(self._skill("raster-analysis").split())
+        self.assertEqual(text.count("Landsat Collection 2"), text.count("Landsat Collection 2 Level-2"),
+                         "skills/raster-analysis/SKILL.md: Landsat Collection 2 named without its level")
+
+    def test_raster_description_claims_another_sensors_scale_and_offset(self) -> None:
+        description = re.search(r'^description: "(.*)"$', self._skill("raster-analysis"), re.MULTILINE).group(1)
+        self.assertShips(description, self.RASTER_SCALE_OFFSET, "skills/raster-analysis/SKILL.md")
+
+    def test_each_expands_section_opens_with_its_routing_sentence(self) -> None:
+        for name, start in self.EXPANDS_ROUTE.items():
+            path = f"skills/{name}/SKILL.md"
+            expands = self._section(self._skill(name), "## When the task expands")
+            with self.subTest(skill=name):
+                self.assertTrue(expands.startswith(f"## When the task expands {start}{self.ROUTE_LIST} need methods "
+                                                   "this skill does not have."),
+                                f"{path}: When the task expands no longer opens with its routing sentence")
+
+    def test_both_skills_state_one_handoff_contract(self) -> None:
+        sentinel = self._section(self._skill("sentinel-2-analysis"), "## Handoff")
+        raster = self._section(self._skill("raster-analysis"), "## Handoff")
+        for needle in ("on an explicit grid (CRS, transform, shape and resolution) with NaN as NoData",
+                       "the per-pixel count of clear observations", "`scenes.json` with each item id, its acquisition time, the clear-pixel share of its scene and the grid",
+                       "`raster-analysis` starts from these files and does not calibrate them again."):
+            self.assertShips(sentinel, needle, "skills/sentinel-2-analysis/SKILL.md")
+        for needle in ("starts from a raster on an explicit grid", "with NaN as NoData, a clear-observation count and a scene list",
+                       "does not calibrate them again."):
+            self.assertShips(raster, needle, "skills/raster-analysis/SKILL.md")
+        for name, section in (("sentinel-2-analysis", sentinel), ("raster-analysis", raster)):
+            self.assertShips(section, "When only these two skills are installed, finish this part, name the next step, "
+                                      "and do not claim the whole analysis.", f"skills/{name}/SKILL.md")
+
+    def test_sentinel_withholds_or_qualifies_a_changed_area(self) -> None:
+        text = " ".join(self._skill("sentinel-2-analysis").split())
+        self.assertShips(text, "Do not report a changed area from raw pixel counts or from dates that fail step 4. "
+                               "Withhold the area claim, or qualify it: name the failed check and say that the number "
+                               "is not an area estimate.", "skills/sentinel-2-analysis/SKILL.md")
+
+    def test_every_sentinel_imagery_copy_keeps_comparability_and_phenology(self) -> None:
+        copies = _shipped_copies("sentinel-2-imagery.md")
+        self.assertEqual(sorted(copies), ["skills/open-map-stack/references/sentinel-2-imagery.md",
+                                          "skills/sentinel-2-analysis/references/sentinel-2-imagery.md"])
+        for path, text in copies.items():
+            with self.subTest(path=path):
+                self.assertShips(text, "so only mutually valid pixels are analyzed", path)
+                self.assertShips(text, "Withhold the area claim and require matched-season scenes", path)
+
+    def test_every_sentinel_imagery_copy_keeps_scl_on_nearest_neighbor(self) -> None:
+        """Only the 20 m bullet moved from the raster checklist: the mask rule must ship with it."""
+        for path, text in _shipped_copies("sentinel-2-imagery.md").items():
+            checklist = " ".join(text[text.index("\n### Checklist\n"):].split())
+            with self.subTest(path=path):
+                self.assertShips(checklist, "Resample SCL and other masks with nearest-neighbor only", path)
+                self.assertShips(checklist, 'ASSET_KEYS["scl"]: "nearest"', path)
 
 
 class ScientificMethodologyGuidanceTests(GuidanceCase):

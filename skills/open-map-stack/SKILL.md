@@ -63,6 +63,8 @@ Use `templates/` (including `templates/dashboard.html`) and the worked
 | Vector analytics, clustering, urban form, geocoding, network routing & isochrones, mobility & GPS trajectories | `references/analytics.md` |
 | OSM features from a pinned extract: tags, element types, geometry assembly, POI dedup, counts, provenance and ODbL attribution | `references/osm-features.md` |
 | Remote sensing, Sentinel-2/Landsat reflectance & cloud masking, SAR, change detection, vegetation indices, time-series & zonal stats | `references/remote-sensing-and-change.md` |
+| Sentinel-2 L2A detail: reflectance from item metadata, SCL cloud masking, comparable dates, normalized-difference indices, masked composites and per-pixel trends | `references/sentinel-2-imagery.md` |
+| Raster grid detail: resampling method, regridding counts, class area, zonal statistics in Python, raster correctness checklist | `references/raster-grids-and-zonal.md` |
 | Spatial statistics (Moran/LISA/FDR), geostatistics & kriging, multi-criteria suitability (MCDA/AHP), spatial ML & block CV | `references/spatial-statistics-and-ml.md` |
 | Terrain & hydrology (DEM hygiene, GDAL, WhiteboxTools, GRASS), point cloud / LiDAR workflows (PDAL) & voxel 3D city models | `references/terrain-and-point-clouds.md` |
 | Comparable OD travel times and accessibility by walking, cycling or public transport: methodology presets, time profiles, metrics, unreachable trips | `references/mobility-analysis.md` |
