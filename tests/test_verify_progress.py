@@ -691,6 +691,17 @@ class VerifyCliProgressTests(unittest.TestCase):
                     (case / "release").write_text("go")
                 self.assertEqual(proc.wait(WAIT_S * 3), expected, (mode, gate))
 
+    def test_docs_say_merged_streams_are_not_json(self) -> None:
+        # Review #346 item 3: the README and the skill's quickstart line say
+        # that `2>&1` with `--json` is not JSON, and what to use instead.
+        readme = " ".join((REPO_ROOT / "README.md").read_text(encoding="utf-8").split())
+        self.assertIn("With `--json`, do not merge stderr into stdout (`2>&1`): the merged output is not JSON. "
+                      "A caller that merges the streams passes `--progress-file` or `--quiet`.", readme)
+        for skill in ("open-map-stack", "reproducible-gis-project"):
+            quickstart = (REPO_ROOT / "skills" / skill / "references" / "quickstart.md").read_text(encoding="utf-8")
+            self.assertIn("With `--json`, do not merge stderr into stdout (`2>&1`): the merged output is not JSON; "
+                          "a caller that merges the streams passes `--progress-file <file>` or `--quiet`.", quickstart)
+
     def _refused(self, args: list[str], message: str, cwd: Path | None = None) -> None:
         env = dict(os.environ, PYTHONPATH=str(REPO_ROOT))
         proc = subprocess.run([sys.executable, "-m", "openmapstack", "verify", *args], cwd=cwd, env=env,
