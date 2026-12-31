@@ -1,6 +1,6 @@
 ---
 name: osm-data-analysis
-description: "Extract and count OpenStreetMap features from a pinned, dated extract when OSM is the chosen or named source and the deliverable is OSM features, counts or a pinned extract. Use for tag-to-meaning mapping, element types, geometry assembly, deduplication before counting, the provenance record and ODbL attribution. Route the choice between providers to geospatial-data-discovery, SQL syntax or performance on a chosen engine to spatial-sql, walking access to accessibility-analysis when it is installed or else to open-map-stack, and engine-scale routing, transit or a full project to open-map-stack."
+description: "Extract and count OpenStreetMap features from a pinned, dated extract when OSM is the chosen or named source and the deliverable is OSM features, counts or a pinned extract. Use for tag-to-meaning mapping, element types, geometry assembly, deduplication before counting, the provenance record and ODbL attribution. Route the choice between providers to geospatial-data-discovery, SQL syntax or performance on a chosen engine to spatial-sql, walking access to accessibility-analysis when it is installed or else to open-map-stack, and engine-scale routing, transit, and any full project, delivery or multi-method task to open-map-stack."
 metadata:
   version: "0.7.0"
 ---

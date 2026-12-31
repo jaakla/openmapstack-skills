@@ -311,6 +311,28 @@ cases:
         primary: osm-data-analysis
         support: []
         forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis, accessibility-analysis]
+  # Record 0013: OSM counts shown on a dashboard are delivery, so the generalist is primary and the
+  # OSM specialist supports the bounded extraction only (#336 review).
+  - id: osm-with-delivery
+    prompt: |
+      Count the pharmacies in Tartu from OpenStreetMap and show them on a
+      dashboard for the city council, with the count and a map of where they
+      are.
+    expectations:
+      single: *generalist
+      collection: *architecture
+  # Record 0013: the choice between OSM and another provider is discovery's, not the OSM specialist's.
+  - id: osm-or-other-provider
+    prompt: |
+      Should we use OpenStreetMap or another provider for supermarket
+      locations in Estonia? Compare coverage, licence, update frequency and how
+      we would pin the version we use. No extraction or counting yet.
+    expectations:
+      single: *generalist
+      collection:
+        primary: geospatial-data-discovery
+        support: []
+        forbidden: [open-map-stack, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis, accessibility-analysis]
   # Record 0013: SQL tuning on a chosen engine stays with the SQL specialist, also over OSM tables.
   - id: osm-table-sql-tuning
     prompt: |

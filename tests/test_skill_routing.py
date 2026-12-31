@@ -183,6 +183,53 @@ class SpecialistRoutingTests(unittest.TestCase):
             with self.subTest(reference=name):
                 self.assertTrue((SKILL_ROOT / "references" / name).is_file(), f"item 11 names missing {name}")
 
+    def _named_skills(self) -> list[tuple[str, str]]:
+        """(position, name) for each skill the generalist sends work to: the description's list of
+        installed skills, the routing table's owner column, and every "installed `name`" in the body, also as a list."""
+        description = re.search(r'^description: "(.*)"$', self.skill, re.MULTILINE).group(1)
+        preferred = re.search(r"prefer installed (.*?) for their bounded tasks\.", description)
+        named = [("description", name) for name in re.split(r", (?:or )?| or ", preferred.group(1))] if preferred else []
+        for row in self._section("## Choose a primary skill").splitlines():
+            if row.startswith("| "):
+                named += [("routing table", name) for name in re.findall(r"`([^`]+)` \|$", row.rstrip())]
+        body = " ".join(self.skill.split("\n---\n", 1)[1].split())
+        for listed in re.findall(r"\binstalled ((?:`[^`]+`(?:,? or |, ))*`[^`]+`)", body):
+            named += [("body", name) for name in re.findall(r"`([^`]+)`", listed)]
+        return named
+
+    def test_every_skill_the_generalist_names_is_in_the_collection(self) -> None:
+        """A route to a skill that `collection.json` does not ship sends an agent nowhere (#336 review).
+
+        The other direction, every collection skill named, is the table, description and triage tests above."""
+        named = self._named_skills()
+        positions = {position for position, _ in named}
+        self.assertEqual(positions, {"description", "routing table", "body"}, "a naming position was not found")
+        missing = sorted({f"{position}: {name}" for position, name in named if name not in self.names})
+        self.assertEqual(missing, [], f"the generalist names skill(s) that collection.json does not list: {missing}")
+
+    # Code spans in the generalist shaped like a skill name that are not skills: a conda channel and a Python package.
+    NOT_SKILLS = {"conda-forge", "odc-stac"}
+
+    def test_every_code_span_shaped_like_a_skill_is_in_the_collection(self) -> None:
+        """The positions above miss a skill named in other words, such as "`x` when it is installed" (#336 review).
+
+        Every code span of lowercase words joined by hyphens is a collection skill or a listed exception;
+        a new exception is added to NOT_SKILLS. A name without backticks is not caught."""
+        spans = set(re.findall(r"`([a-z0-9]+(?:-[a-z0-9]+)+)`", self.skill))
+        self.assertTrue(spans & self.names, "no code span names a collection skill: the pattern no longer matches")
+        unknown = sorted(spans - self.names - self.NOT_SKILLS)
+        self.assertEqual(unknown, [], f"code span(s) shaped like a skill that collection.json does not list: {unknown}")
+        self.assertEqual(sorted(self.NOT_SKILLS - spans), [], "an exception no longer occurs: remove it")
+
+    def test_the_generalist_states_the_work_it_keeps(self) -> None:
+        """0012 and 0013: the generalist keeps multi-method, project and delivery work (#336 review).
+
+        Each specialist routes these tasks to `open-map-stack`; this is the sentence on the
+        generalist's side that takes them, next to the routing table that hands the rest out."""
+        table = " ".join(self._section("## Choose a primary skill").split())
+        self.assertIn("A bounded request that one installed specialist covers goes to that specialist. This skill "
+                      "keeps multi-method, project and delivery work, and the claim-narrowing rules below:", table)
+
     def test_triage_sends_sensor_scaling_and_sql_zonal_statistics_to_their_owner(self) -> None:
         """0012: `raster-analysis` applies the declared scale and offset of another sensor's
         product (its description names Landsat Collection 2 Level-2); zonal statistics written
@@ -283,6 +330,14 @@ class RoutingMatrixTests(unittest.TestCase):
         for case_id in ("scheduled-transit-access", "engine-scale-drive-routing", "refuse-raw-trajectory-publish"):
             with self.subTest(case=case_id):
                 self.assertIn("accessibility-analysis", by_id[case_id]["expectations"]["collection"]["forbidden"])
+        # 0013 (#336 review): OSM counts shown on a dashboard are delivery, which the generalist keeps, with
+        # the OSM specialist as support; OSM or another provider is discovery's, with the OSM specialist forbidden.
+        delivery = by_id["osm-with-delivery"]["expectations"]["collection"]
+        self.assertEqual(delivery["primary"], "open-map-stack")
+        self.assertIn("osm-data-analysis", delivery["support"])
+        provider = by_id["osm-or-other-provider"]["expectations"]["collection"]
+        self.assertEqual(provider["primary"], "geospatial-data-discovery")
+        self.assertIn("osm-data-analysis", provider["forbidden"])
         # 0012: once Sentinel-2 is chosen, its collection and scenes belong to the imagery specialist.
         scenes = by_id["bounded-sentinel-2-scene-selection"]["expectations"]["collection"]
         self.assertEqual(scenes["primary"], "sentinel-2-analysis")

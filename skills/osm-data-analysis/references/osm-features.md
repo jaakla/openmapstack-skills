@@ -41,7 +41,7 @@ SELECT osm_type || '/' || osm_id AS osm_id, name,
 FROM 'cache/raw-features.parquet';
 ```
 
-The dedup below measures distances between the features themselves, so a building inside a campus area lies at distance 0 from it. Each feature also gets a point on its surface, which places the output: the centroid of an area with a courtyard can fall outside the area. Transform both to a metric CRS whose area of use holds the data. Transform with `ST_Transform(geom, '<metric CRS>', always_xy := true)`, which keeps the CRS on the geometry and reads longitude first also in a session that has not set `geometry_always_xy`, such as a rerun from the cache: the dedup reads the CRS there and stops when one unit of it is a degree or another angle, as in a geographic CRS such as EPSG:4326, where the distance would count in degrees and merge whole cities. It does not check that a unit is a metre on the ground: in a CRS in US survey feet, such as EPSG:2263, a distance of 100 is about 30 m, and in EPSG:3857 about 52 m at Tartu. The four-argument form, `ST_Transform(geom, '<source CRS>', '<metric CRS>', always_xy := true)`, returns a geometry with no CRS, which the dedup cannot read: wrap it in `ST_SetCRS(…, '<metric CRS>')`. EPSG:3301 fits Estonia only; choose the CRS as in [formats-and-crs.md](formats-and-crs.md).
+The dedup below measures distances between the features themselves, so a building inside a campus area lies at distance 0 from it. Each feature also gets a point on its surface, which places the output: the centroid of an area with a courtyard can fall outside the area. Transform both to a metric CRS whose area of use holds the data. Transform with `ST_Transform(geom, '<metric CRS>', always_xy := true)`, which keeps the CRS on the geometry and reads longitude first also in a session that has not set `geometry_always_xy`, such as a rerun from the cache: the dedup reads the CRS there and stops when one unit of it is a degree or another angle, as in a geographic CRS such as EPSG:4326, where the distance would count in degrees and merge whole cities. A unit of a projected CRS need not be a metre on the ground either: in EPSG:2263 it is a US survey foot, about 0.3048 m, and in EPSG:3857 about 0.52 m at Tartu, so a distance of 100 units would be about 30 m or 52 m. In an equal-area CRS such as EPSG:3035 the length of a unit also depends on the direction, and far from the centre of the CRS it is longest and shortest on diagonals. The dedup therefore moves every feature one unit along x and one along y, derives from the two steps the shortest and longest length of one unit in any direction there, and groups by the distance in metres on the ground; the `pois` table and the provenance record carry the measured metres per unit. It stops when the shortest and longest differ by more than 2% across the features and directions, as in EPSG:3857 across Estonia or EPSG:3035 in the Canary Islands, because one factor would then be wrong at one end of the data or in one direction. The four-argument form, `ST_Transform(geom, '<source CRS>', '<metric CRS>', always_xy := true)`, returns a geometry with no CRS, which the dedup cannot read: wrap it in `ST_SetCRS(…, '<metric CRS>')`. EPSG:3301 fits Estonia only; choose the CRS as in [formats-and-crs.md](formats-and-crs.md).
 
 ### OSM POIs need spatial dedup before counting
 
@@ -64,8 +64,8 @@ DuckDB Spatial pattern (Estonia / EPSG:3301), with the distance for schools:
 
 ```sql
 WITH RECURSIVE
-  -- ST_DWithin counts the distance in units of the CRS that the features carry. In a geographic CRS,
-  -- such as EPSG:4326, a unit is a degree: 111 km of latitude. PROJ moves the first point (NULL and
+  -- The distance is counted in metres below only when one unit of the CRS is a length. In a geographic
+  -- CRS, such as EPSG:4326, a unit is a degree: 111 km of latitude. PROJ moves the first point (NULL and
   -- empty skipped) one unit along y, toward the equator; stop when its latitude moves by more than
   -- about 100 m, or when that cannot be measured.
   unit AS (
@@ -75,8 +75,40 @@ WITH RECURSIVE
                                    'EPSG:4326', always_xy := true))) AS degrees
     FROM raw_pois WHERE point_3301 IS NOT NULL AND NOT ST_IsEmpty(point_3301) LIMIT 1
   ),
+  -- A metric CRS unit is not always a metre on the ground: a US survey foot in EPSG:2263, about
+  -- 0.52 m at Tartu in EPSG:3857, and in an equal-area CRS such as EPSG:3035 its length depends on
+  -- the direction, longest and shortest on diagonals far from the centre. Move every point one unit
+  -- along x and one along y, and measure each step in metres east and north on the WGS 84 ellipsoid
+  -- with the radii of curvature at the point (a = 6378137 m, a(1 - e²) = 6335439.327 m, e² = 0.00669438).
+  steps AS (
+    SELECT ST_Transform(point_3301, 'EPSG:4326', always_xy := true) AS a,
+           ST_Transform(ST_Translate(point_3301, 1, 0), 'EPSG:4326', always_xy := true) AS px,
+           ST_Transform(ST_Translate(point_3301, 0, 1), 'EPSG:4326', always_xy := true) AS py
+    FROM raw_pois WHERE point_3301 IS NOT NULL AND NOT ST_IsEmpty(point_3301)
+  ),
+  -- e1, n1: metres east and north of the step along x; e2, n2: of the step along y
+  enu AS (
+    SELECT m_east * radians(ST_X(px) - ST_X(a)) AS e1, m_north * radians(ST_Y(px) - ST_Y(a)) AS n1,
+           m_east * radians(ST_X(py) - ST_X(a)) AS e2, m_north * radians(ST_Y(py) - ST_Y(a)) AS n2
+    FROM (SELECT a, px, py, 6378137 * cos(phi) / sqrt(w) AS m_east, 6335439.327 / pow(w, 1.5) AS m_north
+          FROM (SELECT a, px, py, phi, 1 - 0.00669438 * pow(sin(phi), 2) AS w
+                -- outside the area of use of the CRS PROJ gives inf or NaN: carry it as NaN, refused below
+                FROM (SELECT a, px, py, CASE WHEN isfinite(ST_Y(a) + ST_Y(px) + ST_Y(py)) THEN radians(ST_Y(a))
+                                             ELSE 'NaN'::DOUBLE END AS phi FROM steps)))
+  ),
+  -- the shortest and longest length of one unit in any direction at each point (the singular values
+  -- of the 2 x 2 matrix of the steps), and over all points
+  ground AS (
+    SELECT min(shortest) AS low, max(longest) AS high, (min(shortest) + max(longest)) / 2 AS metres_per_unit
+    FROM (SELECT abs(r - s) / 2 AS shortest, (r + s) / 2 AS longest
+          FROM (SELECT sqrt(pow(e1 + n2, 2) + pow(n1 - e2, 2)) AS r,
+                       sqrt(pow(e1 - n2, 2) + pow(n1 + e2, 2)) AS s FROM enu))
+  ),
+  -- geom_m: the geometry scaled so that one unit is one metre on the ground, for the distance below
   metric_pois AS (
-    SELECT raw_pois.* FROM raw_pois LEFT JOIN unit ON true
+    SELECT raw_pois.*, ground.metres_per_unit,
+           ST_Scale(geom_3301, ground.metres_per_unit, ground.metres_per_unit) AS geom_m
+    FROM raw_pois LEFT JOIN unit ON true LEFT JOIN ground ON true
     WHERE CASE WHEN unit.degrees IS NULL OR isnan(unit.degrees)
                THEN error('dedup refused: one unit of the CRS cannot be measured: no feature has a point, or the '
                           || 'first lies outside the area of use of the CRS; transform the features to a metric CRS '
@@ -84,11 +116,20 @@ WITH RECURSIVE
                WHEN unit.degrees > 0.001
                THEN error('dedup refused: ' || unit.crs || ' is not a metric CRS: one unit spans '
                           || round(unit.degrees, 3) || ' degrees of latitude; transform the features to a metric CRS')
+               WHEN NOT isfinite(ground.high)
+               THEN error('dedup refused: one unit of ' || unit.crs || ' cannot be measured at every feature: one '
+                          || 'lies outside the area of use of the CRS; transform the features to a metric CRS whose '
+                          || 'area of use holds them')
+               WHEN ground.high > 1.02 * ground.low
+               THEN error('dedup refused: one unit of ' || unit.crs || ' spans ' || round(ground.low, 3) || ' to '
+                          || round(ground.high, 3) || ' m on the ground across the features and directions, more '
+                          || 'than 2% apart; transform the features to a local metric CRS with little distortion '
+                          || 'over them, such as their UTM zone')
                ELSE true END
   ),
   pairs AS (
     SELECT a.osm_id, b.osm_id AS near_id
-    FROM metric_pois a JOIN metric_pois b ON ST_DWithin(a.geom_3301, b.geom_3301, 100)
+    FROM metric_pois a JOIN metric_pois b ON ST_DWithin(a.geom_m, b.geom_m, 100)
   ),
   -- each feature reaches every feature of its group through the pairs
   reach(osm_id, group_id) AS (
@@ -111,7 +152,8 @@ SELECT
   FIRST(osm_id ORDER BY (CASE WHEN name = '' THEN 1 ELSE 0 END), length(name) DESC, type_order, element_id) AS osm_id,
   FIRST(name   ORDER BY (CASE WHEN name = '' THEN 1 ELSE 0 END), length(name) DESC, type_order, element_id) AS name,
   count(*) AS merged_count,
-  ST_Centroid(ST_Union_Agg(point_3301)) AS centroid_3301
+  ST_Centroid(ST_Union_Agg(point_3301)) AS centroid_3301,
+  any_value(metres_per_unit) AS metres_per_crs_unit
 FROM grouped
 GROUP BY group_id;
 ```
@@ -122,7 +164,7 @@ Check the count against an independent register of the same features for the sam
 
 ## Count and write with provenance
 
-Save the dedup query above as table `pois` (`CREATE TABLE pois AS ...`). The count is the number of rows in `pois`, not in `raw_features`. Write the features with the extract date, the ODbL license and the credit to OpenStreetMap contributors, each with its URL, then write the provenance record. The dedup distance, the metric CRS and the OSM driver configuration each change the count, so the record states them:
+Save the dedup query above as table `pois` (`CREATE TABLE pois AS ...`). The count is the number of rows in `pois`, not in `raw_features`. Write the features with the extract date, the ODbL license and the credit to OpenStreetMap contributors, each with its URL, then write the provenance record. The dedup distance, the metric CRS with the measured metres per unit, and the OSM driver configuration each change the count, so the record states them:
 
 ```sql
 COPY (
@@ -150,6 +192,8 @@ COPY (
     (SELECT count(*) FROM pois) AS features,
     100 AS dedup_distance_m,
     'EPSG:3301' AS metric_crs,
+    (SELECT any_value(metres_per_crs_unit) FROM pois) AS metres_per_crs_unit,
+    100 / (SELECT any_value(metres_per_crs_unit) FROM pois) AS dedup_distance_crs_units,
     'default' AS osm_config,  -- or the path and SHA-256 of the osmconf.ini passed as CONFIG_FILE
     version() AS duckdb_version,
     (SELECT extension_version FROM duckdb_extensions() WHERE extension_name = 'spatial') AS spatial_version,
