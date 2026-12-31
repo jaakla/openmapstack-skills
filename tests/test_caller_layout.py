@@ -5,8 +5,9 @@ A bounded request runs in a repository with its own layout. Each skill in
 snippets, run offline in a new output directory, leave every existing file
 byte-identical, add new paths only inside that directory, and create no project
 layout. The snapshots cover the caller repository's parent too, so a write
-that leaves the repository through `../` or an absolute path is caught. The tree
-is checked twice: while the tool holds its caches (DuckDB is
+that leaves the repository through `../` or an absolute path is caught. They
+also cover the patched home directory, where only named tool caches may appear.
+The tree is checked twice: while the tool holds its caches (DuckDB is
 made to spill into its temp directory) and after it closes. Mutations of the
 shipped text, and a run from the caller's root, stay here as negative controls.
 """
@@ -35,6 +36,7 @@ OSM_SNIPPETS = ROOT / "skills/osm-data-analysis/references/osm-features.md"
 OSM_SKILL = CALLER_LAYOUT_SKILLS["osm-data-analysis"]
 CACHE_COPY = "COPY raw_features TO 'cache/raw-features.parquet' (FORMAT parquet);"
 TEMP_DIRECTORY = "SET temp_directory = 'cache/duckdb';"
+HOME_PROBLEM = "new path outside the caller repository, in the home directory and not a tool cache: "
 CWD_SENTENCE = (", and run the statements below with the output directory as the working directory. "
                 "Relative paths and caches then stay inside it")
 
@@ -58,9 +60,10 @@ class CallerRepoTestCase(unittest.TestCase):
         self.before = caller_state(self.root)
 
     def problems_after(self, runner, out_name: str = OUT) -> list[str]:
+        # Checked before the patched home directory is removed, so writes there are seen.
         with isolated_home():
             runner(self.root, out_name)
-        return layout_problems(self.root, self.before, out_name)
+            return layout_problems(self.root, self.before, out_name)
 
 
 def write(path: Path, content: str = "x\n") -> None:
@@ -83,12 +86,36 @@ class CheckerTests(CallerRepoTestCase):
             write(root / out / "cache" / "tool.db")
         self.assertEqual(self.problems_after(runner), [])
 
-    def test_writing_under_the_patched_home_is_allowed(self) -> None:
+    def test_a_duckdb_extension_cache_under_the_patched_home_passes(self) -> None:
         def runner(root, out):
             write(root / out / "result.csv")
-            write(Path(os.environ["HOME"]) / ".cache" / "tool" / "index.db")
-            write(Path(os.environ["XDG_CACHE_HOME"]) / "tool" / "tiles.db")
+            write(Path.home() / ".duckdb" / "extensions" / "v2.0.1" / "linux_amd64" / "spatial.duckdb_extension")
         self.assertEqual(self.problems_after(runner), [])
+
+    def test_an_output_in_the_patched_home(self) -> None:
+        def runner(root, out):
+            write(root / out / "result.csv")
+            write(Path.home() / "features.parquet")
+            write(Path(os.environ["HOME"]) / "provenance.json")
+        self.assertEqual(self.problems_after(runner), [
+            f"{HOME_PROBLEM}~/features.parquet",
+            f"{HOME_PROBLEM}~/provenance.json",
+        ])
+
+    def test_a_file_beside_the_duckdb_extension_cache(self) -> None:
+        # The directory that leads to a cache is allowed; a file in it is not.
+        def runner(root, out):
+            write(root / out / "result.csv")
+            write(Path.home() / ".duckdb" / "extensions" / "v2.0.1" / "linux_amd64" / "spatial.duckdb_extension")
+            write(Path.home() / ".duckdb" / "schools.parquet")
+        self.assertEqual(self.problems_after(runner), [f"{HOME_PROBLEM}~/.duckdb/schools.parquet"])
+
+    def test_a_cache_that_no_listed_tool_writes(self) -> None:
+        # Only the caches in HOME_CACHES are exempt, not all of the home or XDG cache directory.
+        def runner(root, out):
+            write(root / out / "result.csv")
+            write(Path(os.environ["XDG_CACHE_HOME"]) / "tool" / "tiles.db")
+        self.assertEqual(self.problems_after(runner), [f"{HOME_PROBLEM}~/.cache"])
 
     def test_project_yaml_inside_the_output_directory(self) -> None:
         def runner(root, out):
@@ -271,6 +298,15 @@ class ShippedTextMutationTests(unittest.TestCase):
         outside = (self.root.parent / "leak.parquet").as_posix()
         mutated = self.text.replace(CACHE_COPY, CACHE_COPY + f"\nCOPY raw_features TO '{outside}' (FORMAT parquet);", 1)
         self.assertEqual(self.run_mutated(mutated), ["new path outside the caller repository: ../leak.parquet"])
+
+    def test_a_snippet_that_writes_an_output_to_the_home_directory(self) -> None:
+        # DuckDB expands `~` with HOME, the patched home directory.
+        mutated = self.text.replace(CACHE_COPY, CACHE_COPY + "\nCOPY raw_features TO '~/schools.parquet' (FORMAT parquet);", 1)
+        self.assertEqual(self.run_mutated(mutated), [f"{HOME_PROBLEM}~/schools.parquet"])
+
+    def test_a_snippet_that_writes_the_provenance_record_to_the_home_directory(self) -> None:
+        mutated = self.text.replace(") TO 'provenance.json'", ") TO '~/provenance.json'", 1)
+        self.assertEqual(self.run_mutated(mutated), [f"{HOME_PROBLEM}~/provenance.json"])
 
     def test_an_absolute_temp_directory_outside_the_repository(self) -> None:
         # DuckDB removes its spill files when it closes; the state taken during the spill still shows them.
