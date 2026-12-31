@@ -172,7 +172,7 @@ class OsmnxTests(unittest.TestCase):
             self.assertGreater(g_all.number_of_edges(), 22)
 
     def test_http_user_agent_names_the_nominatim_and_overpass_requests(self):
-        # The shipped analytics.md example sets settings.http_user_agent before graph_from_place.
+        # The shipped walking-access.md example sets settings.http_user_agent before graph_from_place.
         # requests.Session.send is stubbed, so nothing leaves the machine.
         import requests
 

@@ -1463,7 +1463,7 @@ class OsmClientIdentityTests(unittest.TestCase):
             reached += [f"{where}: {label}" for _, label, _ in calls]
             with self.subTest(where=where):
                 self.assertEqual(list(osm_client_identity_problems(code)), [], where)
-        # data-sources.md ships in three skills (one requests.post each); analytics.md in one (osmnx).
+        # data-sources.md ships in three skills (one requests.post each); walking-access.md in one (osmnx).
         self.assertGreaterEqual(len(reached), 4, f"the shipped OSM examples were not found: {reached}")
 
     def test_the_guard_refuses_each_unidentified_client(self) -> None:

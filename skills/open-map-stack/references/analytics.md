@@ -290,19 +290,7 @@ Reserve the matrix when you need the actual time/distance values (nearest-school
 
 ### Network from OSM in one line
 
-```python
-import osmnx as ox
-# This geocodes with Nominatim and downloads from Overpass. Both public services expect a
-# User-Agent that identifies your application; OSMnx sends its own library name unless told.
-ox.settings.http_user_agent = "your-app/1.0 (+https://example.org/your-app)"  # replace
-G = ox.graph_from_place("Tallinn, Estonia", network_type="walk")
-nodes, edges = ox.graph_to_gdfs(G)
-```
-
-> [!WARNING]
-> `osmnx` builds the graph entirely in memory, so it cannot hold a whole country. Cut a country-sized PBF to the study area with `osmium-tool` first, or stream it with `pyosmium` handlers; `pyrosm` can then read the city- or region-sized extract into GeoDataFrames or a graph.
-
-For accessibility analysis (population within X minutes), use **pandana** (contraction hierarchies, very fast for many origins on a static network; it snaps points by planar distance, so pass projected coordinates, and check its licence before using it in a hosted service) or **r5py** (multi-modal with transit).
+Moved to [walking-access.md](walking-access.md#network-from-osm-in-one-line).
 
 ## Mobility / accessibility analysis
 

@@ -11,9 +11,10 @@ overlaps: [pyrosm, pandana, momepy, osmpythontools, osm2geojson]
 aliases: [osmnx]
 modules: [osmnx]
 guidance:
-  - skills/open-map-stack/references/analytics.md
+  - skills/open-map-stack/SKILL.md
   - skills/open-map-stack/references/data-sources.md
   - skills/open-map-stack/references/spatial-graphs.md
+  - skills/open-map-stack/references/walking-access.md
   - skills/open-map-stack/references/web-delivery.md
 upstream:
   checked: "2026-12-21"
