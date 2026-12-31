@@ -3,7 +3,8 @@
 The dedup section moved from analytics.md stays whole and linked, and the
 shipped SQL snippets run offline on a synthetic extract: duplicate encodings of
 one POI collapse, also across what was a grid-cell edge (#335), a building
-inside a campus area joins the campus, a multipolygon
+inside a campus area joins the campus, a CRS whose unit is not a metre is
+refused before grouping, a multipolygon
 assembles with its hole, and the output carries the extract date, the ODbL license and the
 credit, each with its URL, and a provenance record; the text states
 ODbL's share-alike terms. schools.osm.pbf, the fixture for ST_ReadOSM, holds the
@@ -299,7 +300,7 @@ def dedup_parameters(text: str) -> tuple[int, str]:
     """The distance and the metric CRS that the shipped dedup snippets use."""
     blocks = sql_blocks_by_heading(text)
     distances = set(re.findall(r"ST_DWithin\(a\.geom_3301, b\.geom_3301, (\d+)\)", blocks[DEDUP_HEADING][0]))
-    crs = set(re.findall(r"ST_Transform\((?:ST_PointOnSurface\(geom\)|geom), 'EPSG:4326', '([^']+)'",
+    crs = set(re.findall(r"ST_Transform\((?:ST_PointOnSurface\(geom\)|geom), '([^']+)'\)",
                          blocks["## Tags, element types and geometry"][0]))
     if len(distances) != 1 or len(crs) != 1:
         raise AssertionError(f"expected one distance and one metric CRS, found {distances} and {crs}")
@@ -686,11 +687,12 @@ class DistanceGroupingTests(unittest.TestCase):
         # Points 0.9 d apart on a line: the ends are 2.7 d apart, and still one group. The smallest id sits
         # at one end, so its label must travel three pairs; a one-step label would leave two groups.
         text = CANONICAL.read_text(encoding="utf-8")
-        distance, _ = dedup_parameters(text)
+        distance, crs = dedup_parameters(text)
         connection = spatial_connection_or_skip()
         try:
-            rows = dedup_rows(connection, text, """
-                SELECT osm_id, name, geom AS geom_3301, geom AS point_3301 FROM (VALUES
+            rows = dedup_rows(connection, text, f"""
+                SELECT osm_id, name, ST_SetCRS(geom, '{crs}') AS geom_3301, ST_SetCRS(geom, '{crs}') AS point_3301
+                FROM (VALUES
                   ('node/1', '', ST_Point(0, 0)), ('node/3', 'A', ST_Point(0.9 * $d, 0)),
                   ('node/4', '', ST_Point(1.8 * $d, 0)), ('node/2', 'B', ST_Point(2.7 * $d, 0)),
                   ('node/5', 'C', ST_Point(10 * $d, 0))
@@ -704,11 +706,12 @@ class DistanceGroupingTests(unittest.TestCase):
     def test_encodings_on_both_sides_of_a_multiple_of_the_distance_count_once(self):
         # A grid with cells of the snippet's distance would put these 12 m apart points in two cells.
         text = CANONICAL.read_text(encoding="utf-8")
-        distance, _ = dedup_parameters(text)
+        distance, crs = dedup_parameters(text)
         connection = spatial_connection_or_skip()
         try:
-            rows = dedup_rows(connection, text, """
-                SELECT osm_id, name, geom AS geom_3301, geom AS point_3301 FROM (VALUES
+            rows = dedup_rows(connection, text, f"""
+                SELECT osm_id, name, ST_SetCRS(geom, '{crs}') AS geom_3301, ST_SetCRS(geom, '{crs}') AS point_3301
+                FROM (VALUES
                   ('node/1', 'School C', ST_Point(6590 * $d - 6, 64745 * $d - 6)),
                   ('node/2', '', ST_Point(6590 * $d + 6, 64745 * $d + 6))
                 ) AS t(osm_id, name, geom)
@@ -747,6 +750,78 @@ class DistanceGroupingTests(unittest.TestCase):
             connection.close()
         self.assertEqual(rows, [("relation/1", "Big campus"), ("way/4", "Site"), ("way/5", "")],
                          "the buildings inside the campus area must join it; separate buildings stay apart")
+
+
+class GeographicCrsTests(unittest.TestCase):
+    """The dedup refuses a CRS whose unit is not a metre (#336 review).
+
+    One school in each of Tartu, Tallinn and Pärnu, each as a node and a building
+    about 20 m apart. In lon/lat the distance counts in degrees, and before the
+    guard the three cities, 70 to 190 km apart, merged into one group with no error.
+    """
+
+    CITIES = (
+        ("node", 1, "Tartu school", 26.7290, 58.3780), ("way", 11, "", 26.7293, 58.3781),
+        ("node", 2, "Tallinn school", 24.7536, 59.4370), ("way", 12, "", 24.7539, 59.4371),
+        ("node", 3, "Pärnu school", 24.4970, 58.3859), ("way", 13, "", 24.4973, 58.3860),
+    )
+    REFUSAL = "dedup refused: {crs} is not a metric CRS: one unit spans 1.0 degrees of latitude"
+
+    def run_dedup(self, raw_pois_sql: str) -> list[tuple]:
+        """The shipped dedup on raw_pois made by ``raw_pois_sql`` from a cached features file of the three cities."""
+        text = CANONICAL.read_text(encoding="utf-8")
+        values = ", ".join(f"('{kind}', '{number}', '{name}', ST_Point({x}, {y}))"
+                           for kind, number, name, x, y in self.CITIES)
+        connection = spatial_connection_or_skip()
+        try:
+            connection.execute("SET geometry_always_xy = true")
+            with tempfile.TemporaryDirectory() as temp, working_directory(Path(temp)):
+                Path("cache").mkdir()
+                # As ST_Read gives it: lon/lat geometry that carries EPSG:4326.
+                connection.execute(f"""
+                    COPY (SELECT osm_type, osm_id, name, ST_SetCRS(geom, 'EPSG:4326') AS geom
+                          FROM (VALUES {values}) AS t(osm_type, osm_id, name, geom))
+                    TO 'cache/raw-features.parquet' (FORMAT parquet)""")
+                return dedup_rows(connection, text, raw_pois_sql, {})
+        finally:
+            connection.close()
+
+    def assert_refused(self, raw_pois_sql: str, message: str) -> None:
+        try:
+            rows = self.run_dedup(raw_pois_sql)
+        except Exception as error:  # duckdb.Error; the message is what matters
+            self.assertIn(message, str(error))
+        else:
+            self.fail(f"the dedup ran in a CRS that is not metric and grouped the three cities as {rows}")
+
+    def shipped_raw_pois(self) -> tuple[str, str]:
+        text = CANONICAL.read_text(encoding="utf-8")
+        _, crs = dedup_parameters(text)
+        return raw_pois_statement(text).removeprefix("CREATE TABLE raw_pois AS").rstrip(";"), crs
+
+    def test_the_metric_crs_keeps_the_three_cities_apart(self):
+        sql, _ = self.shipped_raw_pois()
+        self.assertEqual(self.run_dedup(sql), [("node/1", "Tartu school"), ("node/2", "Tallinn school"),
+                                               ("node/3", "Pärnu school")])
+
+    def test_a_geographic_target_crs_is_refused(self):
+        sql, crs = self.shipped_raw_pois()
+        self.assertIn(f"'{crs}'", sql)
+        self.assert_refused(sql.replace(f"'{crs}'", "'EPSG:4326'"), self.REFUSAL.format(crs="EPSG:4326"))
+
+    def test_untransformed_lon_lat_is_refused(self):
+        # The cached geometry as read, with its EPSG:4326, fed in without ST_Transform.
+        self.assert_refused("""SELECT osm_type || '/' || osm_id AS osm_id, name, geom AS geom_3301,
+                                      ST_PointOnSurface(geom) AS point_3301
+                               FROM 'cache/raw-features.parquet'""", self.REFUSAL.format(crs="EPSG:4326"))
+
+    def test_lon_lat_without_a_crs_is_refused(self):
+        # A geometry with no CRS cannot be measured; DuckDB refuses to transform it.
+        self.assert_refused("""SELECT osm_type || '/' || osm_id AS osm_id, name,
+                                      ST_Point(ST_X(geom), ST_Y(geom)) AS geom_3301,
+                                      ST_Point(ST_X(geom), ST_Y(geom)) AS point_3301
+                               FROM 'cache/raw-features.parquet'""",
+                            "Source geometry must have a coordinate reference system")
 
 
 class DistanceAgreementTests(unittest.TestCase):

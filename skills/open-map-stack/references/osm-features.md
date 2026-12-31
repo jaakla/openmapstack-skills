@@ -36,12 +36,12 @@ COPY raw_features TO 'cache/raw-features.parquet' (FORMAT parquet);
 
 CREATE TABLE raw_pois AS
 SELECT osm_type || '/' || osm_id AS osm_id, name,
-       ST_Transform(geom, 'EPSG:4326', 'EPSG:3301', always_xy := true) AS geom_3301,
-       ST_Transform(ST_PointOnSurface(geom), 'EPSG:4326', 'EPSG:3301', always_xy := true) AS point_3301
+       ST_Transform(geom, 'EPSG:3301') AS geom_3301,
+       ST_Transform(ST_PointOnSurface(geom), 'EPSG:3301') AS point_3301
 FROM 'cache/raw-features.parquet';
 ```
 
-The dedup below measures distances between the features themselves, so a building inside a campus area lies at distance 0 from it. Each feature also gets a point on its surface, which places the output: the centroid of an area with a courtyard can fall outside the area. Transform both to a metric CRS whose area of use holds the data. EPSG:3301 fits Estonia only; choose the CRS as in [formats-and-crs.md](formats-and-crs.md).
+The dedup below measures distances between the features themselves, so a building inside a campus area lies at distance 0 from it. Each feature also gets a point on its surface, which places the output: the centroid of an area with a courtyard can fall outside the area. Transform both to a metric CRS whose area of use holds the data. Transform with `ST_Transform(geom, '<metric CRS>')`, which keeps the CRS on the geometry: the dedup reads it there and stops when one unit of it is not a metre, as in a geographic CRS such as EPSG:4326, where the distance would count in degrees and merge whole cities. EPSG:3301 fits Estonia only; choose the CRS as in [formats-and-crs.md](formats-and-crs.md).
 
 ### OSM POIs need spatial dedup before counting
 
@@ -64,20 +64,37 @@ DuckDB Spatial pattern (Estonia / EPSG:3301), with the distance for schools:
 
 ```sql
 WITH RECURSIVE
+  -- ST_DWithin counts the distance in units of the CRS that the features carry. In a geographic CRS,
+  -- such as EPSG:4326, a unit is a degree: 111 km of latitude. PROJ moves the first point one unit
+  -- along y, toward the equator; stop when its latitude moves by more than about 100 m.
+  unit AS (
+    SELECT ST_CRS(point_3301) AS crs,
+           abs(ST_Y(ST_Transform(point_3301, 'EPSG:4326'))
+               - ST_Y(ST_Transform(ST_Translate(point_3301, 0, CASE WHEN ST_Y(point_3301) > 0 THEN -1 ELSE 1 END),
+                                   'EPSG:4326'))) AS degrees
+    FROM raw_pois LIMIT 1
+  ),
+  metric_pois AS (
+    SELECT raw_pois.* FROM raw_pois, unit
+    WHERE CASE WHEN unit.degrees > 0.001
+               THEN error('dedup refused: ' || unit.crs || ' is not a metric CRS: one unit spans '
+                          || round(unit.degrees, 3) || ' degrees of latitude; transform the features to a metric CRS')
+               ELSE true END
+  ),
   pairs AS (
     SELECT a.osm_id, b.osm_id AS near_id
-    FROM raw_pois a JOIN raw_pois b ON ST_DWithin(a.geom_3301, b.geom_3301, 100)
+    FROM metric_pois a JOIN metric_pois b ON ST_DWithin(a.geom_3301, b.geom_3301, 100)
   ),
   -- each feature reaches every feature of its group through the pairs
   reach(osm_id, group_id) AS (
-    SELECT osm_id, osm_id FROM raw_pois
+    SELECT osm_id, osm_id FROM metric_pois
     UNION
     SELECT pairs.near_id, reach.group_id FROM reach JOIN pairs ON pairs.osm_id = reach.osm_id
   ),
   -- a group takes the smallest id that its features reach
   grouped AS (
-    SELECT raw_pois.*, groups.group_id
-    FROM raw_pois
+    SELECT metric_pois.*, groups.group_id
+    FROM metric_pois
     JOIN (SELECT osm_id, min(group_id) AS group_id FROM reach GROUP BY osm_id) AS groups USING (osm_id)
   )
 SELECT
