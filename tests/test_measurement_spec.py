@@ -80,16 +80,12 @@ VALUE_PATTERNS = {
     "openmapstack_version": r"^[0-9]+\.[0-9]+\.[0-9]+$",
     "day": r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
 }
-# The four rules from the issue, numbered, word for word (whitespace collapsed).
+# The four rules of issue #343, numbered, word for word as the issue states them (whitespace collapsed).
 RULES = (
-    "1. No network call by default. Nothing is sent unless the person opted in. Opting out again is one "
-    "command.",
-    "2. Never sent: project identifiers, paths, prompts, coordinates, dataset names or contents, account "
-    "details.",
-    "3. The installation id is random, can be reset, and is created only for an installation that opted "
-    "in. It is never joined with a browser id or any website visit.",
-    "4. A collection failure never affects a local check: the same result, the same exit code, and no "
-    "delay worth noticing.",
+    '1. No network call by default. Nothing is sent unless the person has opted in, and opting out again is one command.',
+    '2. Never sent: project identifiers, paths, prompts, coordinates, dataset names or contents, account details.',
+    '3. A random installation id, resettable, created only for an installation that opted in. It is never joined with a browser id.',
+    '4. A collection failure never affects a local check: same result, same exit code, no delay worth noticing.',
 )
 # Consent mechanics, the fail-closed state and the definitions the rates rest on: (section, sentence).
 PINNED_SENTENCES = (
@@ -293,7 +289,7 @@ class MeasurementSpecTest(unittest.TestCase):
         self.assertIn(TERMINAL_CHECK_LIMIT, default, "the terminal check's limit is stated, not overclaimed")
         self.assertRegex(section(self.text, "Default"), r"\|\s*Measurement state\s*\|\s*`off`\s*\|")
         self.assertRegex(section(self.text, "Default"), r"\|\s*Network calls made by measurement code\s*\|\s*none\s*\|")
-        self.assertIn("Nothing is sent unless the person opted in.", section(self.text, "Rules that are not negotiable"))
+        self.assertIn("Nothing is sent unless the person has opted in", section(self.text, "Rules that are not negotiable"))
 
     def test_rules_and_consent_mechanics_are_word_for_word(self):
         rules = flat(section(self.text, "Rules that are not negotiable"))

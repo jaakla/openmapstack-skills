@@ -27,14 +27,12 @@ The measurement does not record what anyone analyses, where, or with which data.
 
 These come from the issue and no decision below may weaken them.
 
-1. No network call by default. Nothing is sent unless the person opted in. Opting out again is one
-   command.
-2. Never sent: project identifiers, paths, prompts, coordinates, dataset names or contents, account
-   details. The [forbidden fields](#forbidden-fields) make this checkable.
-3. The installation id is random, can be reset, and is created only for an installation that
-   opted in. It is never joined with a browser id or any website visit.
-4. A collection failure never affects a local check: the same result, the same exit code, and no
-   delay worth noticing.
+1. No network call by default. Nothing is sent unless the person has opted in, and opting out again is one command.
+2. Never sent: project identifiers, paths, prompts, coordinates, dataset names or contents, account details.
+3. A random installation id, resettable, created only for an installation that opted in. It is never joined with a browser id.
+4. A collection failure never affects a local check: same result, same exit code, no delay worth noticing.
+
+The rules above are quoted word for word from the issue. This specification reads rule 3 strictly: the installation id is never joined with a browser id or with any website visit.
 
 ## Default
 
