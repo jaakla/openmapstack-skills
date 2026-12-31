@@ -233,6 +233,33 @@ cases:
         primary: raster-analysis
         support: []
         forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, osm-data-analysis]
+  # Refusals (0012): zonal statistics written as SQL in a database go to the SQL
+  # specialist, and which imagery suits, when none is chosen, goes to discovery.
+  - id: raster-zonal-postgis-sql
+    prompt: |
+      Our PostGIS database holds a tiled elevation raster in table dem
+      (SRID 3301) and watershed polygons in table watersheds (SRID 3301, key
+      basin_id). Write the SQL that returns the mean and maximum elevation per
+      watershed, explain which index it needs and how tiles that cross a
+      watershed boundary are counted; this is a bounded SQL task.
+    expectations:
+      single: *generalist
+      collection:
+        primary: spatial-sql
+        support: []
+        forbidden: [open-map-stack, geospatial-data-discovery, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis]
+  - id: imagery-source-choice
+    prompt: |
+      We need free satellite imagery to map summer crop fields across Estonia
+      for 2024 at 30 m resolution or finer. We have not chosen a sensor or
+      provider. Which imagery suits, how do licence, revisit and cloud cover
+      compare, and how would we pin the scenes we use? No processing yet.
+    expectations:
+      single: *generalist
+      collection:
+        primary: geospatial-data-discovery
+        support: []
+        forbidden: [open-map-stack, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis]
   # A combined imagery, zonal and delivery task goes to the generalist (0012).
   - id: combined-imagery-zonal-delivery
     prompt: |
@@ -295,13 +322,24 @@ cases:
         primary: spatial-sql
         support: []
         forbidden: [open-map-stack, geospatial-data-discovery, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis]
-  # Record 0013: population-weighted access, transit and engine-scale routing go to the generalist.
-  - id: population-weighted-transit-access
+  # Record 0013: population-weighted access, transit and engine-scale routing go to the
+  # generalist, one case each.
+  - id: population-weighted-walking-access
     prompt: |
-      Estimate the share of Estonia's population within 30 minutes of a
-      hospital by public transport on a weekday morning, using a population
-      grid, GTFS timetables and a pinned OpenStreetMap extract. Explain the
-      method, the inputs and how to report trips that cannot be made.
+      Estimate the share of Tartu's residents who live within a 15-minute walk
+      of a pharmacy, weighting by a 100 m population grid and building the walk
+      network from a pinned OpenStreetMap extract. Explain the method, the
+      inputs and how to report residents with no walking path.
+    expectations:
+      single: *generalist
+      collection: *architecture
+  - id: scheduled-transit-access
+    prompt: |
+      For each 250 m grid cell in Tartu, count the schools reachable within
+      30 minutes by public transport on a weekday morning, using GTFS
+      timetables and a pinned OpenStreetMap extract for the walking legs.
+      Explain the method, the departure-time window and how to report trips
+      that cannot be made.
     expectations:
       single: *generalist
       collection: *architecture

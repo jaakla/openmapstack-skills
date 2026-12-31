@@ -161,12 +161,15 @@ class RoutingEvidenceTests(unittest.TestCase):
             "bounded-raster-zonal": "raster-analysis",
             "sentinel-2-composite-zonal-handoff": "raster-analysis",
             "bounded-landsat-level-2-scale": "raster-analysis",
+            "raster-zonal-postgis-sql": "spatial-sql",
+            "imagery-source-choice": "geospatial-data-discovery",
             "combined-imagery-zonal-delivery": generalist,
             "sentinel-2-l1c-calibration": generalist,
             "landsat-cloud-mask": generalist,
             "bounded-osm-tag-extract": "osm-data-analysis",
             "osm-table-sql-tuning": "spatial-sql",
-            "population-weighted-transit-access": generalist,
+            "population-weighted-walking-access": generalist,
+            "scheduled-transit-access": generalist,
             "engine-scale-drive-routing": generalist,
         }
         self.assertLessEqual(set(generalist_forbidden), {case for case, owner in owners.items() if owner == generalist})

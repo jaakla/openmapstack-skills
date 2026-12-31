@@ -212,6 +212,20 @@ class RoutingMatrixTests(unittest.TestCase):
                 self.assertIn("open-map-stack", collection["forbidden"])
         self.assertIn("osm-data-analysis", by_id["osm-table-sql-tuning"]["expectations"]["collection"]["forbidden"])
         self.assertIn("geospatial-data-discovery", by_id["bounded-osm-tag-extract"]["expectations"]["collection"]["forbidden"])
+        # 0012 refusals: SQL zonal statistics go to the SQL specialist, and which imagery suits,
+        # when none is chosen, to discovery; the raster and imagery specialists are forbidden there.
+        for case_id, owner, refusing in (("raster-zonal-postgis-sql", "spatial-sql", ("raster-analysis",)),
+                                         ("imagery-source-choice", "geospatial-data-discovery",
+                                          ("sentinel-2-analysis", "raster-analysis"))):
+            with self.subTest(case=case_id):
+                collection = by_id[case_id]["expectations"]["collection"]
+                self.assertEqual(collection["primary"], owner)
+                for name in refusing:
+                    self.assertIn(name, collection["forbidden"])
+        # 0013: population-weighted access, transit and engine-scale routing are one generalist case each.
+        for case_id in ("population-weighted-walking-access", "scheduled-transit-access", "engine-scale-drive-routing"):
+            with self.subTest(case=case_id):
+                self.assertEqual(by_id[case_id]["expectations"]["collection"]["primary"], "open-map-stack")
         # 0012: once Sentinel-2 is chosen, its collection and scenes belong to the imagery specialist.
         scenes = by_id["bounded-sentinel-2-scene-selection"]["expectations"]["collection"]
         self.assertEqual(scenes["primary"], "sentinel-2-analysis")

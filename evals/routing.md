@@ -10,9 +10,11 @@ primary skill, permitted supporting skills and forbidden activation. It covers
 bounded discovery, chosen-engine SQL, existing-analysis compilation, ambiguous
 architecture, billion-row and future-scale architecture, casual place lookup,
 and material analysis with the generalist installed alone. It also covers each
-bounded specialist's own task, the Sentinel-2-to-raster handoff, the sensor
-edges that stay with the generalist (Sentinel-2 L1C calibration, Landsat cloud
-masks), SQL tuning over OSM tables, and combined imagery, transit and
+bounded specialist's own task, Sentinel-2 scene selection, the
+Sentinel-2-to-raster handoff, the refusals of zonal SQL to the SQL specialist
+and of an unchosen imagery source to discovery, the sensor edges that stay with
+the generalist (Sentinel-2 L1C calibration, Landsat cloud masks), SQL tuning
+over OSM tables, and combined imagery, population-weighted access, transit and
 engine-scale routing tasks for the generalist (decisions 0012 and 0013). The
 matrix also records expectations for every skill in `collection.json`. `--profile single` retains the historical v1
 single-skill payload and report. `--profile collection` stages complete v2
