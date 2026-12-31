@@ -22,7 +22,7 @@ import tempfile
 import threading
 import time
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 import yaml
@@ -622,6 +622,26 @@ class VerifyCliProgressTests(unittest.TestCase):
         self.assertEqual(payload["clean_rerun"]["status"], "passed")
         self.assertEqual(payload["clean_rerun"]["execution"]["stdout"].count("openmapstack-step: marker_"), 2000)
         self.assertIn(b"running pipeline: step load_trails", proc.stderr.read())
+
+    def test_progress_file_errors_are_usage_errors(self) -> None:
+        # Review #139 finding 6: an unwritable --progress-file is exit 2 with
+        # a message, and --progress-file must not be the --output file.
+        blocker = self.case / "a-file"
+        blocker.write_text("not a directory")
+        for extra, message in (
+            (["--progress-file", str(blocker / "progress.txt")], "cannot write --progress-file"),
+            (["--progress-file", str(self.case / "same.json"), "--output", str(self.case / "same.json")],
+             "--progress-file and --output must be different files"),
+            (["--progress-file", str(self.case / "same.json"), "--output", str(self.case / "x" / ".." / "same.json")],
+             "--progress-file and --output must be different files"),
+        ):
+            stderr, stdout = io.StringIO(), io.StringIO()
+            with redirect_stderr(stderr), redirect_stdout(stdout):
+                code = main(["verify", self.manifest, "--rerun", "--json", *extra])
+            self.assertEqual(code, 2, extra)
+            self.assertIn(message, stderr.getvalue())
+            self.assertNotIn("Traceback", stderr.getvalue())
+            self.assertEqual(stdout.getvalue(), "")
 
     def test_static_verify_without_rerun_prints_no_progress_by_default(self) -> None:
         cli = self.cli(["verify", self.manifest, "--json"], {})

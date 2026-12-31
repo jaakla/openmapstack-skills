@@ -271,7 +271,8 @@ def _verify_progress(args: argparse.Namespace) -> tuple[Progress, Any]:
 
     By default only a plan that runs the pipeline (``--rerun``,
     ``--metamorphic``) reports progress; ``--progress-file`` always does.
-    Never stdout, so ``--json`` stays one document.
+    Never stdout, so ``--json`` stays one document. An unusable
+    ``--progress-file`` raises ``OSError``.
     """
     if args.quiet:
         return Progress(None), None
@@ -282,6 +283,12 @@ def _verify_progress(args: argparse.Namespace) -> tuple[Progress, Any]:
     if args.rerun or args.metamorphic:
         return Progress(sys.stderr), None
     return Progress(None), None
+
+
+def _same_file(first: Path, second: Path) -> bool:
+    return os.path.abspath(first) == os.path.abspath(second) or (
+        first.exists() and second.exists() and os.path.samefile(first, second)
+    )
 
 
 class _TerminateOnSigterm:
@@ -318,7 +325,14 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     if args.fast and (args.rerun or args.metamorphic):
         print("openmapstack verify: --fast cannot be combined with --rerun or --metamorphic", file=sys.stderr)
         return 2
-    progress, handle = _verify_progress(args)
+    if args.progress_file is not None and args.output is not None and _same_file(args.progress_file, args.output):
+        print("openmapstack verify: --progress-file and --output must be different files", file=sys.stderr)
+        return 2
+    try:
+        progress, handle = _verify_progress(args)
+    except OSError as exc:
+        print(f"openmapstack verify: cannot write --progress-file {args.progress_file}: {exc}", file=sys.stderr)
+        return 2
     sigterm = _TerminateOnSigterm()
     try:
         sigterm.install()
