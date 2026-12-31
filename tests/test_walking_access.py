@@ -69,14 +69,18 @@ PANDANA_WARNINGS = (
     "they drop the points beyond it without a mark: snap as [below](#snap-origins-and-destinations) and count "
     "the unsnapped points apart.",
     "Report a pandana result only after the pandana block's check has passed, and report the share it checked: "
-    "networkx recomputes every origin's walk to a sample of destinations fixed by a seed, so a fault confined to "
-    "a destination outside the sample is not caught.",
+    "networkx recomputes every snapped origin's walk to a sample of snapped destinations fixed by a seed, so a fault "
+    "confined to a destination outside the sample is not caught.",
 )
-# What the check covers, beside the block (#338 delta review, item 1): a sample, not every destination.
+# What the check covers, beside the block (#338 delta review, item 1): a sample, not every destination, and
+# only snapped points, since the block routes no unsnapped one (review of that delta, N2).
 # PandanaSnippetTests.test_a_fault_outside_the_sample_is_not_caught shows the limit with pandana itself.
 PANDANA_CHECK_SENTENCES = (
-    "The sample is `CHECK_DESTINATIONS` destinations drawn with the seed `CHECK_SEED`, or every destination when "
-    "there are no more.",
+    "Before the result is used, networkx recomputes every snapped origin's walk to a sample of snapped destinations "
+    "on the same cut edge times, and the block stops when a time it reports or a status within the limit disagrees "
+    "with networkx by more than `TOLERANCE_S`.",
+    "The sample is `CHECK_DESTINATIONS` snapped destinations drawn with the seed `CHECK_SEED`, or every snapped "
+    "destination when there are no more.",
     "It catches a fault that runs through pandana's results, as its no-path value and its fill value do, but not a "
     "fault confined to a destination outside the sample, so the record states the destinations checked out of the "
     "destinations routed, and the answer reports that share.",

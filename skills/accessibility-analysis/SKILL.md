@@ -28,10 +28,11 @@ preset, speed and time limit.
 8. Use pandana only through the pandana block in `references/walking-access.md`.
    Its no-path length, its fill value and its snapping give wrong results
    without an error, so the block checks pandana against networkx before the
-   result is used: networkx recomputes every origin's walk to a sample of
-   destinations fixed by a seed, and the block stops when the two disagree by
-   more than its tolerance. A fault confined to a destination outside the sample is not caught, so report
-   the share of destinations checked with the result.
+   result is used: networkx recomputes every snapped origin's walk to a sample
+   of snapped destinations fixed by a seed, and the block stops when the two
+   disagree by more than its tolerance. A fault confined to a destination
+   outside the sample is not caught, so report the share of snapped
+   destinations checked with the result.
 9. Destinations handed over from an OSM extraction keep their provenance record
    and tag filter: do not decide the tags again.
 10. Use a metric CRS per `references/formats-and-crs.md`.

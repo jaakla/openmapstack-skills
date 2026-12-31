@@ -70,14 +70,14 @@ SHIPPED_ATTRIBUTION = ("ODbL-1.0, https://opendatacommons.org/licenses/odbl/1-0/
                        "© OpenStreetMap contributors, https://www.openstreetmap.org/copyright")
 # pandana's silent errors and the check the pandana block runs (#338 review, blocker 2), worded as what the
 # check covers: a seeded sample of destinations, not every one (#338 delta review, item 1), and a difference
-# up to TOLERANCE_S, not any difference (review of that delta, N1).
+# up to TOLERANCE_S, not any difference (review of that delta, N1); only snapped points are routed (N2).
 PANDANA_SENTENCES = ("Use pandana only through the pandana block in `references/walking-access.md`.",
                      "Its no-path length, its fill value and its snapping give wrong results without an error, so "
                      "the block checks pandana against networkx before the result is used: networkx recomputes "
-                     "every origin's walk to a sample of destinations fixed by a seed, and the block stops when the "
-                     "two disagree by more than its tolerance.",
+                     "every snapped origin's walk to a sample of snapped destinations fixed by a seed, and the block "
+                     "stops when the two disagree by more than its tolerance.",
                      "A fault confined to a destination outside the sample is not caught, so report the share of "
-                     "destinations checked with the result.")
+                     "snapped destinations checked with the result.")
 # The promise the check does not keep (#338 delta review, item 1).
 REFUTED_PANDANA_PROMISE = "never report a pandana result that was not checked against networkx"
 # The block accepts a difference up to TOLERANCE_S, so "any disagreement" promises more than it checks (N1).
