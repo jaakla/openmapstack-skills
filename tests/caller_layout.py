@@ -10,9 +10,13 @@ outside the user's repository.
 The caller repository is written at test time, not committed: its manifests
 would otherwise count as this repository's dependency manifests. It is the only
 entry of a new temporary directory, and every snapshot covers that whole
-directory. A write that leaves the repository, through `../` or an absolute
-path, then shows as a new path that starts with `../`. The patched home
-directory lies outside that temporary directory, so writes there are allowed.
+directory. A write that leaves the repository but stays inside that temporary
+directory, through `../` or an absolute path, then shows as a new path that
+starts with `../`. A write outside the temporary directory is not seen: for
+example three levels up from the output directory, or an absolute path in the
+system temporary directory. Such a file also stays behind on disk. The patched
+home directory lies outside that temporary directory, so writes there are
+allowed.
 
 The harness is shared, not automatic. The caller repository, the snapshots,
 `layout_problems`, `RULE_PHRASES`, `FORBIDDING_SENTENCES` and
@@ -84,10 +88,12 @@ RULE_PHRASES = (
     *FORBIDDING_SENTENCES,
 )
 
-# Caller-owned files and project-layout parts, by name.
+# Caller-owned files and project-layout parts, by name or by a few common word forms
+# ("ignore list", "requirements file", "Python requirements").
 CALLER_OWNED = re.compile(
     r"(?<![\w.-])\.gitignore\b|\brequirements[\w.-]*\.txt\b|\bpyproject\.toml\b|\b[\w-]+\.lock\b"
-    r"|(?i:\block ?files?\b|\bdependency files?\b)|\bpackage(?:-lock)?\.json\b|\bPipfile\b"
+    r"|(?i:\block ?files?\b|\bdependency files?\b|\bignore (?:list|file)s?\b"
+    r"|\brequirements (?:list|file)s?\b|\bpython requirements\b)|\bpackage(?:-lock)?\.json\b|\bPipfile\b"
     r"|\benvironment\.ya?ml\b|\bsetup\.(?:py|cfg)\b|\.github/|\bCI\b"
     r"|(?<![\w.-])project\.yaml\b|(?<![\w./:-])(?:data/(?:source|derived|overrides)|runs|validation)/"
     r"|(?i:\bdashboards?\b|\bQGIS project\b)|\.qg[sz]\b"
@@ -174,7 +180,8 @@ def caller_file_mentions(text: str) -> list[str]:
 
     `FORBIDDING_SENTENCES` are removed first, with whitespace normalized. The
     check is lexical: a sentence that forbids a change in other words is
-    reported too, and a rule that edits a caller file without naming it passes.
+    reported too, and a rule that edits a caller file in words that
+    `CALLER_OWNED` does not list passes.
     """
     flat = " ".join(text.split())
     for sentence in FORBIDDING_SENTENCES:

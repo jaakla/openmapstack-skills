@@ -324,12 +324,19 @@ class RulePhraseTests(unittest.TestCase):
             "Update the lockfile.": ["Update the lockfile."],
             "Add a job to .github/workflows/ci.yml.": ["Add a job to .github/workflows/ci.yml."],
             "Open the result in a dashboard.": ["Open the result in a dashboard."],
+            # Caller files named in words, with no file name.
+            "Then add the output folder to the git ignore list and add duckdb to the Python requirements.":
+                ["Then add the output folder to the git ignore list and add duckdb to the Python requirements."],
+            "Afterwards, register the output folder in the repository's ignore list.":
+                ["Afterwards, register the output folder in the repository's ignore list."],
+            "List duckdb in the requirements file.": ["List duckdb in the requirements file."],
         }
         for text, expected in flagged.items():
             with self.subTest(text=text):
                 self.assertEqual(caller_file_mentions(text), expected)
         for text in ("Read `.osm.pbf` files.", "Keep tool caches inside it.", "The cache holds raw-features.parquet.",
-                     "Run the statements with DuckDB.", "Record its path and SHA-256."):
+                     "Run the statements with DuckDB.", "Record its path and SHA-256.",
+                     "The requirements of ODbL apply.", "Ignore tags you do not use."):
             with self.subTest(text=text):
                 self.assertEqual(caller_file_mentions(text), [])
 
