@@ -52,6 +52,11 @@ SERVICE_ROUTING_SENTENCE = ("Routing offered by an MCP server or a hosted servic
 HANDOFF_SENTENCE = ("Destinations handed over from an OSM extraction keep their provenance record and tag filter: "
                     "do not decide the tags again.")
 RESULT_LIMIT_SENTENCE = "A walking-access result holds only for its pinned extract, preset, speed and time limit."
+# Record 0013 files `ox.graph_from_place`, which downloads a live network from Overpass, as a method
+# fault: data-sources.md, shared whole, still offers Overpass for ad-hoc queries, so the skill's own
+# workflow rules it out for the network and the destinations of a reported result.
+OVERPASS_SENTENCE = ("A live Overpass query is not a pinned extract: never build the network or the destinations "
+                     "of a reported result from one.")
 # The same licence and credit links as osm-data-analysis's response format (#338 review, item 7).
 SHIPPED_ATTRIBUTION = ("ODbL-1.0, https://opendatacommons.org/licenses/odbl/1-0/; "
                        "© OpenStreetMap contributors, https://www.openstreetmap.org/copyright")
@@ -225,7 +230,7 @@ class SkillTextTests(unittest.TestCase):
     def test_the_workflow_states_the_method_and_its_limits(self) -> None:
         workflow = flat(self.sections["## Workflow"])
         for sentence in (EUCLIDEAN_SENTENCE, TRANSIT_SENTENCE, SERVICE_ROUTING_SENTENCE, HANDOFF_SENTENCE,
-                         RESULT_LIMIT_SENTENCE, *PANDANA_SENTENCES):
+                         RESULT_LIMIT_SENTENCE, OVERPASS_SENTENCE, *PANDANA_SENTENCES):
             with self.subTest(sentence=sentence):
                 self.assertIn(sentence, workflow)
 
