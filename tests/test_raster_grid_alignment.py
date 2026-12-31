@@ -32,6 +32,7 @@ NODATA_CELL = (2, 2)  # in b.tif
 SAME_GRID = ('return (a["crs"] == b["crs"] and a["transform"].almost_equals(b["transform"])\n'
              '            and a["shape"] == b["shape"])')
 MASKED_READ = "src.read(1, masked=True)"
+COVERAGE_MASK = "out[coverage < 1 - 1e-6] = np.nan  # partly covered: a value from one side"
 # The tested prompt's expected refusal (evals/specialist-tasks/raster-analysis.yaml).
 SHIFTED = task("raster-analysis", "raster-shifted-grid-without-target")["expected"]
 REFUSAL = SHIFTED["refusal"]
@@ -99,20 +100,18 @@ class GridAlignmentSnippetTests(unittest.TestCase):
         return namespace
 
     def assert_aligned(self, b):
-        """b on a's grid: the plane, except the NoData cell and the edge it covers in half."""
+        """b on a's grid: the plane wherever valid cells of b cover the whole target cell,
+        and NaN in each cell they cover only in part."""
         np = self.np
         expected = plane(X0)
-        # The four target cells whose bilinear neighbourhood holds the NoData cell are
-        # computed from fewer cells; check the rest against the plane.
-        interior = np.zeros((4, 4), bool)
-        interior[:, 1:] = True  # column 0 lies half outside b
-        near_nodata = np.zeros((4, 4), bool)
-        near_nodata[1:4, 2:4] = True
-        check = interior & ~near_nodata
-        np.testing.assert_allclose(b[check], expected[check], rtol=0, atol=1e-9,
-                                   err_msg="b warped onto a's grid must be the plane")
-        self.assertTrue(bool(np.isfinite(b[~np.isnan(b)]).all()))
+        partly = np.zeros((4, 4), bool)
+        partly[:, 0] = True  # column 0 lies half outside b
+        partly[NODATA_CELL[0], 2:4] = True  # each holds half of b's NoData cell
         self.assertGreater(float(np.nanmin(b)), NODATA / 10, "NoData was warped as a value")
+        np.testing.assert_allclose(b[~partly], expected[~partly], rtol=0, atol=1e-9,
+                                   err_msg="b warped onto a's grid must be the plane")
+        self.assertTrue(bool(np.isnan(b[partly]).all()),
+                        f"a partly covered cell got a value from one side: {b[partly]}")
 
     def test_a_shifted_grid_is_refused_without_a_resampling_method(self):
         """The tested prompt's insufficient-data case: no target grid, no method, no difference."""
@@ -132,9 +131,6 @@ class GridAlignmentSnippetTests(unittest.TestCase):
         b = namespace["b"]
         self.assertEqual(b.shape, (4, 4))
         self.assert_aligned(b)
-        # The edge the prose warns about: b covers column 0 in half, and GDAL fills it
-        # from one side, off by half a cell of slope (0.1 * 5 m).
-        np.testing.assert_allclose(b[:, 0] - plane(X0)[:, 0], 0.1 * SHIFT, atol=1e-9)
 
     def test_band_nodata_stays_nan(self):
         """On its own grid b is returned as read: its NoData cell is NaN, not -9999."""
@@ -176,6 +172,13 @@ class GridAlignmentSnippetTests(unittest.TestCase):
             namespace = self.run_block(((MASKED_READ, "src.read(1)"),))
             with self.assertRaisesRegex(AssertionError, "NoData was warped as a value"):
                 self.assert_aligned(namespace["b"])
+        with self.subTest(mutation="no coverage mask"):
+            # GDAL fills column 0 from one side, off by half a cell of slope (0.1 * 5 m).
+            namespace = self.run_block(((COVERAGE_MASK, "pass"),))
+            with self.assertRaisesRegex(AssertionError, "a partly covered cell got a value from one side"):
+                self.assert_aligned(namespace["b"])
+            np = self.np
+            np.testing.assert_allclose(namespace["b"][:, 0] - plane(X0)[:, 0], 0.1 * SHIFT, atol=1e-9)
 
 
 class GridAlignmentStructureTests(unittest.TestCase):
@@ -189,12 +192,16 @@ class GridAlignmentStructureTests(unittest.TestCase):
                         "another grid is refused before any warp without a method")
         self.assertIn("src_nodata=np.nan", block)
         self.assertIn("dst_nodata=np.nan", block)
+        self.assertIn(COVERAGE_MASK, block)
+        self.assertIn("resampling=Resampling.average)", block)
+        self.assertLess(block.index("coverage = np.zeros"), block.index(COVERAGE_MASK))
 
     def test_the_rule_ships(self):
         text = " ".join(GUIDE.read_text(encoding="utf-8").split())
         for needle in ("Two rasters share a grid only when their CRS, transform and shape are all equal.",
                        "Equal shapes are not evidence of alignment",
-                       "Otherwise stop and report the mismatch."):
+                       "Otherwise stop and report the mismatch.",
+                       "`on_grid` sets such cells to NaN"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, text)
 

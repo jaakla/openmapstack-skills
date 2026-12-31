@@ -95,8 +95,9 @@ by half a cell has the same shape, and combining the arrays gives wrong values
 without an error. When the grids differ, warp the raster onto one explicit grid
 with a method from the [table above](#resampling-method-selection), and record
 the grid and the method with the results. Otherwise stop and report the
-mismatch. At the edge, a target cell that the warped raster covers only in part
-gets a value from one side: leave such cells out of the comparison.
+mismatch. A target cell that valid source cells cover only in part, at the edge
+or next to NoData, gets a value from one side. `on_grid` sets such cells to NaN:
+it warps the valid area by its average and keeps only fully covered cells.
 
 ```python
 import numpy as np
@@ -124,6 +125,14 @@ def on_grid(path, grid, resampling=None):
     reproject(values, out, src_transform=source["transform"], src_crs=source["crs"], src_nodata=np.nan,
               dst_transform=grid["transform"], dst_crs=grid["crs"], dst_nodata=np.nan,
               resampling=resampling)
+    # The share of each target cell that valid source cells cover. One ring of zeros
+    # around the source makes the area outside it count as not covered.
+    valid = np.pad(np.isfinite(values).astype("float64"), 1)
+    coverage = np.zeros(grid["shape"])
+    reproject(valid, coverage, src_transform=source["transform"] * source["transform"].translation(-1, -1),
+              src_crs=source["crs"], dst_transform=grid["transform"], dst_crs=grid["crs"],
+              resampling=Resampling.average)
+    out[coverage < 1 - 1e-6] = np.nan  # partly covered: a value from one side
     return out
 
 with rasterio.open("a.tif") as src:
