@@ -7,7 +7,7 @@ Explore the [project homepage](https://jaakla.github.io/openmapstack-skills/), w
 The published homepage (not the demos or the LangSmith review page) loads optional, privacy-limited PostHog analytics from [site/analytics.js](site/analytics.js). It shares the EU project used by the samples gallery and tags events with `site=skills-home`. Collection runs only at `jaakla.github.io/openmapstack-skills/` and skips automated browsers and Do Not Track/GPC. It records page views, Web Vitals, pointer/keyboard install-tab selections, successful command copies (the client, and whether the command installs all skills or one; never the command text), skill ZIP download clicks, and demo/gallery/repository link clicks. URL queries and fragments are removed, and session recording, autocapture and person profiles are off. Run `node --test tests/site_analytics.test.mjs` to check the guards. The [Build this for my area](docs/build-for-my-area.md) banner that the demos load sends its own two events, described there.
 
 Install one skill (assuming you have git and nodejs with npx already installed),
-or all four with `--skill '*'`; see [Install](#install):
+or all of them with `--skill '*'`; see [Install](#install):
 ```bash
 npx skills@1.5.26 add jaakla/openmapstack-skills --skill open-map-stack -g
 ```
@@ -46,7 +46,7 @@ Recalculate Sentinel-2 indices made from raw digital numbers, totals or class ar
 
 ## What's in this repo
 
-The skill collection has four independently installable skills:
+The skill collection includes these independently installable skills:
 
 | Skill | Use it for |
 |---|---|
@@ -54,6 +54,10 @@ The skill collection has four independently installable skills:
 | [reproducible-gis-project](skills/reproducible-gis-project/SKILL.md) | Compile or maintain the project manifest, canonical pipeline, pinned sources, corrections, validation and reruns. |
 | [geospatial-data-discovery](skills/geospatial-data-discovery/SKILL.md) | Find and assess open geospatial data under known requirements. |
 | [spatial-sql](skills/spatial-sql/SKILL.md) | Write, review or optimize spatial SQL on an already chosen engine. |
+| [sentinel-2-analysis](skills/sentinel-2-analysis/SKILL.md) | Turn chosen Sentinel-2 L2A scenes into masked reflectance, indices and composites on an explicit grid. |
+| [raster-analysis](skills/raster-analysis/SKILL.md) | Align rasters to one grid, keep NoData and totals, compute class area and zonal statistics in Python. |
+| [osm-data-analysis](skills/osm-data-analysis/SKILL.md) | Extract and count OpenStreetMap features from a pinned, dated extract, with provenance and ODbL attribution. |
+| [accessibility-analysis](skills/accessibility-analysis/SKILL.md) | Measure walking access on a walk network from a pinned OSM extract, with the reachable fraction and the unsnapped count. |
 
 Each skill has a small entry point and local references loaded as needed. The
 generalist retains bounded-task support and material-analysis requirements when
@@ -173,6 +177,37 @@ OpenMapStack CLI. Use `open-map-stack` when engine selection or cross-system
 architecture is undecided; add `reproducible-gis-project` if the user wants to
 compile a chosen analysis into a full project.
 
+### Sentinel-2, raster and OSM specialists
+
+Each of these skills takes one kind of bounded task and needs no project
+templates, worked example or OpenMapStack CLI. Each refuses work it has no
+method for and names where that work goes, usually `open-map-stack`.
+
+- [sentinel-2-analysis](skills/sentinel-2-analysis/SKILL.md) starts once
+  Sentinel-2 L2A is chosen: reflectance from each item's scale and offset, cloud
+  and NoData masks as NaN, comparable dates, indices, and composites with a
+  stated minimum of clear observations. It ends at files on an explicit grid
+  that `raster-analysis` starts from. References:
+  [sentinel-2-imagery.md](skills/sentinel-2-analysis/references/sentinel-2-imagery.md),
+  [data-sources.md](skills/sentinel-2-analysis/references/data-sources.md),
+  [formats-and-crs.md](skills/sentinel-2-analysis/references/formats-and-crs.md),
+  [companion-skills.md](skills/sentinel-2-analysis/references/companion-skills.md).
+- [raster-analysis](skills/raster-analysis/SKILL.md) aligns rasters to one
+  explicit grid or refuses, keeps NoData as NaN and totals through regridding,
+  and computes class area and zonal statistics in Python. References:
+  [raster-grids-and-zonal.md](skills/raster-analysis/references/raster-grids-and-zonal.md),
+  [formats-and-crs.md](skills/raster-analysis/references/formats-and-crs.md),
+  [companion-skills.md](skills/raster-analysis/references/companion-skills.md).
+- [osm-data-analysis](skills/osm-data-analysis/SKILL.md) starts once OSM is the
+  chosen source: tag-to-meaning mapping, a pinned dated extract, geometry
+  assembly, deduplication before counting, and the provenance record with ODbL
+  attribution. It writes only the outputs asked for and creates no project
+  layout. References:
+  [osm-features.md](skills/osm-data-analysis/references/osm-features.md),
+  [data-sources.md](skills/osm-data-analysis/references/data-sources.md),
+  [formats-and-crs.md](skills/osm-data-analysis/references/formats-and-crs.md),
+  [companion-skills.md](skills/osm-data-analysis/references/companion-skills.md).
+
 
 ### Additional materials:
 
@@ -188,7 +223,7 @@ Some my local Estonia-specific guidance (Maa- ja Ruumiamet, ETAK, EPSG:3301 / L-
 
 ## Install
 
-The 0.7.0 release provides four independently installable skills.
+Each skill in the collection installs independently.
 Install all of them, or only the one you need. Both commands use the
 [`skills` CLI](https://github.com/vercel-labs/skills) 1.5.26 and need Git and
 Node.js with `npx`. Run them in your project directory.
@@ -214,6 +249,8 @@ collection installs these skills:
 | `reproducible-gis-project` | For project execution and validation |
 | `geospatial-data-discovery` | No |
 | `spatial-sql` | No |
+| `sentinel-2-analysis` | No |
+| `raster-analysis` | No |
 | `osm-data-analysis` | No |
 | `accessibility-analysis` | No |
 
@@ -222,9 +259,9 @@ installation and `--copy` for independent copies. To choose several skills but
 not all, repeat `--skill NAME`. From a checkout, replace
 `jaakla/openmapstack-skills` with `.`. `open-map-stack` and
 `reproducible-gis-project` include local project templates, the project schema,
-a trimmed worked Tartu example and CLI setup instructions. The two bounded
-specialists ship their task guidance and local references; they need no CLI or
-installed sibling. Generated example outputs and downloaded source data are
+a trimmed worked Tartu example and CLI setup instructions. The other skills
+ship their task guidance and local references; they need no CLI or installed
+sibling. Generated example outputs and downloaded source data are
 omitted; the example pipeline needs network access and its documented GIS
 environment.
 
@@ -252,8 +289,8 @@ result.
 ### OpenMapStack CLI
 
 The CLI is separate from skill installation. `open-map-stack` and
-`reproducible-gis-project` use it to execute and validate projects;
-`geospatial-data-discovery` and `spatial-sql` do not need it. Install it into a
+`reproducible-gis-project` use it to execute and validate projects; the other
+skills do not need it. Install it into a
 virtual environment: current Debian and Ubuntu system Pythons refuse a plain
 `pip install` with `error: externally-managed-environment`. Choose one route.
 
@@ -295,7 +332,7 @@ pinned Git commit from the matching revision is the supported alternative.
 /plugin install open-map-stack@open-map-stack
 ```
 
-The plugin installs all four skills: it retains its identity and discovers
+The plugin installs every skill in the collection: it retains its identity and discovers
 `skills/<name>/SKILL.md`. For one skill in Claude Code, use the One skill
 command above with `-a claude-code`. For Claude on the web or desktop, the
 [homepage](https://jaakla.github.io/openmapstack-skills/#install-claude) offers
@@ -336,12 +373,15 @@ built-in agent spatial SQL guidance.
 Agents discover the installed skill descriptions and select relevant guidance.
 Selection depends on the agent; explicitly naming a skill can help when you
 want a particular owner. Installing the collection does not require loading
-all four skills for every request.
+every skill for every request.
 
 - “We need regional analysis and browser maps for a billion building records; choose the architecture.” → `open-map-stack`.
 - “Keep this analysis and stack, but make it reproducible and auditable.” → `reproducible-gis-project`.
 - “Find authoritative Estonian building footprints; explain coverage, license and a reproducible pin.” → `geospatial-data-discovery`.
 - “Review this PostGIS query for a 500-metre distance test on SRID 4326 geometries.” → `spatial-sql`.
+- “Build a cloud-masked NDVI median composite from the Sentinel-2 L2A scenes we chose.” → `sentinel-2-analysis`.
+- “Compute forest area per municipality from this land-cover raster.” → `raster-analysis`.
+- “Which OSM tags mean pharmacy in Tartu? Pin a dated extract and count them.” → `osm-data-analysis`.
 
 The primary skill can use focused support. A bounded lookup or query review
 does not require a project; material multi-stage analyses retain the complete

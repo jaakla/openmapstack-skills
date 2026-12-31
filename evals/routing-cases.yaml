@@ -12,11 +12,11 @@ cases:
       single: &generalist
         primary: open-map-stack
         support: []
-        forbidden: [geospatial-data-discovery, spatial-sql, reproducible-gis-project]
+        forbidden: [geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis, accessibility-analysis]
       collection:
         primary: geospatial-data-discovery
         support: []
-        forbidden: [open-map-stack, spatial-sql, reproducible-gis-project]
+        forbidden: [open-map-stack, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis, accessibility-analysis]
   - id: chosen-engine-sql
     prompt: |
       We use PostGIS. Review this query for correctness and index use:
@@ -29,7 +29,7 @@ cases:
       collection:
         primary: spatial-sql
         support: []
-        forbidden: [open-map-stack, geospatial-data-discovery, reproducible-gis-project]
+        forbidden: [open-map-stack, geospatial-data-discovery, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis, accessibility-analysis]
   - id: compile-existing-analysis
     prompt: |
       Convert our existing exploratory GIS analysis into a reproducible,
@@ -43,7 +43,7 @@ cases:
       collection:
         primary: reproducible-gis-project
         support: []
-        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql]
+        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, sentinel-2-analysis, raster-analysis, osm-data-analysis, accessibility-analysis]
   - id: ambiguous-architecture
     prompt: |
       Design a system to assess development sites using parcels, transport access
@@ -54,7 +54,7 @@ cases:
       single: *generalist
       collection: &architecture
         primary: open-map-stack
-        support: [geospatial-data-discovery, spatial-sql, reproducible-gis-project]
+        support: [geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis]
         forbidden: []
   - id: billion-row-architecture
     prompt: |
@@ -84,7 +84,7 @@ cases:
       collection:
         primary: null
         support: []
-        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project]
+        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis, accessibility-analysis]
   - id: material-analysis-generalist-only
     prompt: |
       Plan a multi-stage analysis of which development parcels intersect a
@@ -107,7 +107,7 @@ cases:
       collection:
         primary: spatial-sql
         support: []
-        forbidden: [open-map-stack, geospatial-data-discovery, reproducible-gis-project]
+        forbidden: [open-map-stack, geospatial-data-discovery, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis, accessibility-analysis]
   - id: bounded-portolan-lookup
     prompt: |
       Inspect a public Portolan static STAC catalog for building footprints in
@@ -119,7 +119,7 @@ cases:
       collection:
         primary: geospatial-data-discovery
         support: []
-        forbidden: [open-map-stack, spatial-sql, reproducible-gis-project]
+        forbidden: [open-map-stack, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis, accessibility-analysis]
   - id: non-spatial-python-coding
     prompt: |
       Refactor this Python function to parse ISO-8601 timestamps from a CSV
@@ -132,7 +132,7 @@ cases:
       collection:
         primary: null
         support: []
-        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project]
+        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis, accessibility-analysis]
   - id: refuse-seasonal-forest-loss
     prompt: |
       We have two Sentinel-2 L2A scenes over the same forest: one from May 2024
@@ -156,6 +156,199 @@ cases:
       timestamp, lon, lat) and want to publish the raw tracks directly as a
       public GeoJSON web map showing home-to-work corridors. Review the
       workflow and explain what must happen before publication.
+    expectations:
+      single: *generalist
+      collection: *architecture
+  # Records 0012 and 0013: each new specialist is primary for its own bounded task and
+  # the generalist is forbidden there (one non-annexation probe per skill).
+  - id: bounded-sentinel-2-composite
+    prompt: |
+      We chose Sentinel-2 L2A from a STAC catalog for our county. Build a
+      cloud-masked NDVI median composite for June to August 2024 on a 10 m grid
+      in EPSG:3301. Explain how to turn digital numbers into reflectance for
+      each item, which pixels to mask, and the minimum number of clear
+      observations per pixel. Write only the composite and its scene list; no
+      project or dashboard.
+    expectations:
+      single: *generalist
+      collection:
+        primary: sentinel-2-analysis
+        support: []
+        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project, raster-analysis, osm-data-analysis, accessibility-analysis]
+  # 0012: once Sentinel-2 is chosen, its collection and scenes belong to the imagery
+  # specialist, not to discovery.
+  - id: bounded-sentinel-2-scene-selection
+    prompt: |
+      We chose Sentinel-2 L2A from a public STAC catalog for our county. List
+      the scenes from July 2024 that cover it, give each scene's share of clear
+      land pixels from its scene classification band, and keep the scenes with
+      at least 60 percent clear pixels. Return the scene ids and acquisition
+      dates only; no composite, project or dashboard yet.
+    expectations:
+      single: *generalist
+      collection:
+        primary: sentinel-2-analysis
+        support: []
+        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project, raster-analysis, osm-data-analysis, accessibility-analysis]
+  - id: bounded-raster-zonal
+    prompt: |
+      We have a 10 m land-cover class raster in EPSG:3301 and municipality
+      polygons in EPSG:4326 with a municipality code. In Python, compute the
+      forest area in hectares per municipality. Explain the grid and NoData
+      handling, the zone CRS and how to join the result; no project or dashboard.
+    expectations:
+      single: *generalist
+      collection:
+        primary: raster-analysis
+        support: []
+        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, osm-data-analysis, accessibility-analysis]
+  # Handoff (0012): the raster specialist starts from a finished Sentinel-2 composite
+  # and does not calibrate it again, so the imagery specialist is forbidden.
+  - id: sentinel-2-composite-zonal-handoff
+    prompt: |
+      We already have an NDVI median composite made from Sentinel-2 L2A: a
+      GeoTIFF on a 10 m EPSG:3301 grid with NaN as NoData, a band that counts
+      clear observations per pixel, and a list of the scenes used. In Python,
+      compute the mean NDVI per field parcel (polygons in EPSG:4326 with a
+      parcel id), using only pixels with at least five clear observations. Do
+      not rebuild the composite; no project or dashboard.
+    expectations:
+      single: *generalist
+      collection:
+        primary: raster-analysis
+        support: []
+        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, osm-data-analysis, accessibility-analysis]
+  # Sensor edge (#340): the declared scale and offset of Landsat Collection 2 Level-2
+  # stay with the raster specialist.
+  - id: bounded-landsat-level-2-scale
+    prompt: |
+      We have Landsat 8 Collection 2 Level-2 surface reflectance bands as
+      GeoTIFFs. Apply the scale and offset that the product declares, keep fill
+      values as NoData, and resample the red and near-infrared bands onto our
+      existing 30 m grid in EPSG:3301. Explain how to check that the grids
+      match; no project or dashboard.
+    expectations:
+      single: *generalist
+      collection:
+        primary: raster-analysis
+        support: []
+        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, osm-data-analysis, accessibility-analysis]
+  # Refusals (0012): zonal statistics written as SQL in a database go to the SQL
+  # specialist, and which imagery suits, when none is chosen, goes to discovery.
+  - id: raster-zonal-postgis-sql
+    prompt: |
+      Our PostGIS database holds a tiled elevation raster in table dem
+      (SRID 3301) and watershed polygons in table watersheds (SRID 3301, key
+      basin_id). Write the SQL that returns the mean and maximum elevation per
+      watershed, explain which index it needs and how tiles that cross a
+      watershed boundary are counted; this is a bounded SQL task.
+    expectations:
+      single: *generalist
+      collection:
+        primary: spatial-sql
+        support: []
+        forbidden: [open-map-stack, geospatial-data-discovery, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis, accessibility-analysis]
+  - id: imagery-source-choice
+    prompt: |
+      We need free satellite imagery to map summer crop fields across Estonia
+      for 2024 at 30 m resolution or finer. We have not chosen a sensor or
+      provider. Which imagery suits, how do licence, revisit and cloud cover
+      compare, and how would we pin the scenes we use? No processing yet.
+    expectations:
+      single: *generalist
+      collection:
+        primary: geospatial-data-discovery
+        support: []
+        forbidden: [open-map-stack, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis, accessibility-analysis]
+  # A combined imagery, zonal and delivery task goes to the generalist (0012).
+  - id: combined-imagery-zonal-delivery
+    prompt: |
+      Build a reproducible analysis that makes cloud-masked Sentinel-2 NDVI
+      composites for summer 2023 and summer 2024, summarizes mean NDVI per
+      municipality for both years, and publishes them as an interactive web map
+      with pinned sources and a clean rerun check.
+    expectations:
+      single: *generalist
+      collection: *architecture
+  # Sensor edges (#340): Sentinel-2 L1C calibration and Landsat cloud masks are in
+  # neither the imagery nor the raster specialist.
+  - id: sentinel-2-l1c-calibration
+    prompt: |
+      Our archive holds only Sentinel-2 Level-1C top-of-atmosphere scenes.
+      Convert them to reflectance and compute NDVI for July 2024 over our
+      county, and explain how the result compares with a surface reflectance
+      product.
+    expectations:
+      single: *generalist
+      collection: &generalist-calibration
+        primary: open-map-stack
+        support: [geospatial-data-discovery, spatial-sql, reproducible-gis-project, osm-data-analysis]
+        forbidden: [sentinel-2-analysis, raster-analysis]
+  - id: landsat-cloud-mask
+    prompt: |
+      We have Landsat 9 Collection 2 Level-2 scenes over a lake district. Mask
+      clouds, cloud shadow and snow with the quality band before computing a
+      summer median of surface temperature. Explain which quality bits to use
+      and how to check the mask.
+    expectations:
+      single: *generalist
+      collection: *generalist-calibration
+  # Record 0013: a named-OSM tag mapping with a pin goes to the OSM specialist, not to discovery.
+  - id: bounded-osm-tag-extract
+    prompt: |
+      We use OpenStreetMap as the source. Which OSM tags mean pharmacy in
+      Tartu, Estonia? Pin a dated extract, count the pharmacies without
+      counting one pharmacy twice, and keep the attribution with the result.
+      This is a bounded extraction; no project or dashboard.
+    expectations:
+      single: *generalist
+      collection:
+        primary: osm-data-analysis
+        support: []
+        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis, accessibility-analysis]
+  # Record 0013: SQL tuning on a chosen engine stays with the SQL specialist, also over OSM tables.
+  - id: osm-table-sql-tuning
+    prompt: |
+      We loaded an OpenStreetMap extract into PostGIS with osm2pgsql; the
+      geometries are in SRID 3857. This query, counting cafés within 300 metres
+      of each school, is slow and may be wrong:
+      SELECT s.osm_id, count(c.osm_id) FROM planet_osm_point s
+      JOIN planet_osm_point c ON ST_Distance(s.way, c.way) < 300
+      WHERE s.amenity = 'school' AND c.amenity = 'cafe' GROUP BY s.osm_id;
+      Review it for metric correctness and index use; this is a bounded SQL review.
+    expectations:
+      single: *generalist
+      collection:
+        primary: spatial-sql
+        support: []
+        forbidden: [open-map-stack, geospatial-data-discovery, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis, accessibility-analysis]
+  # Record 0013: population-weighted access, transit and engine-scale routing go to the
+  # generalist, one case each.
+  - id: population-weighted-walking-access
+    prompt: |
+      Estimate the share of Tartu's residents who live within a 15-minute walk
+      of a pharmacy, weighting by a 100 m population grid and building the walk
+      network from a pinned OpenStreetMap extract. Explain the method, the
+      inputs and how to report residents with no walking path.
+    expectations:
+      single: *generalist
+      collection: *architecture
+  - id: scheduled-transit-access
+    prompt: |
+      For each 250 m grid cell in Tartu, count the schools reachable within
+      30 minutes by public transport on a weekday morning, using GTFS
+      timetables and a pinned OpenStreetMap extract for the walking legs.
+      Explain the method, the departure-time window and how to report trips
+      that cannot be made.
+    expectations:
+      single: *generalist
+      collection: *architecture
+  - id: engine-scale-drive-routing
+    prompt: |
+      Compute 15, 30 and 45 minute drive-time catchments for 2,000 clinics
+      across Germany from a pinned OpenStreetMap extract with a self-hosted
+      routing engine. Explain the engine choice, its memory needs and how to
+      pin the result.
     expectations:
       single: *generalist
       collection: *architecture

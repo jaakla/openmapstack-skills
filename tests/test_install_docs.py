@@ -78,6 +78,14 @@ class InstallDocumentationTests(unittest.TestCase):
         self.assertEqual(listed, self.collection)
         self.assertNotIn("open-gis", listed)
 
+    def test_readme_skill_table_lists_exactly_the_collection(self):
+        """The "What's in this repo" table links each skill once, in collection order (records 0012, 0013)."""
+        text = (ROOT / "README.md").read_text(encoding="utf-8")
+        start = text.index("\n## What's in this repo\n")
+        section = text[start:text.index("\n## ", start + 1)]
+        listed = re.findall(r"^\| \[([a-z0-9-]+)\]\(skills/\1/SKILL\.md\) \|", section, flags=re.M)
+        self.assertEqual(listed, self.collection)
+
     def test_homepage_lists_exactly_the_collection(self):
         self.assertEqual(self.homepage.listed, self.collection)
 
@@ -122,6 +130,30 @@ class InstallDocumentationTests(unittest.TestCase):
                                     "a bare pip install fails on externally managed Pythons")
         homepage = (ROOT / "site/index.html").read_text(encoding="utf-8")
         self.assertNotRegex(homepage, r"(?<!uv )pip install")
+
+    def test_a_stated_skill_count_is_the_collection_count(self):
+        """A count such as "four skills" goes stale when the collection grows: the
+        public text states none, or the current one. Release history is exempt."""
+        import json
+
+        skills = json.loads((ROOT / "collection.json").read_text(encoding="utf-8"))["skills"]
+        expected = {"skills": len(skills),
+                    "specialists": sum(not skill.get("project_assets") for skill in skills)}
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        readme = re.sub(r"\n## What changed in .*?(?=\n## )", "\n", readme, flags=re.S)
+        homepage = (ROOT / "site/index.html").read_text(encoding="utf-8")
+        for name, text in (("README.md", readme), ("site/index.html", homepage)):
+            for number, noun in re.findall(
+                    r"\b(two|three|four|five|six|seven|eight|nine|ten|\d+)\s+"
+                    r"(?:(?:independently installable|bounded)\s+)?(skills|specialists)\b", text, flags=re.I):
+                stated = int(number) if number.isdigit() else COUNT_WORDS[number.lower()]
+                with self.subTest(file=name, stated=f"{number} {noun}"):
+                    self.assertEqual(stated, expected[noun.lower()],
+                                     f"{name} says {number} {noun}; collection.json has {expected[noun.lower()]}")
+
+
+COUNT_WORDS = {word: value for value, word in enumerate(
+    ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"])}
 
 
 if __name__ == "__main__":

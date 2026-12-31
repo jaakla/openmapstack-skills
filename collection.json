@@ -49,6 +49,25 @@
       ]
     },
     {
+      "name": "sentinel-2-analysis",
+      "path": "skills/sentinel-2-analysis",
+      "shared_references": [
+        "sentinel-2-imagery.md",
+        "data-sources.md",
+        "formats-and-crs.md",
+        "companion-skills.md"
+      ]
+    },
+    {
+      "name": "raster-analysis",
+      "path": "skills/raster-analysis",
+      "shared_references": [
+        "raster-grids-and-zonal.md",
+        "formats-and-crs.md",
+        "companion-skills.md"
+      ]
+    },
+    {
       "name": "osm-data-analysis",
       "path": "skills/osm-data-analysis",
       "shared_references": [

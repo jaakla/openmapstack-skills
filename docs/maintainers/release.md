@@ -59,7 +59,7 @@ of `AGENTS.md`. `X.Y.Z` is the new version, `P` the previous one and `vP` its ta
 2. **Version bump.** Set `X.Y.Z` in these places:
    - `pyproject.toml` and `openmapstack/__init__.py`;
    - `collection.json` and `.claude-plugin/plugin.json`;
-   - `metadata.version` of the four `skills/*/SKILL.md`;
+   - `metadata.version` of every `skills/*/SKILL.md`;
    - `skills/*/references/installation.md`: edit the copy in `open-map-stack`, and step 3 copies it to the other skills;
    - every mention in `README.md`: the release sentence, the install pins and the release links;
    - the version line in `site/index.html`.
@@ -88,10 +88,10 @@ of `AGENTS.md`. `X.Y.Z` is the new version, `P` the previous one and `vP` its ta
      - `plugin.yml` runs `validate-manifests` and `skills-cli-install`, which installs all skills and one skill with the pinned `skills` CLI;
      - `raster-examples.yml` runs `raster-integration`, because the bump touches `pyproject.toml`;
      - `pages.yml` runs the homepage `build`, because the bump touches `site/index.html`.
-     - `security-skills.yml` runs `Scan skill bundles` (the job `scan`): it builds the four skill bundles with `scripts/build-claude-skill-package.sh`, scans them with the pinned skill scanner and its fixtures, and names each bundle's digest in its `security-skills-result` artifact. The bump touches every `SKILL.md`, so every bundle is scanned. It must pass; `not_run` blocks like a failure. See [security-skills.md](security-skills.md).
+     - `security-skills.yml` runs `Scan skill bundles` (the job `scan`): it builds one bundle per skill in `collection.json` with `scripts/build-claude-skill-package.sh`, scans them with the pinned skill scanner and its fixtures, and names each bundle's digest in its `security-skills-result` artifact. The bump touches every `SKILL.md`, so every bundle is scanned. It must pass; `not_run` blocks like a failure. See [security-skills.md](security-skills.md).
      - `security-dependencies.yml` runs `Dependency advisory scan`, which must pass ([note](security-dependencies.md)). A warning about an exception that expires within 30 days does not block; name it in the notes, with the weekly issue if it is open.
    - Local check: `python evals/run.py --mode fixture`.
-   - Evidence: the run links in the notes, and the four bundle digests from the `security-skills.yml` result.
+   - Evidence: the run links in the notes, and the bundle digest of every skill from the `security-skills.yml` result.
 7. **Release notes.** Write two files:
    - `docs/release-X.Y.Z.md`, the full notes, from the [release notes template](#release-notes-template). They stay in the repository as the record of the release.
    - `docs/release-X.Y.Z-github.md`, the body of the GitHub release, from the [short release body template](#short-release-body-template). It is about 6000 characters and lists only the changes that a user of the skills or the CLI notices. It has no status paragraph, no release verification and no test, eval or maintenance detail. It ends with a link to the full notes at the tag.
@@ -108,7 +108,7 @@ of `AGENTS.md`. `X.Y.Z` is the new version, `P` the previous one and `vP` its ta
    - Secret scan: the build job scans the wheel and sdist; the publish job refuses unless that scan passed for this commit and these exact files ([security-secrets.md](security-secrets.md)). Fix the cause; never bypass the refusal. A warning that an exception expires within 30 days means: review it before then; from the day after it expires, the publish is refused.
    - Command: `gh run list --workflow publish.yml -L 1`, then `gh run watch <id>`.
    - Evidence: the run link.
-   - The tag also starts `security-skills.yml`. Its result must pass and name the same four bundle digests as the release pull request's run; a different digest means the tag ships a bundle that was not scanned before the merge. To check a zip built from the tag: `python scripts/security/skills.py verify --result security-result.json --bundle <skill>.zip`.
+   - The tag also starts `security-skills.yml`. Its result must pass and name the same bundle digests as the release pull request's run; a different digest means the tag ships a bundle that was not scanned before the merge. To check a zip built from the tag: `python scripts/security/skills.py verify --result security-result.json --bundle <skill>.zip`.
 10. **`pages.yml`.** A push to `main` that touches `skills/**`, `collection.json` or `site/**` deploys the homepage. Otherwise start it with `gh workflow run pages.yml`.
     - Evidence: the run link.
 11. **Post-release check.** The published package installs and reports the new version. Use the 3.12 environment's `python`; a system Python without `ensurepip` cannot make the venv.
@@ -149,7 +149,7 @@ would be empty.
 ```markdown
 # OpenMapStack X.Y.Z release notes
 
-Status: **Prepared for release on YYYY-MM-DD** from `main` at `<sha>`. Changes cover `vP` through that commit. The coordinated CLI, collection, plugin and four skill versions are `X.Y.Z`. Version rule: <patch | minor>, because <labels>.
+Status: **Prepared for release on YYYY-MM-DD** from `main` at `<sha>`. Changes cover `vP` through that commit. The coordinated CLI, collection, plugin and skill versions are `X.Y.Z`. Version rule: <patch | minor>, because <labels>.
 
 <One paragraph: what this release is about, for a user of the skills.>
 
@@ -173,7 +173,7 @@ Status: **Prepared for release on YYYY-MM-DD** from `main` at `<sha>`. Changes c
 - `sync_skill_assets.py --check`: <result>. `tool_registry.py check`: <result>; `due`: <overdue tools or none>.
 - Unit suite: <N tests, result>.
 - CI on the release pull request #n: `fixture-evals` and `duckdb-compatibility` on DuckDB 1.5.3 and 2.0.x ([run](...)), `worked-example` ([run](...)), `validate-manifests` ([run](...)).
-- Skill-bundle scan ([run](...)): <passed>; bundle digests: `open-map-stack` sha256:<...>, `reproducible-gis-project` sha256:<...>, `geospatial-data-discovery` sha256:<...>, `spatial-sql` sha256:<...>; the tag's run names the same.
+- Skill-bundle scan ([run](...)): <passed>; bundle digests, one per skill in `collection.json`: `open-map-stack` sha256:<...>, `reproducible-gis-project` sha256:<...>, `geospatial-data-discovery` sha256:<...>, `spatial-sql` sha256:<...>, `sentinel-2-analysis` sha256:<...>, `raster-analysis` sha256:<...>, `osm-data-analysis` sha256:<...>, `accessibility-analysis` sha256:<...>; the tag's run names the same.
 - Publication: `publish.yml` ([run](...)), `pages.yml` ([run](...)), post-release install reports `X.Y.Z`.
 - Known red checks that did not block: <rows of the table above, or none>.
 - No live or paid model evaluation was run for this release. <Or: name the agreed run, its models, trial count and spend.>

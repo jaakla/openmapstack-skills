@@ -11,7 +11,8 @@
   const release = script?.dataset.release || 'unversioned';
   const events = new Set(['feature_used', 'install_command_copied', 'skill_downloaded', 'demo_opened', 'repo_opened']);
   const clients = ['chatgpt', 'claude', 'codex', 'cursor'];
-  const skills = ['open-map-stack', 'reproducible-gis-project', 'geospatial-data-discovery', 'spatial-sql'];
+  const skills = ['open-map-stack', 'reproducible-gis-project', 'geospatial-data-discovery', 'spatial-sql',
+    'sentinel-2-analysis', 'raster-analysis', 'osm-data-analysis', 'accessibility-analysis'];
   const demos = ['nyc', 'nyc-observable', 'tartu', 'tartu-observable', 'samples-gallery'];
   // Full collection or a single skill, for install_command_copied.
   const scopes = ['collection', 'skill'];

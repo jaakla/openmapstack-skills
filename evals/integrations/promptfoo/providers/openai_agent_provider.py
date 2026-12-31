@@ -23,7 +23,20 @@ ROOT = Path(__file__).resolve().parents[4]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from evals.adapters.openai_compatible import OpenAICompatibleAdapter  # noqa: E402
+from evals.adapters.openai_compatible import OpenaiCompatibleAdapter  # noqa: E402
+from openmapstack.collection import collection_skill_names  # noqa: E402
+
+
+def skills_read(events: list[Any], root: Path = ROOT) -> list[str]:
+    """Collection skills whose `SKILL.md` a recorded tool event names, in first-read order."""
+    skills_used: list[str] = []
+    names = collection_skill_names(root)
+    for event in events:
+        text = str(event)
+        for skill_name in names:
+            if f"{skill_name}/SKILL.md" in text and skill_name not in skills_used:
+                skills_used.append(skill_name)
+    return skills_used
 
 
 def _resolve_working_dir(raw_path: str) -> Path:
@@ -75,7 +88,7 @@ def call_api(prompt: str, options: dict[str, Any], context: dict[str, Any]) -> d
     shutil.copytree(source_dir, workspace)
 
     # If the staged workspace contains .agents/skills/, expose it via the
-    # read-only benchmark-context directory that OpenAICompatibleAdapter mounts.
+    # read-only benchmark-context directory that OpenaiCompatibleAdapter mounts.
     staged_skills = workspace / ".agents" / "skills"
     full_prompt = prompt
     if arm == "with-skill" and staged_skills.is_dir():
@@ -100,7 +113,7 @@ def call_api(prompt: str, options: dict[str, Any], context: dict[str, Any]) -> d
         os.environ["OPENAI_COMPATIBLE_BASE_URL"] = base_url
         os.environ["OPENAI_COMPATIBLE_API_KEY"] = api_key
         os.environ["OPENAI_COMPATIBLE_MODEL"] = model
-        adapter = OpenAICompatibleAdapter()
+        adapter = OpenaiCompatibleAdapter()
         run = adapter.run(
             prompt=full_prompt,
             workspace=workspace,
@@ -114,13 +127,7 @@ def call_api(prompt: str, options: dict[str, Any], context: dict[str, Any]) -> d
             else:
                 os.environ[key] = value
 
-    # Infer skill reads from recorded tool events.
-    skills_used: list[str] = []
-    for event in run.events or []:
-        text = str(event)
-        for skill_name in ("open-map-stack", "spatial-sql", "geospatial-data-discovery", "reproducible-gis-project"):
-            if f"{skill_name}/SKILL.md" in text and skill_name not in skills_used:
-                skills_used.append(skill_name)
+    skills_used = skills_read(run.events or [])
 
     usage = run.usage or {}
     token_usage = {
@@ -146,5 +153,5 @@ def call_api(prompt: str, options: dict[str, Any], context: dict[str, Any]) -> d
         },
     }
     if not run.success:
-        result["error"] = run.stderr or f"OpenAICompatibleAdapter failed (rc={run.returncode})"
+        result["error"] = run.stderr or f"OpenaiCompatibleAdapter failed (rc={run.returncode})"
     return result
