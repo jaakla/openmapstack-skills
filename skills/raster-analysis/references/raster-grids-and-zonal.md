@@ -105,8 +105,11 @@ EPSG:3300 with a confidence of only 70, so `same_crs` refuses that raster.
 When the grids differ, warp the raster onto
 one explicit grid with a method from the
 [table above](#resampling-method-selection), and record the grid and the method
-with the results. Otherwise stop and report the mismatch. A target cell that
-valid source cells cover only in part, at the edge or next to NoData, gets a
+with the results. Otherwise stop and report the mismatch. A sub-window on the
+same lattice, a crop, has another shape: without a method `on_grid` refuses it
+as on another grid, and with any method it returns an exact crop (`nearest`
+copies the cells, and GDAL gives the same values with the other methods).
+A target cell that valid source cells cover only in part, at the edge or next to NoData, gets a
 value from one side. `on_grid` sets such cells to NaN: it warps the valid area
 by its average and keeps only fully covered cells. On a finer target grid, a
 fully covered cell within half a source cell of an edge or of NoData still gets

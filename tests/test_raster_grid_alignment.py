@@ -24,13 +24,15 @@ the CRS takes it).
 The other direction: one CRS written two ways (ESRI WKT of EPSG:4326 and EPSG:3301
 in an ASCII grid's .prj) and a grid read back from JSON, with a list for its shape,
 are the same grid; a PROJ string, which PROJ matches to the wrong code at the default
-confidence, is not.
+confidence, is not. A crop, a sub-window on the same lattice, is another grid: refused
+without a method, and exact with any.
 """
 
 from __future__ import annotations
 
 import os
 from pathlib import Path
+import re
 import tempfile
 import unittest
 
@@ -475,6 +477,78 @@ class FinerGridEdgeTests(unittest.TestCase):
                         "a cell farther in than half a source cell is not exact")
 
 
+PAD = 'valid = np.pad(np.isfinite(values).astype("float64"), 1)'
+CROP_METHODS = ("nearest", "bilinear", "cubic", "cubic_spline", "lanczos", "average", "mode", "sum")
+
+
+@raster_tests
+class CropTests(unittest.TestCase):
+    """A sub-window on the same lattice (a crop) is another grid: refused without a method,
+    and with any method on_grid returns exactly the cells of the window (#330 review).
+
+    The source is 8 x 8 cells of 10 m with one NoData cell. The windows: one inside, one
+    on the source's top-left corner (the same origin, so only the shape tells them apart),
+    and one around the NoData cell."""
+
+    WINDOWS = {"inside": (1, 2, 5, 4), "at the corner": (0, 0, 8, 3), "around NoData": (2, 3, 3, 3)}
+
+    def setUp(self):
+        import numpy as np
+        import rasterio
+        from rasterio.transform import from_origin
+
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        cwd = os.getcwd()
+        os.chdir(temp.name)
+        self.addCleanup(os.chdir, cwd)
+        write("a.tif", plane(X0), X0)  # the block's own example reads a.tif and b.tif
+        write("b.tif", plane(X0 + SHIFT), X0 + SHIFT)
+        values = np.random.default_rng(330).random((8, 8)) * 100
+        values[3, 4] = NODATA
+        with rasterio.open("s.tif", "w", driver="GTiff", width=8, height=8, count=1, dtype="float64",
+                           nodata=NODATA, crs="EPSG:3301", transform=from_origin(X0, Y0, CELL, CELL)) as dst:
+            dst.write(values, 1)
+        self.truth = np.where(values == NODATA, np.nan, values)
+
+    def run_block(self, replace=()):
+        namespace = {"__name__": "__alignment_reference__"}
+        exec(compile(alignment_block(replace), f"{GUIDE}:align", "exec"), namespace)
+        return namespace
+
+    def assert_crops(self, namespace):
+        import numpy as np
+        import rasterio
+        from rasterio.windows import Window
+
+        with rasterio.open("s.tif") as src:
+            for name, (row, col, height, width) in self.WINDOWS.items():
+                window = Window(col, row, width, height)
+                grid = {"crs": src.crs, "transform": src.window_transform(window), "shape": (height, width)}
+                with self.assertRaisesRegex(ValueError, REFUSAL, msg=f"{name}: a crop taken without a method"):
+                    namespace["on_grid"]("s.tif", grid)
+                expected = self.truth[row:row + height, col:col + width]
+                for method in CROP_METHODS:
+                    out = namespace["on_grid"]("s.tif", grid, namespace["Resampling"][method])
+                    self.assertTrue(np.array_equal(out, expected, equal_nan=True),
+                                    f"{name}, {method}: not an exact crop")
+
+    def test_a_crop_is_refused_without_a_method_and_exact_with_any(self):
+        self.assert_crops(self.run_block())
+
+    def test_each_mutation_fails(self):
+        mutations = {
+            "shapes not compared": ((SAME_CRS_CONDITION, 'if not same_crs(a["crs"], b["crs"]):'),
+                                    "at the corner: a crop taken without a method"),
+            "no ring of zeros around the coverage": ((PAD, 'valid = np.isfinite(values).astype("float64")'),
+                                                     "inside, nearest: not an exact crop"),
+        }
+        for name, (change, message) in mutations.items():
+            with self.subTest(mutation=name):
+                with self.assertRaisesRegex(AssertionError, re.escape(message)):
+                    self.assert_crops(self.run_block((change,)))
+
+
 class GridAlignmentStructureTests(unittest.TestCase):
     """Run without raster dependencies."""
 
@@ -493,8 +567,6 @@ class GridAlignmentStructureTests(unittest.TestCase):
 
     def test_the_affine_requirement_ships_and_the_locks_meet_it(self):
         """`@` on an Affine raises a TypeError on affine 2.4.0; affine 3 deprecates `*` for it."""
-        import re
-
         block = alignment_block()
         self.assertIn(" @ ", block, "the block no longer uses @: drop the affine requirement with it")
         self.assertTrue(block.startswith(AFFINE_COMMENT + "\n"), "the block does not open with the affine requirement")
@@ -513,6 +585,9 @@ class GridAlignmentStructureTests(unittest.TestCase):
                        "Compare two CRSs as definitions, not as text.",
                        "or that PROJ identifies as one EPSG code with a confidence of at least 90.",
                        "Otherwise stop and report the mismatch.",
+                       "A sub-window on the same lattice, a crop, has another shape: without a method `on_grid` "
+                       "refuses it as on another grid, and with any method it returns an exact crop (`nearest` "
+                       "copies the cells, and GDAL gives the same values with the other methods).",
                        "`on_grid` sets such cells to NaN",
                        "On a finer target grid, a fully covered cell within half a source cell of an edge or of "
                        "NoData still gets a value from one side with `bilinear` or `cubic`"):
