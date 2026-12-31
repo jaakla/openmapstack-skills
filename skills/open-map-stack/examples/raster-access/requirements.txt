@@ -4,7 +4,7 @@ async-geotiff==0.5.1
 async-tiff==0.7.2
 attrs==26.1.0
 cachetools==7.2.1
-certifi==2026.7.22
+certifi==2026.10.18
 click==8.5.0
 cloudpickle==3.1.2
 dask[array]==2026.8.0
