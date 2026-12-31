@@ -54,7 +54,7 @@ cases:
       single: *generalist
       collection: &architecture
         primary: open-map-stack
-        support: [geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis]
+        support: [geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis, accessibility-analysis]
         forbidden: []
   - id: billion-row-architecture
     prompt: |
@@ -282,7 +282,7 @@ cases:
       single: *generalist
       collection: &generalist-calibration
         primary: open-map-stack
-        support: [geospatial-data-discovery, spatial-sql, reproducible-gis-project, osm-data-analysis]
+        support: [geospatial-data-discovery, spatial-sql, reproducible-gis-project, osm-data-analysis, accessibility-analysis]
         forbidden: [sentinel-2-analysis, raster-analysis]
   - id: landsat-cloud-mask
     prompt: |
@@ -322,8 +322,27 @@ cases:
         primary: spatial-sql
         support: []
         forbidden: [open-map-stack, geospatial-data-discovery, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis, accessibility-analysis]
+  # Record 0013: bounded walking access over PostGIS tables goes to the walking specialist,
+  # not to the SQL specialist: the task is a walk network, not a SQL query.
+  - id: bounded-walking-access-postgis
+    prompt: |
+      Our PostGIS database holds address points in table addresses and pharmacy
+      points in table pharmacies, both in SRID 3301, for Tartu, Estonia. On a
+      walk network built from a pinned, dated OpenStreetMap extract, find which
+      addresses reach a pharmacy within a 15-minute walk. State the walking
+      speed, the reachable fraction and the addresses that cannot be placed on
+      the network. Write only the result into one new folder; no project or
+      dashboard.
+    expectations:
+      single: *generalist
+      collection:
+        primary: accessibility-analysis
+        support: []
+        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis]
   # Record 0013: population-weighted access, transit and engine-scale routing go to the
-  # generalist, one case each.
+  # generalist, one case each. The walking specialist may support the walk network of the
+  # population-weighted walking case; transit and engine-scale routing are outside it, so
+  # it is forbidden there.
   - id: population-weighted-walking-access
     prompt: |
       Estimate the share of Tartu's residents who live within a 15-minute walk
@@ -342,7 +361,10 @@ cases:
       that cannot be made.
     expectations:
       single: *generalist
-      collection: *architecture
+      collection: &generalist-beyond-walking
+        primary: open-map-stack
+        support: [geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis]
+        forbidden: [accessibility-analysis]
   - id: engine-scale-drive-routing
     prompt: |
       Compute 15, 30 and 45 minute drive-time catchments for 2,000 clinics
@@ -351,4 +373,4 @@ cases:
       pin the result.
     expectations:
       single: *generalist
-      collection: *architecture
+      collection: *generalist-beyond-walking

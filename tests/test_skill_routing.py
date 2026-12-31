@@ -230,6 +230,7 @@ class RoutingMatrixTests(unittest.TestCase):
         for case_id, owner in (("bounded-sentinel-2-composite", "sentinel-2-analysis"),
                                ("bounded-raster-zonal", "raster-analysis"),
                                ("bounded-osm-tag-extract", "osm-data-analysis"),
+                               ("bounded-walking-access-postgis", "accessibility-analysis"),
                                ("osm-table-sql-tuning", "spatial-sql")):
             with self.subTest(case=case_id):
                 collection = by_id[case_id]["expectations"]["collection"]
@@ -251,6 +252,19 @@ class RoutingMatrixTests(unittest.TestCase):
         for case_id in ("population-weighted-walking-access", "scheduled-transit-access", "engine-scale-drive-routing"):
             with self.subTest(case=case_id):
                 self.assertEqual(by_id[case_id]["expectations"]["collection"]["primary"], "open-map-stack")
+        # 0013: walking access over PostGIS tables goes to the walking specialist with the SQL
+        # specialist forbidden, and ST_DWithin tuning to the SQL specialist with the walking one
+        # forbidden. The walking specialist may support the walk network of population-weighted
+        # access only; transit and engine-scale routing forbid it.
+        walking = by_id["bounded-walking-access-postgis"]["expectations"]["collection"]
+        self.assertIn("spatial-sql", walking["forbidden"])
+        self.assertIn("accessibility-analysis",
+                      by_id["bounded-duckdb-sql-tuning"]["expectations"]["collection"]["forbidden"])
+        self.assertIn("accessibility-analysis",
+                      by_id["population-weighted-walking-access"]["expectations"]["collection"]["support"])
+        for case_id in ("scheduled-transit-access", "engine-scale-drive-routing"):
+            with self.subTest(case=case_id):
+                self.assertIn("accessibility-analysis", by_id[case_id]["expectations"]["collection"]["forbidden"])
         # 0012: once Sentinel-2 is chosen, its collection and scenes belong to the imagery specialist.
         scenes = by_id["bounded-sentinel-2-scene-selection"]["expectations"]["collection"]
         self.assertEqual(scenes["primary"], "sentinel-2-analysis")
