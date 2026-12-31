@@ -1066,6 +1066,74 @@ class SpecialistTaskTests(unittest.TestCase):
                         f"pixel {row, col} got a median from {count} clear observations")
 
 
+# Sentinel-2 L2A Scene Classification Layer classes (ESA's L2A product definition):
+# the ones the masking block must treat as not clear, and the ones it must keep.
+NOT_CLEAR_CLASSES = {0: "no data", 1: "saturated or defective", 3: "cloud shadow", 8: "cloud, medium probability",
+                     9: "cloud, high probability", 10: "thin cirrus"}
+CLEAR_CLASSES = {2: "dark area pixels", 4: "vegetation", 5: "not vegetated", 6: "water", 7: "unclassified",
+                 11: "snow or ice"}
+NOT_CLEAR_LINE = "NOT_CLEAR = [0, 1, 3, 8, 9, 10]"
+
+
+def scene_class_items():
+    """One scene per SCL class 0..11, a day apart: the class at pixel (0, 0), vegetation elsewhere."""
+    import datetime as dt
+    import numpy as np
+
+    items = []
+    for code in range(12):
+        surface = {band: np.full((3, 3), SURFACE.get(band, 0.30)) for band in BANDS}
+        scl = np.full((3, 3), 4)
+        scl[0, 0] = code
+        when = dt.datetime(2023, 7, 1 + code, 9, 30, tzinfo=dt.timezone.utc)
+        items.append(synthetic_item(f"class {code}", when, CATALOGS[WITH_OFFSET][1], surface, scl))
+    return items
+
+
+@raster_tests
+class SceneClassTests(unittest.TestCase):
+    """#324: the SCL classes the masking block treats as not clear, one class at a time."""
+
+    def masked_by_class(self, replace=None):
+        import numpy as np
+
+        clean = run_snippets(scene_class_items(), sections=(REFLECTANCE, MASKING), replace=replace)["clean"]
+        red = clean.red.compute().values[:, 0, 0]
+        self.assertEqual(len(red), 12, "every scene is kept: one masked pixel of nine")
+        return {code: bool(np.isnan(red[code])) for code in range(12)}
+
+    def check(self, masked):
+        for code, name in NOT_CLEAR_CLASSES.items():
+            self.assertTrue(masked[code], f"SCL class {code} ({name}) left clear")
+        for code, name in CLEAR_CLASSES.items():
+            self.assertFalse(masked[code], f"SCL class {code} ({name}) masked")
+
+    def test_each_scene_class_is_masked_or_kept(self):
+        self.assertEqual(set(NOT_CLEAR_CLASSES) | set(CLEAR_CLASSES), set(range(12)))
+        masked = self.masked_by_class()
+        for code in range(12):
+            with self.subTest(scl=code):
+                self.assertEqual(masked[code], code in NOT_CLEAR_CLASSES)
+        self.check(masked)
+
+    def test_each_mutation_of_the_class_list_fails(self):
+        mutations = {
+            "class 3 dropped": ("[0, 1, 8, 9, 10]", "SCL class 3 \\(cloud shadow\\) left clear"),
+            "class 8 dropped": ("[0, 1, 3, 9, 10]", "SCL class 8 \\(cloud, medium probability\\) left clear"),
+            "classes 1 and 10 dropped": ("[0, 3, 8, 9]", "SCL class 1 \\(saturated or defective\\) left clear"),
+            "class 0 dropped": ("[1, 3, 8, 9, 10]", "SCL class 0 \\(no data\\) left clear"),
+            "class 9 dropped": ("[0, 1, 3, 8, 10]", "SCL class 9 \\(cloud, high probability\\) left clear"),
+            "class 10 dropped": ("[0, 1, 3, 8, 9]", "SCL class 10 \\(thin cirrus\\) left clear"),
+            "class 2 added": ("[0, 1, 2, 3, 8, 9, 10]", "SCL class 2 \\(dark area pixels\\) masked"),
+            "class 11 added": ("[0, 1, 3, 8, 9, 10, 11]", "SCL class 11 \\(snow or ice\\) masked"),
+        }
+        for name, (classes, message) in mutations.items():
+            with self.subTest(mutation=name):
+                masked = self.masked_by_class({MASKING: (NOT_CLEAR_LINE, f"NOT_CLEAR = {classes}")})
+                with self.assertRaisesRegex(AssertionError, message):
+                    self.check(masked)
+
+
 @raster_tests
 class ProcessingIngestSnippetTests(unittest.TestCase):
     """processing.md's STAC-to-xarray block masks, converts, then composites."""
@@ -1196,6 +1264,11 @@ class SnippetExtractionTests(unittest.TestCase):
         self.assertLess(reflectance_at, masking_at)
         self.assertLess(masking_at, indices_at)
         self.assertLess(indices_at, reductions_at, "mask, convert, then composite")
+
+    def test_the_not_clear_classes_ship_as_one_list(self):
+        masking = python_block(MASKING)
+        self.assertEqual(masking.count(NOT_CLEAR_LINE), 1, "the SCL classes that are not clear")
+        self.assertEqual(masking.count("NOT_CLEAR ="), 1)
 
     def test_handoff_outputs_follow_the_reductions(self):
         """#332: the handoff writes the composite, the count and the scene list, after the reductions."""
