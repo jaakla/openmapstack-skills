@@ -22,6 +22,7 @@ import unittest
 import warnings
 
 from tests.test_raster_reference_snippets import located_block
+from tests.test_specialist_tasks import task
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,7 +35,8 @@ INCLUDE = "    include_cols=[ZONE_KEY],\n"
 GUARD = "if zones[ZONE_KEY].isna().any() or zones[ZONE_KEY].duplicated().any():"
 ENABLED = os.environ.get("OPENMAPSTACK_RASTER_STACK_TESTS") == "1"
 SKIP = "optional raster stack review runtime; set OPENMAPSTACK_RASTER_STACK_TESTS=1"
-EXPECTED = {"b1": {"mean": 3.0, "count": 2.7}, "b2": {"mean": 9.0, "count": 1.0}}
+# The tested prompt's expected statistics (evals/specialist-tasks/raster-analysis.yaml).
+EXPECTED = task("raster-analysis", "raster-zone-means-by-key")["expected"]["zones"]
 CRS_WARNING = "does not exactly match"
 REFUSED = "zone_id must name each zone exactly once"
 

@@ -20,6 +20,7 @@ import tempfile
 import unittest
 
 from tests.test_raster_reference_snippets import located_block
+from tests.test_specialist_tasks import task
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,7 +32,9 @@ NODATA_CELL = (2, 2)  # in b.tif
 SAME_GRID = ('return (a["crs"] == b["crs"] and a["transform"].almost_equals(b["transform"])\n'
              '            and a["shape"] == b["shape"])')
 MASKED_READ = "src.read(1, masked=True)"
-REFUSAL = "is on another grid"
+# The tested prompt's expected refusal (evals/specialist-tasks/raster-analysis.yaml).
+SHIFTED = task("raster-analysis", "raster-shifted-grid-without-target")["expected"]
+REFUSAL = SHIFTED["refusal"]
 
 
 def raster_tests(cls):
@@ -112,9 +115,15 @@ class GridAlignmentSnippetTests(unittest.TestCase):
         self.assertGreater(float(np.nanmin(b)), NODATA / 10, "NoData was warped as a value")
 
     def test_a_shifted_grid_is_refused_without_a_resampling_method(self):
+        """The tested prompt's insufficient-data case: no target grid, no method, no difference."""
         namespace = self.run_block()
-        with self.assertRaisesRegex(ValueError, REFUSAL):
+        self.assertEqual(SHIFTED["error"], "ValueError")
+        with self.assertRaisesRegex(ValueError, REFUSAL) as caught:
             namespace["on_grid"]("b.tif", namespace["grid"])
+        message = str(caught.exception)
+        for name, x in SHIFTED["grids"].items():  # both grids are named, by their x origin
+            with self.subTest(grid=name):
+                self.assertIn(repr(float(x)), message, f"the refusal does not name the {name} grid")
 
     def test_a_shifted_grid_is_warped_with_bilinear_onto_the_explicit_grid(self):
         np = self.np

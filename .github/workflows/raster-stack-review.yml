@@ -16,6 +16,8 @@ on:
       - 'skills/**/references/sentinel-2-imagery.md'
       - 'tests/test_raster_reference_snippets.py'
       - 'skills/raster-analysis/**'
+      - 'evals/specialist-tasks/**'
+      - 'tests/test_specialist_tasks.py'
       - 'evals/requirements-raster-stack.txt'
       - '.github/workflows/raster-stack-review.yml'
   workflow_dispatch:

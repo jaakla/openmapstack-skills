@@ -28,6 +28,8 @@ on:
       - 'registry/reviews/sentinel-2-catalogues.md'
       - 'tests/test_raster_totals.py'
       - 'tests/test_raster_grid_alignment.py'
+      - 'evals/specialist-tasks/**'
+      - 'tests/test_specialist_tasks.py'
       - 'tests/test_rerun_raster.py'
       - 'tests/test_raster_checks.py'
       - 'scripts/sync_skill_assets.py'

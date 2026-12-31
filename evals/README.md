@@ -906,6 +906,23 @@ other one does:
 A defect found by a live model and left only in a results bundle will be
 found again by the next model. In a mutation case it is found once.
 
+## Specialist tasks
+
+`evals/specialist-tasks/<skill>.yaml` holds tested prompts for a bounded
+specialist skill that ships raster or imagery method text. Each case has a
+prompt, an offline fixture, the expected numbers and statements, and an
+`evidence` test. A case is `answerable` or `insufficient-data`: in the second
+kind the expected answer gives no value and names what is missing.
+
+These cases are not routing cases and not project fixture cases. `run.py`
+does not run them. The executed raster tests named in `evidence` grade them:
+they build the fixture, run the shipped method text and compare the output with
+the expected values, which they read from the YAML file. The raster examples
+and raster stack review workflows run those tests.
+`tests/test_specialist_tasks.py` checks the files without raster dependencies:
+both kinds are present, no prompt names a skill or an install path, and each
+`evidence` test exists and reads its case.
+
 ## CI
 
 `python evals/run.py --mode fixture` requires no LLM account and is safe to

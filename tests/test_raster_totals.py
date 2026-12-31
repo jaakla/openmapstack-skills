@@ -18,6 +18,8 @@ import tempfile
 import unittest
 import warnings
 
+from tests.test_specialist_tasks import task
+
 
 ROOT = Path(__file__).resolve().parents[1]
 GUIDE = ROOT / "skills/open-map-stack/references/raster-grids-and-zonal.md"
@@ -28,6 +30,8 @@ RESAMPLING_SECTION = "Resampling method selection"
 COUNTS_SECTION = "Regridding counts"
 CLASS_AREA_SECTION = "Class area"
 MOBILITY_SECTION = "Mobility / accessibility analysis"
+# The tested prompt's expected totals (evals/specialist-tasks/raster-analysis.yaml).
+REGRID = task("raster-analysis", "raster-regrid-keeps-total")["expected"]
 
 
 def section_lines(heading, level, text=None, *, stop_at_deeper=False):
@@ -317,7 +321,7 @@ class RasterTotalsSnippetTests(unittest.TestCase):
             ],
             dtype=np.float64,
         )
-        return src, from_origin(0.0, 40.0, 10.0, 10.0), 1150.0
+        return src, from_origin(0.0, 40.0, 10.0, 10.0), REGRID["source_total"]
 
     def test_counts_preserved_on_coarser_aligned_grid_with_nodata(self):
         import numpy as np
@@ -332,7 +336,12 @@ class RasterTotalsSnippetTests(unittest.TestCase):
                 )
                 expected = expected_overlap_counts(src, src_transform, nodata, (2, 2), dst_transform)
                 assert_counts_match_oracle(result, expected, expected_total)
-                self.assertEqual(result["diff"], 0.0)
+                # The tested prompt's answer: both totals, their difference and the cells.
+                self.assertEqual(result["src_total"], REGRID["source_total"])
+                self.assertEqual(result["dst_total"], REGRID["regridded_total"])
+                self.assertEqual(result["diff"], REGRID["difference"])
+                np.testing.assert_allclose(result["dst_counts"], np.array(REGRID["cells"], dtype=float),
+                                           rtol=1e-12, err_msg="regridded cells of the tested prompt")
 
     def test_counts_preserved_on_shifted_covering_grid_with_nodata(self):
         import numpy as np
