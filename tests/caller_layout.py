@@ -313,9 +313,12 @@ OVERPASS_REPLY = {"version": 0.6, "elements": [
 def osmnx_download_from_canned_reply() -> None:
     """Make one public OSMnx download, answered offline, so OSMnx writes its HTTP cache.
 
-    OSMnx writes the cache file under `settings.cache_folder`, resolved against the
-    working directory. The reply comes from a stubbed `requests.Session.send`, and
-    the host name resolves to a documentation address that is never contacted.
+    The shipped snippets download nothing: `graph_from_xml` reads a file. This call
+    stands in for any later live OSMnx call, so the snippets' `cache_folder` line is
+    tested. OSMnx writes the cache file under `settings.cache_folder`, resolved
+    against the working directory. The reply comes from a stubbed
+    `requests.Session.send`, and the host name resolves to a documentation address
+    that is never contacted.
     """
     import osmnx as ox
     import requests

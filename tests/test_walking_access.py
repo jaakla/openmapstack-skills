@@ -250,6 +250,15 @@ LIVE_NETWORK = re.compile(r"ox\.(graph_from_(?!xml\b)\w+|features_from_(?!xml\b)
 ONEWAY_ENDS = (106, 107)       # One-way Street, mapped from 107 to 106 with oneway=yes
 ISLAND = {201, 202}            # Island Path, across the river; a motorway and a building touch it
 FIELD_PATH = {301, 302}        # a small walkable component near origin O4; nothing touches it
+# One fixture way per walk-filter rule, far from every origin and destination: way id -> kept?
+FILTER_WAYS = {
+    4001: False,  # footway, foot=no
+    4002: False,  # service, access=private
+    4003: True,   # service, access=private, foot=yes: a private way that allows walkers
+    4004: False,  # residential, sidewalk=separate: the sidewalk is mapped as its own way
+    4005: False,  # pedestrian, area=yes
+    4006: False,  # service, service=private
+}
 
 
 def python_blocks_by_heading(text: str) -> dict[str, list[str]]:
@@ -440,6 +449,14 @@ class PinnedNetworkTests(unittest.TestCase):
                 bad.append((u, v, highway))
         self.assertEqual(bad, [], "an edge lacks a highway tag or is a motorway")
 
+    def test_each_walk_filter_rule(self):
+        kept = set()
+        for _, _, data in self.G.edges(data=True):
+            osmid = data.get("osmid")
+            kept |= set(osmid) if isinstance(osmid, list) else {osmid}
+        result = {way: way in kept for way in FILTER_WAYS}
+        self.assertEqual(result, FILTER_WAYS, "a walk-filter rule keeps or drops the wrong way (way id: kept)")
+
     def test_a_one_way_street_is_walkable_both_ways(self):
         a, b = ONEWAY_ENDS
         self.assertTrue(self.G.has_edge(b, a), "the mapped direction of the one-way street is missing")
@@ -457,8 +474,9 @@ class PinnedNetworkTests(unittest.TestCase):
 
     def test_the_network_is_cached_in_the_output_directory(self):
         self.assertTrue((self.out / "cache/walk.graphml").is_file())
+        # A check of this harness, not of the shipped text: the snippets' settings must not reach later tests.
         self.assertEqual(Path(ox.settings.cache_folder), Path("./cache"),
-                         "the snippet's settings leaked out of the run")
+                         "the harness did not restore ox.settings after the run")
 
 
 @unittest.skipUnless(ox, "osmnx is not installed: run in the OSM network venv (osm-network-tools.yml)")

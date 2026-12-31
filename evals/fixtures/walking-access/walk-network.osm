@@ -17,6 +17,19 @@
   <node id="221" version="1" lat="58.3811685" lon="26.7213706"/>
   <node id="301" version="1" lat="58.3773034" lon="26.7148604"/>
   <node id="302" version="1" lat="58.3773034" lon="26.7157170"/>
+  <!-- Walk-filter cases, 570 m or more east of every origin and destination: one way per rule. -->
+  <node id="401" version="1" lat="58.3760000" lon="26.7350000"/>
+  <node id="402" version="1" lat="58.3760000" lon="26.7358000"/>
+  <node id="403" version="1" lat="58.3769000" lon="26.7350000"/>
+  <node id="404" version="1" lat="58.3769000" lon="26.7358000"/>
+  <node id="405" version="1" lat="58.3778000" lon="26.7350000"/>
+  <node id="406" version="1" lat="58.3778000" lon="26.7358000"/>
+  <node id="407" version="1" lat="58.3787000" lon="26.7350000"/>
+  <node id="408" version="1" lat="58.3787000" lon="26.7358000"/>
+  <node id="409" version="1" lat="58.3796000" lon="26.7350000"/>
+  <node id="410" version="1" lat="58.3796000" lon="26.7358000"/>
+  <node id="411" version="1" lat="58.3805000" lon="26.7350000"/>
+  <node id="412" version="1" lat="58.3805000" lon="26.7358000"/>
   <way id="1001" version="1">
     <nd ref="101"/>
     <nd ref="102"/>
@@ -94,5 +107,48 @@
     <nd ref="302"/>
     <tag k="highway" v="footway"/>
     <tag k="name" v="Field Path"/>
+  </way>
+  <way id="4001" version="1">
+    <nd ref="401"/>
+    <nd ref="402"/>
+    <tag k="highway" v="footway"/>
+    <tag k="foot" v="no"/>
+    <tag k="name" v="Footway, foot=no"/>
+  </way>
+  <way id="4002" version="1">
+    <nd ref="403"/>
+    <nd ref="404"/>
+    <tag k="highway" v="service"/>
+    <tag k="access" v="private"/>
+    <tag k="name" v="Private Drive"/>
+  </way>
+  <way id="4003" version="1">
+    <nd ref="405"/>
+    <nd ref="406"/>
+    <tag k="highway" v="service"/>
+    <tag k="access" v="private"/>
+    <tag k="foot" v="yes"/>
+    <tag k="name" v="Private Drive, foot=yes"/>
+  </way>
+  <way id="4004" version="1">
+    <nd ref="407"/>
+    <nd ref="408"/>
+    <tag k="highway" v="residential"/>
+    <tag k="sidewalk" v="separate"/>
+    <tag k="name" v="Street with a separate sidewalk"/>
+  </way>
+  <way id="4005" version="1">
+    <nd ref="409"/>
+    <nd ref="410"/>
+    <tag k="highway" v="pedestrian"/>
+    <tag k="area" v="yes"/>
+    <tag k="name" v="Pedestrian Area"/>
+  </way>
+  <way id="4006" version="1">
+    <nd ref="411"/>
+    <nd ref="412"/>
+    <tag k="highway" v="service"/>
+    <tag k="service" v="private"/>
+    <tag k="name" v="Service Road, service=private"/>
   </way>
 </osm>

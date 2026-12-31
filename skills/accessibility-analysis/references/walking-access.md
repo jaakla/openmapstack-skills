@@ -10,6 +10,8 @@ Write only the outputs the user asks for. Write them at the path the user names,
 
 ### Network from OSM in one line
 
+The method is the whole block below: read the pinned extract, keep the walkable ways, and save the network.
+
 ```python
 import hashlib
 from pathlib import Path
@@ -18,8 +20,8 @@ import networkx as nx
 import osmnx as ox
 
 EXTRACT = "<pinned extract file>"  # the .osm file cut from the download
-ox.settings.cache_folder = "cache/osmnx"  # OSMnx's HTTP cache stays in the output directory
-# The walk filter reads these tags. They are not in OSMnx's default list.
+ox.settings.cache_folder = "cache/osmnx"  # reading a file downloads nothing; a later OSMnx download caches here
+# Keep the tags the walk filter reads on the edges.
 ox.settings.useful_tags_way = ox.settings.useful_tags_way + [
     "foot", "sidewalk", "sidewalk:both", "sidewalk:left", "sidewalk:right"]
 
@@ -35,7 +37,8 @@ pin = {
 }
 G = ox.graph_from_xml(EXTRACT, bidirectional=True, simplify=False, retain_all=True)
 
-# OSMnx's own walk filter. A way is dropped when one of its tags has one of these values.
+# A walk filter based on OSMnx's. A way is dropped when one of its tags has one of these values.
+# Unlike OSMnx's, it compares whole values, and it keeps a private way that allows walkers.
 WALK_EXCLUDED = {
     "highway": ["abandoned", "bus_guideway", "construction", "cycleway", "motorway", "motorway_link",
                 "no", "planned", "platform", "proposed", "raceway", "razed", "rest_area", "services"],
@@ -46,7 +49,7 @@ WALK_EXCLUDED = {
 
 
 def walkable(tags):
-    if "highway" not in tags:  # graph_from_xml makes an edge of every way, buildings too
+    if "highway" not in tags:  # the extract holds buildings, rivers and other ways too
         return False
     excluded = [key for key, values in WALK_EXCLUDED.items() if tags.get(key) in values]
     # A private way that allows walkers (foot=yes) stays.
@@ -60,7 +63,7 @@ G = ox.simplify_graph(G)
 ox.save_graphml(G, "cache/walk.graphml")
 ```
 
-`graph_from_xml` applies no `network_type`. The filter, `bidirectional=True` and `retain_all=True` are therefore part of the method. Without `bidirectional=True`, a one-way street is one-way for walkers too. With `retain_all=False`, OSMnx keeps only the largest component, and it drops the others before the filter runs. A destination on a dropped component would then snap to a node on another component.
+Always pass `bidirectional=True` and `retain_all=True` to `graph_from_xml`, and apply the walk filter after reading. Walkers use a one-way street in both directions. Every walkable component stays, so a destination on a small component is unreachable, not snapped to a node on another component.
 
 > [!WARNING]
 > `osmnx` builds the graph entirely in memory, so it cannot hold a whole country. Cut a country-sized PBF to the study area with `osmium-tool` first, or stream it with `pyosmium` handlers; `pyrosm` can then read the city- or region-sized extract into GeoDataFrames or a graph.
