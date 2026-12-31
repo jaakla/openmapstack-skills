@@ -1,0 +1,65 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "D1",
+    "merged_count": 1,
+    "note": "end of the one-way street"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     26.7251739,
+     58.3808989
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "D2",
+    "merged_count": 1,
+    "note": "on the island; no walking path from the grid"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     26.7217132,
+     58.3814382
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "D3",
+    "merged_count": 1,
+    "note": "end of the 1.3 km spur: beyond 15 min at 4 km/h"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     26.7234264,
+     58.3682966
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "D4",
+    "merged_count": 1,
+    "note": "in a field, farther than the snap distance from any node"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     26.7148604,
+     58.3862
+    ]
+   }
+  }
+ ]
+}

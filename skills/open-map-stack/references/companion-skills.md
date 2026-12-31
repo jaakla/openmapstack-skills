@@ -28,6 +28,7 @@ installed before you hand work to one. The bounded specialists are:
 | `sentinel-2-analysis` | Sentinel-2 L2A collection and scenes, reflectance, masking, indices and composites once Sentinel-2 is chosen |
 | `raster-analysis` | One explicit grid, NoData, resampling, regridded totals, class area and zonal statistics in Python |
 | `osm-data-analysis` | OSM features, tag mapping, counts and a pinned extract once OSM is the chosen or named source |
+| `accessibility-analysis` | Walking access at city scale on a walk network from a pinned OSM extract: snapping, reachable destinations, coverage and unsnapped origins |
 
 Each skill's own instructions say which task it hands to which sibling. Unlike a
 product companion, a sibling owns the GIS method of its task. Hand it that part

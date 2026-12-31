@@ -4,7 +4,9 @@ The dedup section moved from analytics.md stays whole and linked, and the
 shipped SQL snippets run offline on a synthetic extract: duplicate encodings of
 one POI collapse, also across what was a grid-cell edge (#335), a building
 inside a campus area joins the campus, a CRS whose unit is an angle is
-refused before grouping, the kept feature is pinned, a multipolygon
+refused before grouping, a projected unit that is not a metre on the ground
+(a foot, Web Mercator's stretched metre) is measured and converted, and a CRS
+whose unit varies across the data is refused, the kept feature is pinned, a multipolygon
 assembles with its hole, and the output carries the extract date, the ODbL license and the
 credit, each with its URL, and a provenance record; the text states
 ODbL's share-alike terms. schools.osm.pbf, the fixture for ST_ReadOSM, holds the
@@ -105,7 +107,7 @@ DEFAULT_SUBSTITUTIONS = {
 }
 PROVENANCE_KEYS = {
     "source_url", "extract_date", "sha256", "tag_filter", "raw_features", "features",
-    "dedup_distance_m", "metric_crs", "osm_config",
+    "dedup_distance_m", "metric_crs", "metres_per_crs_unit", "dedup_distance_crs_units", "osm_config",
     "duckdb_version", "spatial_version", "license", "license_url", "attribution", "attribution_url",
 }
 ATTRIBUTION = "© OpenStreetMap contributors"
@@ -305,7 +307,7 @@ def apply_shipped_osm_config_remedy(text: str, snippets: list[str]) -> list[str]
 def dedup_parameters(text: str) -> tuple[int, str]:
     """The distance and the metric CRS that the shipped dedup snippets use."""
     blocks = sql_blocks_by_heading(text)
-    distances = set(re.findall(r"ST_DWithin\(a\.geom_3301, b\.geom_3301, (\d+)\)", blocks[DEDUP_HEADING][0]))
+    distances = set(re.findall(r"ST_DWithin\(a\.geom_m, b\.geom_m, (\d+)\)", blocks[DEDUP_HEADING][0]))
     # Matched with or without always_xy, so that dropping it fails on coordinates, not here.
     crs = set(re.findall(r"ST_Transform\((?:ST_PointOnSurface\(geom\)|geom), '([^']+)'(?:, always_xy := true)?\)",
                          blocks["## Tags, element types and geometry"][0]))
@@ -338,11 +340,14 @@ def table_distances(text: str) -> dict[str, int]:
 
 
 def recorded_distance(text: str) -> int:
-    """The dedup distance that the provenance snippet writes."""
-    found = re.findall(r"^\s*(\d+) AS dedup_distance_m,", sql_blocks_by_heading(text)["## Count and write with provenance"][0],
-                       re.M)
-    if len(found) != 1:
-        raise AssertionError(f"expected one dedup_distance_m in the provenance snippet, found {found}")
+    """The dedup distance that the provenance snippet writes, in metres and converted to units of the CRS."""
+    block = sql_blocks_by_heading(text)["## Count and write with provenance"][0]
+    found = re.findall(r"^\s*(\d+) AS dedup_distance_m,", block, re.M)
+    converted = re.findall(r"^\s*(\d+) / \(SELECT any_value\(metres_per_crs_unit\) FROM pois\) AS dedup_distance_crs_units,",
+                           block, re.M)
+    if len(found) != 1 or found != converted:
+        raise AssertionError(f"expected one dedup_distance_m and the same distance converted to CRS units in the "
+                             f"provenance snippet, found {found} and {converted}")
     return int(found[0])
 
 
@@ -545,6 +550,9 @@ class ExecutedSnippetTests(unittest.TestCase):
         # The record states the dedup that produced the count, as the query ran it.
         distance, crs = dedup_parameters(CANONICAL.read_text(encoding="utf-8"))
         self.assertEqual((record["dedup_distance_m"], record["metric_crs"]), (distance, crs))
+        # EPSG:3301 at Tartu: one unit is a metre on the ground to within 0.01%, and the record says so.
+        self.assertAlmostEqual(record["metres_per_crs_unit"], 1, delta=1e-4)
+        self.assertAlmostEqual(record["dedup_distance_crs_units"], distance / record["metres_per_crs_unit"], places=9)
         self.assertEqual(record["osm_config"], expected_osm_config())
 
 
@@ -707,7 +715,8 @@ class DistanceGroupingTests(unittest.TestCase):
 
     def test_a_chain_within_the_distance_merges_as_the_text_states(self):
         # Points 0.9 d apart on a line: the ends are 2.7 d apart, and still one group. The smallest id sits
-        # at one end, so its label must travel three pairs; a one-step label would leave two groups.
+        # at one end, so its label must travel three pairs; a one-step label would leave two groups. The line
+        # lies in Tartu, where one unit of the CRS is a metre on the ground: the dedup measures it there.
         text = CANONICAL.read_text(encoding="utf-8")
         distance, crs = dedup_parameters(text)
         connection = spatial_connection_or_skip()
@@ -715,11 +724,11 @@ class DistanceGroupingTests(unittest.TestCase):
             rows = dedup_rows(connection, text, f"""
                 SELECT osm_id, name, ST_SetCRS(geom, '{crs}') AS geom_3301, ST_SetCRS(geom, '{crs}') AS point_3301
                 FROM (VALUES
-                  ('node/1', '', ST_Point(0, 0)), ('node/3', 'A', ST_Point(0.9 * $d, 0)),
-                  ('node/4', '', ST_Point(1.8 * $d, 0)), ('node/2', 'B', ST_Point(2.7 * $d, 0)),
-                  ('node/5', 'C', ST_Point(10 * $d, 0))
+                  ('node/1', '', ST_Point($x, $y)), ('node/3', 'A', ST_Point($x + 0.9 * $d, $y)),
+                  ('node/4', '', ST_Point($x + 1.8 * $d, $y)), ('node/2', 'B', ST_Point($x + 2.7 * $d, $y)),
+                  ('node/5', 'C', ST_Point($x + 10 * $d, $y))
                 ) AS t(osm_id, name, geom)
-            """, {"d": distance}, columns="osm_id, name, merged_count")
+            """, {"d": distance, "x": 659000, "y": 6474500}, columns="osm_id, name, merged_count")
         finally:
             connection.close()
         # Equal name lengths: the smaller id represents the group, which stands for the four chained features.
@@ -965,33 +974,140 @@ class GeographicCrsTests(unittest.TestCase):
                 self.assert_refused(self.labelled_raw_pois(self.city_rows(), crs),
                                     " is not a metric CRS: one unit spans ")
 
-    def test_a_unit_that_is_not_a_metre_passes_as_the_text_states(self):
-        # The check catches an angle only. The ground length of 100 units, as the text states it.
-        text = CANONICAL.read_text(encoding="utf-8")
-        self.assertIn("in a CRS in US survey feet, such as EPSG:2263, a distance of 100 is about 30 m, "
-                      "and in EPSG:3857 about 52 m at Tartu.", text)
+class GroundUnitTests(unittest.TestCase):
+    """The dedup counts its distance in metres on the ground, whatever the unit of the CRS (#336 review).
+
+    Before, a CRS whose unit is a length but not a metre on the ground passed the angle check, and
+    100 units grouped at about 30 m in EPSG:2263 (US survey feet) and about 52 m in EPSG:3857 at
+    Tartu, with no word. Four features laid out on the ground in metres, in the UTM zone of the
+    place: A, B 60 m east of A, C 140 m east of B and D 90 m north of C. At the snippet's 100 m,
+    A and B form one group and C and D another, in every CRS.
+    """
+
+    # crs, UTM zone of the place, lon/lat of A, metres on the ground per unit at A, and the tolerance for
+    # it. The metres are the mean of the shortest and longest length of one unit in any direction, measured
+    # apart from DuckDB with pyproj 3.8.0 (PROJ 9.8.1) over 1800 directions: Transformer with always_xy,
+    # then Geod("WGS84").inv. EPSG:3035 is not conformal: at Tartu one unit is 1.0006794 m east and
+    # 0.9993729 m north, and from 0.9948805 m to 1.0051458 m by direction.
+    PLACES = (
+        ("EPSG:3301", "EPSG:32635", 26.729, 58.378, 1.0000548, 1e-4),
+        ("EPSG:32635", "EPSG:32635", 26.729, 58.378, 1.0003971, 1e-4),
+        ("EPSG:3035", "EPSG:32635", 26.729, 58.378, 1.0000132, 1e-4),
+        ("EPSG:3857", "EPSG:32635", 26.729, 58.378, 0.5251041, 1e-3),
+        ("EPSG:2263", "EPSG:32618", -73.98, 40.75, 0.3048017, 1e-4),
+        # UTM with x counted westward: the steps turn the other way round, and the length must not change sign.
+        ("+proj=utm +zone=35 +ellps=WGS84 +axis=wnu +units=m +no_defs", "EPSG:32635", 26.729, 58.378, 1.0003971, 1e-4),
+    )
+    LAYOUT = (("node/1", "School A", 0, 0), ("node/2", "", 60, 0), ("node/3", "School C", 200, 0),
+              ("node/4", "", 200, 90))
+
+    def dedup(self, raw_pois_sql: str, text: str | None = None) -> list[tuple]:
+        text = CANONICAL.read_text(encoding="utf-8") if text is None else text
         connection = spatial_connection_or_skip()
         try:
             connection.execute("SET geometry_always_xy = true")
-            for crs, lon, lat, metres in (("EPSG:2263", -73.98, 40.75, 30), ("EPSG:3857", 26.729, 58.378, 52)):
-                with self.subTest(crs=crs):
-                    query = sql_blocks_by_heading(text)[DEDUP_HEADING][0].rstrip().rstrip(";")
-                    connection.execute(f"""
-                        CREATE OR REPLACE TABLE raw_pois AS
-                        SELECT 'node/1' AS osm_id, '' AS name, p AS geom_3301, p AS point_3301
-                        FROM (SELECT ST_Transform(ST_SetCRS(ST_Point({lon}, {lat}), 'EPSG:4326'), '{crs}',
-                                                  always_xy := true) AS p)""")
-                    self.assertEqual(connection.execute(f"SELECT count(*) FROM ({query})").fetchone(), (1,))
-                    # Lon/lat of the point and of the point moved 100 units east, then the length along the parallel.
-                    x0, y0, x1, y1 = connection.execute("""
-                        SELECT ST_X(a), ST_Y(a), ST_X(b), ST_Y(b) FROM (
-                          SELECT ST_Transform(point_3301, 'EPSG:4326', always_xy := true) AS a,
-                                 ST_Transform(ST_Translate(point_3301, 100, 0), 'EPSG:4326', always_xy := true) AS b
-                          FROM raw_pois)""").fetchone()
-                    ground = 6_371_008.8 * math.radians(x1 - x0) * math.cos(math.radians((y0 + y1) / 2))
-                    self.assertAlmostEqual(ground, metres, delta=1)
+            return dedup_rows(connection, text, raw_pois_sql, {},
+                              columns="osm_id, name, merged_count, metres_per_crs_unit")
         finally:
             connection.close()
+
+    def laid_out(self, crs: str, utm: str, lon: float, lat: float, layout=LAYOUT) -> str:
+        """raw_pois for ``layout`` (osm_id, name, metres east, metres north of lon/lat), in ``crs``."""
+        values = ", ".join(f"('{osm_id}', '{name}', {east}, {north})" for osm_id, name, east, north in layout)
+        return f"""
+            SELECT osm_id, name, p AS geom_3301, p AS point_3301 FROM (
+              SELECT osm_id, name,
+                     ST_Transform(ST_Translate(o.origin, east, north), '{utm}', '{crs}', always_xy := true) AS p0
+              FROM (VALUES {values}) AS t(osm_id, name, east, north),
+                   (SELECT ST_Transform(ST_SetCRS(ST_Point({lon}, {lat}), 'EPSG:4326'), '{utm}',
+                                        always_xy := true) AS origin) AS o
+            ), LATERAL (SELECT ST_SetCRS(p0, '{crs}') AS p)"""
+
+    def test_the_text_states_the_ground_length_of_a_unit(self):
+        text = " ".join(CANONICAL.read_text(encoding="utf-8").split())
+        self.assertIn("in EPSG:2263 it is a US survey foot, about 0.3048 m, and in EPSG:3857 about 0.52 m at Tartu, "
+                      "so a distance of 100 units would be about 30 m or 52 m.", text)
+        self.assertIn("derives from the two steps the shortest and longest length of one unit in any direction there,",
+                      text)
+        self.assertIn("It stops when the shortest and longest differ by more than 2% across the features and "
+                      "directions, as in EPSG:3857 across Estonia or EPSG:3035 in the Canary Islands,", text)
+        stated = {"EPSG:2263": 0.3048, "EPSG:3857": 0.52}
+        for crs, _, _, _, metres, _ in self.PLACES:
+            if crs in stated:
+                with self.subTest(crs=crs):
+                    self.assertAlmostEqual(metres, stated[crs], delta=0.01)
+
+    def test_every_crs_gives_the_groups_of_the_ground_distance(self):
+        for crs, utm, lon, lat, metres, tolerance in self.PLACES:
+            with self.subTest(crs=crs):
+                rows = self.dedup(self.laid_out(crs, utm, lon, lat))
+                measured = rows[0][3] if rows else None
+                self.assertEqual([row[:3] for row in rows], [("node/1", "School A", 2), ("node/3", "School C", 2)],
+                                 f"{crs}: features 60 m and 90 m apart must merge and 140 m apart stay apart at "
+                                 f"100 m; one unit of {crs} is {metres} m on the ground, so 100 units are "
+                                 f"{100 * metres:.0f} m; the dedup measured {measured}")
+                self.assertTrue(all(row[3] == measured for row in rows), rows)
+                self.assertAlmostEqual(measured, metres, delta=tolerance)
+
+    def test_a_unit_that_varies_across_the_data_is_refused(self):
+        # EPSG:3857 from Tartu (58.4 N) to Tallinn (59.4 N): one unit is 0.525 m at one end and 0.508 m at the other.
+        tartu = self.laid_out("EPSG:3857", "EPSG:32635", 26.729, 58.378)
+        tallinn = self.laid_out("EPSG:3857", "EPSG:32635", 24.7536, 59.4370,
+                                layout=(("node/5", "Tallinn school", 0, 0),))
+        try:
+            rows = self.dedup(f"{tartu} UNION ALL {tallinn}")
+        except Exception as error:  # duckdb.Error; the message is what matters
+            self.assertIn("dedup refused: one unit of EPSG:3857 spans 0.5", str(error))
+            self.assertIn(" m on the ground across the features and directions, more than 2% apart; transform the "
+                          "features to a local metric CRS with little distortion over them, such as their UTM zone",
+                          str(error))
+        else:
+            self.fail(f"the dedup used one factor for a unit that varies by 3% across the data: {rows}")
+        # Across a city the unit varies by less than 2%, and the dedup runs.
+        self.assertEqual(len(self.dedup(tartu)), 2)
+
+    def test_a_unit_that_differs_between_directions_is_refused(self):
+        # EPSG:4087, equidistant cylindrical: at Tartu one unit is 0.526 m east and 1.000 m north. One factor
+        # would make the distance east twice the distance north.
+        try:
+            rows = self.dedup(self.laid_out("EPSG:4087", "EPSG:32635", 26.729, 58.378))
+        except Exception as error:  # duckdb.Error; the message is what matters
+            # Rounded to 0.001 m: the unit north is 1.000 or 1.001 m, as the PROJ build develops the ellipsoid.
+            self.assertIn("dedup refused: one unit of EPSG:4087 spans 0.526 to 1.0", str(error))
+            self.assertIn(" m on the ground across the features and directions, more than 2% apart", str(error))
+        else:
+            self.fail(f"the dedup used one factor for a unit that is 0.526 m east and 1 m north: {rows}")
+
+    # Pairs 103 m apart on a bearing of 45 degrees and 97 m apart on a bearing of 120 degrees, 1.5 km from each
+    # other: at 100 m the first pair stays apart and the second merges.
+    DIAGONAL = (("node/1", "Pair 103 m", 0, 0), ("node/2", "", 72.832, 72.832),
+                ("node/3", "Pair 97 m", 1500, 0), ("node/4", "", 1584.004, -48.5))
+
+    def test_a_unit_that_differs_between_diagonal_directions_is_refused(self):
+        # EPSG:3035 (equal-area) at Las Palmas, inside its area of use: one unit is 1.006 m east and 0.997 m north,
+        # 0.9% apart, but 0.965 m on a bearing of about 131 degrees and 1.036 m on about 41 degrees (pyproj).
+        # Measured east and north only, one factor read the 103 m pair as within 100 m and the 97 m pair as beyond it.
+        try:
+            rows = self.dedup(self.laid_out("EPSG:3035", "EPSG:32628", -15.43, 28.1, layout=self.DIAGONAL))
+        except Exception as error:  # duckdb.Error; the message is what matters
+            self.assertIn("dedup refused: one unit of EPSG:3035 spans 0.965 to 1.036 m on the ground across the "
+                          "features and directions, more than 2% apart", str(error))
+        else:
+            self.fail(f"the dedup used one factor for a unit that is 0.965 m to 1.036 m by direction: {rows}")
+        # At Tartu, near the centre of EPSG:3035, the unit varies by 1% with direction, and the pairs group right.
+        rows = self.dedup(self.laid_out("EPSG:3035", "EPSG:32635", 26.729, 58.378, layout=self.DIAGONAL))
+        self.assertEqual([row[:3] for row in rows],
+                         [("node/1", "Pair 103 m", 1), ("node/2", "", 1), ("node/3", "Pair 97 m", 2)])
+
+    def test_a_later_feature_outside_the_area_of_use_is_refused(self):
+        # The first feature measures; the second lies 50 000 km west of the zone, where PROJ gives no length.
+        sql = """SELECT osm_id, name, ST_SetCRS(geom, 'EPSG:32635') AS geom_3301, ST_SetCRS(geom, 'EPSG:32635') AS point_3301
+                 FROM (VALUES ('node/1', '', ST_Point(659000, 6474500)), ('node/2', '', ST_Point(-5e7, 6474500)))
+                      AS t(osm_id, name, geom)"""
+        with self.assertRaises(Exception) as caught:
+            self.dedup(sql)
+        self.assertIn("dedup refused: one unit of EPSG:32635 cannot be measured at every feature: one lies outside "
+                      "the area of use of the CRS", str(caught.exception))
 
 
 class DistanceAgreementTests(unittest.TestCase):

@@ -13,6 +13,7 @@ modules: [pandas]
 guidance:
   - skills/open-map-stack/references/raster-grids-and-zonal.md
   - skills/open-map-stack/references/spatial-graphs.md
+  - skills/open-map-stack/references/walking-access.md
 upstream:
   checked: "2026-12-30"
   latest_version: "3.1.2"

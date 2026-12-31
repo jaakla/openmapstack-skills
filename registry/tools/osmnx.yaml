@@ -5,15 +5,17 @@ homepage: https://github.com/gboeing/osmnx
 license: MIT
 purpose: Downloads OSM street networks and features and builds in-memory routable NetworkX graphs.
 verdict: recommended
-use_when: A city- or district-scale OSM street network is needed as a simplified, projected NetworkX MultiDiGraph in Python, ideally built from a pinned local .osm XML extract or bounded Overpass query.
+use_when: A city- or district-scale OSM street network is needed as a projected NetworkX MultiDiGraph in Python (unsimplified when points are snapped to its nodes), ideally built from a pinned local .osm XML extract or bounded Overpass query.
 avoid_when: The area is regional or country-scale (in-memory NetworkX exhausts RAM), input must be read directly from .osm.pbf without XML conversion, or turn restrictions / transit schedules are required.
 overlaps: [pyrosm, pandana, momepy, osmpythontools, osm2geojson]
 aliases: [osmnx]
 modules: [osmnx]
 guidance:
-  - skills/open-map-stack/references/analytics.md
+  - skills/accessibility-analysis/SKILL.md
+  - skills/open-map-stack/SKILL.md
   - skills/open-map-stack/references/data-sources.md
   - skills/open-map-stack/references/spatial-graphs.md
+  - skills/open-map-stack/references/walking-access.md
   - skills/open-map-stack/references/web-delivery.md
 upstream:
   checked: "2026-12-21"
@@ -37,15 +39,41 @@ review:
     settings.http_user_agent, set to a placeholder, was the User-Agent of the
     requests that geocode() built for Nominatim and features_from_point() for
     Overpass; the default is the library's own name.
+    On 2026-12-31, offline (sockets, name lookups and requests.Session.send stubbed,
+    nothing sent): graph_from_xml on a synthetic .osm extract with bidirectional=True,
+    simplify=False and retain_all=True, then the walk filter, kept a
+    walkable island and a separate footway as their own components, dropped the motorway,
+    building and river ways, and made a oneway=yes street walkable both ways. With
+    bidirectional=False only the mapped direction remained; with retain_all=False the
+    separate footway was dropped before the filter ran.
+    On 2026-12-31, offline: with simplify_graph after the walk filter, a point 10 m beside
+    the middle of a 600 m street with a node every 100 m was more than 100 m from every
+    remaining node, and a point beside a side street snapped 95.6 m away to its dead end
+    (810 s for a walk of about 648 s at 4 km/h); without simplify_graph they snapped at
+    10 m and 11.2 m (283 s and 644 s).
+    On 2026-12-31, the walking-access blocks at city scale, on synthetic unsimplified
+    street networks with 5,000 origins (registry/reviews/walking-access-scale.md; CPU
+    seconds and peak resident memory on a shared 8-vCPU host): the networkx block took
+    10.2 s and 272 MB on 10,190 nodes with 300 destinations, 33.6 s and 751 MB with
+    1,000 destinations, and 37.7 s and 980 MB on 42,633 nodes with 300 destinations;
+    the pandana block took 1.8 s, 3.4 s and 5.8 s on the same inputs. With 50,000
+    origins on 10,190 nodes and 300 destinations the networkx block took 25.6 s and
+    344 MB: its loop over origins times destinations was more than half of the run.
   evidence:
     - registry/reviews/osmnx-overture-pyrosm-pandana.md
+    - registry/reviews/walking-access-scale.md
     - tests/test_osm_network_tools.py
+    - tests/test_walking_access.py
   traps:
     - "v2 breaks v1 tutorial code: graph_from_bbox takes a single (left, bottom, right, top) tuple instead of north/south/east/west kwargs, and geometries_from_*, utils_graph and speed submodules were removed."
     - Swapping (lat, lon) in bbox=(left, bottom, right, top) when min < max still forms a valid box elsewhere on Earth and queries Overpass silently; inverted corners in bbox_to_poly also reorder silently without raising.
     - graph_from_xml reads all <way> elements in the XML file without highway filtering; non-road ways (such as buildings) become graph edges unless stripped first or dropped via retain_all=False.
     - add_edge_speeds raises ValueError when no edge carries a maxspeed tag unless hwy_speeds or fallback is passed, and imputes missing speeds from the mean of other highway types when some edges carry maxspeed.
     - Graph construction is entirely in memory and prefers live Overpass; large regions exhaust RAM and live Overpass queries are not reproducible unless cached or fed a pinned local XML extract.
+    - graph_from_xml takes no network_type and applies no walk, drive or bike filter; filter the edges yourself.
+    - graph_from_xml defaults to bidirectional=False, which keeps oneway=yes streets one-way for pedestrians too.
+    - graph_from_xml defaults to retain_all=False, which keeps only the largest weakly connected component, before any filter you apply afterwards.
+    - simplify_graph removes every node that is neither a junction nor a dead end, a street corner included; points snapped to nodes afterwards can land hundreds of metres away or beyond a snap limit.
     - Requires Python >=3.12 as of 2.2.0.
     - Sends "OSMnx Python package (...)" as its User-Agent unless settings.http_user_agent is set before the first network call; the public Nominatim and Overpass services expect one that names the application (overpass-api.de answered requests' default with HTTP 406 on 2026-12-30, seen from one host).
   next_review: "2027-06-21"

@@ -51,11 +51,15 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
+import shutil
+import socket
 import tempfile
 from typing import Callable, Iterator, Mapping, NamedTuple
+import unittest
 from unittest import mock
 
 from openmapstack.checks.spatial import EXTENSION_DIR_ENV
@@ -370,13 +374,94 @@ def run_osm_data_analysis(root: Path, out_name: str, text: str | None = None,
     return during
 
 
+# A canned Overpass reply: one pharmacy at origin O1 of the walking-access fixture.
+OVERPASS_REPLY = {"version": 0.6, "elements": [
+    {"type": "node", "id": 1, "lat": 58.3809438, "lon": 26.7217132, "tags": {"amenity": "pharmacy"}},
+]}
+
+
+def osmnx_download_from_canned_reply() -> None:
+    """Make one public OSMnx download, answered offline, so OSMnx writes its HTTP cache.
+
+    The shipped snippets download nothing: `graph_from_xml` reads a file. This call
+    stands in for any later live OSMnx call, so the snippets' `cache_folder` line is
+    tested. OSMnx writes the cache file under `settings.cache_folder`, resolved
+    against the working directory. The reply comes from a stubbed
+    `requests.Session.send`, and the host name resolves to a documentation address
+    that is never contacted.
+    """
+    import osmnx as ox
+    import requests
+
+    def reply(session, request, **kwargs):
+        response = requests.Response()
+        response.status_code = 200
+        response._content = json.dumps(OVERPASS_REPLY).encode("utf-8")
+        response.headers["Content-Type"] = "application/json"
+        response.url, response.request = request.url, request
+        return response
+
+    ox.settings.overpass_rate_limit = False
+    with mock.patch.object(socket, "gethostbyname", lambda host: "192.0.2.1"), \
+            mock.patch.object(requests.Session, "send", reply):
+        ox.features_from_point((58.3809438, 26.7217132), tags={"amenity": "pharmacy"}, dist=50)
+
+
+WALKING_ACCESS_FIXTURES = ROOT / "evals/fixtures/walking-access"
+# The pinned extract, the origins, the destinations and their provenance record: the
+# accessibility-analysis inputs that already exist in the caller's repository.
+WALKING_ACCESS_INPUTS = tuple(WALKING_ACCESS_FIXTURES / name for name in (
+    "walk-network.osm", "origins.geojson", "destinations.geojson", "destinations-provenance.json"))
+
+
+def run_accessibility_analysis(root: Path, out_name: str, text: str | None = None,
+                               from_root: bool = False,
+                               substitutions: Mapping[str, str] | None = None) -> list[TreeState]:
+    """Run the accessibility-analysis copy of walking-access.md in ``root/out_name``.
+
+    The inputs lie at the caller's root (``CallerLayoutSkill.make_repo``), and the
+    snippets read them where they are. ``from_root`` runs the snippets from the
+    caller's root instead, a negative control. After the snippets, one OSMnx download answered from a canned
+    reply writes OSMnx's HTTP cache, and the tree is recorded. Returns that `caller_state`.
+    The snippets restore every OSMnx setting when they finish. ``substitutions`` replaces
+    placeholder values last, for example to read an input kept in the output directory.
+    """
+    try:
+        import osmnx  # noqa: F401
+    except ImportError:
+        raise unittest.SkipTest("osmnx is not installed: run in the OSM network venv (osm-network-tools.yml)")
+    from tests.test_walking_access import DEFAULT_SUBSTITUTIONS, run_shipped_snippets
+
+    if text is None:
+        text = (ROOT / "skills/accessibility-analysis/references/walking-access.md").read_text(encoding="utf-8")
+    root = Path(root)
+    overrides, substitutions = substitutions, dict(DEFAULT_SUBSTITUTIONS)
+    if from_root:
+        substitutions.update({placeholder: value.replace('"../', '"') for placeholder, value in substitutions.items()
+                              if value.startswith('"../')})
+    substitutions.update(overrides or {})
+    during: list[TreeState] = []
+
+    def download_and_record(namespace) -> None:
+        osmnx_download_from_canned_reply()
+        during.append(caller_state(root))
+
+    with isolated_home() as home:
+        if Path(home).resolve().is_relative_to(root.parent.resolve()):
+            raise AssertionError("the patched home directory lies inside the snapshot scope")
+        run_shipped_snippets(root / out_name, text=text, substitutions=substitutions,
+                             working_dir=root if from_root else None, while_open=download_and_record)
+    return during
+
+
 @dataclass(frozen=True)
 class CallerLayoutSkill:
     # runner(root, out_name) runs the shipped snippets and returns the tree states
     # it took while the tool held its caches.
     runner: Callable[..., list[TreeState]]
     out_name: str
-    # Every path, relative to the output directory, that the run leaves there.
+    # Every path, relative to the output directory, that the run leaves there. A
+    # name the tool derives, such as a hashed cache file, is a shell-style pattern.
     outputs: frozenset[str]
     # The cache directory inside the output directory; anything may appear under
     # it while the tool runs.
@@ -384,9 +469,24 @@ class CallerLayoutSkill:
     # The phrases of the rule that each reference, by its path in the skill,
     # states next to its snippets.
     reference_phrases: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    # Files that already exist at the caller's root before the run; the snippets read them there.
+    inputs: tuple[Path, ...] = ()
+
+    def make_repo(self, root: Path) -> Path:
+        """The caller repository with this skill's existing inputs at its root."""
+        root = make_caller_repo(root)
+        for source in self.inputs:
+            shutil.copyfile(source, root / source.name)
+        return root
 
     def declared(self, relative: str) -> bool:
         return relative in self.outputs or relative.startswith(self.cache + "/")
+
+    def output_names(self, paths: set[str]) -> set[str]:
+        """``paths`` with each one that matches a pattern in ``outputs`` written as that pattern."""
+        return {path if path in self.outputs
+                else next((output for output in sorted(self.outputs) if fnmatchcase(path, output)), path)
+                for path in paths}
 
 
 CALLER_LAYOUT_SKILLS = {
@@ -404,5 +504,21 @@ CALLER_LAYOUT_SKILLS = {
             "run the statements below with the output directory as the working directory",
             "Never change, move or delete files around it",
         )},
+    ),
+    "accessibility-analysis": CallerLayoutSkill(
+        runner=run_accessibility_analysis,
+        out_name="walk-access",
+        outputs=frozenset({"access.geojson", "destinations-access.geojson", "provenance.json",
+                           "cache", "cache/walk.graphml", "cache/osmnx", "cache/osmnx/*.json"}),
+        reference_phrases={"references/walking-access.md": (
+            "Write only the outputs the user asks for",
+            "or else in one new directory that you name in the answer",
+            "Keep the provenance record there, with every input you download",
+            "Read an input that already exists where it is, and record its path and SHA-256",
+            "Make a `cache` directory inside the output directory",
+            "run the snippets below with the output directory as the working directory",
+            "Never change, move or delete files around it",
+        )},
+        inputs=WALKING_ACCESS_INPUTS,
     ),
 }

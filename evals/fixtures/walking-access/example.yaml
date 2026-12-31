@@ -1,0 +1,73 @@
+# A worked accessibility-analysis example: how to install the skill, an unhinted
+# prompt, the result the shipped snippets give on walk-network.osm, and the
+# limits of that result. Not shipped. tests/test_accessibility_analysis.py
+# (ExampleTests) copies the inputs into a caller repository, runs the snippets
+# in its output directory with these substitutions, and compares every expected
+# value. A later live case can reuse this file and its fixtures.
+skill: accessibility-analysis
+install: npx skills@1.5.26 add jaakla/openmapstack-skills --skill accessibility-analysis -a codex -y
+prompt: >-
+  In this repository, find which homes in origins.geojson can walk to a
+  pharmacy in destinations.geojson within 15 minutes, on the dated
+  OpenStreetMap extract I pinned. Put the result in one new folder and name
+  it, and keep the extract date and the licence with it.
+fixture: walk-network.osm
+# Inputs that already exist in the caller repository, the pinned extract among them; the
+# snippets read them where they are.
+inputs:
+  - walk-network.osm
+  - origins.geojson
+  - destinations.geojson
+  - destinations-provenance.json
+output_directory: walk-access
+# The files the run writes there besides its cache. None takes an input's name: an input kept
+# in the output directory must stay unchanged.
+outputs:
+  - access.geojson
+  - destinations-access.geojson
+  - provenance.json
+# Placeholders in the shipped snippets, and the values that replace them. The
+# snippets run in the output directory, so the inputs are one level up.
+substitutions:
+  '"<pinned extract file>"': '"../walk-network.osm"'
+  '"<source URL>"': '"https://example.invalid/osm/walk-network.osm"'
+  '"<extract date>"': '"2026-01-01"'
+  # The user cut walk-network.osm from a larger download.
+  '"<SHA-256 of the download>"': '"5f0c5d8e3c2a5b1d9e7f4a6b8c0d2e4f6a8b0c2d4e6f8a0b2c4d6e8f0a2b4c6d"'
+  '"<clip bounds or polygon file>"': '"26.71,58.36,26.74,58.39"'
+  '"<osmium-tool commands that cut and converted it>"': '"osmium extract -b 26.71,58.36,26.74,58.39 download.osm.pbf -o cut.osm.pbf && osmium cat cut.osm.pbf -o walk-network.osm"'
+  '"<osmium-tool version>"': '"osmium version 1.16.0"'
+  '"<metric CRS>"': '"EPSG:3301"'
+  '"<origins file>"': '"../origins.geojson"'
+  '"<destinations file>"': '"../destinations.geojson"'
+  '"<destinations provenance file>"': '"../destinations-provenance.json"'
+expected:
+  # O3 lies in a field beyond the snap distance; O4 is snapped to a path that reaches no pharmacy;
+  # O5 stands beside the middle of a 600 m street and snaps to the node there.
+  origins: 5
+  snapped: 4
+  unsnapped: 1
+  covered: 3
+  # covered / snapped, compared to four decimal places
+  reachable_fraction: 0.75
+  # D2 is on an island across the river, 55 m from O1 in a straight line.
+  unreachable_destinations: [D2]
+  # D3 is 21 minutes away on foot.
+  beyond_limit_destinations: [D3]
+  # D4 lies in a field beyond the snap distance.
+  unsnapped_destinations: [D4]
+  preset: oms_general_v1
+  walking_speed_kmh: 4
+  time_limit_min: 15
+  extract_date: "2026-01-01"
+  license: ODbL-1.0
+  attribution: © OpenStreetMap contributors
+# Each limitation is a sentence of the shipped SKILL.md or walking-access.md.
+limitations:
+  - A Euclidean buffer is never reported as walking access.
+  - A walking-access result holds only for its pinned extract, preset, speed and time limit.
+  # Way 4008 of the fixture is a cycleway with no foot tag, which this drops.
+  - The walk filter keeps a cycleway only when its `foot` tag is yes, designated or permissive, which understates access where walkers may use cycleways unless a sign forbids it.
+  - The transit profiles, service calendars and GTFS rules in `references/mobility-analysis.md` are outside this skill.
+  - Points snap to nodes, not to streets, so a point beside a long street can be farther from both its nodes than from the street.
+  - "Snapping is a straight line that crosses rivers, railways and fences: a point on one bank can snap to a node on the far bank and take that bank's walking times, so state this limit and check the points that snap across one."

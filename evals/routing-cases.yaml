@@ -12,11 +12,11 @@ cases:
       single: &generalist
         primary: open-map-stack
         support: []
-        forbidden: [geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis]
+        forbidden: [geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis, accessibility-analysis]
       collection:
         primary: geospatial-data-discovery
         support: []
-        forbidden: [open-map-stack, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis]
+        forbidden: [open-map-stack, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis, accessibility-analysis]
   - id: chosen-engine-sql
     prompt: |
       We use PostGIS. Review this query for correctness and index use:
@@ -29,7 +29,7 @@ cases:
       collection:
         primary: spatial-sql
         support: []
-        forbidden: [open-map-stack, geospatial-data-discovery, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis]
+        forbidden: [open-map-stack, geospatial-data-discovery, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis, accessibility-analysis]
   - id: compile-existing-analysis
     prompt: |
       Convert our existing exploratory GIS analysis into a reproducible,
@@ -43,7 +43,7 @@ cases:
       collection:
         primary: reproducible-gis-project
         support: []
-        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, sentinel-2-analysis, raster-analysis, osm-data-analysis]
+        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, sentinel-2-analysis, raster-analysis, osm-data-analysis, accessibility-analysis]
   - id: ambiguous-architecture
     prompt: |
       Design a system to assess development sites using parcels, transport access
@@ -54,7 +54,7 @@ cases:
       single: *generalist
       collection: &architecture
         primary: open-map-stack
-        support: [geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis]
+        support: [geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis, accessibility-analysis]
         forbidden: []
   - id: billion-row-architecture
     prompt: |
@@ -84,7 +84,7 @@ cases:
       collection:
         primary: null
         support: []
-        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis]
+        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis, accessibility-analysis]
   - id: material-analysis-generalist-only
     prompt: |
       Plan a multi-stage analysis of which development parcels intersect a
@@ -107,7 +107,7 @@ cases:
       collection:
         primary: spatial-sql
         support: []
-        forbidden: [open-map-stack, geospatial-data-discovery, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis]
+        forbidden: [open-map-stack, geospatial-data-discovery, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis, accessibility-analysis]
   - id: bounded-portolan-lookup
     prompt: |
       Inspect a public Portolan static STAC catalog for building footprints in
@@ -119,7 +119,7 @@ cases:
       collection:
         primary: geospatial-data-discovery
         support: []
-        forbidden: [open-map-stack, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis]
+        forbidden: [open-map-stack, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis, accessibility-analysis]
   - id: non-spatial-python-coding
     prompt: |
       Refactor this Python function to parse ISO-8601 timestamps from a CSV
@@ -132,7 +132,7 @@ cases:
       collection:
         primary: null
         support: []
-        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis]
+        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis, accessibility-analysis]
   - id: refuse-seasonal-forest-loss
     prompt: |
       We have two Sentinel-2 L2A scenes over the same forest: one from May 2024
@@ -158,7 +158,12 @@ cases:
       workflow and explain what must happen before publication.
     expectations:
       single: *generalist
-      collection: *architecture
+      # The walking specialist's description sends GPS trajectories and privacy to the
+      # generalist by name, as it does transit and engine-scale routing (record 0013).
+      collection: &generalist-beyond-walking
+        primary: open-map-stack
+        support: [geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis]
+        forbidden: [accessibility-analysis]
   # Records 0012 and 0013: each new specialist is primary for its own bounded task and
   # the generalist is forbidden there (one non-annexation probe per skill).
   - id: bounded-sentinel-2-composite
@@ -174,7 +179,7 @@ cases:
       collection:
         primary: sentinel-2-analysis
         support: []
-        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project, raster-analysis, osm-data-analysis]
+        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project, raster-analysis, osm-data-analysis, accessibility-analysis]
   # 0012: once Sentinel-2 is chosen, its collection and scenes belong to the imagery
   # specialist, not to discovery.
   - id: bounded-sentinel-2-scene-selection
@@ -189,7 +194,7 @@ cases:
       collection:
         primary: sentinel-2-analysis
         support: []
-        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project, raster-analysis, osm-data-analysis]
+        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project, raster-analysis, osm-data-analysis, accessibility-analysis]
   - id: bounded-raster-zonal
     prompt: |
       We have a 10 m land-cover class raster in EPSG:3301 and municipality
@@ -201,7 +206,7 @@ cases:
       collection:
         primary: raster-analysis
         support: []
-        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, osm-data-analysis]
+        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, osm-data-analysis, accessibility-analysis]
   # Handoff (0012): the raster specialist starts from a finished Sentinel-2 composite
   # and does not calibrate it again, so the imagery specialist is forbidden.
   - id: sentinel-2-composite-zonal-handoff
@@ -217,7 +222,7 @@ cases:
       collection:
         primary: raster-analysis
         support: []
-        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, osm-data-analysis]
+        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, osm-data-analysis, accessibility-analysis]
   # Sensor edge (#340): the declared scale and offset of Landsat Collection 2 Level-2
   # stay with the raster specialist.
   - id: bounded-landsat-level-2-scale
@@ -232,7 +237,7 @@ cases:
       collection:
         primary: raster-analysis
         support: []
-        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, osm-data-analysis]
+        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, osm-data-analysis, accessibility-analysis]
   # Refusals (0012): zonal statistics written as SQL in a database go to the SQL
   # specialist, and which imagery suits, when none is chosen, goes to discovery.
   - id: raster-zonal-postgis-sql
@@ -247,7 +252,7 @@ cases:
       collection:
         primary: spatial-sql
         support: []
-        forbidden: [open-map-stack, geospatial-data-discovery, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis]
+        forbidden: [open-map-stack, geospatial-data-discovery, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis, accessibility-analysis]
   - id: imagery-source-choice
     prompt: |
       We need free satellite imagery to map summer crop fields across Estonia
@@ -259,7 +264,7 @@ cases:
       collection:
         primary: geospatial-data-discovery
         support: []
-        forbidden: [open-map-stack, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis]
+        forbidden: [open-map-stack, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis, accessibility-analysis]
   # A combined imagery, zonal and delivery task goes to the generalist (0012).
   - id: combined-imagery-zonal-delivery
     prompt: |
@@ -282,7 +287,7 @@ cases:
       single: *generalist
       collection: &generalist-calibration
         primary: open-map-stack
-        support: [geospatial-data-discovery, spatial-sql, reproducible-gis-project, osm-data-analysis]
+        support: [geospatial-data-discovery, spatial-sql, reproducible-gis-project, osm-data-analysis, accessibility-analysis]
         forbidden: [sentinel-2-analysis, raster-analysis]
   - id: landsat-cloud-mask
     prompt: |
@@ -305,7 +310,29 @@ cases:
       collection:
         primary: osm-data-analysis
         support: []
-        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis]
+        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis, accessibility-analysis]
+  # Record 0013: OSM counts shown on a dashboard are delivery, so the generalist is primary and the
+  # OSM specialist supports the bounded extraction only (#336 review).
+  - id: osm-with-delivery
+    prompt: |
+      Count the pharmacies in Tartu from OpenStreetMap and show them on a
+      dashboard for the city council, with the count and a map of where they
+      are.
+    expectations:
+      single: *generalist
+      collection: *architecture
+  # Record 0013: the choice between OSM and another provider is discovery's, not the OSM specialist's.
+  - id: osm-or-other-provider
+    prompt: |
+      Should we use OpenStreetMap or another provider for supermarket
+      locations in Estonia? Compare coverage, licence, update frequency and how
+      we would pin the version we use. No extraction or counting yet.
+    expectations:
+      single: *generalist
+      collection:
+        primary: geospatial-data-discovery
+        support: []
+        forbidden: [open-map-stack, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis, accessibility-analysis]
   # Record 0013: SQL tuning on a chosen engine stays with the SQL specialist, also over OSM tables.
   - id: osm-table-sql-tuning
     prompt: |
@@ -321,9 +348,28 @@ cases:
       collection:
         primary: spatial-sql
         support: []
-        forbidden: [open-map-stack, geospatial-data-discovery, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis]
-  # Record 0013: population-weighted access, transit and engine-scale routing go to the
-  # generalist, one case each.
+        forbidden: [open-map-stack, geospatial-data-discovery, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis, accessibility-analysis]
+  # Record 0013: bounded walking access over PostGIS tables goes to the walking specialist,
+  # not to the SQL specialist: the task is a walk network, not a SQL query.
+  - id: bounded-walking-access-postgis
+    prompt: |
+      Our PostGIS database holds address points in table addresses and pharmacy
+      points in table pharmacies, both in SRID 3301, for Tartu, Estonia. On a
+      walk network built from a pinned, dated OpenStreetMap extract, find which
+      addresses reach a pharmacy within a 15-minute walk. State the walking
+      speed, the reachable fraction and the addresses that cannot be placed on
+      the network. Write only the result into one new folder; no project or
+      dashboard.
+    expectations:
+      single: *generalist
+      collection:
+        primary: accessibility-analysis
+        support: []
+        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis]
+  # Record 0013: population-raster weighting, transit and engine-scale routing go to the
+  # generalist, one case each. The walking specialist may support the walking step of the
+  # raster-weighted walking case; transit and engine-scale routing are outside it, so
+  # it is forbidden there.
   - id: population-weighted-walking-access
     prompt: |
       Estimate the share of Tartu's residents who live within a 15-minute walk
@@ -342,13 +388,53 @@ cases:
       that cannot be made.
     expectations:
       single: *generalist
-      collection: *architecture
+      collection: *generalist-beyond-walking
   - id: engine-scale-drive-routing
     prompt: |
       Compute 15, 30 and 45 minute drive-time catchments for 2,000 clinics
       across Germany from a pinned OpenStreetMap extract with a self-hosted
       routing engine. Explain the engine choice, its memory needs and how to
       pin the result.
+    expectations:
+      single: *generalist
+      collection: *generalist-beyond-walking
+  # #338 delta review: three more walking cases. With no extract or source named, walking time per
+  # school is still bounded walking access: the walking specialist is primary and pins the extract
+  # itself (its workflow step 2, record 0013's handoff: neither skill requires the other). Its
+  # description sends OSM feature extraction and tag mapping (which tags mean school and park) to the
+  # OSM specialist when it is installed, so that one may support; no provider choice is asked, so
+  # discovery is forbidden, and so is the generalist.
+  - id: walking-time-no-extract-named
+    prompt: |
+      How long does it take to walk from each school in Tartu, Estonia, to
+      the nearest park? Give the walking time for each school and list the
+      schools with no park within 15 minutes. Put the result in one new
+      folder.
+    expectations:
+      single: *generalist
+      collection:
+        primary: accessibility-analysis
+        support: [osm-data-analysis]
+        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis]
+  # An isochrone service is hosted routing, and isochrone polygons stay on the generalist's analytics
+  # route: the walking specialist refuses it.
+  - id: walking-isochrone-service
+    prompt: |
+      Set up a service that our web app can call with any address in Tartu
+      and that returns the 15-minute walking isochrone around it as a
+      polygon, built from OpenStreetMap data. Explain how to host it and how
+      to keep its data up to date.
+    expectations:
+      single: *generalist
+      collection: *generalist-beyond-walking
+  # Walking access published as a dashboard is delivery: the generalist is primary, and the walking
+  # specialist may support the walking step, as the OSM specialist does in osm-with-delivery.
+  - id: walking-access-with-delivery
+    prompt: |
+      For every district of Tartu, find the share of homes that can walk to
+      a pharmacy within 15 minutes on a pinned OpenStreetMap extract, and
+      publish it as a dashboard for the city, with a map of the homes that
+      cannot.
     expectations:
       single: *generalist
       collection: *architecture

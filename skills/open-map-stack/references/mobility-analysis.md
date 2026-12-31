@@ -4,18 +4,18 @@ Use this reference to produce origin–destination (OD) travel times and
 accessibility by walking, cycling and scheduled public transport that can be
 compared across places, times and runs. It defines the method: speeds, requested
 departure times, how samples are summarised, and what to do with trips that do
-not arrive. It does not choose a routing engine; for engines, see
-[choosing a routing engine](analytics.md#choosing-a-routing-engine).
+not arrive. It does not build the network; for a walk network from a pinned OSM
+extract, see [walking access](walking-access.md).
 
 Published methodologies are precedents, not regulatory standards. No single
 mandatory EU or Estonian standard fixes all speeds and time windows. Keep a
-named, sourced preset apart from OpenMapStack's own proposals, and say which one
+named, sourced preset apart from the general proposals below, and say which one
 a result uses.
 
 ## Contents
 
 - [Methodology presets](#methodology-presets)
-- [OpenMapStack proposals](#openmapstack-proposals)
+- [General proposals](#general-proposals)
 - [Time profiles and service calendars](#time-profiles-and-service-calendars)
 - [OD metrics](#od-metrics)
 - [Unreachable trips](#unreachable-trips)
@@ -25,9 +25,9 @@ a result uses.
 ## Methodology presets
 
 Each preset below was checked against the pages cited. "Not stated" means the
-source leaves the parameter open. Do not fill it with an OpenMapStack default and
-then call the result a reproduction of the preset; record the value you chose as
-an assumption instead.
+source leaves the parameter open. Do not fill it with a default from the general
+proposals and then call the result a reproduction of the preset; record the
+value you chose as an assumption instead.
 
 | Preset | Walking | Cycling | Public transport: requested departures and aggregation | Thresholds | Source |
 |---|---|---|---|---|---|
@@ -47,9 +47,9 @@ and record the date you read it. A report is fixed, but its original timetables
 usually are not available: a reproduction applies the method to current data and
 does not recover the original travel times.
 
-## OpenMapStack proposals
+## General proposals
 
-These are OpenMapStack proposals, not a published standard. Label results that
+These general proposals are not a published standard. Label results that
 use them `oms_general_v1` and record every value you override.
 
 - **Inputs.** An OSM routable network and the operators' GTFS feeds. When GTFS
@@ -82,7 +82,7 @@ use them `oms_general_v1` and record every value you override.
 
 ## Time profiles and service calendars
 
-OpenMapStack proposes these profiles. Windows are half-open, in the agency's
+The general proposals use these profiles. Windows are half-open, in the agency's
 local time, over the requested departure time:
 
 | Profile | Days | Window | Use |
@@ -122,7 +122,7 @@ travel time per requested departure.
 | Metric | Meaning and use |
 |---|---|
 | Min | The best, perfectly timed trip. Potential access, not typical service. |
-| Mean | The expected time for a uniformly random requested departure. The primary OpenMapStack planning metric; the EC 2020 aggregation. |
+| Mean | The expected time for a uniformly random requested departure. The primary planning metric of the general proposals; the EC 2020 aggregation. |
 | P25 | A favourable trip. This is the benchmark for `oecd_local_data`. |
 | P50 | A typical trip; suits consumer-facing maps. |
 | P90 | A conservative scheduled time; shows service consistency. |
@@ -242,7 +242,8 @@ Write one row per OD pair, mode and profile with these fields:
 - the OSM and GTFS versions, and the routing engine and its version.
 
 Keep the samples, or a summary that reproduces their distribution, where
-practical. In a reproducible project, record the preset and every value you
-chose as an assumption with its rationale, pin the OSM extract and GTFS archives
-as sources, and declare the speeds, window and horizon as step parameters. See
-[project-spec.md](project-spec.md).
+practical. Record the preset and every value you chose as an assumption with its
+rationale.
+
+> **If OpenMapStack is installed:** pin the OSM extract and GTFS archives as
+> sources, and declare the speeds, window and horizon as step parameters.

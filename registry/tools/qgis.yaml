@@ -11,6 +11,7 @@ overlaps: [gdal-raster]
 aliases: [QGIS, PyQGIS]
 modules: [qgis]
 guidance:
+  - skills/accessibility-analysis/SKILL.md
   - skills/geospatial-data-discovery/SKILL.md
   - skills/open-map-stack/SKILL.md
   - skills/open-map-stack/references/established-stack.md

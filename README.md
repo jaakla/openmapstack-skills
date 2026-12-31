@@ -17,6 +17,7 @@ npx skills@1.5.26 add jaakla/openmapstack-skills --skill open-map-stack -g
 * **Reproducible multi-stage analysis:** *"Build a reproducible GIS project finding residential parcels within a 10-minute walk of public transport stops in my study area, with pinned sources, validation, findings, and an interactive MapLibre dashboard."* — compiles `project.yaml`, `pipeline.py`, `findings.md`, and `dashboard.html`, then verifies with `openmapstack verify project.yaml --rerun`.
 * **Bounded spatial SQL audit:** *"We use PostGIS with EPSG:4326 geometries. Review `SELECT p.id FROM parcels p JOIN stops s ON ST_Distance(p.geom, s.geom) < 500` for metric correctness and GiST index usage."* — routes to `spatial-sql`, fixes degree-vs-metre units with `geography` (or extent-verified projected CRS) and an expression-matched `ST_DWithin` index, without creating unnecessary project boilerplate.
 * **Bounded OSM extraction:** *"In this repository, count the schools in the dated OpenStreetMap extract I pinned. Put the result in one new folder and name it. Keep the extract date and the licence with the result."* — routes to `osm-data-analysis`, counts a school drawn as a node, a building and a campus once, and writes the features with the extract date, ODbL attribution and a provenance record into one new folder, without project files. The count holds only for that extract.
+* **Bounded walking access:** *"In this repository, find which homes in origins.geojson can walk to a pharmacy in destinations.geojson within 15 minutes, on the dated OpenStreetMap extract I pinned. Put the result in one new folder and name it, and keep the extract date and the licence with it."* — routes to `accessibility-analysis`, builds the walk network from the pinned extract, reports a pharmacy across the river as unreachable although it is close in a straight line, counts the home it cannot place on the network apart, and states the preset, walking speed, time limit, reachable fraction and unsnapped count in one new folder, without project files. The result holds only for that extract.
 * **Scientific claim-narrowing / refusal:** *"Compare a May 2024 and September 2025 Sentinel-2 scene to report changed forest hectares, and run AHP suitability with a consistency ratio of 0.19."* — withholds invalid claims, diagnoses the phenology mismatch and inconsistent weights (`CR >= 0.10`), and specifies the exact evidence needed before proceeding.
 
 OpenMapStack gives your favorite AI agent: Claude Code, Codex, Cursor, OpenCode, PI and 50+ other agents not just a one-off analysis, but a well-defined **workflow project** (`project.yaml`) defining from data discovery through reusable analysis (`pipeline.py`) to interactive web (`dashboard.html`) and selected deliverables (built-in dashboard by default; optional QGIS or Observable views). The workflow becomes **inspectable** and **repeatable** as a clearly specified project with pinned sources, explicit assumptions and CRS choices and deterministic processing in a python script. It allows also isolated overrides, machine-readable validation, and surfaced provenance.
@@ -56,6 +57,7 @@ The skill collection includes these independently installable skills:
 | [sentinel-2-analysis](skills/sentinel-2-analysis/SKILL.md) | Turn chosen Sentinel-2 L2A scenes into masked reflectance, indices and composites on an explicit grid. |
 | [raster-analysis](skills/raster-analysis/SKILL.md) | Align rasters to one grid, keep NoData and totals, compute class area and zonal statistics in Python. |
 | [osm-data-analysis](skills/osm-data-analysis/SKILL.md) | Extract and count OpenStreetMap features from a pinned, dated extract, with provenance and ODbL attribution. |
+| [accessibility-analysis](skills/accessibility-analysis/SKILL.md) | Measure walking access at city scale on a walk network from a pinned OSM extract, with the reachable fraction and the unsnapped count. |
 
 Each skill has a small entry point and local references loaded as needed. The
 generalist retains bounded-task support and material-analysis requirements when
@@ -75,6 +77,7 @@ Includes all the skills.
 - [references/processing.md](skills/open-map-stack/references/processing.md) - when and how to use GDAL/OGR, GeoPandas, xarray, DuckDB, PostGIS, PDAL and other open geo processing tools.
 - [references/analytics.md](skills/open-map-stack/references/analytics.md) — vector analytics, clustering, urban form, geocoding, network routing/isochrones, mobility & GPS trajectories.
 - [references/osm-features.md](skills/open-map-stack/references/osm-features.md) — OSM features from a pinned extract: tags, element types, geometry assembly, POI dedup, counts, provenance and ODbL attribution.
+- [references/walking-access.md](skills/open-map-stack/references/walking-access.md) — walking access at city scale from a pinned OSM extract: OSMnx/networkx walk network, snapping, reachable destinations, coverage and unsnapped origins; pandana for many origins.
 - [references/remote-sensing-and-change.md](skills/open-map-stack/references/remote-sensing-and-change.md) — Sentinel-2/Landsat reflectance calibration, cloud masking, SAR, multi-date change detection, spectral indices, time-series reductions, and zonal statistics.
 - [references/spatial-statistics-and-ml.md](skills/open-map-stack/references/spatial-statistics-and-ml.md) — spatial autocorrelation (Moran/LISA/FDR), geostatistics/kriging, multi-criteria suitability (MCDA/AHP), and spatial machine learning with block CV.
 - [references/terrain-and-point-clouds.md](skills/open-map-stack/references/terrain-and-point-clouds.md) — DEM hygiene, GDAL terrain derivatives, WhiteboxTools/GRASS hydrology, PDAL point cloud workflows, and VoxelCity models.
@@ -175,7 +178,7 @@ OpenMapStack CLI. Use `open-map-stack` when engine selection or cross-system
 architecture is undecided; add `reproducible-gis-project` if the user wants to
 compile a chosen analysis into a full project.
 
-### Sentinel-2, raster and OSM specialists
+### Sentinel-2, raster, OSM and walking-access specialists
 
 Each of these skills takes one kind of bounded task and needs no project
 templates, worked example or OpenMapStack CLI. Each refuses work it has no
@@ -205,6 +208,19 @@ method for and names where that work goes, usually `open-map-stack`.
   [data-sources.md](skills/osm-data-analysis/references/data-sources.md),
   [formats-and-crs.md](skills/osm-data-analysis/references/formats-and-crs.md),
   [companion-skills.md](skills/osm-data-analysis/references/companion-skills.md).
+- [accessibility-analysis](skills/accessibility-analysis/SKILL.md) measures
+  walking access at city scale on a walk network built from a pinned OSM
+  extract: snapping with a stated maximum distance, a walking preset, speed and
+  time limit, reachable destinations, the reachable fraction and the unsnapped
+  count. A straight-line buffer is never reported as walking access.
+  Weighting by a population raster, transit and engine-scale routing stay with
+  `open-map-stack`. It writes only the outputs asked for and creates no project
+  layout. References:
+  [walking-access.md](skills/accessibility-analysis/references/walking-access.md),
+  [mobility-analysis.md](skills/accessibility-analysis/references/mobility-analysis.md),
+  [data-sources.md](skills/accessibility-analysis/references/data-sources.md),
+  [formats-and-crs.md](skills/accessibility-analysis/references/formats-and-crs.md),
+  [companion-skills.md](skills/accessibility-analysis/references/companion-skills.md).
 
 
 ### Additional materials:
@@ -250,6 +266,7 @@ collection installs these skills:
 | `sentinel-2-analysis` | No |
 | `raster-analysis` | No |
 | `osm-data-analysis` | No |
+| `accessibility-analysis` | No |
 
 Use `-a claude-code` for Claude Code or `-a cursor` for Cursor, `-g` for global
 installation and `--copy` for independent copies. To choose several skills but
@@ -379,6 +396,7 @@ every skill for every request.
 - “Build a cloud-masked NDVI median composite from the Sentinel-2 L2A scenes we chose.” → `sentinel-2-analysis`.
 - “Compute forest area per municipality from this land-cover raster.” → `raster-analysis`.
 - “Which OSM tags mean pharmacy in Tartu? Pin a dated extract and count them.” → `osm-data-analysis`.
+- “Which of these addresses reach a pharmacy within a 15-minute walk on the OSM extract we pinned?” → `accessibility-analysis`.
 
 The primary skill can use focused support. A bounded lookup or query review
 does not require a project; material multi-stage analyses retain the complete

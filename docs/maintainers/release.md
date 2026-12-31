@@ -173,7 +173,7 @@ Status: **Prepared for release on YYYY-MM-DD** from `main` at `<sha>`. Changes c
 - `sync_skill_assets.py --check`: <result>. `tool_registry.py check`: <result>; `due`: <overdue tools or none>.
 - Unit suite: <N tests, result>.
 - CI on the release pull request #n: `fixture-evals` and `duckdb-compatibility` on DuckDB 1.5.3 and 2.0.x ([run](...)), `worked-example` ([run](...)), `validate-manifests` ([run](...)).
-- Skill-bundle scan ([run](...)): <passed>; bundle digests, one per skill in `collection.json`: `open-map-stack` sha256:<...>, `reproducible-gis-project` sha256:<...>, `geospatial-data-discovery` sha256:<...>, `spatial-sql` sha256:<...>, `sentinel-2-analysis` sha256:<...>, `raster-analysis` sha256:<...>, `osm-data-analysis` sha256:<...>; the tag's run names the same.
+- Skill-bundle scan ([run](...)): <passed>; bundle digests, one per skill in `collection.json`: `open-map-stack` sha256:<...>, `reproducible-gis-project` sha256:<...>, `geospatial-data-discovery` sha256:<...>, `spatial-sql` sha256:<...>, `sentinel-2-analysis` sha256:<...>, `raster-analysis` sha256:<...>, `osm-data-analysis` sha256:<...>, `accessibility-analysis` sha256:<...>; the tag's run names the same.
 - Publication: `publish.yml` ([run](...)), `pages.yml` ([run](...)), post-release install reports `X.Y.Z`.
 - Known red checks that did not block: <rows of the table above, or none>.
 - No live or paid model evaluation was run for this release. <Or: name the agreed run, its models, trial count and spend.>

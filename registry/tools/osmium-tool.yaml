@@ -10,11 +10,11 @@ avoid_when: Peak memory is tighter than a few gigabytes for a country-sized file
 overlaps: [pyosmium, quackosm]
 aliases: [osmium-tool, osmium]
 guidance:
-  - skills/open-map-stack/references/analytics.md
   - skills/open-map-stack/references/data-sources.md
   - skills/open-map-stack/references/osm-features.md
   - skills/open-map-stack/references/processing.md
   - skills/open-map-stack/references/quickstart.md
+  - skills/open-map-stack/references/walking-access.md
 upstream:
   checked: "2026-12-28"
   latest_version: "1.19.1"

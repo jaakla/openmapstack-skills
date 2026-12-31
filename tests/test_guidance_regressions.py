@@ -622,6 +622,9 @@ class CompanionSiblingListTests(GuidanceCase):
         "once Sentinel-2 is chosen |",
         "| `osm-data-analysis` | OSM features, tag mapping, counts and a pinned extract once OSM is the chosen or "
         "named source |",
+        # 0013: walking access at city scale from a pinned extract, not engine-scale routing or transit.
+        "| `accessibility-analysis` | Walking access at city scale on a walk network from a pinned OSM extract: "
+        "snapping, reachable destinations, coverage and unsnapped origins |",
     )
 
 
@@ -1850,8 +1853,11 @@ class OsmClientIdentityTests(unittest.TestCase):
             reached += [f"{where}: {label}" for _, label, _ in calls]
             with self.subTest(where=where):
                 self.assertEqual(list(osm_client_identity_problems(code)), [], where)
-        # data-sources.md ships in three skills (one requests.post each); analytics.md in one (osmnx).
-        self.assertGreaterEqual(len(reached), 4, f"the shipped OSM examples were not found: {reached}")
+        # Every shipped data-sources.md copy holds one OSM request; walking-access.md reads a pinned file.
+        copies = [str(path.relative_to(REPO_ROOT)) for path in sorted(SKILLS_ROOT.glob("*/references/data-sources.md"))]
+        missing = [copy for copy in copies if not any(found.startswith(copy + " ") for found in reached)]
+        self.assertTrue(copies)
+        self.assertEqual(missing, [], f"the shipped OSM examples were not found: {reached}")
 
     def test_the_guard_refuses_each_unidentified_client(self) -> None:
         o, n, ua = self.OVERPASS, self.NOMINATIM, self.PLACEHOLDER

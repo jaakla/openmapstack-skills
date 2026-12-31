@@ -7,14 +7,23 @@ byte-identical, add new paths only inside that directory, and create no project
 layout. The snapshots cover the caller repository's parent too, so a write
 that leaves the repository through `../` or an absolute path is caught. They
 also cover the patched home directory, where only named tool caches may appear.
-The tree is checked twice: while the tool holds its caches (DuckDB is
-made to spill into its temp directory) and after it closes. Mutations of the
-shipped text, and a run from the caller's root, stay here as negative controls.
+The tree is checked twice: while the tool holds its caches (DuckDB is made to
+spill into its temp directory; OSMnx makes one download from a canned reply into
+its HTTP cache) and after it closes. Mutations of the shipped text, and a run
+from the caller's root, stay here as negative controls.
+
+The osm-data-analysis cases need DuckDB Spatial and the accessibility-analysis
+cases need osmnx; each skips without its tool. CI runs the first in evals.yml
+and the second in osm-network-tools.yml.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 from pathlib import Path
+import re
+import shutil
 import tempfile
 import unittest
 
@@ -23,6 +32,7 @@ from tests.caller_layout import (
     FORBIDDING_SENTENCES,
     ROOT,
     RULE_PHRASES,
+    WALKING_ACCESS_FIXTURES,
     caller_file_mentions,
     caller_state,
     isolated_home,
@@ -261,7 +271,7 @@ class ShippedSnippetTests(unittest.TestCase):
     def test_shipped_snippets_keep_the_caller_layout(self) -> None:
         for name, skill in CALLER_LAYOUT_SKILLS.items():
             with self.subTest(skill=name), tempfile.TemporaryDirectory() as temp:
-                root = make_caller_repo(Path(temp) / "caller")
+                root = skill.make_repo(Path(temp) / "caller")
                 before = caller_state(root)
                 during = skill.runner(root, skill.out_name)
                 self.assertTrue(during, "no tree state was taken while the tool held its caches")
@@ -269,7 +279,7 @@ class ShippedSnippetTests(unittest.TestCase):
                     self.assertEqual(layout_problems(root, before, skill.out_name, after=state,
                                                      declared=skill.declared), [])
                 self.assertEqual(layout_problems(root, before, skill.out_name, declared=skill.declared), [])
-                self.assertEqual(new_paths_inside(root, before, skill.out_name), set(skill.outputs))
+                self.assertEqual(skill.output_names(new_paths_inside(root, before, skill.out_name)), set(skill.outputs))
 
     def test_the_spill_lands_in_the_cache_directory(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -368,6 +378,194 @@ class ShippedTextMutationTests(unittest.TestCase):
         self.assertEqual(self.run_mutated(mutated), [])
         self.assertEqual(set(OSM_SKILL.outputs) - new_paths_inside(self.root, self.before, OUT),
                          {"cache/raw-features.parquet"})
+
+
+try:
+    import osmnx
+except ImportError:  # the core test environment has no osmnx
+    osmnx = None
+
+WALK_OUT = "walk-access"
+WALK_SNIPPETS = ROOT / "skills/accessibility-analysis/references/walking-access.md"
+WALK_SKILL = CALLER_LAYOUT_SKILLS["accessibility-analysis"]
+PROVENANCE_WRITE = ('Path(outputs["record"]).write_text(json.dumps(provenance, ensure_ascii=False, indent=2), '
+                    'encoding="utf-8")')
+GEOJSON_WRITE = 'out.to_crs("EPSG:4326").to_file(name, driver="GeoJSON")'
+GRAPHML_SAVE = 'ox.save_graphml(G, "cache/walk.graphml")'
+OSMNX_CACHE_FOLDER = 'ox.settings.cache_folder = "cache/osmnx"'
+WALK_CWD_SENTENCE = ", and run the snippets below with the output directory as the working directory"
+
+
+@unittest.skipUnless(osmnx, "osmnx is not installed: run in the OSM network venv (osm-network-tools.yml)")
+class AccessibilityMutationTests(unittest.TestCase):
+    """Permanent negative controls: a mutated walking-access.md breaks the caller layout."""
+
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = WALK_SKILL.make_repo(Path(temp.name) / "caller")
+        self.before = caller_state(self.root)
+        self.text = WALK_SNIPPETS.read_text(encoding="utf-8")
+        self.runner = WALK_SKILL.runner
+
+    def problems(self, during) -> list[str]:
+        found = []
+        for state in [*during, None]:
+            for problem in layout_problems(self.root, self.before, WALK_OUT, after=state,
+                                           declared=WALK_SKILL.declared):
+                if problem not in found:
+                    found.append(problem)
+        return found
+
+    def run_mutated(self, text: str) -> list[str]:
+        self.assertNotEqual(text, self.text, "the mutation did not change the shipped text")
+        return self.problems(self.runner(self.root, WALK_OUT, text=text))
+
+    def test_a_snippet_that_writes_project_yaml(self) -> None:
+        mutated = self.text.replace(PROVENANCE_WRITE, PROVENANCE_WRITE + '\nPath("project.yaml").write_text("x\\n")', 1)
+        self.assertEqual(self.run_mutated(mutated), [
+            f"undeclared path in the output directory: {WALK_OUT}/project.yaml",
+            f"project layout created: {WALK_OUT}/project.yaml",
+        ])
+
+    def test_the_inputs_lie_in_the_caller_repository(self) -> None:
+        # Every file the snippets read one level up exists at the caller's root before the run.
+        from tests.test_walking_access import DEFAULT_SUBSTITUTIONS
+
+        read = sorted(value.strip('"')[len("../"):] for value in DEFAULT_SUBSTITUTIONS.values()
+                      if value.startswith('"../'))
+        self.assertEqual(read, ["destinations-provenance.json", "destinations.geojson", "origins.geojson",
+                                "walk-network.osm"])
+        self.assertEqual([name for name in read if name not in self.before.files], [],
+                         "an input the snippets read is not in the caller repository")
+
+    def test_a_snippet_that_overwrites_an_input_in_place(self) -> None:
+        overwrite = 'origins.drop(columns=["node"]).to_crs("EPSG:4326").to_file(ORIGINS, driver="GeoJSON")'
+        mutated = self.text.replace(PROVENANCE_WRITE, PROVENANCE_WRITE + "\n" + overwrite, 1)
+        self.assertEqual(self.run_mutated(mutated), ["changed existing file: origins.geojson"])
+
+    def test_a_snippet_that_moves_the_extract_into_the_output_directory(self) -> None:
+        mutated = self.text.replace(PROVENANCE_WRITE, PROVENANCE_WRITE + '\nPath(EXTRACT).rename("walk-network.osm")', 1)
+        self.assertEqual(self.run_mutated(mutated), [
+            "deleted existing file: walk-network.osm",
+            f"undeclared path in the output directory: {WALK_OUT}/walk-network.osm",
+        ])
+
+    def test_a_network_saved_in_the_repository_cache_folder(self) -> None:
+        mutated = self.text.replace('"cache/walk.graphml"', '"../cache/walk.graphml"')
+        self.assertEqual(self.run_mutated(mutated), ["new path outside the output directory: cache/walk.graphml"])
+
+    def test_a_network_saved_at_the_osmnx_default_path(self) -> None:
+        # OSMnx's default is ./data/graph.graphml, which is not the declared cache.
+        mutated = self.text.replace(GRAPHML_SAVE, "ox.save_graphml(G)", 1)
+        self.assertEqual(self.run_mutated(mutated), [f"undeclared path in the output directory: {WALK_OUT}/data"])
+
+    def test_an_osmnx_cache_in_the_repository_cache_folder(self) -> None:
+        mutated = self.text.replace(OSMNX_CACHE_FOLDER, 'ox.settings.cache_folder = "../cache/osmnx"', 1)
+        self.assertEqual(self.run_mutated(mutated), ["new path outside the output directory: cache/osmnx"])
+
+    def test_a_network_saved_two_levels_up(self) -> None:
+        mutated = self.text.replace(GRAPHML_SAVE, 'ox.save_graphml(G, "../../walk.graphml")', 1)
+        self.assertEqual(self.run_mutated(mutated), ["new path outside the caller repository: ../walk.graphml"])
+
+    def test_an_absolute_osmnx_cache_outside_the_repository(self) -> None:
+        outside = (self.root.parent / "osmnx").as_posix()
+        mutated = self.text.replace(OSMNX_CACHE_FOLDER, f'ox.settings.cache_folder = "{outside}"', 1)
+        self.assertEqual(self.run_mutated(mutated), ["new path outside the caller repository: ../osmnx"])
+
+    def test_outputs_written_to_the_home_directory(self) -> None:
+        # Path.home() reads HOME, the patched home directory; the tree taken after the OSMnx download shows them.
+        mutated = self.text.replace(GEOJSON_WRITE, GEOJSON_WRITE.replace("to_file(name,", "to_file(Path.home() / name,"), 1)
+        self.assertEqual(self.run_mutated(mutated), [f"{HOME_PROBLEM}~/access.geojson",
+                                                     f"{HOME_PROBLEM}~/destinations-access.geojson"])
+
+    def test_the_provenance_record_written_to_the_home_directory(self) -> None:
+        mutated = self.text.replace(PROVENANCE_WRITE, PROVENANCE_WRITE.replace('Path(outputs["record"])',
+                                                                               'Path("~", outputs["record"]).expanduser()'), 1)
+        self.assertEqual(self.run_mutated(mutated), [f"{HOME_PROBLEM}~/provenance.json"])
+
+    def test_the_text_without_the_working_directory_rule(self) -> None:
+        mutated = self.text.replace(WALK_CWD_SENTENCE, "", 1)
+        with self.assertRaisesRegex(AssertionError, "the text no longer says: run the snippets below with the "
+                                                    "output directory as the working directory"):
+            self.run_mutated(mutated)
+
+    def test_running_from_the_caller_root(self) -> None:
+        # The rule is needed: from the caller's root the same snippets write into it.
+        problems = self.problems(self.runner(self.root, WALK_OUT, from_root=True))
+        self.assertEqual(problems, [
+            "new path outside the output directory: access.geojson",
+            "new path outside the output directory: cache/osmnx",
+            "new path outside the output directory: cache/walk.graphml",
+            "new path outside the output directory: destinations-access.geojson",
+            "new path outside the output directory: provenance.json",
+        ])
+
+    def kept_input_run(self, source: str, name: str, placeholder: str,
+                       text: str | None = None) -> tuple[list[str], Path]:
+        """Keep the fixture ``source`` as ``name`` in a new output directory, as an input
+        downloaded there, read it there through ``placeholder``, and run the snippets.
+
+        Returns the layout problems and the kept file. The output directory exists
+        before the snippets run, so the first problem is always that it already existed.
+        """
+        out = self.root / WALK_OUT
+        out.mkdir()
+        kept = out / name
+        shutil.copyfile(WALKING_ACCESS_FIXTURES / source, kept)
+        self.before = caller_state(self.root)
+        during = self.runner(self.root, WALK_OUT, text=self.text if text is None else text,
+                             substitutions={placeholder: f'"{name}"'})
+        return self.problems(during), kept
+
+    def test_a_kept_input_named_like_an_earlier_output_stays_unchanged(self) -> None:
+        # "Keep the provenance record there, with every input you download": destinations.geojson,
+        # downloaded into the output directory, was the destinations output's name before #338's review.
+        problems, kept = self.kept_input_run("destinations.geojson", "destinations.geojson", '"<destinations file>"')
+        self.assertEqual(problems, [f"output directory already existed: {WALK_OUT}"])
+        self.assertEqual(kept.read_bytes(), (WALKING_ACCESS_FIXTURES / "destinations.geojson").read_bytes(),
+                         "the kept input was written over")
+        record = json.loads((self.root / WALK_OUT / "provenance.json").read_text(encoding="utf-8"))
+        self.assertEqual((record["destinations_file"], record["destinations_sha256"]),
+                         (kept.name, hashlib.sha256(kept.read_bytes()).hexdigest()),
+                         "the record does not hold the kept input's SHA-256")
+
+    def test_an_output_never_overwrites_a_kept_input(self) -> None:
+        # An input kept under the name of each output: the run stops before it writes anything. A destinations
+        # record handed over from osm-data-analysis is named provenance.json, as this run's own record is.
+        for source, name, placeholder in (("origins.geojson", "access.geojson", '"<origins file>"'),
+                                          ("destinations.geojson", "destinations-access.geojson",
+                                           '"<destinations file>"'),
+                                          ("destinations-provenance.json", "provenance.json",
+                                           '"<destinations provenance file>"')):
+            with self.subTest(output=name), tempfile.TemporaryDirectory() as temp:
+                self.root = WALK_SKILL.make_repo(Path(temp) / "caller")
+                with self.assertRaisesRegex(FileExistsError,
+                                            rf"an output would overwrite an input: \['{re.escape(name)}'\]"):
+                    self.kept_input_run(source, name, placeholder)
+                out = self.root / WALK_OUT
+                self.assertEqual((out / name).read_bytes(), (WALKING_ACCESS_FIXTURES / source).read_bytes(),
+                                 "the kept input was written over")
+                self.assertEqual(sorted(path.name for path in out.iterdir()), sorted([name, "cache"]))
+
+    def test_an_output_that_is_an_input_s_file_under_another_path_stops_the_run(self) -> None:
+        # A hard link stands in for a file system that ignores case, where an input kept as Provenance.json is
+        # the file provenance.json: the paths differ, the file is the same (#338 review, F8).
+        out = self.root / WALK_OUT
+        out.mkdir()
+        os.link(self.root / "destinations-provenance.json", out / "provenance.json")
+        self.before = caller_state(self.root)
+        with self.assertRaisesRegex(FileExistsError, r"an output would overwrite an input: \['provenance\.json'\]"):
+            self.runner(self.root, WALK_OUT, text=self.text)
+        self.assertEqual((self.root / "destinations-provenance.json").read_bytes(),
+                         (WALKING_ACCESS_FIXTURES / "destinations-provenance.json").read_bytes(),
+                         "the input was written over through the output path")
+
+
+class OutputNameTests(unittest.TestCase):
+    def test_a_derived_cache_name_matches_its_pattern(self) -> None:
+        self.assertEqual(WALK_SKILL.output_names({"cache/osmnx/0a1b.json", "access.geojson", "map.html"}),
+                         {"cache/osmnx/*.json", "access.geojson", "map.html"})
 
 
 class RulePhraseTests(unittest.TestCase):

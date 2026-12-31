@@ -108,6 +108,9 @@ class SpecialistRoutingTests(unittest.TestCase):
             "Sentinel-2 is chosen | `sentinel-2-analysis` |",
             "| OSM features, tag mapping, counts or a pinned extract once OSM is the chosen or named source | "
             "`osm-data-analysis` |",
+            # 0013: walking access at city scale from a pinned extract, over vector origins and destinations.
+            "| Walking access at city scale on a walk network from a pinned OSM extract: snapping, reachable "
+            "destinations and coverage over vector origins and destinations | `accessibility-analysis` |",
         ):
             with self.subTest(row=row[:40]):
                 self.assertIn(row, table)
@@ -133,9 +136,9 @@ class SpecialistRoutingTests(unittest.TestCase):
         text = " ".join(self.skill.split())
         for sentence in (
             "The same holds for a bounded request that one specialist covers: a masked Sentinel-2 composite or "
-            "index, alignment, regridding or zonal statistics of rasters, or OSM features, counts or a pinned "
-            "extract. When that specialist is installed, it takes the request; otherwise use the matching "
-            "reference below.",
+            "index, alignment, regridding or zonal statistics of rasters, OSM features, counts or a pinned "
+            "extract, or walking access at city scale from a pinned OSM extract. When that specialist is "
+            "installed, it takes the request; otherwise use the matching reference below.",
             "A bounded request that one installed specialist covers goes to that specialist.",
             # 0012: refuse-seasonal-forest-loss stays with the generalist; the imagery specialist is support only.
             "a changed-area claim from imagery stays here, because it needs error-adjusted area; an installed "
@@ -144,6 +147,88 @@ class SpecialistRoutingTests(unittest.TestCase):
             with self.subTest(sentence=sentence[:40]):
                 self.assertIn(sentence, text)
 
+    def test_population_weighting_transit_and_engine_routing_stay_with_the_generalist(self) -> None:
+        """0013: `accessibility-analysis` owns walking access at city scale: the network, snapping,
+        presets, reachable destinations and coverage over vector origins and destinations. Engine-scale
+        routing, transit and population-raster weighting go to `open-map-stack`. On a raster-weighted
+        task the walking specialist takes the whole walking step, not the network alone, and no step
+        of the others."""
+        text = " ".join(self.skill.split())
+        item = re.search(r"11\. \*\*Walking access\*\*.*?(?= 12\. )", text)
+        self.assertIsNotNone(item, "triage has no item 11 for walking access")
+        for sentence in (
+            "Weighting walking access by a population raster, scheduled transit and engine-scale routing stay here "
+            "too. For the raster-weighted task, an installed `accessibility-analysis` takes the walking step (walk "
+            "network, snapping and reachability from the grid's origin points) and the weighting stays here; it "
+            "takes no step of transit or engine-scale routing.",
+            "11. **Walking access** (\"which homes reach a pharmacy within a 15-minute walk on this pinned OSM "
+            "extract\", \"the share of these addresses within a 10-minute walk of a school\") → an installed "
+            "`accessibility-analysis`; otherwise `walking-access.md` + `mobility-analysis.md`. Weighting by a "
+            "population raster stays with this skill: the walking step goes as above, and the population raster "
+            "follows `raster-grids-and-zonal.md` and the population rules under \"Mobility / accessibility "
+            "analysis\" in `analytics.md`. Scheduled transit and engine-scale routing stay with this skill: "
+            "`analytics.md` + `mobility-analysis.md`.",
+            # 0013 keeps the isochrone sections in analytics.md, and walking-access.md has no isochrone
+            # method: an isochrone request must not get item 11 as a second route.
+            "Walking access from origins to destinations on a pinned OSM extract follows item 11; isochrone "
+            "polygons stay here.",
+        ):
+            with self.subTest(sentence=sentence[:40]):
+                self.assertIn(sentence, text)
+        # 0013 refuses population-raster weighting only: weighting by a count on vector origins is
+        # coverage over vector origins, so a wider "population-weighted access" claims the specialist's task.
+        self.assertNotRegex(text, r"(?i)population-weighted access")
+        # The generalist-only fallbacks are named bare; each must ship with the generalist.
+        for name in sorted(set(re.findall(r"`([a-z0-9-]+\.md)`", item.group(0)))):
+            with self.subTest(reference=name):
+                self.assertTrue((SKILL_ROOT / "references" / name).is_file(), f"item 11 names missing {name}")
+
+    def _named_skills(self) -> list[tuple[str, str]]:
+        """(position, name) for each skill the generalist sends work to: the description's list of
+        installed skills, the routing table's owner column, and every "installed `name`" in the body, also as a list."""
+        description = re.search(r'^description: "(.*)"$', self.skill, re.MULTILINE).group(1)
+        preferred = re.search(r"prefer installed (.*?) for their bounded tasks\.", description)
+        named = [("description", name) for name in re.split(r", (?:or )?| or ", preferred.group(1))] if preferred else []
+        for row in self._section("## Choose a primary skill").splitlines():
+            if row.startswith("| "):
+                named += [("routing table", name) for name in re.findall(r"`([^`]+)` \|$", row.rstrip())]
+        body = " ".join(self.skill.split("\n---\n", 1)[1].split())
+        for listed in re.findall(r"\binstalled ((?:`[^`]+`(?:,? or |, ))*`[^`]+`)", body):
+            named += [("body", name) for name in re.findall(r"`([^`]+)`", listed)]
+        return named
+
+    def test_every_skill_the_generalist_names_is_in_the_collection(self) -> None:
+        """A route to a skill that `collection.json` does not ship sends an agent nowhere (#336 review).
+
+        The other direction, every collection skill named, is the table, description and triage tests above."""
+        named = self._named_skills()
+        positions = {position for position, _ in named}
+        self.assertEqual(positions, {"description", "routing table", "body"}, "a naming position was not found")
+        missing = sorted({f"{position}: {name}" for position, name in named if name not in self.names})
+        self.assertEqual(missing, [], f"the generalist names skill(s) that collection.json does not list: {missing}")
+
+    # Code spans in the generalist shaped like a skill name that are not skills: a conda channel and a Python package.
+    NOT_SKILLS = {"conda-forge", "odc-stac"}
+
+    def test_every_code_span_shaped_like_a_skill_is_in_the_collection(self) -> None:
+        """The positions above miss a skill named in other words, such as "`x` when it is installed" (#336 review).
+
+        Every code span of lowercase words joined by hyphens is a collection skill or a listed exception;
+        a new exception is added to NOT_SKILLS. A name without backticks is not caught."""
+        spans = set(re.findall(r"`([a-z0-9]+(?:-[a-z0-9]+)+)`", self.skill))
+        self.assertTrue(spans & self.names, "no code span names a collection skill: the pattern no longer matches")
+        unknown = sorted(spans - self.names - self.NOT_SKILLS)
+        self.assertEqual(unknown, [], f"code span(s) shaped like a skill that collection.json does not list: {unknown}")
+        self.assertEqual(sorted(self.NOT_SKILLS - spans), [], "an exception no longer occurs: remove it")
+
+    def test_the_generalist_states_the_work_it_keeps(self) -> None:
+        """0012 and 0013: the generalist keeps multi-method, project and delivery work (#336 review).
+
+        Each specialist routes these tasks to `open-map-stack`; this is the sentence on the
+        generalist's side that takes them, next to the routing table that hands the rest out."""
+        table = " ".join(self._section("## Choose a primary skill").split())
+        self.assertIn("A bounded request that one installed specialist covers goes to that specialist. This skill "
+                      "keeps multi-method, project and delivery work, and the claim-narrowing rules below:", table)
 
     def test_triage_sends_sensor_scaling_and_sql_zonal_statistics_to_their_owner(self) -> None:
         """0012: `raster-analysis` applies the declared scale and offset of another sensor's
@@ -209,6 +294,7 @@ class RoutingMatrixTests(unittest.TestCase):
         for case_id, owner in (("bounded-sentinel-2-composite", "sentinel-2-analysis"),
                                ("bounded-raster-zonal", "raster-analysis"),
                                ("bounded-osm-tag-extract", "osm-data-analysis"),
+                               ("bounded-walking-access-postgis", "accessibility-analysis"),
                                ("osm-table-sql-tuning", "spatial-sql")):
             with self.subTest(case=case_id):
                 collection = by_id[case_id]["expectations"]["collection"]
@@ -226,10 +312,48 @@ class RoutingMatrixTests(unittest.TestCase):
                 self.assertEqual(collection["primary"], owner)
                 for name in refusing:
                     self.assertIn(name, collection["forbidden"])
-        # 0013: population-weighted access, transit and engine-scale routing are one generalist case each.
+        # 0013: population-raster weighting, transit and engine-scale routing are one generalist case each.
         for case_id in ("population-weighted-walking-access", "scheduled-transit-access", "engine-scale-drive-routing"):
             with self.subTest(case=case_id):
                 self.assertEqual(by_id[case_id]["expectations"]["collection"]["primary"], "open-map-stack")
+        # 0013: walking access over PostGIS tables goes to the walking specialist with the SQL
+        # specialist forbidden, and ST_DWithin tuning to the SQL specialist with the walking one
+        # forbidden. The walking specialist may support the walking step of access weighted by a
+        # population raster; transit and engine-scale routing forbid it.
+        walking = by_id["bounded-walking-access-postgis"]["expectations"]["collection"]
+        self.assertIn("spatial-sql", walking["forbidden"])
+        self.assertIn("accessibility-analysis",
+                      by_id["bounded-duckdb-sql-tuning"]["expectations"]["collection"]["forbidden"])
+        self.assertIn("accessibility-analysis",
+                      by_id["population-weighted-walking-access"]["expectations"]["collection"]["support"])
+        # Its description also routes GPS trajectories and privacy to the generalist by name.
+        for case_id in ("scheduled-transit-access", "engine-scale-drive-routing", "refuse-raw-trajectory-publish"):
+            with self.subTest(case=case_id):
+                self.assertIn("accessibility-analysis", by_id[case_id]["expectations"]["collection"]["forbidden"])
+        # 0013 (#336 review): OSM counts shown on a dashboard are delivery, which the generalist keeps, with
+        # the OSM specialist as support; OSM or another provider is discovery's, with the OSM specialist forbidden.
+        delivery = by_id["osm-with-delivery"]["expectations"]["collection"]
+        self.assertEqual(delivery["primary"], "open-map-stack")
+        self.assertIn("osm-data-analysis", delivery["support"])
+        provider = by_id["osm-or-other-provider"]["expectations"]["collection"]
+        self.assertEqual(provider["primary"], "geospatial-data-discovery")
+        self.assertIn("osm-data-analysis", provider["forbidden"])
+        # #338 delta review: walking time per school with no extract named is the walking specialist's, which
+        # pins the extract itself and may hand the school and park tags to the OSM specialist; the generalist
+        # and discovery are forbidden. An isochrone service is hosted routing: the generalist's, with the
+        # walking specialist forbidden. Walking access on a dashboard is delivery: the generalist's, with the
+        # walking specialist as support.
+        unnamed = by_id["walking-time-no-extract-named"]["expectations"]["collection"]
+        self.assertEqual(unnamed["primary"], "accessibility-analysis")
+        self.assertEqual(unnamed["support"], ["osm-data-analysis"])
+        for name in ("open-map-stack", "geospatial-data-discovery"):
+            self.assertIn(name, unnamed["forbidden"])
+        isochrones = by_id["walking-isochrone-service"]["expectations"]["collection"]
+        self.assertEqual(isochrones["primary"], "open-map-stack")
+        self.assertIn("accessibility-analysis", isochrones["forbidden"])
+        published = by_id["walking-access-with-delivery"]["expectations"]["collection"]
+        self.assertEqual(published["primary"], "open-map-stack")
+        self.assertIn("accessibility-analysis", published["support"])
         # 0012: once Sentinel-2 is chosen, its collection and scenes belong to the imagery specialist.
         scenes = by_id["bounded-sentinel-2-scene-selection"]["expectations"]["collection"]
         self.assertEqual(scenes["primary"], "sentinel-2-analysis")

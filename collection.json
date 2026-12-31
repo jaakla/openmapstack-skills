@@ -76,6 +76,17 @@
         "formats-and-crs.md",
         "companion-skills.md"
       ]
+    },
+    {
+      "name": "accessibility-analysis",
+      "path": "skills/accessibility-analysis",
+      "shared_references": [
+        "walking-access.md",
+        "mobility-analysis.md",
+        "data-sources.md",
+        "formats-and-crs.md",
+        "companion-skills.md"
+      ]
     }
   ]
 }
