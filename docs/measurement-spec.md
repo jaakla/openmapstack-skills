@@ -163,7 +163,7 @@ run is recorded or sent, and the facts used to recognise it (variables, paths, i
 |---|---|
 | Unsuccessful runs | The final status is not `passed`, or the run used `--fast`. |
 | CI | Any of these environment variables is set to a non-empty value: `CI` (unless its value is `false` or `0`), `GITHUB_ACTIONS`, `GITLAB_CI`, `BUILDKITE`, `CIRCLECI`, `TF_BUILD`, `JENKINS_URL`, `TEAMCITY_VERSION`, `BITBUCKET_BUILD_NUMBER`, `TRAVIS`, `APPVEYOR`, `CODEBUILD_BUILD_ID`, `DRONE`. |
-| Fixtures | (a) `OPENMAPSTACK_MEASUREMENT=off` is set: step 2 makes the eval runner and the test suite set it for themselves and every child process. (b) The project file resolves inside the `evals/` or `tests/` directory of an OpenMapStack source checkout, recognised as a directory that holds both `openmapstack/__init__.py` and `evals/run.py`. (c) `OPENMAPSTACK_CLEAN_RERUN=1` is set: a verification inside a clean-rerun or variant workspace is part of an outer run, and only the outer run can count. |
+| Fixtures | (a) `OPENMAPSTACK_MEASUREMENT=off` is set: step 2 makes the eval runner and the test suite set it for themselves and every child process, including the environment that each live-agent adapter builds for its sandbox from scratch instead of inheriting it. (b) The project file resolves inside the `evals/` or `tests/` directory of an OpenMapStack source checkout, recognised as a directory that holds both `openmapstack/__init__.py` and `evals/run.py`. (c) `OPENMAPSTACK_CLEAN_RERUN=1` is set: a verification inside a clean-rerun or variant workspace is part of an outer run, and only the outer run can count. |
 | Examples | (a) The project file resolves inside an `examples/` directory of an OpenMapStack source checkout or of an installed OpenMapStack skill. (b) The project's `project.id` equals the `project.id` of a shipped example. Step 2 generates that list from `examples/*/project.yaml` at build time and a test keeps it current, so a copied example is still recognised. |
 | Retries | At most one `verified` event per installation per UTC day. A successful verification on a day on which a `verified` event was already queued is not sent. A same-day retry therefore never counts, and repeat use needs a different day by definition. |
 
@@ -355,6 +355,9 @@ or when it contains one of these anywhere:
 
 - Measurement code runs only when the state is `on`, no override is set and the run is not
   excluded.
+- Only the `openmapstack verify` command-line entry point measures. A program that calls the
+  verification functions in its own process, as an external evaluation harness may, never triggers
+  measurement.
 - In `verify`, it runs after the result has been printed or written and after the exit code has
   been fixed. It cannot change either.
 - The event is first appended to the local queue, then sent in a background thread. The process
@@ -490,6 +493,9 @@ when:
   collector that is down or never answers (the exit code is unchanged and the added wall time stays
   within the sending limit);
 - `on` refuses without a terminal, and no environment variable turns measurement on;
+- a test runs a child process through each live-agent adapter's sandbox and through a clean rerun,
+  and shows that the child sees `OPENMAPSTACK_MEASUREMENT=off`; a verification function called in
+  process does not measure;
 - a test fails if a field outside the field table, or a forbidden field, appears in an event;
 - reports label days outside the observed period and outage days unknown, never zero;
 - the operator gives a written description of the collector and of every layer in front of it
