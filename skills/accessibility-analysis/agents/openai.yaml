@@ -1,0 +1,4 @@
+interface:
+  display_name: "Accessibility Analysis"
+  short_description: "Measure walking access on a pinned OSM walk network"
+  default_prompt: "Use $accessibility-analysis to measure walking access from a pinned OSM extract."

@@ -11,6 +11,7 @@ overlaps: [osmnx, pandana, city2graph]
 aliases: [networkx]
 modules: [networkx]
 guidance:
+  - skills/accessibility-analysis/SKILL.md
   - skills/open-map-stack/SKILL.md
   - skills/open-map-stack/references/analytics.md
   - skills/open-map-stack/references/spatial-graphs.md

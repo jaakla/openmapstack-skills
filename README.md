@@ -214,6 +214,7 @@ collection installs these skills:
 | `geospatial-data-discovery` | No |
 | `spatial-sql` | No |
 | `osm-data-analysis` | No |
+| `accessibility-analysis` | No |
 
 Use `-a claude-code` for Claude Code or `-a cursor` for Cursor, `-g` for global
 installation and `--copy` for independent copies. To choose several skills but

@@ -50,7 +50,7 @@ sys.path.insert(0, str(REPO_ROOT))
 from tests.caller_layout import FORBIDDING_SENTENCES  # noqa: E402
 
 SKILLS_ROOT = REPO_ROOT / "skills"
-SPECIALISTS = ("spatial-sql", "geospatial-data-discovery", "osm-data-analysis")
+SPECIALISTS = ("spatial-sql", "geospatial-data-discovery", "osm-data-analysis", "accessibility-analysis")
 SHORT_MARK = "> **If OpenMapStack is installed:**"
 LONG_MARK = "If OpenMapStack is installed:"
 ROUTING_HEADING = "## When the task expands"
