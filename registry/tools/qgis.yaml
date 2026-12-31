@@ -22,6 +22,7 @@ guidance:
   - skills/open-map-stack/references/services-and-scale.md
   - skills/open-map-stack/references/validation-and-ops.md
   - skills/open-map-stack/references/web-delivery.md
+  - skills/osm-data-analysis/SKILL.md
   - skills/reproducible-gis-project/SKILL.md
   - skills/spatial-sql/SKILL.md
 upstream:

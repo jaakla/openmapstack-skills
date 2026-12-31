@@ -1,6 +1,6 @@
 ---
 name: open-map-stack
-description: "Plan and execute ambiguous or multi-stage GIS work, jointly choosing authoritative sources, compute, storage and delivery for the scale and team. Covers vector/raster/point-cloud analysis, routing, QGIS, tiles and web maps. Use for unresolved geospatial architecture and end-to-end analysis; prefer installed geospatial-data-discovery, spatial-sql or reproducible-gis-project for their bounded tasks. Retains standalone GIS support when specialists are absent. Do not use for casual place lookups, ordinary travel directions or non-spatial coding."
+description: "Plan and execute ambiguous or multi-stage GIS work, jointly choosing authoritative sources, compute, storage and delivery for the scale and team. Covers vector/raster/point-cloud analysis, routing, QGIS, tiles and web maps. Use for unresolved geospatial architecture and end-to-end analysis; prefer installed geospatial-data-discovery, spatial-sql, sentinel-2-analysis, raster-analysis, osm-data-analysis or reproducible-gis-project for their bounded tasks. Retains standalone GIS support when specialists are absent. Do not use for casual place lookups, ordinary travel directions or non-spatial coding."
 metadata:
   version: "0.7.0"
 ---
@@ -20,9 +20,16 @@ one primary skill, with focused support only where the task needs it:
 | Compile or maintain a reproducible project from a chosen workflow | `reproducible-gis-project` |
 | Find and assess data against known requirements, including Portolan catalogs | `geospatial-data-discovery` |
 | Write/review/debug spatial SQL on an already chosen engine | `spatial-sql` |
+| Pick the collection and scenes of Sentinel-2 L2A imagery, then mask, index or composite them, once Sentinel-2 is chosen | `sentinel-2-analysis` |
+| Align, regrid or summarize existing rasters: one grid, NoData, regridded totals, class area, zonal statistics in Python, another sensor's declared scale and offset | `raster-analysis` |
+| OSM features, tag mapping, counts or a pinned extract once OSM is the chosen or named source | `osm-data-analysis` |
 
-If a specialist is absent, use this skill's local references for the bounded
-task. Do not require an installation or activate every skill. Material analyses
+A bounded request that one installed specialist covers goes to that specialist.
+This skill keeps multi-method, project and delivery work, and the claim-narrowing
+rules below: a changed-area claim from imagery stays here, because it needs
+error-adjusted area; an installed specialist then supports its bounded step
+only. If a specialist is absent, use this skill's local references for the
+bounded task. Do not require an installation or activate every skill. Material analyses
 retain the complete project contract below, including in a generalist-only
 install. Product-specific help follows `references/companion-skills.md`;
 OpenMapStack retains GIS semantics and cross-stage correctness.
@@ -46,7 +53,7 @@ Use `templates/` (including `templates/dashboard.html`) and the worked
 * **Mandatory CLI verification loop:** check whether the CLI is installed (`openmapstack --version` or `python3 -m openmapstack --version`, then use whichever form works for every command below). If available, run `openmapstack doctor --json` upfront to probe tools, `openmapstack validate`, `openmapstack run`, `openmapstack verify project.yaml --fast` for sub-second hook/metadata pre-checks, and finish with `openmapstack verify project.yaml --rerun` (rebuilding in an empty workspace). Use `openmapstack checks --json` for check requirements and fix hints instead of reading checker source code. Make that `verify --rerun` your last step and do not deliver until it passes; a passing `validate` alone is not enough. Missing capability is `not_testable`, never an implicit pass.
 * **Delivery targets, findings & credits:** record `delivery.schema: openmapstack-delivery/v1` for new projects (built-in dashboard by default; QGIS and Observable optional; legacy manifests without `delivery` keep v1 behavior). Generate durable Markdown findings (`openmapstack-findings/v1`) from pipeline results and render both frontmatter and body in the dashboard **Findings** tab (via `templates/dashboard.html` and `openmapstack.findings.read_findings`). Declare the real author and used toolkit (openmapstack), with used version id; render linked credits with canonical run time in every view, and review the attribution prose of data sources manually.
 * **Basemaps:** honor user choices and appropriate local/regional services; otherwise use the preconfigured public Protomaps fallback in `references/web-delivery.md`, with light/dark switching and visible provider attribution.
-* **Bounded one-shot exemption:** for a bounded one-shot SQL, CRS, conversion, or lookup question, the relevant domain reference is sufficient — a full project artifact is not needed.
+* **Bounded one-shot exemption:** for a bounded one-shot SQL, CRS, conversion, or lookup question, the relevant domain reference is sufficient — a full project artifact is not needed. The same holds for a bounded request that one specialist covers: a masked Sentinel-2 composite or index, alignment, regridding or zonal statistics of rasters, or OSM features, counts or a pinned extract. When that specialist is installed, it takes the request; otherwise use the matching reference below.
 * **Existing data stacks:** when the user already uses dlt, Dagster, dbt, QGIS, or Observable, read `references/established-stack.md`; preserve their chosen tools and never duplicate their SQL, ingestion, or scheduler definitions.
 
 ## Modules — read the relevant reference(s) before starting work
@@ -60,7 +67,8 @@ Use `templates/` (including `templates/dashboard.html`) and the worked
 | Compiling a reproducible GIS project artifact (`project.yaml`, pipeline, overrides, validation, presentation) | `references/project-spec.md` + `templates/` |
 | Running GDAL/OGR, GeoPandas, xarray, DuckDB, PostGIS, or PDAL — the actual processing | `references/processing.md` |
 | Writing or reviewing spatial SQL / GeoSQL in DuckDB Spatial, PostGIS, BigQuery GIS, Snowflake, or Sedona | `references/spatial-sql.md` |
-| Vector analytics, clustering, urban form, POI dedup, geocoding, network routing & isochrones, mobility & GPS trajectories | `references/analytics.md` |
+| Vector analytics, clustering, urban form, geocoding, network routing & isochrones, mobility & GPS trajectories | `references/analytics.md` |
+| OSM features from a pinned extract: tags, element types, geometry assembly, POI dedup, counts, provenance and ODbL attribution | `references/osm-features.md` |
 | Remote sensing, Sentinel-2/Landsat reflectance & cloud masking, SAR, change detection, vegetation indices, time-series & zonal stats | `references/remote-sensing-and-change.md` |
 | Sentinel-2 L2A detail: reflectance from item metadata, SCL cloud masking, comparable dates, normalized-difference indices, masked composites and per-pixel trends | `references/sentinel-2-imagery.md` |
 | Raster grid detail: resampling method, regridding counts, class area, zonal statistics in Python, raster correctness checklist | `references/raster-grids-and-zonal.md` |
@@ -155,18 +163,21 @@ A command that exits 0 can still produce a scientifically invalid geographic cla
 Before diving into a task, classify it:
 
 a) Use cases
-1. **Discovery** ("what data exists for…?", "is there a dataset of…?", "read this catalog") → start with `data-sources.md`. STAC search if raster; Overture or OSM if vector basemap; for a Portolan catalog read its `AGENTS.md` before querying. Many analysis pipelines start with a discovery step, but not all discovery tasks require a full project artifact.
+1. **Discovery** ("what data exists for…?", "is there a dataset of…?", "read this catalog") → an installed `geospatial-data-discovery` for a bounded source assessment; otherwise start with `data-sources.md`. STAC search if raster; Overture or OSM if vector basemap; for a Portolan catalog read its `AGENTS.md` before querying. Many analysis pipelines start with a discovery step, but not all discovery tasks require a full project artifact.
 2. **Conversion / CRS** ("convert this to…", "reproject to…", "the projection looks wrong") → `formats-and-crs.md`. Usually one `ogr2ogr` or `gdalwarp` call. Often needed as implicit intermediate step of analyses.
-3. **Analysis** ("how many buildings within 500m of…", "15-minute walk isochrones") → `analytics.md` and likely `processing.md`. Push to DuckDB/PostGIS first. Imagery, change detection or zonal stats ("what's the average elevation in…") → `remote-sensing-and-change.md`; hotspots, kriging, MCDA or spatial ML ("where are the hotspots?") → `spatial-statistics-and-ml.md`; DEMs, watersheds or LiDAR → `terrain-and-point-clouds.md`.
+3. **Analysis** ("how many buildings within 500m of…", "15-minute walk isochrones") → `analytics.md` and likely `processing.md`. Push to DuckDB/PostGIS first. Imagery or change detection → `remote-sensing-and-change.md`; zonal stats ("what's the average elevation in…") in Python → `raster-grids-and-zonal.md`, and as SQL in a database such as PostGIS → an installed `spatial-sql`, otherwise the PostGIS query under "Zonal statistics" in `remote-sensing-and-change.md`; hotspots, kriging, MCDA or spatial ML ("where are the hotspots?") → `spatial-statistics-and-ml.md`; DEMs, watersheds or LiDAR → `terrain-and-point-clouds.md`.
 4. **Delivery** ("publish this as a web map", "generate tiles for…") → `web-delivery.md`. PMTiles + Martin + MapLibre is the default.
 5. **Desktop / cartography** ("style this in QGIS", "make a print map", "automate this in QGIS") → `qgis.md`. Consider QGIS MCP for agentic workflows.
 
 b) Specialist operations
 6. **Project compilation** ("make a reproducible project", "rerun this analysis") → `project-spec.md` + `templates/`. Finish with `openmapstack verify --rerun`.
-7. **Spatial SQL** ("write this spatial query", "optimize this join") → `spatial-sql.md`.
-8. **Graph / GeoAI** ("build a graph from these features", "convert to NetworkX or PyG") → `spatial-graphs.md`.
-9. **Raster / point cloud** ("analyze this DEM", "process this LiDAR") → `processing.md` + `terrain-and-point-clouds.md`, or `remote-sensing-and-change.md` for imagery.
-10. **Spatial embeddings / ML** ("analyze locations using embeddings", "compute embeddings for these features", "train a model on this spatial data") → `spatial-statistics-and-ml.md`.
+7. **Spatial SQL** ("write this spatial query", "optimize this join") → an installed `spatial-sql`; otherwise `spatial-sql.md`.
+8. **Sentinel-2 imagery** ("July L2A scenes over our county with their clear-pixel share", "a cloud-masked Sentinel-2 composite", "NDVI from these L2A scenes") → an installed `sentinel-2-analysis`; otherwise `sentinel-2-imagery.md`. The declared scale and offset of another sensor's product, such as Landsat Collection 2 Level-2, go with raster grids (item 9). Landsat and other sensors' calibration and cloud masks, SAR, Sentinel-2 L1C and change claims → `remote-sensing-and-change.md`.
+9. **Raster grids & zonal** ("put these rasters on one grid", "forest area per municipality from this raster", "apply the Landsat Level-2 scale and offset") → an installed `raster-analysis`; otherwise `raster-grids-and-zonal.md`.
+10. **OSM features** ("which OSM tags mean pharmacy, and pin an extract", "count the schools in this OSM extract") → an installed `osm-data-analysis`; otherwise `osm-features.md` + `data-sources.md`.
+11. **Graph / GeoAI** ("build a graph from these features", "convert to NetworkX or PyG") → `spatial-graphs.md`.
+12. **Raster / point cloud** ("analyze this DEM", "process this LiDAR") → `processing.md` + `terrain-and-point-clouds.md`. Imagery follows items 8 and 9.
+13. **Spatial embeddings / ML** ("analyze locations using embeddings", "compute embeddings for these features", "train a model on this spatial data") → `spatial-statistics-and-ml.md`.
 
 When a specialist operation is a step of a material analysis, it belongs to the compiled project, and that project's `openmapstack verify --rerun` covers it. A bounded one-shot question, such as reviewing one spatial SQL query, needs no project and no rerun (see the bounded one-shot exemption above).
 

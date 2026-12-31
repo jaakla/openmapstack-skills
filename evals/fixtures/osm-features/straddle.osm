@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<osm version="0.6" generator="openmapstack-test">
+  <!-- Synthetic test data, not OpenStreetMap data. One school as a node and a building,
+       12 m apart in EPSG:3301, on both sides of the edge at x = 659080 of the
+       80 m grid that the dedup used before #335. -->
+  <bounds minlat="58.3774000" minlon="26.7196000" maxlat="58.3775000" maxlon="26.7200000"/>
+  <node id="1" version="1" lat="58.3774533" lon="26.7196741">
+    <tag k="amenity" v="school"/>
+    <tag k="name" v="School C"/>
+  </node>
+  <node id="21" version="1" lat="58.3774231" lon="26.7198257"/>
+  <node id="22" version="1" lat="58.3774209" lon="26.7199282"/>
+  <node id="23" version="1" lat="58.3774748" lon="26.7199324"/>
+  <node id="24" version="1" lat="58.3774770" lon="26.7198299"/>
+  <way id="20" version="1">
+    <nd ref="21"/><nd ref="22"/><nd ref="23"/><nd ref="24"/><nd ref="21"/>
+    <tag k="building" v="yes"/>
+    <tag k="amenity" v="school"/>
+  </way>
+</osm>

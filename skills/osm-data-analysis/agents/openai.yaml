@@ -1,0 +1,4 @@
+interface:
+  display_name: "OSM Data Analysis"
+  short_description: "Extract and count OSM features from a pinned extract"
+  default_prompt: "Use $osm-data-analysis to extract and count OSM features from a pinned extract."
