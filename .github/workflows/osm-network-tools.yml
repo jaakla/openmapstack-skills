@@ -11,6 +11,10 @@ on:
       - 'skills/open-map-stack/references/walking-access.md'
       - 'evals/fixtures/walking-access/**'
       - 'tests/test_walking_access.py'
+      - 'skills/accessibility-analysis/**'
+      - 'tests/test_accessibility_analysis.py'
+      - 'tests/caller_layout.py'
+      - 'tests/test_caller_layout.py'
       - 'evals/requirements-osm-network.txt'
       - '.github/workflows/osm-network-tools.yml'
   workflow_dispatch:
@@ -40,5 +44,7 @@ jobs:
         run: python -c "import osmnx, overturemaps, pyrosm, pandana"
       - name: Check the registry evidence
         run: python -m unittest -v tests.test_osm_network_tools
+      # The osm-data-analysis cases of test_caller_layout skip here without DuckDB;
+      # evals.yml runs them.
       - name: Run the walking-access snippets offline
-        run: python -m unittest -v tests.test_walking_access
+        run: python -m unittest -v tests.test_walking_access tests.test_accessibility_analysis tests.test_caller_layout

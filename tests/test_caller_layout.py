@@ -6,9 +6,14 @@ snippets, run offline in a new output directory, leave every existing file
 byte-identical, add new paths only inside that directory, and create no project
 layout. The snapshots cover the caller repository's parent too, so a write
 that leaves the repository through `../` or an absolute path is caught. The tree
-is checked twice: while the tool holds its caches (DuckDB is
-made to spill into its temp directory) and after it closes. Mutations of the
-shipped text, and a run from the caller's root, stay here as negative controls.
+is checked twice: while the tool holds its caches (DuckDB is made to spill into
+its temp directory; OSMnx makes one download from a canned reply into its HTTP
+cache) and after it closes. Mutations of the shipped text, and a run from the
+caller's root, stay here as negative controls.
+
+The osm-data-analysis cases need DuckDB Spatial and the accessibility-analysis
+cases need osmnx; each skips without its tool. CI runs the first in evals.yml
+and the second in osm-network-tools.yml.
 """
 from __future__ import annotations
 
@@ -214,7 +219,7 @@ class ShippedSnippetTests(unittest.TestCase):
                     self.assertEqual(layout_problems(root, before, skill.out_name, after=state,
                                                      declared=skill.declared), [])
                 self.assertEqual(layout_problems(root, before, skill.out_name, declared=skill.declared), [])
-                self.assertEqual(new_paths_inside(root, before, skill.out_name), set(skill.outputs))
+                self.assertEqual(skill.output_names(new_paths_inside(root, before, skill.out_name)), set(skill.outputs))
 
     def test_the_spill_lands_in_the_cache_directory(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -304,6 +309,90 @@ class ShippedTextMutationTests(unittest.TestCase):
         self.assertEqual(self.run_mutated(mutated), [])
         self.assertEqual(set(OSM_SKILL.outputs) - new_paths_inside(self.root, self.before, OUT),
                          {"cache/raw-features.parquet"})
+
+
+try:
+    import osmnx
+except ImportError:  # the core test environment has no osmnx
+    osmnx = None
+
+WALK_OUT = "walk-access"
+WALK_SNIPPETS = ROOT / "skills/accessibility-analysis/references/walking-access.md"
+WALK_SKILL = CALLER_LAYOUT_SKILLS["accessibility-analysis"]
+PROVENANCE_WRITE = ('Path("provenance.json").write_text(json.dumps(provenance, ensure_ascii=False, indent=2), '
+                    'encoding="utf-8")')
+GRAPHML_SAVE = 'ox.save_graphml(G, "cache/walk.graphml")'
+OSMNX_CACHE_FOLDER = 'ox.settings.cache_folder = "cache/osmnx"'
+WALK_CWD_SENTENCE = ", and run the snippets below with the output directory as the working directory"
+
+
+@unittest.skipUnless(osmnx, "osmnx is not installed: run in the OSM network venv (osm-network-tools.yml)")
+class AccessibilityMutationTests(unittest.TestCase):
+    """Permanent negative controls: a mutated walking-access.md breaks the caller layout."""
+
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = make_caller_repo(Path(temp.name) / "caller")
+        self.before = caller_state(self.root)
+        self.text = WALK_SNIPPETS.read_text(encoding="utf-8")
+        self.runner = WALK_SKILL.runner
+
+    def problems(self, during) -> list[str]:
+        found = []
+        for state in [*during, None]:
+            for problem in layout_problems(self.root, self.before, WALK_OUT, after=state,
+                                           declared=WALK_SKILL.declared):
+                if problem not in found:
+                    found.append(problem)
+        return found
+
+    def run_mutated(self, text: str) -> list[str]:
+        self.assertNotEqual(text, self.text, "the mutation did not change the shipped text")
+        return self.problems(self.runner(self.root, WALK_OUT, text=text))
+
+    def test_a_snippet_that_writes_project_yaml(self) -> None:
+        mutated = self.text.replace(PROVENANCE_WRITE, PROVENANCE_WRITE + '\nPath("project.yaml").write_text("x\\n")', 1)
+        self.assertEqual(self.run_mutated(mutated), [
+            f"undeclared path in the output directory: {WALK_OUT}/project.yaml",
+            f"project layout created: {WALK_OUT}/project.yaml",
+        ])
+
+    def test_a_network_saved_in_the_repository_cache_folder(self) -> None:
+        mutated = self.text.replace('"cache/walk.graphml"', '"../cache/walk.graphml"')
+        self.assertEqual(self.run_mutated(mutated), ["new path outside the output directory: cache/walk.graphml"])
+
+    def test_a_network_saved_at_the_osmnx_default_path(self) -> None:
+        # OSMnx's default is ./data/graph.graphml, which is not the declared cache.
+        mutated = self.text.replace(GRAPHML_SAVE, "ox.save_graphml(G)", 1)
+        self.assertEqual(self.run_mutated(mutated), [f"undeclared path in the output directory: {WALK_OUT}/data"])
+
+    def test_an_osmnx_cache_in_the_repository_cache_folder(self) -> None:
+        mutated = self.text.replace(OSMNX_CACHE_FOLDER, 'ox.settings.cache_folder = "../cache/osmnx"', 1)
+        self.assertEqual(self.run_mutated(mutated), ["new path outside the output directory: cache/osmnx"])
+
+    def test_the_text_without_the_working_directory_rule(self) -> None:
+        mutated = self.text.replace(WALK_CWD_SENTENCE, "", 1)
+        with self.assertRaisesRegex(AssertionError, "the text no longer says: run the snippets below with the "
+                                                    "output directory as the working directory"):
+            self.run_mutated(mutated)
+
+    def test_running_from_the_caller_root(self) -> None:
+        # The rule is needed: from the caller's root the same snippets write into it.
+        problems = self.problems(self.runner(self.root, WALK_OUT, from_root=True))
+        self.assertEqual(problems, [
+            "new path outside the output directory: access.geojson",
+            "new path outside the output directory: cache/osmnx",
+            "new path outside the output directory: cache/walk.graphml",
+            "new path outside the output directory: destinations.geojson",
+            "new path outside the output directory: provenance.json",
+        ])
+
+
+class OutputNameTests(unittest.TestCase):
+    def test_a_derived_cache_name_matches_its_pattern(self) -> None:
+        self.assertEqual(WALK_SKILL.output_names({"cache/osmnx/0a1b.json", "access.geojson", "map.html"}),
+                         {"cache/osmnx/*.json", "access.geojson", "map.html"})
 
 
 class RulePhraseTests(unittest.TestCase):
