@@ -24,6 +24,7 @@ import tempfile
 import types
 import unittest
 from unittest import mock
+import warnings
 
 from tests.test_osm_features import github_slug, no_network, section_body, working_directory
 from tests.test_standalone_specialists import HANDOFF_SKILLS, _check_ids, _product, kept_lines
@@ -51,6 +52,19 @@ BARRIER_SENTENCE = ("Snapping is a straight line that crosses rivers, railways a
 PANDANA_SENTENCE = ("For many origins, use **pandana** (contraction hierarchies, very fast on a static network; "
                     "it snaps points by planar distance, so pass projected coordinates, and check its licence "
                     "before using it in a hosted service).")
+# pandana's three silent errors and the refusal, beside the pandana sentence in every copy (#338 review,
+# blocker 2). PandanaTrapTests checks each fact with pandana itself on the fixture.
+PANDANA_WARNINGS = (
+    "A pair with no path gets the length 4294967.295 and only a warning: treat it as no path, never as a time.",
+    "`nearest_pois` gives a node that finds no destination within the search distance that distance as its "
+    "time, so with the time limit as the search distance an origin with no path counts as covered: keep only "
+    "the times that come with a destination id.",
+    "`get_node_ids` and `set_pois` snap a point to the nearest node at any distance, and with `mapping_distance` "
+    "they drop the points beyond it without a mark: snap as [below](#snap-origins-and-destinations) and count "
+    "the unsnapped points apart.",
+    "Never report a pandana result that was not checked against networkx on a sample of destinations, as the "
+    "pandana block does.",
+)
 # analytics.md keeps the engine-scale and population sections (record 0013).
 KEPT_ANALYTICS_HEADINGS = (
     "## Network analysis",
@@ -115,6 +129,10 @@ class MovedSectionTests(unittest.TestCase):
                 self.assertIn(EUCLIDEAN_SENTENCE, text)
                 self.assertIn(NO_SIMPLIFY_SENTENCE, flat(text))
                 self.assertIn(BARRIER_SENTENCE, flat(text))
+                for sentence in PANDANA_WARNINGS:
+                    self.assertIn(sentence, flat(text))
+                self.assertEqual(len(python_blocks_by_heading(text).get(PANDANA_HEADING, [])), 1,
+                                 f"{where} has no pandana block under {PANDANA_HEADING!r}")
 
     def test_analytics_keeps_a_short_stub_that_links_to_the_section(self, text: str | None = None):
         text = ANALYTICS.read_text(encoding="utf-8") if text is None else text
@@ -216,13 +234,19 @@ DESTINATIONS_PROVENANCE = FIXTURES / "destinations-provenance.json"
 # directory, and the snippets read them there, so no run reads or writes a committed fixture.
 INPUTS = (FIXTURE, ORIGINS, DESTINATIONS, DESTINATIONS_PROVENANCE)
 # Each heading holds one python block; they run in this order in one namespace.
+COVERAGE_HEADING = "## Reachable destinations and coverage"
+PANDANA_HEADING = "### Many origins with pandana"
 SNIPPET_HEADINGS = (
     NETWORK_HEADING,
     "## Preset, speed and time limit",
     "## Snap origins and destinations",
-    "## Reachable destinations and coverage",
+    COVERAGE_HEADING,
+    "### Status and reachable fraction",
     "## Write with provenance",
 )
+# The pandana block runs in the place of the networkx one; the blocks before and after are the same.
+PANDANA_SNIPPET_HEADINGS = tuple(PANDANA_HEADING if heading == COVERAGE_HEADING else heading
+                                 for heading in SNIPPET_HEADINGS)
 CACHE_INSTRUCTION = "Make a `cache` directory inside the output directory"
 CWD_INSTRUCTION = "run the snippets below with the output directory as the working directory"
 EXTRACT_DATE = "2026-01-01"
@@ -256,7 +280,7 @@ PROVENANCE_KEYS = {
     "extract_file", "extract_sha256", "walk_filter", "preset", "profile", "walking_speed_kmh",
     "time_limit_min", "snap_max_m", "metric_crs", "origins_file", "origins_sha256", "destinations_file",
     "destinations_sha256", "destinations_provenance", "origins", "snapped", "unsnapped", "covered", "reachable_fraction",
-    "osmnx_version", "networkx_version", "geopandas_version", "license", "license_url", "attribution",
+    "osmnx_version", "networkx_version", "geopandas_version", "router", "license", "license_url", "attribution",
     "attribution_url",
 }
 ATTRIBUTION = "© OpenStreetMap contributors"
@@ -483,10 +507,16 @@ class WorkflowPathTests(unittest.TestCase):
         self.patterns = trigger["pull_request"]["paths"]
         runs = " ".join(step.get("run", "") for job in workflow["jobs"].values() for step in job["steps"])
         self.modules = sorted(set(re.findall(r"\btests\.[\w.]+", runs)))
+        self.imported = set(re.findall(r"\bimport ([\w, ]+)", runs)[0].replace(",", " ").split()) \
+            if "import " in runs else set()
 
     def test_the_job_runs_the_executed_walking_access_tests(self):
         for module in ("tests.test_walking_access", "tests.test_accessibility_analysis", "tests.test_caller_layout"):
             self.assertIn(module, self.modules)
+
+    def test_a_missing_package_fails_the_job_instead_of_skipping(self):
+        # The executed classes skip without osmnx or pandana; the job's import step must fail first.
+        self.assertLessEqual({"osmnx", "pandana"}, self.imported)
 
     def test_every_imported_module_and_read_file_is_watched(self):
         files = sorted({module_file(module) for module in local_imports(self.modules)}
@@ -780,6 +810,7 @@ class ExecutedSnippetTests(unittest.TestCase):
         import geopandas as gpd
         self.assertEqual((record["osmnx_version"], record["networkx_version"], record["geopandas_version"]),
                          (ox.__version__, nx.__version__, gpd.__version__))
+        self.assertEqual(record["router"], {"name": "networkx", "version": nx.__version__})
         # The counts agree with the written outputs.
         statuses = self.access["status"].value_counts().to_dict()
         self.assertEqual(record["origins"], len(self.access))
@@ -821,6 +852,186 @@ class ExecutedSnippetTests(unittest.TestCase):
             finite = frame["best_time_s"].dropna()
             self.assertTrue((finite < float("inf")).all())
         self.assertTrue(self.access.loc[["O3", "O4"], "best_time_s"].isna().all())
+
+
+try:
+    import pandana
+except ImportError:  # the core test environment has no pandana
+    pandana = None
+
+NEEDS_PANDANA = "osmnx or pandana is not installed: run in the OSM network venv (osm-network-tools.yml)"
+NO_PATH = 4294967.295  # pandana 0.8.1's length for a pair with no path
+# pandana rounds each edge's time to 0.001 s; the fixture's longest walk has fewer than 40 edges.
+PANDANA_TOLERANCE_S = 0.05
+
+
+def written(out: Path) -> tuple:
+    """The two GeoJSON outputs as {id: properties} and the provenance record, read from ``out``."""
+    def features(name):
+        return {feature["properties"]["id"]: feature["properties"]
+                for feature in json.loads((out / name).read_text(encoding="utf-8"))["features"]}
+
+    return (features("access.geojson"), features("destinations-access.geojson"),
+            json.loads((out / "provenance.json").read_text(encoding="utf-8")))
+
+
+@unittest.skipUnless(ox and pandana, NEEDS_PANDANA)
+class PandanaSnippetTests(unittest.TestCase):
+    """The pandana block, run in the place of the networkx block, gives the networkx result (#338 review, blocker 2).
+
+    Both runs read the same fixture; per origin and per destination the statuses, counts and unsnapped set
+    are equal and the times agree within PANDANA_TOLERANCE_S, the pair with no path (O1 to D2, across the
+    river) and the origin with no path (O4) included.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        base = Path(cls.temp.name)
+        try:
+            cls.nx_ns = run_shipped_snippets(base / "networkx" / "walk-access")
+            cls.ns = run_shipped_snippets(base / "pandana" / "walk-access", headings=PANDANA_SNIPPET_HEADINGS)
+            cls.nx_out, cls.out = base / "networkx" / "walk-access", base / "pandana" / "walk-access"
+            cls.nx_access, cls.nx_destinations, cls.nx_record = written(cls.nx_out)
+            cls.access, cls.destinations, cls.record = written(cls.out)
+        except BaseException:
+            cls.temp.cleanup()
+            raise
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.temp.cleanup()
+
+    def assert_same_points(self, got: dict, expected: dict, fields: tuple[str, ...]):
+        self.assertEqual(sorted(got), sorted(expected))
+        for point, properties in expected.items():
+            with self.subTest(point=point):
+                for field in fields:
+                    self.assertEqual(got[point][field], properties[field], f"{point} {field}")
+                if properties["best_time_s"] is None:
+                    self.assertIsNone(got[point]["best_time_s"], f"{point} has a time but no walking path")
+                else:
+                    self.assertAlmostEqual(got[point]["best_time_s"], properties["best_time_s"],
+                                           delta=PANDANA_TOLERANCE_S, msg=f"{point} best_time_s")
+
+    def test_every_origin_agrees_with_networkx(self):
+        self.assert_same_points(self.access, self.nx_access, ("status", "reachable_destinations", "snap_m"))
+        self.assertEqual(self.nx_access["O4"]["status"], "unreachable", "the fixture lost its origin with no path")
+
+    def test_every_destination_agrees_with_networkx(self):
+        self.assert_same_points(self.destinations, self.nx_destinations, ("status", "snap_m"))
+        self.assertEqual(self.nx_destinations["D2"]["status"], "unreachable")
+
+    def test_the_counts_and_the_unsnapped_points_agree(self):
+        keys = ("origins", "snapped", "unsnapped", "covered", "reachable_fraction")
+        self.assertEqual({key: self.record[key] for key in keys}, {key: self.nx_record[key] for key in keys})
+        unsnapped = {point for point, properties in self.access.items() if properties["status"] == "unsnapped"}
+        self.assertEqual(unsnapped, {"O3"})
+
+    def test_the_pair_with_no_path_is_no_path(self):
+        # O1 and D2 are 55 m apart across the river: pandana's length is its no-path value, the block's is inf.
+        ns = self.ns
+        origins, destinations = ns["origins"].set_index("id"), ns["destinations"].set_index("id")
+        o1, d2 = int(origins.loc["O1", "node"]), int(destinations.loc["D2", "node"])
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            self.assertEqual(ns["net"].shortest_path_lengths([o1], [d2]), [NO_PATH])
+            self.assertEqual(list(ns["lengths"]([o1], [d2])), [float("inf")])
+        self.assertIsNone(self.access["O4"]["best_time_s"])
+
+    def test_the_record_names_pandana_and_its_check(self):
+        self.assertEqual(set(self.record), PROVENANCE_KEYS)
+        self.assertEqual(self.record["router"],
+                         {"name": "pandana", "version": pandana.__version__,
+                          "tolerance_s": self.ns["TOLERANCE_S"], "checked_destinations": ["D1", "D2", "D3"]})
+        self.assertEqual(sorted(path.name for path in self.out.iterdir()),
+                         ["access.geojson", "cache", "destinations-access.geojson", "provenance.json"])
+
+    def test_a_disagreement_with_networkx_stops_the_run(self):
+        # pandana's lengths 5 s too long: the check must stop the block before any output is written.
+        real = pandana.Network.shortest_path_lengths
+
+        def five_seconds_more(net, nodes_a, nodes_b, imp_name=None):
+            return [length + 5 for length in real(net, nodes_a, nodes_b, imp_name)]
+
+        with tempfile.TemporaryDirectory() as temp, \
+                mock.patch.object(pandana.Network, "shortest_path_lengths", five_seconds_more):
+            out = Path(temp) / "walk-access"
+            with self.assertRaisesRegex(RuntimeError, "pandana and networkx disagree .*do not report this result"):
+                run_shipped_snippets(out, headings=PANDANA_SNIPPET_HEADINGS)
+            self.assertEqual(sorted(path.name for path in out.iterdir()), ["cache"], "a result was written")
+
+    def test_an_origin_on_a_node_that_reaches_nothing_is_not_covered(self):
+        # Origin and destination exactly on nodes, so no walk to or from a node is added: nearest_pois gives
+        # the field-path node exactly the time limit, and t <= LIMIT_S on that value would count it covered.
+        # Each point takes its node's coordinates from the extract, so both are projected alike.
+        import xml.etree.ElementTree as ElementTree
+
+        lon_lat = {int(node.get("id")): [float(node.get("lon")), float(node.get("lat"))]
+                   for node in ElementTree.parse(FIXTURE).getroot().iter("node")}
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            for name, point_id, node in (("origins.geojson", "ON_FIELD", min(FIELD_PATH)),
+                                         ("destinations.geojson", "AT_D1", ONEWAY_ENDS[1])):
+                feature = {"type": "Feature", "properties": {"id": point_id},
+                           "geometry": {"type": "Point", "coordinates": lon_lat[node]}}
+                (base / name).write_text(json.dumps({"type": "FeatureCollection", "features": [feature]}),
+                                         encoding="utf-8")
+            ns = run_shipped_snippets(base / "walk-access", headings=PANDANA_SNIPPET_HEADINGS)
+            near = ns["net"].nearest_pois(ns["LIMIT_S"], "destinations", num_pois=1, include_poi_ids=True)
+            origin = ns["origins"].set_index("id").loc["ON_FIELD"]
+            destination = ns["destinations"].set_index("id").loc["AT_D1"]
+        self.assertEqual((origin["snap_m"], destination["snap_m"]), (0.0, 0.0), "a point is not on its node")
+        self.assertEqual((near.loc[min(FIELD_PATH), 1], pd_isna(near.loc[min(FIELD_PATH), "poi1"])),
+                         (ns["LIMIT_S"], True), "pandana no longer fills with the search distance")
+        self.assertEqual(origin["status"], "unreachable",
+                         f"an origin with no path is {origin['status']}: the fill value was read as a walk")
+
+
+@unittest.skipUnless(ox and pandana, NEEDS_PANDANA)
+class PandanaTrapTests(unittest.TestCase):
+    """What the pandana warnings state, checked with pandana itself on the fixture's walk network."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        try:
+            cls.ns = run_shipped_snippets(Path(cls.temp.name) / "walk-access", headings=PANDANA_SNIPPET_HEADINGS)
+        except BaseException:
+            cls.temp.cleanup()
+            raise
+        cls.net = cls.ns["net"]
+        cls.origins = cls.ns["origins"].set_index("id")
+        cls.destinations = cls.ns["destinations"].set_index("id")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.temp.cleanup()
+
+    def test_a_pair_with_no_path_gets_a_number_and_a_warning(self):
+        o1, d2 = int(self.origins.loc["O1", "node"]), int(self.destinations.loc["D2", "node"])
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            length = self.net.shortest_path_length(o1, d2)
+        self.assertEqual(length, NO_PATH)
+        self.assertTrue(caught, "no warning for a pair with no path")
+
+    def test_nearest_pois_fills_a_node_that_finds_nothing_with_the_search_distance(self):
+        o4 = int(self.origins.loc["O4", "node"])  # the field path: no destination at any distance
+        near = self.net.nearest_pois(self.ns["LIMIT_S"], "destinations", num_pois=1, include_poi_ids=True)
+        self.assertEqual(near.loc[o4, 1], self.ns["LIMIT_S"])
+        self.assertTrue(pd_isna(near.loc[o4, "poi1"]))
+
+    def test_pandana_snaps_at_any_distance_and_drops_without_a_mark(self):
+        import geopandas as gpd
+
+        points = gpd.read_file(ORIGINS).to_crs(self.ns["METRIC_CRS"]).set_index("id")
+        anywhere = self.net.get_node_ids(points.geometry.x, points.geometry.y)
+        far = points.geometry["O3"].distance(self.ns["nodes"].set_index("node").geometry[anywhere["O3"]])
+        self.assertGreater(far, self.ns["SNAP_MAX_M"], "O3 is no longer beyond the snap limit")
+        capped = self.net.get_node_ids(points.geometry.x, points.geometry.y, mapping_distance=self.ns["SNAP_MAX_M"])
+        self.assertEqual(sorted(set(points.index) - set(capped.index)), ["O3"])
+        self.assertEqual(self.origins.loc["O3", "status"], "unsnapped", "the block lost the unsnapped origin")
 
 
 if __name__ == "__main__":

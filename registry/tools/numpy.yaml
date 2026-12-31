@@ -13,6 +13,7 @@ guidance:
   - skills/open-map-stack/references/analytics.md
   - skills/open-map-stack/references/processing.md
   - skills/open-map-stack/references/spatial-statistics-and-ml.md
+  - skills/open-map-stack/references/walking-access.md
   - skills/open-map-stack/references/web-delivery.md
 upstream:
   checked: "2026-12-30"

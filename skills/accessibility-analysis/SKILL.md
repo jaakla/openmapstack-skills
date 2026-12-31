@@ -23,9 +23,13 @@ preset, speed and time limit.
 6. Snap with a stated maximum distance, and count unsnapped origins apart.
 7. Route with network times. A Euclidean buffer is never reported as walking
    access.
-8. Destinations handed over from an OSM extraction keep their provenance record
+8. Use pandana only through the pandana block in `references/walking-access.md`.
+   Its no-path length, its fill value and its snapping give wrong results
+   without an error, so never report a pandana result that was not checked
+   against networkx.
+9. Destinations handed over from an OSM extraction keep their provenance record
    and tag filter: do not decide the tags again.
-9. Use a metric CRS per `references/formats-and-crs.md`.
+10. Use a metric CRS per `references/formats-and-crs.md`.
 
 The transit profiles, service calendars and GTFS rules in
 `references/mobility-analysis.md` are outside this skill. Routing offered by an
@@ -57,7 +61,7 @@ For a bounded request, this rule wins over any project workflow.
 ```text
 ## Walking access: <destinations & area>
 - Source & pin: <source URL, extract date, SHA-256 of the download; clip bounds; SHA-256 of the file read>
-- Network: <walk filter; components kept>
+- Network: <walk filter; components kept; router: networkx, or pandana with the destinations its check recomputed>
 - Preset, speed & time limit: <preset label, walking speed, time limit; every override>
 - Snapping: <maximum distance; unsnapped count>
 - Result: <reachable fraction = covered/snapped; unreachable and beyond-limit destinations; output directory with access.geojson and destinations-access.geojson>

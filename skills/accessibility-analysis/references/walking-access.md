@@ -73,6 +73,8 @@ Always pass `bidirectional=True` and `retain_all=True` to `graph_from_xml`, and 
 
 For many origins, use **pandana** (contraction hierarchies, very fast on a static network; it snaps points by planar distance, so pass projected coordinates, and check its licence before using it in a hosted service).
 
+pandana gives wrong results without an error in three ways, and the [pandana block](#many-origins-with-pandana) handles each. A pair with no path gets the length 4294967.295 and only a warning: treat it as no path, never as a time. `nearest_pois` gives a node that finds no destination within the search distance that distance as its time, so with the time limit as the search distance an origin with no path counts as covered: keep only the times that come with a destination id. `get_node_ids` and `set_pois` snap a point to the nearest node at any distance, and with `mapping_distance` they drop the points beyond it without a mark: snap as [below](#snap-origins-and-destinations) and count the unsnapped points apart. Never report a pandana result that was not checked against networkx on a sample of destinations, as the pandana block does.
+
 ## Preset, speed and time limit
 
 Use a preset from [mobility-analysis.md](mobility-analysis.md), and record every value you override. The speed below is the reference walking profile of its general proposals, labelled `oms_general_v1`. The time limit is a choice: state it. Walking time on an edge is its length divided by the walking speed. Do not use `add_edge_speeds` or `add_edge_travel_times` for walking: they impute vehicle `maxspeed` values.
@@ -142,8 +144,94 @@ for o in origins[origins["snapped"]].itertuples():
         best_origin[o.id] = min(best_origin[o.id], t)
         best_destination[d] = min(best_destination[d], t)
         reached[o.id] += t <= LIMIT_S
+ROUTER = {"name": "networkx", "version": nx.__version__}
+```
+
+### Many origins with pandana
+
+When the networkx block is too slow or too large, run this one in its place. pandana finds the destinations within the time limit of every node in one search. Exact times beyond the limit are computed only for the origins and destinations that reach nothing within it. The block snaps nothing itself: it routes from the nodes the snap block chose. It fills `best_origin`, `best_destination` and `reached` as the networkx block does, so the blocks after it run unchanged. pandana cuts every edge's time down to a whole millisecond, so a walk that ends a fraction of a second past the limit can count as within it. Before the result is used, networkx recomputes every origin's walk to a sample of destinations, and the block stops when the two disagree by more than `TOLERANCE_S`.
+
+```python
+import math
+
+import numpy as np
+import pandana
+import pandas as pd
+
+NO_PATH = 4294967.295  # pandana's length for a pair with no path (UINT32_MAX / 1000): never a time
+TOLERANCE_S = 1.0  # pandana cuts every edge's time down to a whole 0.001 s
+CHECK_DESTINATIONS = 5  # destinations whose walks networkx recomputes before the result is used
+LIMIT_S = TIME_LIMIT_MIN * 60
+speed = WALK_KMH / 3.6
+
+# The same projected network and edge times; of parallel edges the fastest counts.
+# One frame with a fresh index: pandana joins the weights to the edges by index.
+xy = pd.DataFrame.from_dict(dict(G.nodes(data=True)), orient="index")[["x", "y"]]
+edges = (nx.to_pandas_edgelist(G)[["source", "target", "travel_time"]]
+         .groupby(["source", "target"], as_index=False).min())
+net = pandana.Network(xy["x"], xy["y"], edges["source"], edges["target"], edges[["travel_time"]], twoway=False)
+
+routed = origins[origins["snapped"]].reset_index(drop=True)
+targets = destinations[destinations["snapped"]].reset_index(drop=True)
+o_nodes, d_nodes = routed["node"].to_numpy("int64"), targets["node"].to_numpy("int64")
+o_walk, d_walk = routed["snap_m"].to_numpy() / speed, targets["snap_m"].to_numpy() / speed
 
 
+def lengths(from_nodes, to_nodes):
+    seconds = np.array(net.shortest_path_lengths(from_nodes, to_nodes), dtype=float)
+    seconds[seconds >= NO_PATH] = np.inf  # no walking path
+    return seconds
+
+
+times = np.full((len(routed), len(targets)), np.inf)  # origin x destination, both walks to and from the nodes
+if len(targets):
+    at = xy.loc[d_nodes].reset_index(drop=True)  # each destination at its own node's coordinates
+    if (net.get_node_ids(at["x"], at["y"]).to_numpy() != d_nodes).any():
+        raise RuntimeError("pandana would place a destination on another node at the same coordinates")
+    net.set_pois("destinations", LIMIT_S, len(targets), at["x"], at["y"])
+    near = net.nearest_pois(LIMIT_S, "destinations", num_pois=len(targets), include_poi_ids=True).loc[o_nodes]
+    ranks = range(1, len(targets) + 1)
+    seconds, poi = near[list(ranks)].to_numpy(), near[[f"poi{k}" for k in ranks]].to_numpy()
+    found = ~np.isnan(poi)  # no id: nothing found there, and the time is the search distance, not a walk
+    row, rank = np.nonzero(found)
+    j = poi[row, rank].astype(int)
+    times[row, j] = seconds[row, rank] + o_walk[row] + d_walk[j]
+within = times <= LIMIT_S
+# Beyond the limit, exact times only where a status or a best time needs them.
+lost = np.nonzero(~within.any(axis=1))[0]  # origins that reach no destination within the limit
+times[lost] = (lengths(np.repeat(o_nodes[lost], len(targets)), np.tile(d_nodes, len(lost)))
+               .reshape(len(lost), len(targets)) + o_walk[lost, None] + d_walk)
+far = np.nonzero(~within.any(axis=0))[0]  # destinations that no origin reaches within the limit
+times[:, far] = (lengths(np.repeat(o_nodes, len(far)), np.tile(d_nodes[far], len(routed)))
+                 .reshape(len(routed), len(far)) + o_walk[:, None] + d_walk[far])
+
+# Never report an unchecked pandana result: networkx recomputes the walks to a sample of destinations.
+reverse = G.reverse(copy=False)
+check = np.random.default_rng(0).choice(len(targets), size=min(CHECK_DESTINATIONS, len(targets)), replace=False)
+for j in check:
+    exact = nx.single_source_dijkstra_path_length(reverse, int(d_nodes[j]), weight="travel_time")
+    expected = np.array([exact.get(int(n), np.inf) for n in o_nodes]) + o_walk + d_walk[j]
+    got = lengths(o_nodes, np.full(len(o_nodes), d_nodes[j])) + o_walk + d_walk[j]
+    both = np.isfinite(expected) & np.isfinite(got)
+    clear = np.abs(expected - LIMIT_S) > TOLERANCE_S  # not a tie with the limit
+    if ((np.isinf(expected) != np.isinf(got)).any() or (np.abs(got[both] - expected[both]) > TOLERANCE_S).any()
+            or ((expected <= LIMIT_S) != within[:, j])[clear].any()):
+        raise RuntimeError(f"pandana and networkx disagree on the walks to {targets['id'][j]}: "
+                           "do not report this result")
+
+best_origin = {o: math.inf for o in origins["id"]} | dict(zip(routed["id"], times.min(axis=1, initial=np.inf)))
+best_destination = ({d: math.inf for d in destinations["id"]}
+                    | dict(zip(targets["id"], times.min(axis=0, initial=np.inf))))
+reached = {o: 0 for o in origins["id"]} | dict(zip(routed["id"], within.sum(axis=1)))
+ROUTER = {"name": "pandana", "version": pandana.__version__, "tolerance_s": TOLERANCE_S,
+          "checked_destinations": sorted(targets["id"].iloc[check].tolist())}
+```
+
+### Status and reachable fraction
+
+Either routing block fills `best_origin`, `best_destination` and `reached`; the status of each point follows from them.
+
+```python
 def status(best, snapped, within):
     if not snapped:
         return "unsnapped"
@@ -213,6 +301,7 @@ provenance = {
     "osmnx_version": ox.__version__,
     "networkx_version": nx.__version__,
     "geopandas_version": gpd.__version__,
+    "router": ROUTER,  # networkx, or pandana with the destinations its check recomputed
     "license": "ODbL-1.0",
     "license_url": "https://opendatacommons.org/licenses/odbl/1-0/",
     "attribution": "© OpenStreetMap contributors",

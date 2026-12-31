@@ -52,6 +52,10 @@ SERVICE_ROUTING_SENTENCE = ("Routing offered by an MCP server or a hosted servic
 HANDOFF_SENTENCE = ("Destinations handed over from an OSM extraction keep their provenance record and tag filter: "
                     "do not decide the tags again.")
 RESULT_LIMIT_SENTENCE = "A walking-access result holds only for its pinned extract, preset, speed and time limit."
+# pandana's silent errors, and the refusal to report an unchecked pandana result (#338 review, blocker 2).
+PANDANA_SENTENCES = ("Use pandana only through the pandana block in `references/walking-access.md`.",
+                     "Its no-path length, its fill value and its snapping give wrong results without an error, so "
+                     "never report a pandana result that was not checked against networkx.")
 # Each task the skill refuses and hands to the generalist (record 0013, Refusals).
 REFUSED = ("Engine-scale routing", "transit", "population-raster weighting", "GPS trajectories and privacy",
            "hosted routing", "spatial ML", "any full project, delivery or multi-method task")
@@ -212,7 +216,7 @@ class SkillTextTests(unittest.TestCase):
     def test_the_workflow_states_the_method_and_its_limits(self) -> None:
         workflow = flat(self.sections["## Workflow"])
         for sentence in (EUCLIDEAN_SENTENCE, TRANSIT_SENTENCE, SERVICE_ROUTING_SENTENCE, HANDOFF_SENTENCE,
-                         RESULT_LIMIT_SENTENCE):
+                         RESULT_LIMIT_SENTENCE, *PANDANA_SENTENCES):
             with self.subTest(sentence=sentence):
                 self.assertIn(sentence, workflow)
 
@@ -223,6 +227,7 @@ class SkillTextTests(unittest.TestCase):
         for needle in ("Preset, speed & time limit", "walking speed", "time limit",
                        "reachable fraction = covered/snapped", "unsnapped count", "maximum distance",
                        "unreachable and beyond-limit destinations",
+                       "router: networkx, or pandana with the destinations its check recomputed",
                        "snapping is a straight line that can cross a river, railway or fence"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, response)
