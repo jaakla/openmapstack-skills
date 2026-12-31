@@ -89,18 +89,37 @@ def class_area_m2(classes, transform, crs, nodata=None, *, equal_area=False):
 
 `exactextract` weights each cell by the share of it the polygon covers, which matters for small zones.
 
+Two traps give wrong numbers without an error:
+
+* Zones in another CRS than the raster only raise a warning, and the
+  statistics are wrong. Reproject the zones to the raster CRS first.
+* The pandas result has its own index, 0 to n−1, not the zones' index. Joining
+  on the index puts statistics on the wrong zones or leaves them empty. Carry a
+  key column into the result and join on that key. Each zone needs exactly one
+  key value.
+
 ```python
 from exactextract import exact_extract
 import geopandas as gpd
+import rasterio
+
+RASTER = "ndvi.tif"
+ZONE_KEY = "zone_id"  # a column that names each zone exactly once
 
 zones = gpd.read_file("zones.gpkg")
+if zones[ZONE_KEY].isna().any() or zones[ZONE_KEY].duplicated().any():
+    raise ValueError(f"{ZONE_KEY} must name each zone exactly once")
+with rasterio.open(RASTER) as src:
+    raster_crs = src.crs
+zones = zones.to_crs(raster_crs)  # another CRS only warns and gives wrong statistics
 result = exact_extract(
-    "ndvi.tif",
+    RASTER,
     zones,
     ops=["mean", "stdev", "min", "max", "count"],
+    include_cols=[ZONE_KEY],
     output="pandas",
 )
-zones = zones.join(result)
+zones = zones.merge(result, on=ZONE_KEY, how="left", validate="one_to_one")
 ```
 
 ### Raster correctness checklist

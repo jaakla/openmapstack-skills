@@ -192,6 +192,8 @@ Not changed here, reported for a follow-up issue:
 - `formats-and-crs.md` calls `da.rio.reproject(...)` without `import rioxarray`.
   The `ndvi_max.rio.to_raster(...)` snippets, now in `sentinel-2-imagery.md`
   and `processing.md`, import it since #196.
-- `raster-grids-and-zonal.md` joins exactextract results with `zones.join(result)`.
+- `raster-grids-and-zonal.md` joined exactextract results with `zones.join(result)`.
+  Fixed for #329: the snippet reprojects the zones to the raster CRS and joins
+  by a key column; `tests/test_raster_zonal_snippets.py` runs it.
 - `terrain-and-point-clouds.md` runs `exactextract ... -o buildings_with_height.gpkg`
   without `-f`; 0.3.0 exits with "Unknown output format".

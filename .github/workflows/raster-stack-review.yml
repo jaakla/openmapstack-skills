@@ -11,6 +11,8 @@ on:
       - 'registry/tools/planetary-computer.yaml'
       - 'registry/reviews/raster-stack.md'
       - 'tests/test_raster_stack_review.py'
+      - 'skills/**/references/raster-grids-and-zonal.md'
+      - 'tests/test_raster_zonal_snippets.py'
       - 'evals/requirements-raster-stack.txt'
       - '.github/workflows/raster-stack-review.yml'
   workflow_dispatch:
@@ -37,4 +39,4 @@ jobs:
         env:
           OPENMAPSTACK_RASTER_STACK_TESTS: '1'
           OPENMAPSTACK_EXACTEXTRACT_CLI_IMAGE: ${{ env.EXACTEXTRACT_IMAGE }}
-        run: python -m unittest -v tests.test_raster_stack_review
+        run: python -m unittest -v tests.test_raster_stack_review tests.test_raster_zonal_snippets

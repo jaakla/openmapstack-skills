@@ -31,6 +31,7 @@ review:
   evidence:
     - registry/reviews/raster-stack.md
     - tests/test_raster_stack_review.py
+    - tests/test_raster_zonal_snippets.py
   traps:
     - The PyPI wheel has no command line; the command line comes from the isciences/exactextract image or conda-forge.
     - The command line has no GeoPackage writer and drops the zone id unless -f names it.
