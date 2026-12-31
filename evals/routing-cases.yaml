@@ -175,6 +175,21 @@ cases:
         primary: sentinel-2-analysis
         support: []
         forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project, raster-analysis, osm-data-analysis]
+  # 0012: once Sentinel-2 is chosen, its collection and scenes belong to the imagery
+  # specialist, not to discovery.
+  - id: bounded-sentinel-2-scene-selection
+    prompt: |
+      We chose Sentinel-2 L2A from a public STAC catalog for our county. List
+      the scenes from July 2024 that cover it, give each scene's share of clear
+      land pixels from its scene classification band, and keep the scenes with
+      at least 60 percent clear pixels. Return the scene ids and acquisition
+      dates only; no composite, project or dashboard yet.
+    expectations:
+      single: *generalist
+      collection:
+        primary: sentinel-2-analysis
+        support: []
+        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project, raster-analysis, osm-data-analysis]
   - id: bounded-raster-zonal
     prompt: |
       We have a 10 m land-cover class raster in EPSG:3301 and municipality

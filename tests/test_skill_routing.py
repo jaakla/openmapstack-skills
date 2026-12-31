@@ -99,6 +99,19 @@ class SpecialistRoutingTests(unittest.TestCase):
         owners = [re.fullmatch(r"`([a-z0-9-]+)`", row.rstrip(" |").rsplit("| ", 1)[1]) for row in rows[1:]]
         self.assertEqual(sorted(match.group(1) for match in owners if match), sorted(self.names))
 
+    def test_the_table_gives_scenes_to_the_imagery_skill_and_named_osm_to_the_osm_skill(self) -> None:
+        """0012 gives `sentinel-2-analysis` the collection and scenes once Sentinel-2 is named;
+        0013 starts `osm-data-analysis` when OSM is the chosen or named source."""
+        table = self._section("## Choose a primary skill")
+        for row in (
+            "| Pick the collection and scenes of Sentinel-2 L2A imagery, then mask, index or composite them, once "
+            "Sentinel-2 is chosen | `sentinel-2-analysis` |",
+            "| OSM features, tag mapping, counts or a pinned extract once OSM is the chosen or named source | "
+            "`osm-data-analysis` |",
+        ):
+            with self.subTest(row=row[:40]):
+                self.assertIn(row, table)
+
     def test_the_description_prefers_every_other_installed_skill(self) -> None:
         description = re.search(r'^description: "(.*)"$', self.skill, re.MULTILINE).group(1)
         preferred = re.search(r"prefer installed (.*?) for their bounded tasks\.", description)
@@ -199,6 +212,10 @@ class RoutingMatrixTests(unittest.TestCase):
                 self.assertIn("open-map-stack", collection["forbidden"])
         self.assertIn("osm-data-analysis", by_id["osm-table-sql-tuning"]["expectations"]["collection"]["forbidden"])
         self.assertIn("geospatial-data-discovery", by_id["bounded-osm-tag-extract"]["expectations"]["collection"]["forbidden"])
+        # 0012: once Sentinel-2 is chosen, its collection and scenes belong to the imagery specialist.
+        scenes = by_id["bounded-sentinel-2-scene-selection"]["expectations"]["collection"]
+        self.assertEqual(scenes["primary"], "sentinel-2-analysis")
+        self.assertIn("geospatial-data-discovery", scenes["forbidden"])
 
 
 if __name__ == "__main__":  # pragma: no cover

@@ -25,9 +25,9 @@ installed before you hand work to one. The bounded specialists are:
 |---|---|
 | `geospatial-data-discovery` | Which source exists or suits known requirements, its fitness, and how to pin it |
 | `spatial-sql` | Spatial SQL on an engine that is already chosen: syntax, correctness and performance |
-| `sentinel-2-analysis` | Sentinel-2 L2A reflectance, masking, indices and composites once Sentinel-2 is chosen |
+| `sentinel-2-analysis` | Sentinel-2 L2A collection and scenes, reflectance, masking, indices and composites once Sentinel-2 is chosen |
 | `raster-analysis` | One explicit grid, NoData, resampling, regridded totals, class area and zonal statistics in Python |
-| `osm-data-analysis` | OSM features, tag mapping, counts and a pinned extract once OSM is the chosen source |
+| `osm-data-analysis` | OSM features, tag mapping, counts and a pinned extract once OSM is the chosen or named source |
 
 Each skill's own instructions say which task it hands to which sibling. Unlike a
 product companion, a sibling owns the GIS method of its task. Hand it that part

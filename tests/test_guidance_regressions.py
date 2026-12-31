@@ -612,6 +612,17 @@ class CompanionSiblingListTests(GuidanceCase):
                                  f"{path}: the sibling list is not the bounded specialists in collection.json")
                 self.assertShips(" ".join(text.split()),
                                  "Unlike a product companion, a sibling owns the GIS method of its task.", path)
+                # 0012 gives the imagery specialist the collection and scenes; 0013 starts the OSM
+                # specialist when OSM is the chosen or named source.
+                for row in self.ROWS:
+                    self.assertShips(text, row, path)
+
+    ROWS = (
+        "| `sentinel-2-analysis` | Sentinel-2 L2A collection and scenes, reflectance, masking, indices and composites "
+        "once Sentinel-2 is chosen |",
+        "| `osm-data-analysis` | OSM features, tag mapping, counts and a pinned extract once OSM is the chosen or "
+        "named source |",
+    )
 
 
 class RasterSpecialistSkillTests(GuidanceCase):
@@ -1016,16 +1027,19 @@ class DiscoveryHandoffTests(GuidanceCase):
     PATH = "skills/geospatial-data-discovery/SKILL.md"
     DESCRIPTION = (
         "Once OSM is the named source and the deliverable is OSM features, a tag mapping or a pinned extract, "
-        "route it to osm-data-analysis when it is installed; route masking, indices and composites of chosen "
-        "Sentinel-2 L2A imagery to sentinel-2-analysis when it is installed.")
+        "route it to osm-data-analysis when it is installed; route the choice of collection and scenes, masking, "
+        "indices and composites of chosen Sentinel-2 L2A imagery to sentinel-2-analysis when it is installed.")
     EXPANDS = (
         "Once OSM is the named source and the user wants OSM features, a tag-to-meaning mapping, counts or a "
         "pinned extract, hand the work to an installed `osm-data-analysis`.",
-        "Once the user has chosen Sentinel-2 L2A imagery, its masking, indices and composites go to an installed "
-        "`sentinel-2-analysis`.",
+        # 0012, Scope: sentinel-2-analysis owns "the collection and scenes" once Sentinel-2 is named.
+        "Once the user has chosen Sentinel-2 L2A imagery, its collection and scenes, masking, indices and composites "
+        "go to an installed `sentinel-2-analysis`.",
         "If the skill for that work is not installed, answer the source part (meaning, pin strategy, license) and "
         "name the extraction or imagery processing as the next step.",
-        "Choosing between providers, including OSM against another provider, stays here.",
+        # 0012, Refusals: which imagery or source suits, when none is chosen, goes to discovery.
+        "Choosing between providers, including OSM against another provider, stays here, and so does which imagery "
+        "suits when none is chosen.",
     )
     SIBLINGS = ("osm-data-analysis", "sentinel-2-analysis")
 

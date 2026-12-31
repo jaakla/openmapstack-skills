@@ -20,9 +20,9 @@ one primary skill, with focused support only where the task needs it:
 | Compile or maintain a reproducible project from a chosen workflow | `reproducible-gis-project` |
 | Find and assess data against known requirements, including Portolan catalogs | `geospatial-data-discovery` |
 | Write/review/debug spatial SQL on an already chosen engine | `spatial-sql` |
-| Mask, index or composite Sentinel-2 L2A imagery once Sentinel-2 is chosen | `sentinel-2-analysis` |
+| Pick the collection and scenes of Sentinel-2 L2A imagery, then mask, index or composite them, once Sentinel-2 is chosen | `sentinel-2-analysis` |
 | Align, regrid or summarize existing rasters: one grid, NoData, regridded totals, class area, zonal statistics in Python, another sensor's declared scale and offset | `raster-analysis` |
-| OSM features, tag mapping, counts or a pinned extract once OSM is the chosen source | `osm-data-analysis` |
+| OSM features, tag mapping, counts or a pinned extract once OSM is the chosen or named source | `osm-data-analysis` |
 
 A bounded request that one installed specialist covers goes to that specialist.
 This skill keeps multi-method, project and delivery work, and the claim-narrowing
@@ -172,7 +172,7 @@ a) Use cases
 b) Specialist operations
 6. **Project compilation** ("make a reproducible project", "rerun this analysis") → `project-spec.md` + `templates/`. Finish with `openmapstack verify --rerun`.
 7. **Spatial SQL** ("write this spatial query", "optimize this join") → an installed `spatial-sql`; otherwise `spatial-sql.md`.
-8. **Sentinel-2 imagery** ("a cloud-masked Sentinel-2 composite", "NDVI from these L2A scenes") → an installed `sentinel-2-analysis`; otherwise `sentinel-2-imagery.md`. The declared scale and offset of another sensor's product, such as Landsat Collection 2 Level-2, go with raster grids (item 9). Landsat and other sensors' calibration and cloud masks, SAR, Sentinel-2 L1C and change claims → `remote-sensing-and-change.md`.
+8. **Sentinel-2 imagery** ("July L2A scenes over our county with their clear-pixel share", "a cloud-masked Sentinel-2 composite", "NDVI from these L2A scenes") → an installed `sentinel-2-analysis`; otherwise `sentinel-2-imagery.md`. The declared scale and offset of another sensor's product, such as Landsat Collection 2 Level-2, go with raster grids (item 9). Landsat and other sensors' calibration and cloud masks, SAR, Sentinel-2 L1C and change claims → `remote-sensing-and-change.md`.
 9. **Raster grids & zonal** ("put these rasters on one grid", "forest area per municipality from this raster", "apply the Landsat Level-2 scale and offset") → an installed `raster-analysis`; otherwise `raster-grids-and-zonal.md`.
 10. **OSM features** ("which OSM tags mean pharmacy, and pin an extract", "count the schools in this OSM extract") → an installed `osm-data-analysis`; otherwise `osm-features.md` + `data-sources.md`.
 11. **Graph / GeoAI** ("build a graph from these features", "convert to NetworkX or PyG") → `spatial-graphs.md`.

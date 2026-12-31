@@ -157,6 +157,7 @@ class RoutingEvidenceTests(unittest.TestCase):
             "refuse-raw-trajectory-publish": generalist,
             # Records 0012 and 0013, and the sensor edges of #340:
             "bounded-sentinel-2-composite": "sentinel-2-analysis",
+            "bounded-sentinel-2-scene-selection": "sentinel-2-analysis",
             "bounded-raster-zonal": "raster-analysis",
             "sentinel-2-composite-zonal-handoff": "raster-analysis",
             "bounded-landsat-level-2-scale": "raster-analysis",
