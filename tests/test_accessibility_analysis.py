@@ -45,6 +45,10 @@ RESPONSE_HEADING = "## Response format (bounded walking access)"
 EUCLIDEAN_SENTENCE = "A Euclidean buffer is never reported as walking access."
 TRANSIT_SENTENCE = ("The transit profiles, service calendars and GTFS rules in `references/mobility-analysis.md` "
                     "are outside this skill.")
+# data-sources.md, shared whole, recommends OSM MCP servers for discovery, and they also offer routing
+# (planner ruling on #338): the skill's own text keeps their routing out of scope.
+SERVICE_ROUTING_SENTENCE = ("Routing offered by an MCP server or a hosted service is engine-scale routing and is "
+                            "outside this skill, as any engine is.")
 HANDOFF_SENTENCE = ("Destinations handed over from an OSM extraction keep their provenance record and tag filter: "
                     "do not decide the tags again.")
 RESULT_LIMIT_SENTENCE = "A walking-access result holds only for its pinned extract, preset, speed and time limit."
@@ -207,7 +211,8 @@ class SkillTextTests(unittest.TestCase):
 
     def test_the_workflow_states_the_method_and_its_limits(self) -> None:
         workflow = flat(self.sections["## Workflow"])
-        for sentence in (EUCLIDEAN_SENTENCE, TRANSIT_SENTENCE, HANDOFF_SENTENCE, RESULT_LIMIT_SENTENCE):
+        for sentence in (EUCLIDEAN_SENTENCE, TRANSIT_SENTENCE, SERVICE_ROUTING_SENTENCE, HANDOFF_SENTENCE,
+                         RESULT_LIMIT_SENTENCE):
             with self.subTest(sentence=sentence):
                 self.assertIn(sentence, workflow)
 

@@ -28,8 +28,10 @@ preset, speed and time limit.
 9. Use a metric CRS per `references/formats-and-crs.md`.
 
 The transit profiles, service calendars and GTFS rules in
-`references/mobility-analysis.md` are outside this skill. A walking-access
-result holds only for its pinned extract, preset, speed and time limit.
+`references/mobility-analysis.md` are outside this skill. Routing offered by an
+MCP server or a hosted service is engine-scale routing and is outside this
+skill, as any engine is. A walking-access result holds only for its pinned
+extract, preset, speed and time limit.
 
 ## Caller layout
 
