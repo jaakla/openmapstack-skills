@@ -152,7 +152,7 @@ ROUTER = {"name": "networkx", "version": nx.__version__}
 
 ### Many origins with pandana
 
-The networkx block searches the whole network once for each destination and keeps every time it finds, so its run time and memory grow with the destinations times the nodes of `G`; the number of origins adds little. Watch the node count, the destination count and the memory of the run. When that block is too slow or too large, run this one in its place. pandana finds the destinations within the time limit of every node in one search. Its memory also grows with the nodes times the destinations, because `nearest_pois` returns a row for every node and two columns for every destination. Exact times beyond the limit are computed pair by pair, only for the origins and destinations that reach nothing within it; when many origins reach nothing within the limit, the block costs about as much as the networkx one. The block snaps nothing itself: it routes from the nodes the snap block chose. It fills `best_origin`, `best_destination` and `reached` as the networkx block does, so the blocks after it run unchanged. pandana cuts every edge's time down to a whole millisecond, so a walk that ends a fraction of a second past the limit can count as within it. Before the result is used, networkx recomputes every origin's walk to a sample of destinations, and the block stops when the two disagree by more than `TOLERANCE_S`.
+The networkx block searches the whole network once for each destination and keeps every time it finds, so its run time and memory grow with the destinations times the nodes of `G`; the number of origins adds little. Watch the node count, the destination count and the memory of the run. When that block is too slow or too large, run this one in its place. pandana finds the destinations within the time limit of every node in one search. Its memory also grows with the nodes times the destinations, because `nearest_pois` returns a row for every node and two columns for every destination. Exact times beyond the limit are computed pair by pair, only for the origins and destinations that reach nothing within it; when many origins reach nothing within the limit, the block costs about as much as the networkx one. The block snaps nothing itself: it routes from the nodes the snap block chose. It fills `best_origin`, `best_destination` and `reached` as the networkx block does, so the blocks after it run unchanged. pandana cuts every edge's time down to a whole millisecond, so its times run short by up to a millisecond per edge, and a walk that ends just past the limit can count as within it. Before the result is used, networkx recomputes every origin's walk to a sample of destinations on the same cut edge times, and the block stops when the two disagree by more than `TOLERANCE_S`.
 
 ```python
 import math
@@ -162,7 +162,7 @@ import pandana
 import pandas as pd
 
 NO_PATH = 4294967.295  # pandana's length for a pair with no path (UINT32_MAX / 1000): never a time
-TOLERANCE_S = 1.0  # pandana cuts every edge's time down to a whole 0.001 s
+TOLERANCE_S = 0.01  # nearest_pois gives its times in single precision
 CHECK_DESTINATIONS = 5  # destinations whose walks networkx recomputes before the result is used
 LIMIT_S = TIME_LIMIT_MIN * 60
 speed = WALK_KMH / 3.6
@@ -208,11 +208,14 @@ far = np.nonzero(~within.any(axis=0))[0]  # destinations that no origin reaches 
 times[:, far] = (lengths(np.repeat(o_nodes, len(far)), np.tile(d_nodes[far], len(routed)))
                  .reshape(len(routed), len(far)) + o_walk[:, None] + d_walk[far])
 
-# Never report an unchecked pandana result: networkx recomputes the walks to a sample of destinations.
+# Never report an unchecked pandana result: networkx recomputes the walks to a sample of destinations,
+# on the edge times pandana uses: cut down to a whole 0.001 s, and 0.001 s below that.
+for u, v, k, data in G.edges(keys=True, data=True):
+    data["pandana_time"] = max(math.floor(data["travel_time"] * 1000), 1) / 1000
 reverse = G.reverse(copy=False)
 check = np.random.default_rng(0).choice(len(targets), size=min(CHECK_DESTINATIONS, len(targets)), replace=False)
 for j in check:
-    exact = nx.single_source_dijkstra_path_length(reverse, int(d_nodes[j]), weight="travel_time")
+    exact = nx.single_source_dijkstra_path_length(reverse, int(d_nodes[j]), weight="pandana_time")
     expected = np.array([exact.get(int(n), np.inf) for n in o_nodes]) + o_walk + d_walk[j]
     got = lengths(o_nodes, np.full(len(o_nodes), d_nodes[j])) + o_walk + d_walk[j]
     both = np.isfinite(expected) & np.isfinite(got)

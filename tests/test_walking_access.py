@@ -901,8 +901,30 @@ except ImportError:  # the core test environment has no pandana
 
 NEEDS_PANDANA = "osmnx or pandana is not installed: run in the OSM network venv (osm-network-tools.yml)"
 NO_PATH = 4294967.295  # pandana 0.8.1's length for a pair with no path
-# pandana rounds each edge's time to 0.001 s; the fixture's longest walk has fewer than 40 edges.
+# pandana cuts each edge's time down to a whole 0.001 s; the fixture's longest walk has fewer than 40 edges.
 PANDANA_TOLERANCE_S = 0.05
+
+
+def write_street(base: Path, spacings_m: list[float], origins: dict, destinations: dict) -> None:
+    """Write one footway with nodes ``spacings_m`` apart, and points at (metres east, metres north) of its
+    west end, as the inputs run_shipped_snippets reads in ``base``; the street runs along 58.38 N."""
+    def lat_lon(x, y):  # about 0.0008989 degrees of latitude and 0.0017132 of longitude per 100 m here
+        return 58.38 + y * 0.0008989 / 100, 26.72 + x * 0.0017132 / 100
+
+    xs = [0.0]
+    for spacing in spacings_m:
+        xs.append(xs[-1] + spacing)
+    lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<osm version="0.6" generator="test">']
+    lines += [f'  <node id="{k + 1}" version="1" lat="{lat:.7f}" lon="{lon:.7f}"/>'
+              for k, (lat, lon) in enumerate(lat_lon(x, 0) for x in xs)]
+    lines += ['  <way id="1" version="1">', *(f'    <nd ref="{k + 1}"/>' for k in range(len(xs))),
+              '    <tag k="highway" v="footway"/>', '  </way>', '</osm>']
+    (base / FIXTURE.name).write_text("\n".join(lines) + "\n", encoding="utf-8")
+    for name, points in ((ORIGINS.name, origins), (DESTINATIONS.name, destinations)):
+        features = [{"type": "Feature", "properties": {"id": point},
+                     "geometry": {"type": "Point", "coordinates": list(reversed(lat_lon(*where)))}}
+                    for point, where in points.items()]
+        (base / name).write_text(json.dumps({"type": "FeatureCollection", "features": features}), encoding="utf-8")
 
 
 def written(out: Path) -> tuple:
@@ -1000,6 +1022,31 @@ class PandanaSnippetTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "pandana and networkx disagree .*do not report this result"):
                 run_shipped_snippets(out, headings=PANDANA_SNIPPET_HEADINGS)
             self.assertEqual(sorted(path.name for path in out.iterdir()), ["cache"], "a result was written")
+
+    def test_a_long_walk_is_checked_on_pandana_s_own_edge_times(self):
+        # One footway of 3,000 edges, nodes 5-15 m apart: pandana cuts each edge's time down to a whole 0.001 s,
+        # so its walk along the whole street runs about 1.5 s short of networkx's on the exact times, more than
+        # any fixed tolerance of a second. Every origin is covered, so the block reaches its check, which
+        # compares that walk too (#338 review, F2).
+        import random
+
+        rng = random.Random(1)
+        spacings = [rng.uniform(5, 15) for _ in range(3000)]
+        east = sum(spacings)
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            write_street(base, spacings, {"WEST": (0, 3), "EAST": (east, 3)}, {"W": (0, -3), "E": (east, -3)})
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")  # pandana warns for each lost pair; there is none here
+                ns = run_shipped_snippets(base / "walk-access", headings=PANDANA_SNIPPET_HEADINGS)
+            origins, destinations = ns["origins"].set_index("id"), ns["destinations"].set_index("id")
+            west, east_node = int(origins.loc["WEST", "node"]), int(destinations.loc["E", "node"])
+            exact = nx.shortest_path_length(ns["G"], west, east_node, weight="travel_time")
+            cut = ns["lengths"]([west], [east_node])[0]
+            self.assertGreater(exact - cut, 1.0, "the street no longer makes pandana's cut times differ by a second")
+            self.assertEqual(ns["ROUTER"]["checked_destinations"], ["E", "W"])
+            self.assertEqual(sorted(path.name for path in (base / "walk-access").iterdir()),
+                             ["access.geojson", "cache", "destinations-access.geojson", "provenance.json"])
 
     def test_an_origin_on_a_node_that_reaches_nothing_is_not_covered(self):
         # Origin and destination exactly on nodes, so no walk to or from a node is added: nearest_pois gives
