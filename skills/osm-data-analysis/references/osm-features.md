@@ -12,6 +12,8 @@ One real feature can be a node, a closed way and a multipolygon relation at the 
 
 GDAL's OSM driver reads an extract into the layers `points`, `lines`, `multilinestrings`, `multipolygons` and `other_relations`. DuckDB reads each layer with `ST_Read`. A closed way becomes a polygon only when its tags mark an area. The driver assembles a multipolygon relation from the topology of its member ways. Keys outside the driver's default columns arrive in `other_tags`.
 
+DuckDB Spatial's `ST_ReadOSM` reads a `.osm.pbf` file faster, but it returns raw nodes, ways and relations: tags and member references, with no geometry for ways or relations. Use `ST_Read` when areas or relations count.
+
 Some DuckDB Spatial builds do not include GDAL's data files. `ST_Read` then stops with `Could not parse configuration file for OSM import`, and the session cannot open that file again. Start a new session and pass GDAL's `osmconf.ini` to each `ST_Read` call with `open_options = ['CONFIG_FILE=<path to osmconf.ini>']`. A GDAL install keeps that file in its data directory. The file decides which keys get their own columns, so record its path and SHA-256 in `osm_config` in the provenance record.
 
 ```sql

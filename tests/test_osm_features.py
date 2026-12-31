@@ -32,6 +32,11 @@ ROOT = Path(__file__).resolve().parents[1]
 CANONICAL = ROOT / "skills/open-map-stack/references/osm-features.md"
 ANALYTICS = ROOT / "skills/open-map-stack/references/analytics.md"
 FIXTURE = ROOT / "evals/fixtures/osm-features/schools.osm"
+# schools.osm as PBF, written with pyosmium 4.4.0 (osmium.SimpleWriter), for ST_ReadOSM.
+PBF_FIXTURE = ROOT / "evals/fixtures/osm-features/schools.osm.pbf"
+READ_OSM_SENTENCE = ("`ST_ReadOSM` reads a `.osm.pbf` file faster, but it returns raw nodes, ways and relations: "
+                     "tags and member references, with no geometry for ways or relations. "
+                     "Use `ST_Read` when areas or relations count.")
 # One school as a node and a building 12 m apart, on both sides of an 80 m cell edge.
 STRADDLE_FIXTURE = ROOT / "evals/fixtures/osm-features/straddle.osm"
 # GDAL's osmconf.ini, for a DuckDB Spatial build without GDAL's data files.
@@ -440,6 +445,33 @@ class ExecutedSnippetTests(unittest.TestCase):
         grid, crs = dedup_parameters(CANONICAL.read_text(encoding="utf-8"))
         self.assertEqual((record["dedup_grid_m"], record["metric_crs"]), (grid, crs))
         self.assertEqual(record["osm_config"], expected_osm_config())
+
+
+class ReadOsmTests(unittest.TestCase):
+    """The shipped claim that ST_ReadOSM gives raw elements, so ST_Read is the reader for areas."""
+
+    def test_every_shipped_copy_states_the_claim(self):
+        for path in sorted(ROOT.glob("skills/*/references/osm-features.md")):
+            with self.subTest(path=str(path.relative_to(ROOT))):
+                self.assertIn(READ_OSM_SENTENCE, " ".join(path.read_text(encoding="utf-8").split()))
+
+    def test_st_readosm_returns_raw_elements_without_geometry(self):
+        connection = spatial_connection_or_skip()
+        try:
+            columns = connection.execute("DESCRIBE SELECT * FROM ST_ReadOSM(?)", [str(PBF_FIXTURE)]).fetchall()
+            schools = connection.execute("""
+                SELECT kind::VARCHAR, id, refs, lat FROM ST_ReadOSM(?)
+                WHERE tags['amenity'] = 'school' ORDER BY kind, id  -- kind sorts as node, way, relation
+            """, [str(PBF_FIXTURE)]).fetchall()
+        finally:
+            connection.close()
+        types = {name: str(kind) for name, kind, *_ in columns}
+        self.assertNotIn("GEOMETRY", " ".join(types.values()), types)
+        self.assertEqual([row[:2] for row in schools],
+                         [("node", 9), ("node", 30), ("way", 120), ("relation", 200)])
+        relation = schools[3]
+        # The campus relation is only its member way ids, with no coordinates.
+        self.assertEqual((list(relation[2]), relation[3]), ([110, 111], None))
 
 
 class KnownMethodFaultTests(unittest.TestCase):
