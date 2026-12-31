@@ -47,6 +47,10 @@ ROUTING_HEADING = "## When the task expands"
 HANDOFF_SKILLS = re.compile(r"open-map-stack|reproducible-gis-project")
 PRODUCT_NAMES = r"(?i)open[ -]?map[ -]?stack|\bOMS\b|(?<![\w.-])project\.yaml\b|\bthe (?:project )?manifest\b|\bmanifest assumptions?\b|\bthe project file\b|(?<![\w./:-])data/(?:source|derived|overrides)/"
 HEADING = re.compile(r"^(#{1,6}) (.*)$")
+# A SKILL.md section that forbids creating a project layout has to name it. Only
+# there, and only these layout names, are allowed; product names stay flagged.
+CALLER_LAYOUT_HEADING = "## Caller layout"
+LAYOUT_NAMES = re.compile(r"(?<![\w.-])project\.yaml\b|(?<![\w./:-])data/(?:source|derived|overrides)/")
 
 
 def _product() -> re.Pattern[str]:
@@ -103,6 +107,26 @@ def kept_lines(text: str) -> list[tuple[int, str, bool]]:
     return kept
 
 
+def _section_lines(text: str, heading: str) -> set[int]:
+    """Line numbers inside the section that starts at `heading`, outside code fences."""
+    level = len(heading) - len(heading.lstrip("#"))
+    inside: set[int] = set()
+    in_fence = in_section = False
+    for number, line in enumerate(text.splitlines(), start=1):
+        if line.lstrip().startswith("```"):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        match = HEADING.match(line)
+        if match and len(match.group(1)) <= level:
+            in_section = line == heading
+            continue
+        if in_section:
+            inside.add(number)
+    return inside
+
+
 def _missing_reference(line: str, skills_root: Path, skill: str) -> str | None:
     """The first product reference file the line names that `skill` does not install."""
     product = {path.name for path in (skills_root / "open-map-stack/references").glob("*.md")}
@@ -124,8 +148,13 @@ def violations(skills_root: Path = SKILLS_ROOT) -> list[str]:
     found = []
     for skill in SPECIALISTS:
         for path in installed_files(skills_root, skill):
-            for number, line, routing in kept_lines(path.read_text(encoding="utf-8")):
+            text = path.read_text(encoding="utf-8")
+            caller_layout = (_section_lines(text, CALLER_LAYOUT_HEADING)
+                             if path == skills_root / skill / "SKILL.md" else set())
+            for number, line, routing in kept_lines(text):
                 rest = HANDOFF_SKILLS.sub("", line) if routing else line
+                if number in caller_layout:
+                    rest = LAYOUT_NAMES.sub("", rest)
                 if (product.search(rest) or check_ids.search(rest) or HANDOFF_SKILLS.search(rest)
                         or _missing_reference(line, skills_root, skill)):
                     found.append(f"{path.relative_to(skills_root.parent)}:{number}: {line.strip()[:160]}")
@@ -173,6 +202,29 @@ class StandaloneSpecialistTests(unittest.TestCase):
             target.write_text("\n".join(lines) + "\n", encoding="utf-8")
             self.assertEqual(violations(root),
                              ["skills/spatial-sql/references/spatial-sql.md:3: Then run `openmapstack verify project.yaml`."])
+
+    def test_a_caller_layout_section_may_name_the_layout_it_forbids(self) -> None:
+        import tempfile
+
+        def found(*body: str, file: str = "SKILL.md") -> list[str]:
+            with tempfile.TemporaryDirectory() as temp:
+                root = Path(temp) / "skills"
+                (root / SPECIALISTS[0] / "references").mkdir(parents=True)
+                (root / SPECIALISTS[0] / file).write_text(
+                    "\n".join(["---", f"name: {SPECIALISTS[0]}", "description: \"A skill.\"", "---", "",
+                               "# Skill", "", *body, "", "## Next", "Done."]) + "\n", encoding="utf-8")
+                return violations(root)
+
+        rule = "Never create project.yaml or data/source/."
+        self.assertEqual(found(CALLER_LAYOUT_HEADING, rule), [])
+        self.assertEqual(found(CALLER_LAYOUT_HEADING, "Then run openmapstack verify."),
+                         [f"skills/{SPECIALISTS[0]}/SKILL.md:9: Then run openmapstack verify."])
+        self.assertEqual(found("## Workflow", rule), [f"skills/{SPECIALISTS[0]}/SKILL.md:9: {rule}"])
+        self.assertEqual(found(CALLER_LAYOUT_HEADING, rule, "## Workflow", rule),
+                         [f"skills/{SPECIALISTS[0]}/SKILL.md:11: {rule}"])
+        # Only a SKILL.md carries the rule; a reference keeps the full guard.
+        self.assertEqual(found(CALLER_LAYOUT_HEADING, rule, file="references/notes.md"),
+                         [f"skills/{SPECIALISTS[0]}/references/notes.md:9: {rule}"])
 
     def test_the_standalone_text_keeps_the_rules_that_were_lost_downstream(self) -> None:
         sql = " ".join(reduced_text(SKILLS_ROOT / "spatial-sql/references/spatial-sql.md").split())
