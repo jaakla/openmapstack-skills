@@ -407,6 +407,79 @@ class HandoffTextTests(unittest.TestCase):
 
 
 OSM_FEATURES = REFERENCES / "osm-features.md"
+WORKFLOW = ROOT / ".github/workflows/osm-network-tools.yml"
+REQUIREMENTS = ROOT / "evals/requirements-osm-network.txt"
+# Files the executed tests read besides their imports; a change to any must run the workflow.
+WORKFLOW_READS = (CANONICAL, MOBILITY, OSM_FEATURES, FIXTURE, ORIGINS, DESTINATIONS, DESTINATIONS_PROVENANCE,
+                  ROOT / "skills/accessibility-analysis/references/walking-access.md", REQUIREMENTS, WORKFLOW)
+
+
+def local_imports(modules: list[str]) -> set[str]:
+    """Every tests.* and openmapstack.* module that ``modules`` import, directly or not, with themselves."""
+    import ast
+
+    seen: set[str] = set()
+    todo = list(modules)
+    while todo:
+        module = todo.pop()
+        if module in seen:
+            continue
+        path = ROOT / (module.replace(".", "/") + ".py")
+        if not path.is_file():
+            path = ROOT / module.replace(".", "/") / "__init__.py"
+        if not path.is_file():
+            continue
+        seen.add(module)
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            names = ([node.module] if isinstance(node, ast.ImportFrom) and node.module and not node.level
+                     else [alias.name for alias in node.names] if isinstance(node, ast.Import) else [])
+            todo += [name for name in names if name.split(".")[0] in ("tests", "openmapstack")]
+    return seen
+
+
+def module_file(module: str) -> str:
+    path = module.replace(".", "/") + ".py"
+    return path if (ROOT / path).is_file() else module.replace(".", "/") + "/__init__.py"
+
+
+def unwatched(paths: list[str], patterns: list[str]) -> list[str]:
+    """The paths that no pull_request path pattern matches ("**" spans directories)."""
+    from fnmatch import fnmatchcase
+
+    return [path for path in paths if not any(fnmatchcase(path, pattern.replace("**", "*")) for pattern in patterns)]
+
+
+class WorkflowPathTests(unittest.TestCase):
+    """The osm-network-tools workflow, the only CI job with osmnx, runs on a change to any file its tests use."""
+
+    def setUp(self) -> None:
+        import yaml
+
+        workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+        trigger = workflow.get("on", workflow.get(True))  # YAML 1.1 reads the key `on` as True
+        self.patterns = trigger["pull_request"]["paths"]
+        runs = " ".join(step.get("run", "") for job in workflow["jobs"].values() for step in job["steps"])
+        self.modules = sorted(set(re.findall(r"\btests\.[\w.]+", runs)))
+
+    def test_the_job_runs_the_executed_walking_access_tests(self):
+        for module in ("tests.test_walking_access", "tests.test_accessibility_analysis", "tests.test_caller_layout"):
+            self.assertIn(module, self.modules)
+
+    def test_every_imported_module_and_read_file_is_watched(self):
+        files = sorted({module_file(module) for module in local_imports(self.modules)}
+                       | {str(path.relative_to(ROOT)) for path in WORKFLOW_READS})
+        self.assertEqual(unwatched(files, self.patterns), [], "a file the executed tests use does not run the job")
+
+    def test_the_pattern_reader(self):
+        self.assertEqual(unwatched(["openmapstack/checks/spatial.py", "tests/x.py"], ["openmapstack/**"]),
+                         ["tests/x.py"])
+
+    def test_requirements_pin_the_routing_and_snapping_tools(self):
+        pins = dict(line.split("==") for line in REQUIREMENTS.read_text(encoding="utf-8").splitlines()
+                    if "==" in line and not line.startswith("#"))
+        for name in ("osmnx", "networkx", "geopandas", "pandana"):
+            with self.subTest(package=name):
+                self.assertIn(name, pins, f"{REQUIREMENTS.name} does not pin {name}")
 
 
 def producer_record_keys(text: str) -> list[str]:

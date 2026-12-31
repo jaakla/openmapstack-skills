@@ -1,7 +1,11 @@
-# Optional runtime for tests/test_osm_network_tools.py. Use Python 3.12.
-# The pins are the reviewed versions in registry/tools/{osmnx,overturemaps,pyrosm,pandana}.yaml;
-# change them together with those entries.
+# Optional runtime for tests/test_osm_network_tools.py and the executed walking-access tests
+# (tests/test_walking_access.py, tests/test_accessibility_analysis.py, tests/test_caller_layout.py).
+# Use Python 3.12. The pins are the reviewed versions in
+# registry/tools/{osmnx,overturemaps,pyrosm,pandana,networkx,geopandas}.yaml; change them together
+# with those entries. networkx routes and geopandas snaps in the walking-access snippets.
 osmnx==2.2.0
 overturemaps==2.2.0
 pyrosm==0.29.1
 pandana==0.8.1
+networkx==3.7
+geopandas==1.2.1
