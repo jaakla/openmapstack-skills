@@ -6,8 +6,10 @@ import argparse
 import json
 import os
 import shlex
+import signal
 import subprocess
 import sys
+import threading
 import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -22,7 +24,7 @@ from .environment import declared_tools, plan_python_environment, runtime_warnin
 from .project import ProjectError, get_in, load_json, load_project, project_path, step_outputs
 from . import delivery
 from .sampling import Sample, SamplingError, declared_sample, resolve_sample, run_mode, run_record_errors
-from .progress import Progress
+from .progress import Progress, Terminated
 from .validation import ValidationResult, validate_project
 from .verify import VerifyResult, verify_project
 
@@ -232,6 +234,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return int(args.handler(args))
+    except Terminated:
+        print("openmapstack: terminated", file=sys.stderr)
+        return 143
     except KeyboardInterrupt:
         print("openmapstack: interrupted", file=sys.stderr)
         return 130
@@ -279,12 +284,44 @@ def _verify_progress(args: argparse.Namespace) -> tuple[Progress, Any]:
     return Progress(None), None
 
 
+class _TerminateOnSigterm:
+    """Turn the first SIGTERM into ``Terminated`` while verify runs.
+
+    SIGTERM is what a tool timeout or ``kill`` sends. Raised in the main
+    thread, it takes the same path as Ctrl-C: the pipeline child is killed,
+    the rerun workspace is removed and the final progress line is written.
+    Only the main thread can install a handler; elsewhere this does nothing.
+    """
+
+    def __init__(self) -> None:
+        self._previous: Any = None
+        self._installed = False
+        self._fired = False
+
+    def _handle(self, signum: int, frame: Any) -> None:
+        if not self._fired:
+            self._fired = True
+            raise Terminated()
+
+    def install(self) -> None:
+        if hasattr(signal, "SIGTERM") and threading.current_thread() is threading.main_thread():
+            self._previous = signal.signal(signal.SIGTERM, self._handle)
+            self._installed = True
+
+    def restore(self) -> None:
+        if self._installed:
+            signal.signal(signal.SIGTERM, self._previous)
+            self._installed = False
+
+
 def _cmd_verify(args: argparse.Namespace) -> int:
     if args.fast and (args.rerun or args.metamorphic):
         print("openmapstack verify: --fast cannot be combined with --rerun or --metamorphic", file=sys.stderr)
         return 2
     progress, handle = _verify_progress(args)
+    sigterm = _TerminateOnSigterm()
     try:
+        sigterm.install()
         progress.start()
         plan = ", ".join(
             name for name, on in (("rerun", args.rerun), ("metamorphic", args.metamorphic), ("fast", args.fast)) if on
@@ -303,6 +340,9 @@ def _cmd_verify(args: argparse.Namespace) -> int:
             print(f"openmapstack: {exc}", file=sys.stderr)
             progress.finish("error", exit_code=2, detail=str(exc))
             return 2
+        except Terminated:
+            progress.finish("terminated", exit_code=143, detail="SIGTERM")
+            raise
         except KeyboardInterrupt:
             progress.finish("interrupted", exit_code=130)
             raise
@@ -319,6 +359,7 @@ def _cmd_verify(args: argparse.Namespace) -> int:
         progress.finish(result.status + (" (strict)" if args.strict else ""), exit_code=code)
         return code
     finally:
+        sigterm.restore()
         # A writer still stuck on an unread stream keeps its handle open
         # until exit rather than writing into a reused descriptor.
         if progress.close() and handle is not None:

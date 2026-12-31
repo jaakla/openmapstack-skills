@@ -37,6 +37,10 @@ HEARTBEAT_S = 20.0
 POLL_S = 1.0
 MAX_SILENCE_S = 30.0
 
+class Terminated(BaseException):
+    """SIGTERM during a command: unwinds like Ctrl-C, so cleanup still runs."""
+
+
 # Lines waiting for a slow reader; more are dropped and counted.
 MAX_QUEUED_LINES = 1024
 # How long the final line may wait for a reader before the command exits anyway.

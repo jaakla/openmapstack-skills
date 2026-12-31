@@ -524,17 +524,40 @@ class VerifyCliProgressTests(unittest.TestCase):
         self.assertRegex(stderr[-1], r"the pipeline timed out after 2\.0s \(in phase running pipeline\)$")
         _assert_gone(self, int((self.case / "never-created.waiting").read_text()))
 
-    def test_interrupt_reports_last_phase_kills_the_pipeline_and_exits_130(self) -> None:
+    def _signal_mid_pipeline(self, signum: int) -> tuple[int, str, list[str], int, Path]:
         never = self.case / "never-created"
         cli = self.cli(["verify", self.manifest, "--rerun", "--json"], {"OMS_TEST_RELEASE": str(never)})
+        workspace = Path(re.search(r"preparing workspace: copying inputs into (.+)$",
+                                   cli.wait_stderr(r"preparing workspace: ")).group(1))
         cli.wait_stderr(r"step load_trails")
+        # The pipeline creates the file, then writes its pid: wait for both.
         waiting = self.case / "never-created.waiting"
         deadline = time.monotonic() + WAIT_S
-        while not waiting.exists() and time.monotonic() < deadline:
+        while time.monotonic() < deadline and not (waiting.exists() and waiting.read_text().strip()):
             time.sleep(0.02)
         child_pid = int(waiting.read_text())
-        cli.proc.send_signal(signal.SIGINT)
+        cli.proc.send_signal(signum)
         code, stdout, stderr = cli.finish()
+        return code, stdout, stderr, child_pid, workspace
+
+    @unittest.skipIf(os.name == "nt", "POSIX signals")
+    def test_sigterm_reports_the_outcome_kills_the_pipeline_and_removes_the_workspace(self) -> None:
+        # Review #139 finding 3: a tool timeout or `kill` sends SIGTERM; a
+        # reader of the progress must still see how verify ended.
+        code, stdout, stderr, child_pid, workspace = self._signal_mid_pipeline(signal.SIGTERM)
+        self.assertEqual(code, 143)
+        self.assertEqual(stdout, "")
+        self.assertRegex(
+            "\n".join(stderr),
+            r"finished: terminated \(exit 143\); last phase: running pipeline, load_trails; "
+            r"duration [0-9.]+s; SIGTERM",
+        )
+        self.assertEqual(stderr[-1], "openmapstack: terminated")
+        _assert_gone(self, child_pid)
+        self.assertFalse(workspace.exists(), workspace)
+
+    def test_interrupt_reports_last_phase_kills_the_pipeline_and_exits_130(self) -> None:
+        code, stdout, stderr, child_pid, workspace = self._signal_mid_pipeline(signal.SIGINT)
         self.assertEqual(code, 130)
         self.assertEqual(stdout, "")
         self.assertRegex(
@@ -543,6 +566,7 @@ class VerifyCliProgressTests(unittest.TestCase):
         )
         self.assertEqual(stderr[-1], "openmapstack: interrupted")
         _assert_gone(self, child_pid)
+        self.assertFalse(workspace.exists(), workspace)
 
     def test_a_caller_reading_stdout_first_is_not_deadlocked_by_progress(self) -> None:
         # Review #139 finding 1, as a caller meets it: read stdout to EOF,

@@ -577,8 +577,10 @@ A clean rerun can take as long as the pipeline. `verify --rerun` (and
 inputs, validating rebuilt artifacts, comparing outputs) with the elapsed
 time, a heartbeat at least every 30 seconds in a quiet phase, and a final line
 with the outcome, the exit code, the last phase and the duration — also on a
-failure, a timeout or Ctrl-C. Progress never holds up the run: when nothing
-reads it, lines are dropped rather than stall the pipeline or its timeout. A pipeline names its active step by printing a
+failure, a timeout, Ctrl-C (exit 130) or SIGTERM (exit 143); on either signal
+the pipeline is killed and the rerun workspace removed. Progress never holds
+up the run: when nothing reads it, lines are dropped rather than stall the
+pipeline or its timeout. A pipeline names its active step by printing a
 line `openmapstack-step: <step id>`; when the id is a `processing.steps` id the
 progress gives its position there. Without such lines the progress says that
 the pipeline names no step. `--progress-file PATH` writes the progress to a
