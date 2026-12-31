@@ -626,7 +626,8 @@ pipeline or its timeout. A pipeline names its active step by printing a
 line `openmapstack-step: <step id>`; when the id is a `processing.steps` id the
 progress gives its position there. Without such lines the progress says that
 the pipeline names no step. `--progress-file PATH` writes the progress to a
-file instead (not the `--output` file), and `--quiet` turns it off; `--json` on stdout stays one JSON
+file instead (not the `--output` file, never the manifest; an existing file
+is replaced only when it is an earlier progress file), and `--quiet` turns it off; `--json` on stdout stays one JSON
 document either way. Exit codes, `--strict` and the clean-rerun evidence do not
 change. For an agent or script: run `run` and `verify --rerun` as one blocking
 call with a long timeout, or in the background with `--json --output FILE`, and

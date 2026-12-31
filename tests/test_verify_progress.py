@@ -646,6 +646,49 @@ class VerifyCliProgressTests(unittest.TestCase):
             self.assertNotIn("Traceback", stderr.getvalue())
             self.assertEqual(stdout.getvalue(), "")
 
+    def _refused(self, args: list[str], message: str, cwd: Path | None = None) -> None:
+        env = dict(os.environ, PYTHONPATH=str(REPO_ROOT))
+        proc = subprocess.run([sys.executable, "-m", "openmapstack", "verify", *args], cwd=cwd, env=env,
+                              capture_output=True, text=True, timeout=WAIT_S * 3)
+        self.assertEqual(proc.returncode, 2, (args, proc.stderr))
+        self.assertIn(message, proc.stderr)
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertEqual(proc.stdout, "")
+
+    def test_progress_file_never_truncates_the_manifest_or_another_existing_file(self) -> None:
+        # Review #346 item 1: `--progress-file project.yaml` truncated the
+        # manifest. The manifest is refused however it is named, and an
+        # existing file is replaced only when it is an earlier progress file.
+        manifest = Path(self.manifest)
+        before = manifest.read_bytes()
+        link = self.case / "link-to-manifest.yaml"
+        link.symlink_to(manifest)
+        is_manifest = "is the project manifest; choose another path"
+        for args, cwd in (
+            ([self.manifest, "--rerun", "--progress-file", self.manifest], None),
+            ([str(self.project), "--rerun", "--json", "--progress-file", str(self.project / "data" / ".." / "project.yaml")], None),
+            (["project.yaml", "--rerun", "--progress-file", "./project.yaml"], self.project),
+            ([self.manifest, "--rerun", "--progress-file", str(link)], None),
+            ([self.manifest, "--fast", "--progress-file", self.manifest], None),
+        ):
+            self._refused(args, is_manifest, cwd)
+            self.assertEqual(manifest.read_bytes(), before, args)
+
+        notes = self.case / "notes.txt"
+        notes.write_bytes(b"keep me\n")
+        empty = self.case / "empty.txt"
+        empty.write_bytes(b"")
+        dangling = self.case / "dangling.txt"
+        dangling.symlink_to(self.case / "absent-target.txt")
+        for path in (notes, empty, dangling):
+            self._refused([self.manifest, "--rerun", "--progress-file", str(path)],
+                          f"--progress-file {path} exists and is not a progress file of openmapstack verify; "
+                          "it is left unchanged: remove it or choose a new path")
+        self.assertEqual(notes.read_bytes(), b"keep me\n")
+        self.assertEqual(empty.read_bytes(), b"")
+        self.assertFalse((self.case / "absent-target.txt").exists())
+        self.assertEqual(manifest.read_bytes(), before)
+
     def test_static_verify_without_rerun_prints_no_progress_by_default(self) -> None:
         cli = self.cli(["verify", self.manifest, "--json"], {})
         code, stdout, stderr = cli.finish()

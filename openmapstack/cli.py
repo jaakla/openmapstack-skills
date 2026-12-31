@@ -21,7 +21,7 @@ from typing import Any
 
 from . import __version__
 from .environment import declared_tools, plan_python_environment, runtime_warnings
-from .project import ProjectError, get_in, load_json, load_project, project_path, step_outputs
+from .project import ProjectError, get_in, load_json, load_project, project_path, resolve_project_file, step_outputs
 from . import delivery
 from .sampling import Sample, SamplingError, declared_sample, resolve_sample, run_mode, run_record_errors
 from .progress import Progress, Terminated
@@ -137,7 +137,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--progress-file",
         type=Path,
         metavar="PATH",
-        help="write progress lines to PATH instead of stderr, for a caller that blocks and reads it afterwards",
+        help="write progress lines to PATH instead of stderr, for a caller that blocks and reads it afterwards; "
+        "an existing PATH is replaced only when it is an earlier progress file",
     )
     verify_parser.set_defaults(handler=_cmd_verify)
 
@@ -266,13 +267,47 @@ def _cmd_validate(args: argparse.Namespace) -> int:
     return 0 if result.ok(strict=args.strict) else 1
 
 
+# Every progress line, and so the first line of every progress file, starts so.
+PROGRESS_FILE_MARKER = b"openmapstack verify ["
+
+
+def _progress_file_refusal(path: Path, project: str) -> str | None:
+    """Why ``--progress-file PATH`` must not be written, or ``None``.
+
+    The file is opened for writing, which truncates it, so it is never the
+    manifest, and an existing file is replaced only when it is an earlier
+    progress file of this command (its first bytes are the progress-line
+    prefix). Anything else that exists, empty files and dangling links
+    included, is left as it is.
+    """
+    try:
+        manifest = resolve_project_file(project)
+    except (OSError, RuntimeError):
+        manifest = None
+    if manifest is not None and _same_file(path, manifest):
+        return f"--progress-file {path} is the project manifest; choose another path"
+    if not os.path.lexists(path):
+        return None
+    not_progress = (f"--progress-file {path} exists and is not a progress file of openmapstack verify; "
+                    "it is left unchanged: remove it or choose a new path")
+    if not os.path.exists(path):
+        return not_progress  # a dangling link: writing would create its target
+    try:
+        with path.open("rb") as existing:
+            head = existing.read(len(PROGRESS_FILE_MARKER))
+    except OSError as exc:
+        return f"cannot write --progress-file {path}: {exc}"
+    return None if head == PROGRESS_FILE_MARKER else not_progress
+
+
 def _verify_progress(args: argparse.Namespace) -> tuple[Progress, Any]:
     """Progress for this verify: a file, stderr, or silent.
 
     By default only a plan that runs the pipeline (``--rerun``,
     ``--metamorphic``) reports progress; ``--progress-file`` always does.
     Never stdout, so ``--json`` stays one document. An unusable
-    ``--progress-file`` raises ``OSError``.
+    ``--progress-file`` raises ``OSError``; the caller has already refused a
+    path that ``_progress_file_refusal`` rejects.
     """
     if args.quiet:
         return Progress(None), None
@@ -328,6 +363,11 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     if args.progress_file is not None and args.output is not None and _same_file(args.progress_file, args.output):
         print("openmapstack verify: --progress-file and --output must be different files", file=sys.stderr)
         return 2
+    if args.progress_file is not None:
+        refusal = _progress_file_refusal(args.progress_file, args.project)
+        if refusal is not None:
+            print(f"openmapstack verify: {refusal}", file=sys.stderr)
+            return 2
     try:
         progress, handle = _verify_progress(args)
     except OSError as exc:
