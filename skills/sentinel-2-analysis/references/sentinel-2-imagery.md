@@ -30,10 +30,11 @@ the item, never from constants in your code:
 
 Asset keys and item properties differ by catalog and change with
 reprocessing. Print one live item's assets and properties before you trust
-any key. Then fill two inputs, like `items` and `bbox`: `ASSET_KEYS` maps each
-band role below to that catalog's asset key, and `OFFSET_ALREADY_APPLIED`
-lists each property that says the pixels are already shifted. The function
-refuses an item with an unlisted property whose name contains "offset".
+any key. Then set two values from that item, as you set `items` and `bbox`.
+`ASSET_KEYS` maps each band role below to the catalog's asset key.
+`OFFSET_ALREADY_APPLIED` lists each property that says the pixels are already
+shifted. The function refuses an item with an unlisted property whose name
+contains "offset".
 
 ```python
 BASELINE_PROPERTIES = ("s2:processing_baseline", "processing:version")
@@ -259,3 +260,7 @@ with open("scenes.json", "w", encoding="utf-8") as file:
 ### Checklist
 
 * Align mixed-resolution bands deliberately. Sentinel-2 B03/B04/B08 are 10m; B11 is 20m, so choose resampling intentionally before NDMI/MNDWI/NDBI.
+  Resample SCL and other masks with nearest-neighbor only: any other method
+  mixes class codes and can invent a class, such as 6 between 4 and 8. Choose
+  the method per band: `odc.stac.load` takes a mapping from asset key to
+  method, such as `{"*": "bilinear", ASSET_KEYS["scl"]: "nearest"}`.

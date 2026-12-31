@@ -665,6 +665,14 @@ class RasterSpecialistSkillTests(GuidanceCase):
                 self.assertShips(text, "so only mutually valid pixels are analyzed", path)
                 self.assertShips(text, "Withhold the area claim and require matched-season scenes", path)
 
+    def test_every_sentinel_imagery_copy_keeps_scl_on_nearest_neighbor(self) -> None:
+        """Only the 20 m bullet moved from the raster checklist: the mask rule must ship with it."""
+        for path, text in _shipped_copies("sentinel-2-imagery.md").items():
+            checklist = " ".join(text[text.index("\n### Checklist\n"):].split())
+            with self.subTest(path=path):
+                self.assertShips(checklist, "Resample SCL and other masks with nearest-neighbor only", path)
+                self.assertShips(checklist, 'ASSET_KEYS["scl"]: "nearest"', path)
+
 
 class ScientificMethodologyGuidanceTests(GuidanceCase):
     """Tier 1 GIS methodology fixes: terrain, point clouds, spatial stats/ML,
