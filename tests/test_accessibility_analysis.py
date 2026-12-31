@@ -73,11 +73,15 @@ GENERALIST_ROUTE = {
                       "with `open-map-stack`."),
 }
 ENGINE_OR_TRANSIT = re.compile(r"(?i)engine-scale|transit")
-# Engine-scale and transit routers, DuckDB plain-graph routing (record 0013), and hosted distance-matrix
-# APIs (#338 review, item 8): no registry entries, so the skill's own text names none of them.
-ENGINES = re.compile(r"(?i)valhalla|osrm|graphhopper|openrouteservice|pgrouting|r5py|plain[- ]graph"
-                     r"|open ?trip ?planner|\botp\b|brouter"
-                     r"|distance[- ]?matrix|routes? ?matrix|mapbox[- ]matrix|matrix[- ](?:api|service)")
+# Engine-scale and transit routers, DuckDB plain-graph routing (record 0013), and hosted distance-matrix,
+# isochrone and routing APIs (#338 review, item 8): no registry entries, so the skill's own text names none
+# of them. A distance matrix or an isochrone as such is a result, not a service: only the API, service or
+# endpoint is matched, so an origin-destination matrix built with networkx stays nameable.
+ENGINES = re.compile(r"(?i)valhalla|osrm|graphhopper|openrouteservice|\bors\b|pgrouting|\bpgr_|r5py|\br5\b|conveyal"
+                     r"|plain[- ]graph|open[- ]?trip[- ]?planner|\botp\d*\b|brouter|traveltime"
+                     r"|isochrones?[- ](?:api|service|endpoint)|isoline"
+                     r"|distance[- ]?matrix[- ](?:api|service|endpoint)|routes?[- ]?matrix|mapbox[- ]matrix"
+                     r"|matrix[- ](?:api|service|routing)|routes?[- ]api")
 # The shipped files this skill owns or shares only with walking access. data-sources.md and
 # formats-and-crs.md are shared whole with other skills and are not checked here.
 ENGINE_FREE = ("SKILL.md", "agents/openai.yaml", "references/walking-access.md", "references/mobility-analysis.md")
@@ -375,11 +379,32 @@ class EngineCheckTests(unittest.TestCase):
                 "A routing matrix service, a hosted matrix API or computeRouteMatrix.\n")
         self.assertEqual(engine_names({"SKILL.md": text}),
                          ["SKILL.md:1: OpenTripPlanner", "SKILL.md:1: OTP", "SKILL.md:1: BRouter",
-                          "SKILL.md:2: distance-matrix", "SKILL.md:2: Distance Matrix", "SKILL.md:2: Mapbox Matrix",
+                          "SKILL.md:2: distance-matrix API", "SKILL.md:2: Distance Matrix API",
+                          "SKILL.md:2: Mapbox Matrix",
                           "SKILL.md:3: matrix service", "SKILL.md:3: matrix API", "SKILL.md:3: RouteMatrix"])
+
+    def test_the_engine_check_names_hosted_isochrone_and_routing_apis(self) -> None:
+        # The phrases the round-2 review passed through the check unflagged (#338 review, round 2).
+        phrases = {"Open-Trip-Planner": "Open-Trip-Planner", "OTP2": "OTP2",
+                   "the Mapbox Isochrone API": "Isochrone API", "the TravelTime API": "TravelTime",
+                   "the ORS isochrones endpoint": "ORS", "Geoapify isoline API": "isoline",
+                   "the Google Routes API": "Routes API", "the HERE Matrix Routing API": "Matrix Routing",
+                   "R5": "R5", "Conveyal": "Conveyal", "pgr_dijkstra": "pgr_"}
+        for phrase, first in phrases.items():
+            with self.subTest(phrase=phrase):
+                found = engine_names({"SKILL.md": f"Use {phrase}.\n"})
+                self.assertTrue(found, f"{phrase!r} passes the engine check")
+                self.assertEqual(found[0], f"SKILL.md:1: {first}")
 
     def test_the_engine_check_leaves_words_that_contain_otp_alone(self) -> None:
         self.assertEqual(engine_names({"SKILL.md": "A footpath, hotpot or OTPx is not a router.\n"}), [])
+
+    def test_the_engine_check_leaves_in_scope_results_alone(self) -> None:
+        # A matrix or an isochrone the skill computes itself is not a hosted service.
+        text = ("Build an origin-destination distance matrix with networkx.\n"
+                "Use it for probabilistic isochrones.\n"
+                "Doors, colours and R50 are not routers.\n")
+        self.assertEqual(engine_names({"SKILL.md": text}), [])
 
 
 if __name__ == "__main__":
