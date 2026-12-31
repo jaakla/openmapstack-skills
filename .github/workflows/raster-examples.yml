@@ -22,6 +22,7 @@ on:
       - 'tests/test_raster_reference_snippets.py'
       - 'registry/reviews/sentinel-2-catalogues.md'
       - 'tests/test_raster_totals.py'
+      - 'tests/test_raster_grid_alignment.py'
       - 'tests/test_rerun_raster.py'
       - 'tests/test_raster_checks.py'
       - 'scripts/sync_skill_assets.py'
@@ -50,7 +51,7 @@ jobs:
       - name: Run local raster integration and mutation controls
         env:
           OPENMAPSTACK_RASTER_TESTS: '1'
-        run: python -m unittest -v tests.test_raster_access tests.test_raster_reference_snippets tests.test_raster_totals tests.test_rerun_raster tests.test_raster_checks
+        run: python -m unittest -v tests.test_raster_access tests.test_raster_reference_snippets tests.test_raster_totals tests.test_rerun_raster tests.test_raster_checks tests.test_raster_grid_alignment
 
   whitebox-hydrology:
     # Runs the shipped watershed recipe of terrain-and-point-clouds.md with the

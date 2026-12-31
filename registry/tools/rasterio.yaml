@@ -55,6 +55,7 @@ review:
     - registry/reviews/raster-stack.md
     - tests/test_raster_stack_review.py
     - tests/test_raster_totals.py
+    - tests/test_raster_grid_alignment.py
     - evals/requirements-raster-stack.txt
   traps:
     - A COG opened in r+ mode raises unless IGNORE_COG_LAYOUT_BREAK=YES; write a new COG instead of updating one.

@@ -1,7 +1,8 @@
 # Raster grids and zonal statistics
 
-Resampling, regridding counts and class area on an explicit grid, zonal
-statistics in Python, and a raster correctness checklist.
+Resampling, regridding counts and class area on an explicit grid, aligning
+rasters to one grid, zonal statistics in Python, and a raster correctness
+checklist.
 
 See also:
 * [Formats and CRS](formats-and-crs.md) — output formats, CRS choice and reprojection
@@ -83,6 +84,52 @@ def class_area_m2(classes, transform, crs, nodata=None, *, equal_area=False):
     if vals.dtype.kind == "f" and np.any(vals != np.floor(vals)):
         raise ValueError("class values must be whole numbers")
     return {int(c): float(((data == c) & valid).sum(axis=1) @ row_area) for c in vals}
+```
+
+### Align rasters to one explicit grid
+
+Two rasters share a grid only when their CRS, transform and shape are all
+equal. Compare them before any cell-wise operation, such as a difference, a
+ratio or a mask. Equal shapes are not evidence of alignment: a raster shifted
+by half a cell has the same shape, and combining the arrays gives wrong values
+without an error. When the grids differ, warp the raster onto one explicit grid
+with a method from the [table above](#resampling-method-selection), and record
+the grid and the method with the results. Otherwise stop and report the
+mismatch. At the edge, a target cell that the warped raster covers only in part
+gets a value from one side: leave such cells out of the comparison.
+
+```python
+import numpy as np
+import rasterio
+from rasterio.warp import Resampling, reproject
+
+def grid_of(src):
+    """The grid of an open raster: CRS, transform and shape."""
+    return {"crs": src.crs, "transform": src.transform, "shape": (src.height, src.width)}
+
+def same_grid(a, b):
+    return (a["crs"] == b["crs"] and a["transform"].almost_equals(b["transform"])
+            and a["shape"] == b["shape"])
+
+def on_grid(path, grid, resampling=None):
+    """Band 1 as float64 on grid, NaN where invalid. Another grid needs a resampling method."""
+    with rasterio.open(path) as src:
+        values = np.ma.filled(src.read(1, masked=True).astype("float64"), np.nan)
+        source = grid_of(src)
+    if same_grid(source, grid):
+        return values
+    if resampling is None:
+        raise ValueError(f"{path} is on another grid: {source} is not {grid}")
+    out = np.full(grid["shape"], np.nan)
+    reproject(values, out, src_transform=source["transform"], src_crs=source["crs"], src_nodata=np.nan,
+              dst_transform=grid["transform"], dst_crs=grid["crs"], dst_nodata=np.nan,
+              resampling=resampling)
+    return out
+
+with rasterio.open("a.tif") as src:
+    grid = grid_of(src)  # the explicit grid: record it with the results
+a = on_grid("a.tif", grid)
+b = on_grid("b.tif", grid, Resampling.bilinear)  # continuous values: see the table
 ```
 
 ### Zonal statistics — use `exactextract`
