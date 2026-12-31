@@ -17,15 +17,6 @@
 schema: openmapstack-security-exceptions/v1
 check: dependencies
 exceptions:
-  - id: dep-baseline-pyarrow
-    path: evals/requirements-tylertoo.txt
-    package: pyarrow
-    rules:
-      - GHSA-9v8h-qqgm-4m35  # CRITICAL
-    baseline: true
-    reason: >-
-      Baseline of 2026-12-30. Eval-only tooling of the tylertoo checks in CI, not installed by users; a fixed release is published. Reported, not gated; bump the pin in a follow-up.
-    expires: 2027-06-30
   - id: dep-baseline-established-stack-esbuild
     path: examples/established-stack/observable/package-lock.json
     package: esbuild
@@ -206,13 +197,4 @@ exceptions:
     baseline: true
     reason: >-
       Baseline of 2026-12-30. A transitive build-time dependency of the Observable Framework 1.13.4 CLI, which builds the example's static site; it is installed by npm ci and is not part of the built page. Fix by refreshing the lockfile or moving to a Framework release with fixed versions, at the source (the skill copies follow from scripts/sync_skill_assets.py).
-    expires: 2027-03-31
-  - id: dep-baseline-certifi
-    path: examples/raster-access/requirements.txt
-    package: certifi
-    rules:
-      - GHSA-6q48-6c7w-9gw2  # CRITICAL
-    baseline: true
-    reason: >-
-      Baseline of 2026-12-30. The raster-access example pins an older certifi; a fixed release is published. Bump the pin at the source in a follow-up (the skill copies follow from scripts/sync_skill_assets.py); until then accepted for three months.
     expires: 2027-03-31

@@ -1,6 +1,6 @@
 # Independent readers and synthetic input writer for the real tiler CI jobs
 # (tylertoo-integration, manby-parity).
-pyarrow==26.0.0
+pyarrow==26.0.1
 pmtiles==3.8.1
 mapbox-vector-tile==2.2.0
 shapely==2.2.0
