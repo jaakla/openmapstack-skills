@@ -41,5 +41,6 @@ review:
     - Without raster:bands metadata a band loads as float32 with NaN nodata instead of its integer type.
     - Items that do not declare the projection and eo extensions fail with "Failed to auto-guess CRS/resolution" or miss aliases.
     - groupby="solar_day" labels each group with its first UTC timestamp, which can be the previous calendar day.
+    - groupby="solar_day" fills a tile's gap from the next tile of that day only where 0 is a known NoData (raster:bands, the file, or the load's nodata); a Planetary Computer item whose file declares none loses the next tile's pixels.
     - An explicit crs and resolution snap an off-lattice source grid and resample it; use anchor="floating" or omit them to keep native pixels.
   next_review: "2027-06-12"

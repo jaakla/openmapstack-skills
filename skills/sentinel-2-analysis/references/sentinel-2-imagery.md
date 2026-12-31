@@ -32,8 +32,8 @@ Asset keys and item properties differ by catalog and change with
 reprocessing. Print one live item's assets and properties before you trust
 any key. Then set these values from that item, as you set `items` and `bbox`.
 `ASSET_KEYS` maps each band role below to the catalog's asset key.
-`OFFSET_ALREADY_APPLIED` lists each property that says, true or false, whether
-the pixels are already shifted. `OTHER_OFFSET_PROPERTIES` lists each other
+`OFFSET_ALREADY_APPLIED` lists each flag: a property that says, true or false,
+whether the pixels are already shifted. `OTHER_OFFSET_PROPERTIES` lists each other
 property whose name contains "offset" and that you have read. The function
 refuses an item with an unlisted offset property, and a listed flag whose value
 is not true or false, such as the text "false". An item without a listed flag
@@ -94,6 +94,7 @@ coefficients together, all on one explicit grid, so that each load converts
 with one scale and offset:
 
 ```python
+import numpy as np
 import rioxarray  # registers .rio, used to set NoData below
 import xarray as xr
 
@@ -101,7 +102,7 @@ BANDS = ["green", "red", "nir", "swir16"]  # roles for B03, B04, B08, B11
 ROLES = BANDS + ["scl"]  # ASSET_KEYS maps each role to the catalog's asset key
 grid = {"bbox": bbox, "crs": "EPSG:3301", "resolution": 10}  # the same grid for every load
 
-# SCL classes: 0=NoData, 1=Saturated, 3=CloudShadow, 8=CloudMedium, 9=CloudHigh, 10=ThinCirrus
+# SCL classes: 0=NoData, 1=Saturated or defective, 3=CloudShadow, 8=CloudMedium, 9=CloudHigh, 10=ThinCirrus
 NOT_CLEAR = [0, 1, 3, 8, 9, 10]
 
 groups = {}
@@ -111,9 +112,10 @@ for item in items:
 
 scenes = []
 for coefficients, group in groups.items():
-    # groupby="solar_day": the tiles of one pass are one scene, not one each
+    # groupby="solar_day": the tiles of one day are one scene, not one each.
+    # nodata=0: DN 0 is a gap that another tile of that day fills, whatever the catalog declares.
     ds = odc.stac.load(group, bands=[ASSET_KEYS[b] for b in ROLES], chunks={"x": 1024},
-                       groupby="solar_day", **grid)
+                       groupby="solar_day", nodata=0, **grid)
     ds = ds.rename({ASSET_KEYS[b]: b for b in ROLES})  # back to the roles
     clear_sky = ds.scl.notnull() & ~ds.scl.isin(NOT_CLEAR)  # a missing class is not clear
     clear = ds[BANDS].where(clear_sky)  # mask first: SCL holds class codes
@@ -129,6 +131,14 @@ for coefficients, group in groups.items():
         clear[band] = clear[band].rio.write_nodata(float("nan"), encoded=False).assign_attrs(nodata=float("nan"))
     scenes.append(clear)
 clean = xr.concat(scenes, dim="time").sortby("time")  # masked reflectance
+
+# Scenes of one area on different days lie about a day apart. Two closer scenes are
+# the tiles of one day in two loads: two partial scenes.
+MIN_SCENE_GAP = np.timedelta64(12, "h")
+for earlier, later in zip(clean.time.values[:-1], clean.time.values[1:]):
+    if later - earlier < MIN_SCENE_GAP:
+        raise ValueError(f"scenes at {earlier} and {later} are one day in two parts: load its tiles "
+                         "together, with one scale and offset")
 
 MIN_CLEAR_SHARE = 0.6  # of the grid's pixels in a scene; a choice to report, not a standard
 
@@ -148,13 +158,18 @@ below a minimum share, so that sparse fragments do not bias a composite. A
 scene is one time step of the load. Where the area crosses a tile boundary, one
 pass gives one item per tile, and each covers only part of the grid. The block
 loads with `groupby="solar_day"`, so the tiles of one day are one scene. It
-assumes that one pass covers the whole area: an area at the edge of a pass
-gets a low share from that pass. The
+loads with `nodata=0`, so that another tile of that day fills a tile's NoData
+even where the catalog declares no NoData. It assumes that one pass covers the
+whole area: an area at the edge of a pass gets a low share from that pass. It
+also assumes that the tiles of one day declare the same scale and offset: it
+loads each set of coefficients apart, and stops when two scenes lie less than
+`MIN_SCENE_GAP` apart. The
 minimum is a choice, like `MIN_OBSERVATIONS`; report it with the results.
 When no scene reaches the minimum, the block stops and lists each scene's
 share. Report that, or widen the dates; do not lower the minimum until a scene
 passes. For snow-free vegetation work, also exclude SCL class `11` (snow/ice)
-when seasonal snow is a confounder.
+when seasonal snow is a confounder. The list keeps class `2` (dark areas and
+shadows) as clear; exclude it too when shadow matters.
 
 ### Comparable dates
 
@@ -265,8 +280,10 @@ count.rio.to_raster("clear_count.tif", driver="COG")
 
 def scene_entry(item):
     # STAC times are UTC, and odc-stac drops the time zone. A day's scene carries the
-    # time of its first tile: "pad" finds the scene of each later tile of that day.
-    share = float(clear_share.sel(time=item.datetime.replace(tzinfo=None), method="pad"))
+    # time of its first tile: "pad" finds the scene of each later tile of that day,
+    # and the tolerance keeps it from taking the scene of an earlier day.
+    share = float(clear_share.sel(time=item.datetime.replace(tzinfo=None), method="pad",
+                                  tolerance=MIN_SCENE_GAP))
     return {"id": item.id, "datetime": item.datetime.isoformat(),
             "clear_share": round(share, 4), "used": share >= MIN_CLEAR_SHARE}
 

@@ -212,14 +212,20 @@ def series(catalog, time_unit="ns"):
     return items, truth
 
 
+def declared_nodata(item, key):
+    """The NoData an item's asset declares, at asset level or in raster:bands; None if neither."""
+    extra = item.assets[key].extra_fields
+    return extra.get("nodata", (extra.get("raster:bands") or [{}])[0].get("nodata"))
+
+
 def fake_load(time_unit, calls):
-    def load(items, bands, chunks, groupby="time", **grid):
+    def load(items, bands, chunks, groupby="time", nodata=None, **grid):
         import datetime as dt
         import itertools
         import numpy as np
         import xarray as xr
 
-        calls.append({"bands": tuple(bands), "grid": grid, "groupby": groupby,
+        calls.append({"bands": tuple(bands), "grid": grid, "groupby": groupby, "nodata": nodata,
                       "ids": [item.id for item in items]})
         ordered = sorted(items, key=lambda item: (item.datetime, item.id))
         if groupby == "solar_day":  # the date at the area's mean solar time
@@ -232,10 +238,15 @@ def fake_load(time_unit, calls):
             raise AssertionError(f"groupby={groupby!r} is not emulated")
 
         def fused(group, band):
-            """odc-stac's fuser: the first item's valid pixel, then the next item's."""
+            """odc-stac's fuser: the first item's valid pixel, then the next item's. A pixel is
+            missing where it equals the load's nodata or, without one, the NoData the asset
+            declares. With neither, a tile's 0 counts as valid and the next tile fills nothing,
+            as test_raster_stack_review shows for a Planetary Computer item whose file
+            declares no NoData. These stand-ins have no file, so only the item declares."""
+            missing_value = nodata if nodata is not None else declared_nodata(group[0], band)
             out = np.array(group[0].digital[band])
             for item in group[1:]:
-                missing = np.isnan(out) if out.dtype.kind == "f" else out == 0
+                missing = np.isnan(out) if out.dtype.kind == "f" else out == missing_value
                 out = np.where(missing, item.digital[band], out)
             return out
 
@@ -272,7 +283,7 @@ def run_snippets(items, time_unit="ns", replace=None, text=None, sections=SECTIO
 
     A reader copies the blocks top to bottom, so the harness does too: a
     composite placed before the mask fails here exactly as it would for them.
-    replace maps a section to (old, new) applied to its block, or to new code.
+    replace maps a section to (old, new) applied to its block, a list of such pairs, or new code.
     The index block runs without its file write. The free inputs are items,
     bbox and ASSET_KEYS (by default the first item's catalog keys), and
     OFFSET_ALREADY_APPLIED is filled with offset_flags, as a reader fills both
@@ -299,13 +310,12 @@ def run_snippets(items, time_unit="ns", replace=None, text=None, sections=SECTIO
         blocks[INDICES] = (position, code.replace(WRITE, ""))
     for name, change in (replace or {}).items():
         position, code = blocks[name]
-        if isinstance(change, tuple):
-            old, new = change
+        if isinstance(change, str):
+            code = change
+        for old, new in [change] if isinstance(change, tuple) else [] if isinstance(change, str) else change:
             if code.count(old) != 1:
                 raise AssertionError(f"mutation target {old!r} drifted in {name!r}")
             code = code.replace(old, new)
-        else:
-            code = change
         blocks[name] = (position, code)
     for name, (_position, code) in sorted(blocks.items(), key=lambda entry: entry[1][0]):
         exec(compile(code, f"{GUIDE}:{name}", "exec"), namespace)
@@ -635,6 +645,7 @@ class Sentinel2ReflectanceSnippetTests(unittest.TestCase):
         self.assertEqual(grids[0], grids[1])
         self.assertEqual(set(grids[0]), {"bbox", "crs", "resolution"})
         self.assertEqual({call["groupby"] for call in calls}, {"solar_day"}, "the tiles of one day are one scene")
+        self.assertEqual({call["nodata"] for call in calls}, {0}, "DN 0 is a gap for the next tile of the day")
 
 
 @raster_tests
@@ -1103,6 +1114,9 @@ class HandoffOutputSnippetTests(unittest.TestCase):
 
 
 SOLAR_DAY = 'groupby="solar_day", '
+LOAD_NODATA = "nodata=0, "
+SCENE_GAP = "if later - earlier < MIN_SCENE_GAP:"
+PAD = 'method="pad",\n                                  tolerance=MIN_SCENE_GAP)'
 
 
 def tiles_of_one_day():
@@ -1152,13 +1166,48 @@ class TilesOfOneDayTests(unittest.TestCase):
 
     def test_each_mutation_fails(self):
         mutations = {
-            "one scene per tile": ((MASKING, (SOLAR_DAY, "")), "the two tiles of one day are one scene"),
-            "the tile's own time looked up": ((HANDOFF, (', method="pad"', "")), "not all values found in index 'time'"),
+            # The tiles then are two scenes 30 s apart: the gap check stops the block.
+            "one scene per tile": ((MASKING, (SOLAR_DAY, "")), "are one day in two parts"),
+            # Planetary Computer items declare no NoData: tile a's DN 0 stays and tile b fills
+            # nothing, so the day has 4 of 9 pixels clear and falls below the minimum.
+            "no nodata in the load": ((MASKING, (LOAD_NODATA, "")), "the two tiles of one day are one scene"),
+            "the tile's own time looked up": ((HANDOFF, (PAD, ")")), "not all values found in index 'time'"),
         }
         for name, ((section, change), message) in mutations.items():
             with self.subTest(mutation=name):
-                with self.assertRaisesRegex((AssertionError, KeyError), message):
+                with self.assertRaisesRegex((AssertionError, KeyError, ValueError), message):
                     self.check(*run_handoff(tiles_of_one_day(), replace={section: change}))
+        with self.subTest(mutation="one scene per tile, no gap check"):
+            with self.assertRaisesRegex(AssertionError, "the two tiles of one day are one scene"):
+                self.check(*run_handoff(tiles_of_one_day(), replace={MASKING: [(SOLAR_DAY, ""), (SCENE_GAP, "if False:")]}))
+
+    def test_an_item_without_a_scene_of_its_day_is_not_given_an_earlier_scene(self):
+        """scene_entry looks back at most MIN_SCENE_GAP: an item ten days after the last scene
+        has no scene, and gets an error, not that scene's share."""
+        import datetime as dt
+
+        later = SimpleNamespace(id="no scene", datetime=dt.datetime(2023, 8, 9, 9, 30, tzinfo=dt.timezone.utc))
+        result, _ = run_handoff(tiles_of_one_day())
+        with self.assertRaisesRegex(KeyError, "not all values found in index 'time'"):
+            result["scene_entry"](later)
+        with self.subTest(mutation="no tolerance"):
+            result, _ = run_handoff(tiles_of_one_day(), replace={HANDOFF: ("tolerance=MIN_SCENE_GAP", "tolerance=None")})
+            self.assertEqual(result["scene_entry"](later)["clear_share"], 1.0, "without it, day 3's share")
+
+    def test_the_tiles_of_one_day_with_other_coefficients_stop_the_block(self):
+        """Tile a declares baseline 03.00, tile b 05.10: two loads, two partial scenes of one day.
+        Each falls below the minimum on its own, so the block stops and names both times."""
+        items = tiles_of_one_day()
+        items[0].properties["s2:processing_baseline"] = "03.00"  # tile a: no offset, as before 04.00
+        for band in BANDS:
+            digital = pixels(items[0], band)
+            digital[digital > 0] -= 1000
+        with self.assertRaisesRegex(ValueError, "scenes at 2023-07-10T09:30:00.* and 2023-07-10T09:30:30.* are one "
+                                                "day in two parts: load its tiles together, with one scale and offset"):
+            run_snippets(items)
+        with self.subTest(mutation="no stop"):
+            clean = run_snippets(items, replace={MASKING: (SCENE_GAP, "if False:")})["clean"]
+            self.assertEqual(len(clean.time), 2, "without it the day is lost, silently")
 
 
 @raster_tests
@@ -1221,7 +1270,7 @@ class SpecialistTaskTests(unittest.TestCase):
 # the ones the masking block must treat as not clear, and the ones it must keep.
 NOT_CLEAR_CLASSES = {0: "no data", 1: "saturated or defective", 3: "cloud shadow", 8: "cloud, medium probability",
                      9: "cloud, high probability", 10: "thin cirrus"}
-CLEAR_CLASSES = {2: "dark area pixels", 4: "vegetation", 5: "not vegetated", 6: "water", 7: "unclassified",
+CLEAR_CLASSES = {2: "dark area pixels, or topographic shadows: the name depends on the baseline", 4: "vegetation", 5: "not vegetated", 6: "water", 7: "unclassified",
                  11: "snow or ice"}
 NOT_CLEAR_LINE = "NOT_CLEAR = [0, 1, 3, 8, 9, 10]"
 
@@ -1275,7 +1324,7 @@ class SceneClassTests(unittest.TestCase):
             "class 0 dropped": ("[1, 3, 8, 9, 10]", "SCL class 0 \\(no data\\) left clear"),
             "class 9 dropped": ("[0, 1, 3, 8, 10]", "SCL class 9 \\(cloud, high probability\\) left clear"),
             "class 10 dropped": ("[0, 1, 3, 8, 9]", "SCL class 10 \\(thin cirrus\\) left clear"),
-            "class 2 added": ("[0, 1, 2, 3, 8, 9, 10]", "SCL class 2 \\(dark area pixels\\) masked"),
+            "class 2 added": ("[0, 1, 2, 3, 8, 9, 10]", "SCL class 2 \\(dark area pixels.*\\) masked"),
             "class 11 added": ("[0, 1, 3, 8, 9, 10, 11]", "SCL class 11 \\(snow or ice\\) masked"),
         }
         for name, (classes, message) in mutations.items():
@@ -1401,6 +1450,8 @@ class SnippetExtractionTests(unittest.TestCase):
         self.assertNotIn(OFFSET_FLAG, reflectance)
         self.assertEqual(reflectance.count(OTHER_TUPLE), 1, "other offset properties are listed by the reader")
         text = " ".join(GUIDE.read_text(encoding="utf-8").split())
+        self.assertIn("`OFFSET_ALREADY_APPLIED` lists each flag: a property that says, true or false, whether the "
+                      "pixels are already shifted.", text)
         self.assertIn('refuses an item with an unlisted offset property, and a listed flag whose value is not '
                       'true or false, such as the text "false".', text)
 
@@ -1424,13 +1475,26 @@ class SnippetExtractionTests(unittest.TestCase):
         masking = python_block(MASKING)
         self.assertEqual(masking.count(NOT_CLEAR_LINE), 1, "the SCL classes that are not clear")
         self.assertEqual(masking.count("NOT_CLEAR ="), 1)
+        text = " ".join(GUIDE.read_text(encoding="utf-8").split())
+        self.assertIn("The list keeps class `2` (dark areas and shadows) as clear; exclude it too when shadow "
+                      "matters.", text, "keeping class 2 is a choice the reference states")
 
     def test_the_tiles_of_one_day_are_loaded_as_one_scene(self):
-        self.assertEqual(python_block(MASKING).count(SOLAR_DAY), 1)
-        self.assertEqual(python_block(HANDOFF).count('method="pad"'), 1)
+        masking = python_block(MASKING)
+        self.assertEqual(masking.count(SOLAR_DAY), 1)
+        self.assertEqual(masking.count(LOAD_NODATA), 1)
+        self.assertEqual(masking.count(SCENE_GAP), 1)
+        self.assertLess(masking.index(SCENE_GAP), masking.index(ALL_BELOW), "one day in two loads stops first")
+        self.assertEqual(python_block(HANDOFF).count(PAD), 1)
         text = " ".join(GUIDE.read_text(encoding="utf-8").split())
-        self.assertIn('The block loads with `groupby="solar_day"`, so the tiles of one day are one scene.', text)
-        self.assertIn("It assumes that one pass covers the whole area", text)
+        for needle in ('The block loads with `groupby="solar_day"`, so the tiles of one day are one scene.',
+                       "It loads with `nodata=0`, so that another tile of that day fills a tile's NoData even "
+                       "where the catalog declares no NoData.",
+                       "It assumes that one pass covers the whole area",
+                       "It also assumes that the tiles of one day declare the same scale and offset: it loads each "
+                       "set of coefficients apart, and stops when two scenes lie less than `MIN_SCENE_GAP` apart."):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, text)
 
     def test_the_stop_below_the_minimum_clear_share_ships(self):
         masking = python_block(MASKING)

@@ -382,6 +382,37 @@ class OdcStacReview(TempDirCase):
         self.assertEqual(grouped.sizes["time"], 1)
         self.assertEqual(str(grouped.time.values[0])[:10], "2026-06-28", "label is the first UTC time")
 
+    def test_tiles_of_one_day_fill_each_other_only_where_nodata_is_known(self):
+        """Two tiles of one day, each valid on one half and DN 0 on the other, loaded with
+        groupby="solar_day" as sentinel-2-imagery.md loads them. The fuser fills a tile's 0
+        from the next tile only where 0 is a known NoData: in raster:bands, in the file, or
+        the load's nodata=0. A Planetary Computer item whose file declares no NoData loses
+        the second tile without it. The fake loader of test_raster_reference_snippets.py
+        follows this rule."""
+        np = self.np
+        for style in ("earth-search", "planetary-computer"):
+            band = "red" if style == "earth-search" else "B04"
+            for file_nodata in (0, None):
+                left = np.full((64, 64), 1500, "uint16")
+                left[:, 32:] = 0
+                right = np.full((64, 64), 2500, "uint16")
+                right[:, :32] = 0
+                tag = f"{style}-{file_nodata}"
+                a = write_raster(self.tmp / f"left-{tag}.tif", left, nodata=file_nodata)
+                b = write_raster(self.tmp / f"right-{tag}.tif", right, nodata=file_nodata)
+                items = [stac_item(style, "a", self.when, {"red": a, "nir": a}),
+                         stac_item(style, "b", self.when + dt.timedelta(seconds=30), {"red": b, "nir": b})]
+                for load_nodata in (0, None):
+                    with self.subTest(style=style, file_nodata=file_nodata, load_nodata=load_nodata):
+                        options = {} if load_nodata is None else {"nodata": load_nodata}
+                        fused = self.load(items, bands=[band], groupby="solar_day", **options)
+                        self.assertEqual(fused.sizes["time"], 1, "one scene for the day")
+                        values = fused[band].values[0]
+                        lost = style == "planetary-computer" and file_nodata is None and load_nodata is None
+                        self.assertEqual(float(values[5, 5]), 1500.0, "the first tile's half")
+                        self.assertEqual(float(values[5, 50]), 0.0 if lost else 2500.0,
+                                         "the second tile's half: filled only where 0 is a known NoData")
+
     def test_pixel_grid_matches_rasterio_unless_an_explicit_grid_snaps_it(self):
         import rasterio
 
