@@ -1463,8 +1463,11 @@ class OsmClientIdentityTests(unittest.TestCase):
             reached += [f"{where}: {label}" for _, label, _ in calls]
             with self.subTest(where=where):
                 self.assertEqual(list(osm_client_identity_problems(code)), [], where)
-        # data-sources.md ships in four skills (one requests.post each); walking-access.md reads a pinned file.
-        self.assertGreaterEqual(len(reached), 4, f"the shipped OSM examples were not found: {reached}")
+        # Every shipped data-sources.md copy holds one OSM request; walking-access.md reads a pinned file.
+        copies = [str(path.relative_to(REPO_ROOT)) for path in sorted(SKILLS_ROOT.glob("*/references/data-sources.md"))]
+        missing = [copy for copy in copies if not any(found.startswith(copy + " ") for found in reached)]
+        self.assertTrue(copies)
+        self.assertEqual(missing, [], f"the shipped OSM examples were not found: {reached}")
 
     def test_the_guard_refuses_each_unidentified_client(self) -> None:
         o, n, ua = self.OVERPASS, self.NOMINATIM, self.PLACEHOLDER

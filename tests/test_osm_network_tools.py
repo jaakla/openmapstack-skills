@@ -172,7 +172,8 @@ class OsmnxTests(unittest.TestCase):
             self.assertGreater(g_all.number_of_edges(), 22)
 
     def test_http_user_agent_names_the_nominatim_and_overpass_requests(self):
-        # The shipped walking-access.md example sets settings.http_user_agent before graph_from_place.
+        # Registry evidence for the osmnx User-Agent trap. Since #333 no shipped snippet makes a live
+        # OSMnx call: walking-access.md reads a pinned file.
         # requests.Session.send is stubbed, so nothing leaves the machine.
         import requests
 
