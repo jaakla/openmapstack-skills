@@ -3,15 +3,37 @@ name: pandas
 kind: python-package
 homepage: https://github.com/pandas-dev/pandas
 license: BSD-3-Clause
-purpose: Tabular DataFrame and Index library used alongside GeoPandas and spatial graph builders in Python pipelines.
-verdict: unreviewed
+purpose: Tabular DataFrame and Index library used alongside GeoPandas, exactextract, and spatial graph builders in Python pipelines.
+verdict: recommended
+use_when: Performing in-memory tabular joins, aggregations, pivoting, and CSV/Parquet/XLSX table outputs in Python pipelines alongside GeoPandas.
+avoid_when: Aggregating tens of millions of rows or large Parquet datasets that exceed RAM (prefer DuckDB SQL directly).
+overlaps: [geopandas]
 aliases: [pandas]
 modules: [pandas]
 guidance:
   - skills/open-map-stack/references/remote-sensing-and-change.md
   - skills/open-map-stack/references/spatial-graphs.md
 upstream:
-  checked: "2026-12-07"
+  checked: "2026-12-30"
   latest_version: "3.1.2"
   latest_release: "2026-11-30"
-  last_commit: "2026-12-07"
+  last_commit: "2026-12-30"
+  archived: false
+review:
+  date: "2026-12-30"
+  version: "3.1.2"
+  tested: >-
+    Compared pandas 3.1.2 with 2.3.3 on Python 3.12. In 3.1.2 strings get the
+    str dtype (object in 2.3.3); a column Series taken from a frame and changed
+    with iloc leaves the frame unchanged (2.3.3 writes through, with a
+    SettingWithCopyWarning); chained assignment df[mask]["col"] = val leaves
+    the frame unchanged and emits ChainedAssignmentError (no warning in 2.3.3);
+    df.loc[mask, "col"] = val updates it. Each of these checks fails on 2.3.3.
+  evidence:
+    - registry/reviews/gis-analysis-and-viz-tools.md
+    - tests/test_python_analysis_tools.py
+    - .github/workflows/python-analysis-tools.yml
+  traps:
+    - pandas 3.x always uses Copy-on-Write; a Series or frame taken from another never writes back to it, and chained assignment (df[mask]["col"] = val) leaves the parent unchanged with only a ChainedAssignmentError warning. Use df.loc[mask, "col"] = val.
+    - Default string columns now use dedicated str dtype instead of object; dtype == object checks break on pandas 3.x.
+  next_review: "2027-06-30"

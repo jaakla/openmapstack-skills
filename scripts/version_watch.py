@@ -16,7 +16,10 @@ updated and writes nothing to GitHub.
 
 Where to look comes from `registry/watch.yaml`: a tool listed under `tools`
 uses that source; any other tool is a `python-package` on PyPI under its id,
-or else the GitHub repository of its homepage.
+or else the GitHub repository of its homepage. A GitHub source may name a
+release line (`github:owner/repo@3.44`): only versions on that line count, so
+a tool reviewed on a long-term line is compared with that line's newest
+release, not with a newer major version.
 """
 
 from __future__ import annotations
@@ -146,11 +149,20 @@ def latest_pypi(fetch, name):
                   plain_https(link, f"https://pypi.org/project/{name}/{label}/"), f"PyPI `{name}`")
 
 
-def latest_github(fetch, repo, token=None):
+def on_line(version, line):
+    """True when `version` is on the release line `line` ("3.44" holds 3.44.0 and 3.44.17), or no line is set."""
+    if line is None:
+        return True
+    parts = tuple(int(part) for part in line.split("."))
+    return version.release[:len(parts)] == parts
+
+
+def latest_github(fetch, repo, token=None, line=None):
     """The highest release version among the latest GitHub release and all tags.
 
     Some projects keep tagging after they stop publishing GitHub releases, so
-    the latest release alone can be years behind (tippecanoe).
+    the latest release alone can be years behind (tippecanoe). With `line`,
+    only versions on that release line count.
     """
     headers = {"Accept": "application/vnd.github+json"}
     if token:
@@ -162,8 +174,8 @@ def latest_github(fetch, repo, token=None):
     candidates = []
     if release.status == 200:
         data = release.json()
-        version = stable_version(data.get("tag_name"))
-        if version and not data.get("prerelease"):
+        version = stable_version(data.get("tag_name")) or stable_version(data.get("name"))
+        if version and not data.get("prerelease") and on_line(version, line):
             candidates.append(Latest(version, plain_label(data["tag_name"], version), (data.get("published_at") or "")[:10] or None,
                                      plain_https(data.get("html_url"), f"https://github.com/{repo}/releases"), f"GitHub `{repo}`"))
     url = f"{api}/git/matching-refs/tags"
@@ -173,13 +185,18 @@ def latest_github(fetch, repo, token=None):
             raise WatchError(f"GitHub answered HTTP {tags.status} for {repo} tags")
         for ref in tags.json():
             tag = ref["ref"].removeprefix("refs/tags/")
-            version = stable_version(tag) if re.fullmatch(r"[A-Za-z_-]*v?\d+(?:\.\d+)+", tag) else None
-            if version:
+            if re.fullmatch(r"[A-Za-z_-]*v?\d+(?:\.\d+)+", tag):
+                version = stable_version(tag)
+            elif re.fullmatch(r"[A-Za-z_-]*v?\d+(?:_\d+)+", tag):
+                version = stable_version(re.sub(r"(?<=\d)_(?=\d)", ".", tag))
+            else:
+                version = None
+            if version and on_line(version, line):
                 candidates.append(Latest(version, tag, None, f"https://github.com/{repo}/releases/tag/{tag}", f"GitHub `{repo}` tags"))
         match = re.search(r'<([^>]+)>;\s*rel="next"', tags.header("Link") or "")
         url = match.group(1) if match else None
     if not candidates:
-        raise WatchError(f"GitHub {repo} has no release version")
+        raise WatchError(f"GitHub {repo} has no release version" + (f" on the {line} line" if line else ""))
     # Prefer the release record (it has a date) when a tag names the same version.
     return max(candidates, key=lambda c: (c.version, c.date is not None))
 
@@ -193,12 +210,24 @@ def source_for(entry, overrides):
     return f"github:{match.group(1)}" if match else None
 
 
+LINE = re.compile(r"\d+(?:\.\d+)*")
+
+
+def split_source(source):
+    """Return (kind, name, line) from "kind:name" or "github:owner/repo@line"; line is None when absent."""
+    kind, _, rest = source.partition(":")
+    name, at, line = rest.partition("@")
+    return kind, name, (line if at else None)
+
+
 def lookup(fetch, source, token=None):
-    kind, _, name = source.partition(":")
+    kind, name, line = split_source(source)
+    if line is not None and (kind != "github" or not LINE.fullmatch(line)):
+        raise ValueError(f"a release line is only for a github source, as digits and dots: {source!r}")
     if kind == "pypi":
         return latest_pypi(fetch, name)
     if kind == "github":
-        return latest_github(fetch, name, token)
+        return latest_github(fetch, name, token, line)
     raise ValueError(f"unknown source kind {kind!r}")
 
 
@@ -374,8 +403,11 @@ def load_watch(path=WATCH_FILE, entries=None):
     for tool_id, source in overrides.items():
         if entries is not None and tool_id not in entries:
             problems.append(f"watch.yaml: tools.{tool_id} is not a registry entry")
-        if source.partition(":")[0] not in SOURCE_KINDS or not source.partition(":")[2]:
+        kind, name, line = split_source(source)
+        if kind not in SOURCE_KINDS or not name:
             problems.append(f"watch.yaml: tools.{tool_id}: {source!r} is not one of {', '.join(k + ':<name>' for k in SOURCE_KINDS)}")
+        elif line is not None and (kind != "github" or not LINE.fullmatch(line)):
+            problems.append(f"watch.yaml: tools.{tool_id}: {source!r}: a release line (@3.44) is only for a github source")
     ids = [s.get("id") for s in sources]
     for source in sources:
         if not {"id", "name", "url"} <= set(source):
