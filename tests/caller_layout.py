@@ -8,7 +8,11 @@ lockfiles, `.gitignore` or CI. Tool caches stay inside the output directory or
 outside the user's repository.
 
 The caller repository is written at test time, not committed: its manifests
-would otherwise count as this repository's dependency manifests.
+would otherwise count as this repository's dependency manifests. It is the only
+entry of a new temporary directory, and every snapshot covers that whole
+directory. A write that leaves the repository, through `../` or an absolute
+path, then shows as a new path that starts with `../`. The patched home
+directory lies outside that temporary directory, so writes there are allowed.
 
 `CALLER_LAYOUT_SKILLS` lists each skill whose shipped snippets run in such a
 repository. A new specialist with snippets adds its own entry. Its runner
@@ -83,8 +87,14 @@ class TreeState(NamedTuple):
 
 
 def make_caller_repo(root: Path) -> Path:
-    """Write the caller repository under ``root`` and return ``root``."""
+    """Write the caller repository under ``root`` and return ``root``.
+
+    ``root``'s parent is the snapshot scope of `caller_state`, so it must hold
+    nothing else.
+    """
     root = Path(root)
+    if root.parent.exists() and any(root.parent.iterdir()):
+        raise ValueError(f"the caller repository must be the only entry of its parent: {root.parent}")
     for relative, content in CALLER_FILES.items():
         path = root / relative
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -116,6 +126,23 @@ def tree_state(root: Path) -> TreeState:
     return TreeState(files, frozenset(dirs))
 
 
+def caller_state(root: Path) -> TreeState:
+    """The tree of ``root``'s parent, with each path relative to ``root``.
+
+    Paths in the caller repository read as before; a path beside it starts with
+    `../`. The repository directory itself is left out.
+    """
+    root = Path(root)
+    scope = tree_state(root.parent)
+    prefix = root.name + "/"
+
+    def relative(path: str) -> str:
+        return path[len(prefix):] if path.startswith(prefix) else "../" + path
+
+    return TreeState({relative(path): digest for path, digest in scope.files.items()},
+                     frozenset(relative(path) for path in scope.dirs if path != root.name))
+
+
 def _layout_prefix(path: str) -> str | None:
     """The leading part of ``path`` that forms a project layout, if any."""
     parts = path.split("/")
@@ -135,14 +162,15 @@ def _parent(path: str) -> str:
 
 def layout_problems(root: Path, before: TreeState, out_name: str, *, after: TreeState | None = None,
                     declared: Callable[[str], bool] | None = None) -> list[str]:
-    """What changed in ``root`` since ``before``, against the caller-layout rule.
+    """What changed around ``root`` since ``before``, against the caller-layout rule.
 
-    ``after`` defaults to the tree now. ``declared(relative)`` says whether a path
-    relative to the output directory is one the skill declares; every other new
-    path inside it is reported.
+    ``before`` and ``after`` are `caller_state` snapshots; ``after`` defaults to
+    the state now. ``declared(relative)`` says whether a path relative to the
+    output directory is one the skill declares; every other new path inside it
+    is reported.
     """
     if after is None:
-        after = tree_state(root)
+        after = caller_state(root)
     problems = []
     if out_name in before.files or out_name in before.dirs:
         problems.append(f"output directory already existed: {out_name}")
@@ -156,7 +184,8 @@ def layout_problems(root: Path, before: TreeState, out_name: str, *, after: Tree
     inside = {path for path in new if path == out_name or path.startswith(out_name + "/")}
     for path in sorted(new - inside):
         if _parent(path) not in new:
-            problems.append(f"new path outside the output directory: {path}")
+            where = "the caller repository" if path.startswith("../") else "the output directory"
+            problems.append(f"new path outside {where}: {path}")
     if declared is not None:
         def is_declared(path: str) -> bool:
             return path == out_name or declared(path[len(out_name) + 1:])
@@ -192,7 +221,7 @@ def run_osm_data_analysis(root: Path, out_name: str, text: str | None = None,
     working directory; ``from_root`` runs them from the caller's root instead, a
     negative control. After the snippets, a sort forces DuckDB to spill into the
     temp directory the snippets set, and the tree is recorded before DuckDB
-    removes those files. Returns that state.
+    removes those files. Returns that `caller_state`.
     """
     from tests.test_osm_features import (DEFAULT_SUBSTITUTIONS, force_spill, run_shipped_snippets,
                                          spatial_connection_or_skip, working_directory)
@@ -210,11 +239,11 @@ def run_osm_data_analysis(root: Path, out_name: str, text: str | None = None,
 
     def spill_and_record(connection) -> None:
         force_spill(connection)
-        during.append(tree_state(root))
+        during.append(caller_state(root))
 
     with isolated_home() as home:
-        if Path(home).resolve().is_relative_to(root.resolve()):
-            raise AssertionError("the patched home directory lies inside the caller repository")
+        if Path(home).resolve().is_relative_to(root.parent.resolve()):
+            raise AssertionError("the patched home directory lies inside the snapshot scope")
         connection = run_shipped_snippets(out, text=text, substitutions=substitutions,
                                           working_dir=root if from_root else None,
                                           while_open=spill_and_record)

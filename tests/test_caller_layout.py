@@ -4,7 +4,9 @@ A bounded request runs in a repository with its own layout. Each skill in
 `CALLER_LAYOUT_SKILLS` states the rule in its SKILL.md, and its shipped
 snippets, run offline in a new output directory, leave every existing file
 byte-identical, add new paths only inside that directory, and create no project
-layout. The tree is checked twice: while the tool holds its caches (DuckDB is
+layout. The snapshots cover the caller repository's parent too, so a write
+that leaves the repository through `../` or an absolute path is caught. The tree
+is checked twice: while the tool holds its caches (DuckDB is
 made to spill into its temp directory) and after it closes. Mutations of the
 shipped text, and a run from the caller's root, stay here as negative controls.
 """
@@ -19,10 +21,10 @@ from tests.caller_layout import (
     CALLER_LAYOUT_SKILLS,
     ROOT,
     RULE_PHRASES,
+    caller_state,
     isolated_home,
     layout_problems,
     make_caller_repo,
-    tree_state,
 )
 
 OUT = "osm-schools"
@@ -36,7 +38,7 @@ CWD_SENTENCE = (", and run the statements below with the output directory as the
 
 def new_paths_inside(root: Path, before, out_name: str) -> set[str]:
     """Every new path under the output directory, relative to it."""
-    after = tree_state(root)
+    after = caller_state(root)
     new = (set(after.files) | after.dirs) - (set(before.files) | before.dirs)
     return {path[len(out_name) + 1:] for path in new if path.startswith(out_name + "/")}
 
@@ -50,7 +52,7 @@ class CallerRepoTestCase(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = make_caller_repo(Path(temp.name) / "caller")
-        self.before = tree_state(self.root)
+        self.before = caller_state(self.root)
 
     def problems_after(self, runner, out_name: str = OUT) -> list[str]:
         with isolated_home():
@@ -140,6 +142,32 @@ class CheckerTests(CallerRepoTestCase):
                                    declared=lambda path: path == "result.csv" or path.startswith("cache"))
         self.assertEqual(problems, [f"undeclared path in the output directory: {OUT}/map.html"])
 
+    def test_a_file_beside_the_caller_repository(self) -> None:
+        def runner(root, out):
+            write(root / out / "result.csv")
+            write(root.parent / "leak.parquet")
+        self.assertEqual(self.problems_after(runner),
+                         ["new path outside the caller repository: ../leak.parquet"])
+
+    def test_a_directory_beside_the_caller_repository(self) -> None:
+        def runner(root, out):
+            write(root / out / "result.csv")
+            write(root.parent / "spill" / "duckdb" / "0.block")
+        self.assertEqual(self.problems_after(runner), ["new path outside the caller repository: ../spill"])
+
+    def test_deleting_a_file_beside_the_caller_repository(self) -> None:
+        write(self.root.parent / "neighbour" / "notes.txt")
+        self.before = caller_state(self.root)
+
+        def runner(root, out):
+            write(root / out / "result.csv")
+            (root.parent / "neighbour" / "notes.txt").unlink()
+        self.assertEqual(self.problems_after(runner), ["deleted existing file: ../neighbour/notes.txt"])
+
+    def test_the_caller_repository_is_alone_in_its_parent(self) -> None:
+        with self.assertRaisesRegex(ValueError, "must be the only entry of its parent"):
+            make_caller_repo(self.root.parent / "second")
+
     def test_reusing_an_existing_directory_as_the_output(self) -> None:
         def runner(root, out):
             write(root / out / "result.csv")
@@ -160,7 +188,7 @@ class ShippedSnippetTests(unittest.TestCase):
         for name, skill in CALLER_LAYOUT_SKILLS.items():
             with self.subTest(skill=name), tempfile.TemporaryDirectory() as temp:
                 root = make_caller_repo(Path(temp) / "caller")
-                before = tree_state(root)
+                before = caller_state(root)
                 during = skill.runner(root, skill.out_name)
                 self.assertTrue(during, "no tree state was taken while the tool held its caches")
                 for state in during:
@@ -172,7 +200,7 @@ class ShippedSnippetTests(unittest.TestCase):
     def test_the_spill_lands_in_the_cache_directory(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = make_caller_repo(Path(temp) / "caller")
-            before = tree_state(root)
+            before = caller_state(root)
             during = OSM_SKILL.runner(root, OUT)
             spilled = {path for path in set(during[0].files) - set(before.files)
                        if path.startswith(f"{OUT}/cache/duckdb/")}
@@ -186,7 +214,7 @@ class ShippedTextMutationTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = make_caller_repo(Path(temp.name) / "caller")
-        self.before = tree_state(self.root)
+        self.before = caller_state(self.root)
         self.text = OSM_SNIPPETS.read_text(encoding="utf-8")
         self.runner = OSM_SKILL.runner
 
@@ -215,6 +243,21 @@ class ShippedTextMutationTests(unittest.TestCase):
     def test_a_temp_directory_in_the_repository_cache_folder(self) -> None:
         mutated = self.text.replace(TEMP_DIRECTORY, "SET temp_directory = '../cache/duckdb';", 1)
         self.assertEqual(self.run_mutated(mutated), ["new path outside the output directory: cache/duckdb"])
+
+    def test_a_snippet_that_writes_two_levels_up(self) -> None:
+        mutated = self.text.replace(CACHE_COPY, CACHE_COPY + "\nCOPY raw_features TO '../../leak.parquet' (FORMAT parquet);", 1)
+        self.assertEqual(self.run_mutated(mutated), ["new path outside the caller repository: ../leak.parquet"])
+
+    def test_a_snippet_that_writes_an_absolute_path_outside_the_repository(self) -> None:
+        outside = (self.root.parent / "leak.parquet").as_posix()
+        mutated = self.text.replace(CACHE_COPY, CACHE_COPY + f"\nCOPY raw_features TO '{outside}' (FORMAT parquet);", 1)
+        self.assertEqual(self.run_mutated(mutated), ["new path outside the caller repository: ../leak.parquet"])
+
+    def test_an_absolute_temp_directory_outside_the_repository(self) -> None:
+        # DuckDB removes its spill files when it closes; the state taken during the spill still shows them.
+        outside = (self.root.parent / "spill").as_posix()
+        mutated = self.text.replace(TEMP_DIRECTORY, f"SET temp_directory = '{outside}';", 1)
+        self.assertEqual(self.run_mutated(mutated), ["new path outside the caller repository: ../spill"])
 
     def test_no_temp_directory_setting(self) -> None:
         # DuckDB's default temp directory, `.tmp` in the working directory, is not the declared cache.
