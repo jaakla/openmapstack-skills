@@ -16,6 +16,9 @@ from evals.integrations.promptfoo import assert_openmapstack, prepare_workspaces
 from evals.integrations.promptfoo.providers import fixture_provider
 
 
+ROOT = Path(__file__).resolve().parents[1]
+
+
 class PromptfooIntegrationTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = Path(tempfile.mkdtemp(prefix="oms-pf-test-"))
@@ -85,7 +88,7 @@ class PromptfooIntegrationTests(unittest.TestCase):
         self.assertEqual(assert_openmapstack._detect_skills_used({"toolCalls": [call]}, root=root), ["demo-skill"])
         self.assertEqual(openai_agent_provider.skills_read([call], root=root), ["demo-skill"])
         # Every repository skill is known by default.
-        names = [skill["name"] for skill in json.loads(Path("collection.json").read_text(encoding="utf-8"))["skills"]]
+        names = [skill["name"] for skill in json.loads((ROOT / "collection.json").read_text(encoding="utf-8"))["skills"]]
         calls = [{"name": "shell", "arguments": {"cmd": f"cat .agents/skills/{name}/SKILL.md"}} for name in names]
         self.assertEqual(assert_openmapstack._detect_skills_used({"toolCalls": calls}), names)
         self.assertEqual(openai_agent_provider.skills_read(calls), names)
