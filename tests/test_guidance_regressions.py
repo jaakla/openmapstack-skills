@@ -591,6 +591,29 @@ class UntrustedSourceTextGuidanceTests(GuidanceCase):
             self.assertShips(text, self.SENTENCE, str(path.relative_to(REPO_ROOT)))
 
 
+class CompanionSiblingListTests(GuidanceCase):
+    """Records 0012 and 0013: the shared routing PR lists the sibling skills in `companion-skills.md`.
+
+    Every copy names each bounded specialist in `collection.json` once, and nothing else,
+    so a skill added to the collection must be added to the list in the same change."""
+
+    HEADING = "## Sibling skills in this collection"
+
+    def test_every_copy_lists_exactly_the_bounded_specialists(self) -> None:
+        skills = json.loads((REPO_ROOT / "collection.json").read_text(encoding="utf-8"))["skills"]
+        specialists = sorted(skill["name"] for skill in skills if not skill.get("project_assets"))
+        for path, text in _shipped_copies("companion-skills.md").items():
+            with self.subTest(path=path):
+                self.assertShips(text, f"\n{self.HEADING}\n", path)
+                start = text.index(f"\n{self.HEADING}\n")
+                end = text.find("\n## ", start + 1)
+                listed = re.findall(r"^\| `([a-z0-9-]+)` \|", text[start:end], re.MULTILINE)
+                self.assertEqual(sorted(listed), specialists,
+                                 f"{path}: the sibling list is not the bounded specialists in collection.json")
+                self.assertShips(" ".join(text.split()),
+                                 "Unlike a product companion, a sibling owns the GIS method of its task.", path)
+
+
 class RasterSpecialistSkillTests(GuidanceCase):
     """`sentinel-2-analysis` and `raster-analysis` (#324, decision 0012).
 

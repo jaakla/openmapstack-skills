@@ -15,6 +15,24 @@ skill before a new installation; names, maintenance and capabilities can change.
 | Read a Portolan catalog and its cloud-native assets | [portolan-sdi/portolan-skills](https://github.com/portolan-sdi/portolan-skills), `reading-portolan` | Portolan project-maintained guidance. Catalog access and conventions; the guidance in this skill still governs completeness, semantic filters, provenance and pins. |
 | BigQuery-specific setup or geography function behavior in an already chosen engine | Optional discovery query: `BigQuery GIS spatial SQL`; use [Google's geospatial documentation](https://docs.cloud.google.com/bigquery/docs/geospatial-data) directly when needed | No dedicated vendor skill was verified in this review. Google documentation is the product authority; a discovered community skill must not be described as official. |
 
+## Sibling skills in this collection
+
+The skills of this collection are not product companions. Each one is optional
+and installed separately, and none is installed automatically: check which are
+installed before you hand work to one. The bounded specialists are:
+
+| Skill | Owns |
+|---|---|
+| `geospatial-data-discovery` | Which source exists or suits known requirements, its fitness, and how to pin it |
+| `spatial-sql` | Spatial SQL on an engine that is already chosen: syntax, correctness and performance |
+| `sentinel-2-analysis` | Sentinel-2 L2A reflectance, masking, indices and composites once Sentinel-2 is chosen |
+| `raster-analysis` | One explicit grid, NoData, resampling, regridded totals, class area and zonal statistics in Python |
+| `osm-data-analysis` | OSM features, tag mapping, counts and a pinned extract once OSM is the chosen source |
+
+Each skill's own instructions say which task it hands to which sibling. Unlike a
+product companion, a sibling owns the GIS method of its task. Hand it that part
+with its inputs and their provenance, and keep the parts it does not own.
+
 ## Composition rules
 
 1. Prefer a relevant installed companion and read its stated scope. Ask it for
