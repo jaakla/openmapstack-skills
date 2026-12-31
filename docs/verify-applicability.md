@@ -21,7 +21,8 @@ has aggregate status `warning`, never `passed`.
 The report says why its status is what it is: a `WHY` line in text, a
 `summary` object in JSON (`reason`, and one `not_testable` entry per such
 check with its `cause`). The causes are `static_limit` (the check cannot
-establish its predicate by design: `project.duckdb_axis_order_explicit`),
+establish its predicate by design: `project.duckdb_axis_order_explicit` with
+code `axis_order_ambiguous`; a pipeline it could not read is `not_run_here`),
 `skipped_fast` and `not_run_here` (a dependency, supported artifact or
 declaration is missing; only these get the install advice). A `warning` with
 zero warnings and zero failures names its `not_testable` checks. When the

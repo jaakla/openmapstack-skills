@@ -100,7 +100,7 @@ def _is_runtime_coordinate_check(run: "CheckRun") -> bool:
 
 def _not_testable_cause(run: "CheckRun") -> str:
     code = (run.result.data or {}).get("code")
-    if run.name == AXIS_ORDER_CHECK:
+    if run.name == AXIS_ORDER_CHECK and code == "axis_order_ambiguous":
         return "static_limit"
     if code == "skipped_fast":
         return "skipped_fast"

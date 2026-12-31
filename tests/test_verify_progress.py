@@ -749,6 +749,18 @@ class SelfExplainingSummaryTests(unittest.TestCase):
         self.assertEqual(result.summary()["coordinate_order"]["runtime_evidence"],
                          [{"check": f"{RUNTIME_COORDINATE_CHECK} [out.geojson]", "status": "passed"}])
 
+    def test_unreadable_pipeline_is_not_called_a_static_limit(self) -> None:
+        # Review #139 finding 5: only axis_order_ambiguous is the static
+        # limit; a pipeline that could not be read keeps its own detail.
+        result = VerifyResult(project_file=Path("p.yaml"))
+        result.checks.append(CheckRun(AXIS_ORDER_CHECK, not_testable(
+            "could not inspect pipeline.py: SyntaxError: invalid syntax; static analysis cannot prove axis order",
+            code="axis_order_unreadable")))
+        item = result.summary()["not_testable"][0]
+        self.assertEqual(item["cause"], "not_run_here")
+        self.assertEqual(item["explanation"], "could not run here: could not inspect pipeline.py: "
+                         "SyntaxError: invalid syntax; static analysis cannot prove axis order")
+
     def test_every_status_has_a_reason(self) -> None:
         result = VerifyResult(project_file=Path("p.yaml"))
         self.assertEqual(result.summary()["reason"], "no check is applicable to this manifest")
