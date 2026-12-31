@@ -249,8 +249,8 @@ PROVENANCE_KEYS = {
     "osmnx_version", "networkx_version", "geopandas_version", "license", "attribution",
 }
 ATTRIBUTION = "© OpenStreetMap contributors"
-# OSMnx calls that reach Nominatim or Overpass; the *_from_xml readers do not.
-LIVE_NETWORK = re.compile(r"ox\.(graph_from_(?!xml\b)\w+|features_from_(?!xml\b)\w+|geocode\w*)")
+# OSMnx calls that reach Nominatim or Overpass, however they are imported; the *_from_xml readers do not.
+LIVE_NETWORK = re.compile(r"\b(graph_from_(?!xml\b)\w+|features_from_(?!xml\b)\w+|geocode\w*)")
 # Fixture node ids (see the fixture's layout in evals/fixtures/walking-access/).
 ONEWAY_ENDS = (106, 107)       # One-way Street, mapped from 107 to 106 with oneway=yes
 ISLAND = {201, 202}            # Island Path, across the river; a motorway and a building touch it
@@ -451,6 +451,13 @@ class HandedOverFixtureTests(unittest.TestCase):
 
 class LiveNetworkTextTests(unittest.TestCase):
     """No shipped copy builds the walk network from a live download (#333). Needs no osmnx."""
+
+    def test_the_guard_finds_each_import_form(self):
+        code = ("import osmnx\nG = osmnx.graph_from_place('Tartu')\nfrom osmnx import features_from_place\n"
+                "from osmnx.geocoder import geocode_to_gdf\nH = ox.graph_from_xml('a.osm')\n")
+        # The geocoder module counts too: it is the part of OSMnx that calls Nominatim.
+        self.assertEqual(live_network_calls(code),
+                         ["graph_from_place", "features_from_place", "geocoder", "geocode_to_gdf"])
 
     def test_no_copy_downloads_a_live_network(self, texts: dict[str, str] | None = None):
         if texts is None:

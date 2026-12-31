@@ -50,8 +50,9 @@ RESULT_LIMIT_SENTENCE = "A walking-access result holds only for its pinned extra
 # Each task the skill refuses and hands to the generalist (record 0013, Refusals).
 REFUSED = ("Engine-scale routing", "transit", "population-raster weighting", "GPS trajectories and privacy",
            "hosted routing", "spatial ML", "any full project, delivery or multi-method task")
-# Engine-scale and transit routers: no registry entries, so the skill's own text names none of them.
-ENGINES = re.compile(r"(?i)valhalla|osrm|graphhopper|openrouteservice|pgrouting|r5py")
+# Engine-scale and transit routers, and DuckDB plain-graph routing (record 0013): no registry
+# entries, so the skill's own text names none of them.
+ENGINES = re.compile(r"(?i)valhalla|osrm|graphhopper|openrouteservice|pgrouting|r5py|plain[- ]graph")
 # The shipped files this skill owns or shares only with walking access. data-sources.md and
 # formats-and-crs.md are shared whole with other skills and are not checked here.
 ENGINE_FREE = ("SKILL.md", "agents/openai.yaml", "references/walking-access.md", "references/mobility-analysis.md")
@@ -309,6 +310,10 @@ class EngineCheckTests(unittest.TestCase):
     def test_the_engine_check_reports_file_line_and_name(self) -> None:
         self.assertEqual(engine_names({"SKILL.md": "a\nUse Valhalla or r5py.\n"}),
                          ["SKILL.md:2: Valhalla", "SKILL.md:2: r5py"])
+
+    def test_the_engine_check_names_plain_graph_routing(self) -> None:
+        self.assertEqual(engine_names({"SKILL.md": "Use DuckDB plain-graph routing or a plain graph.\n"}),
+                         ["SKILL.md:1: plain-graph", "SKILL.md:1: plain graph"])
 
 
 if __name__ == "__main__":
