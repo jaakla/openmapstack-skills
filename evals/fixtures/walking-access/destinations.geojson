@@ -42,6 +42,20 @@
      58.3682966
     ]
    }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "D4",
+    "note": "in a field, farther than the snap distance from any node"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     26.7148604,
+     58.3862
+    ]
+   }
   }
  ]
 }

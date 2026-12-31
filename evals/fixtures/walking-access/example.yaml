@@ -29,6 +29,7 @@ substitutions:
   '"<clip bounds or polygon file>"': '"26.71,58.36,26.74,58.39"'
   '"<osmium-tool commands that cut and converted it>"': '"osmium extract -b 26.71,58.36,26.74,58.39 download.osm.pbf -o cut.osm.pbf && osmium cat cut.osm.pbf -o walk-network.osm"'
   '"<osmium-tool version>"': '"osmium version 1.16.0"'
+  '"<metric CRS>"': '"EPSG:3301"'
   '"<origins file>"': '"../origins.geojson"'
   '"<destinations file>"': '"../destinations.geojson"'
   '"<destinations provenance file>"': '"../destinations-provenance.json"'
@@ -44,6 +45,8 @@ expected:
   unreachable_destinations: [D2]
   # D3 is 21 minutes away on foot.
   beyond_limit_destinations: [D3]
+  # D4 lies in a field beyond the snap distance.
+  unsnapped_destinations: [D4]
   preset: oms_general_v1
   walking_speed_kmh: 4
   time_limit_min: 15

@@ -270,6 +270,7 @@ class ExampleTests(unittest.TestCase):
             "time_limit_min", "extract_date", "license", "attribution")}
         executed["unreachable_destinations"] = with_status("unreachable")
         executed["beyond_limit_destinations"] = with_status("beyond_limit")
+        executed["unsnapped_destinations"] = with_status("unsnapped")
         self.assertEqual(set(executed), set(self.example["expected"]))
         for key, expected in self.example["expected"].items():
             with self.subTest(expected=key):

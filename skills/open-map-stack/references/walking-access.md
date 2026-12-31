@@ -88,12 +88,12 @@ for u, v, k, data in G.edges(keys=True, data=True):
 
 ## Snap origins and destinations
 
-Project the graph to a metric CRS before you snap. EPSG:3301 fits Estonia only; choose the CRS as in [formats-and-crs.md](formats-and-crs.md). Read the origins and destinations where they are, and record their paths and SHA-256. Each needs a stable `id` column. Each point snaps to the nearest node within `SNAP_MAX_M`. A point with no node that close is unsnapped. Count it apart: never drop it and never snap it further. Points snap to nodes, not to streets, so a point beside a long street can be farther from both its nodes than from the street. Choose `SNAP_MAX_M` with the node spacing in mind, and record it.
+Project the graph to a metric CRS before you snap. Choose the CRS as in [formats-and-crs.md](formats-and-crs.md), and record it. Read the origins and destinations where they are, and record their paths and SHA-256. Each needs a stable `id` column. Each point snaps to the nearest node within `SNAP_MAX_M`. A point with no node that close is unsnapped. Count it apart: never drop it and never snap it further. Points snap to nodes, not to streets, so a point beside a long street can be farther from both its nodes than from the street. Choose `SNAP_MAX_M` with the node spacing in mind, and record it.
 
 ```python
 import geopandas as gpd
 
-METRIC_CRS = "EPSG:3301"
+METRIC_CRS = "<metric CRS>"
 SNAP_MAX_M = 100
 ORIGINS = "<origins file>"
 DESTINATIONS = "<destinations file>"
@@ -118,7 +118,7 @@ destinations["snapped"] = destinations["node"].notna()
 
 ## Reachable destinations and coverage
 
-Run Dijkstra from each destination on the reversed graph: it gives the walking time from every node to that destination. Pass `weight="travel_time"`: without it, networkx counts edges. A destination with no walking path from an origin is unreachable from it, whatever its straight-line distance. A Euclidean buffer is never walking access.
+Run Dijkstra from each destination on the reversed graph: it gives the walking time from every node to that destination. Pass `weight="travel_time"`: without it, networkx counts edges. The walking time also counts the straight-line walks from the origin to its node and from the destination's node to the destination, at the same speed. A destination with no walking path from an origin is unreachable from it, whatever its straight-line distance. A Euclidean buffer is never walking access.
 
 Each origin is `covered` when it reaches a destination on foot within the time limit, `beyond_limit` when it reaches one only in more time, `unreachable` when it has a walking path to no destination, and `unsnapped` when it has no node. `reachable_destinations` counts the destinations within the limit. Each destination is `reachable`, `beyond_limit` or `unreachable` from the snapped origins, or `unsnapped`. The reachable fraction is covered origins over snapped origins. Report the unsnapped count next to it, as the [unreachable rules](mobility-analysis.md#unreachable-trips) ask.
 
@@ -127,16 +127,17 @@ import math
 
 LIMIT_S = TIME_LIMIT_MIN * 60
 reverse = G.reverse(copy=False)
-to_destination = {  # node -> seconds to the destination, for nodes with a walking path
-    d.id: nx.single_source_dijkstra_path_length(reverse, int(d.node), weight="travel_time")
+to_destination = {  # (node -> seconds to the destination's node, for nodes with a walking path; snap distance)
+    d.id: (nx.single_source_dijkstra_path_length(reverse, int(d.node), weight="travel_time"), d.snap_m)
     for d in destinations[destinations["snapped"]].itertuples()
 }
 best_origin = {o: math.inf for o in origins["id"]}
 best_destination = {d: math.inf for d in destinations["id"]}
 reached = {o: 0 for o in origins["id"]}
 for o in origins[origins["snapped"]].itertuples():
-    for d, seconds in to_destination.items():
+    for d, (seconds, destination_snap_m) in to_destination.items():
         t = seconds.get(int(o.node), math.inf)  # math.inf: no walking path
+        t += (o.snap_m + destination_snap_m) / (WALK_KMH / 3.6)  # the walks between each point and its node
         best_origin[o.id] = min(best_origin[o.id], t)
         best_destination[d] = min(best_destination[d], t)
         reached[o.id] += t <= LIMIT_S
@@ -203,6 +204,7 @@ provenance = {
     "reachable_fraction": reachable_fraction,
     "osmnx_version": ox.__version__,
     "networkx_version": nx.__version__,
+    "geopandas_version": gpd.__version__,
     "license": "ODbL-1.0",
     "attribution": "© OpenStreetMap contributors",
 }

@@ -192,8 +192,9 @@ class StandaloneReferenceTests(unittest.TestCase):
 try:
     import networkx as nx
     import osmnx as ox
+    from pandas import isna as pd_isna
 except ImportError:  # the core test environment has no osmnx
-    nx = ox = None
+    nx = ox = pd_isna = None
 
 FIXTURES = ROOT / "evals/fixtures/walking-access"
 FIXTURE = FIXTURES / "walk-network.osm"
@@ -232,6 +233,7 @@ NETWORK_SUBSTITUTIONS = {
 # The origins and destinations are read where they are, as an existing input would be.
 DEFAULT_SUBSTITUTIONS = {
     **NETWORK_SUBSTITUTIONS,
+    '"<metric CRS>"': '"EPSG:3301"',
     '"<origins file>"': f'"{ORIGINS}"',
     '"<destinations file>"': f'"{DESTINATIONS}"',
     '"<destinations provenance file>"': f'"{DESTINATIONS_PROVENANCE}"',
@@ -241,7 +243,7 @@ PROVENANCE_KEYS = {
     "extract_file", "extract_sha256", "walk_filter", "preset", "profile", "walking_speed_kmh",
     "time_limit_min", "snap_max_m", "metric_crs", "origins_file", "origins_sha256", "destinations_file",
     "destinations_sha256", "destinations_provenance", "origins", "snapped", "unsnapped", "covered", "reachable_fraction",
-    "osmnx_version", "networkx_version", "license", "attribution",
+    "osmnx_version", "networkx_version", "geopandas_version", "license", "attribution",
 }
 ATTRIBUTION = "© OpenStreetMap contributors"
 # OSMnx calls that reach Nominatim or Overpass; the *_from_xml readers do not.
@@ -485,7 +487,8 @@ class ExecutedSnippetTests(unittest.TestCase):
 
     Fixture layout (see evals/fixtures/walking-access/): O1 and O2 on the grid, O3 in a field
     beyond the snap distance, O4 beside a separate footway; D1 at the end of a one-way street,
-    D2 on an island across a river, D3 at the end of a 1.3 km spur with maxspeed=50.
+    D2 on an island across a river, D3 at the end of a 1.3 km spur with maxspeed=50, D4 in a
+    field beyond the snap distance.
     """
 
     @classmethod
@@ -527,6 +530,55 @@ class ExecutedSnippetTests(unittest.TestCase):
         self.assertEqual(self.access.loc["O4", "status"], "unreachable")
         self.assertEqual(self.access.loc["O4", "reachable_destinations"], 0)
 
+    def test_a_destination_without_a_node_is_unsnapped_and_never_reached(self):
+        self.assertEqual(self.destinations.loc["D4", "status"], "unsnapped")
+        self.assertTrue(pd_isna(self.destinations.loc["D4", "best_time_s"]))
+        self.assertNotIn("D4", self.ns["to_destination"], "an unsnapped destination was routed to")
+        # Only D1 is within the limit, from O1 and O2; D4 adds nothing to any origin's count.
+        self.assertEqual(self.access["reachable_destinations"].to_dict(), {"O1": 1, "O2": 1, "O3": 0, "O4": 0})
+
+    def test_times_include_the_walks_between_each_point_and_its_node(self):
+        # An independent computation: network time between the nodes plus both snap walks at the speed.
+        ns = self.ns
+        G, speed = ns["G"], ns["WALK_KMH"] / 3.6
+        origins, destinations = ns["origins"].set_index("id"), ns["destinations"].set_index("id")
+        snapped = destinations[destinations["snapped"]]
+        for origin in ("O1", "O2"):
+            o = origins.loc[origin]
+            times = []
+            for d in snapped.itertuples():
+                try:
+                    network = nx.shortest_path_length(G, int(o.node), int(d.node), weight="travel_time")
+                except nx.NetworkXNoPath:
+                    continue
+                times.append(network + (o.snap_m + d.snap_m) / speed)
+            with self.subTest(origin=origin):
+                self.assertGreater(o.snap_m, 1, "the fixture no longer puts the origin off its node")
+                self.assertAlmostEqual(self.access.loc[origin, "best_time_s"], min(times), places=6,
+                                       msg="the walking time leaves out the walk between a point and its node")
+
+    def test_a_tie_between_two_nodes_snaps_once(self):
+        # Two nodes 2 m apart and a point midway: sjoin_nearest gives one row per tied node.
+        import geopandas as gpd
+        from shapely.geometry import Point
+
+        ns = self.ns
+        crs = ns["METRIC_CRS"]
+        nodes = gpd.GeoDataFrame({"node": [1, 2]}, geometry=[Point(650000, 6470000), Point(650002, 6470000)],
+                                 crs=crs)
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "tie.gpkg"
+            gpd.GeoDataFrame({"id": ["T1"]}, geometry=[Point(650001, 6470000)], crs=crs).to_file(path)
+            saved = ns["nodes"]
+            ns["nodes"] = nodes
+            try:
+                snapped = ns["snap"](str(path))
+            finally:
+                ns["nodes"] = saved
+        self.assertEqual(list(snapped["id"]), ["T1"], "a point tied between two nodes snaps twice")
+        self.assertIn(int(snapped["node"].iloc[0]), {1, 2})
+        self.assertAlmostEqual(snapped["snap_m"].iloc[0], 1.0)
+
     def test_origin_statuses(self):
         self.assertEqual(self.access["status"].to_dict(),
                          {"O1": "covered", "O2": "covered", "O3": "unsnapped", "O4": "unreachable"})
@@ -551,7 +603,9 @@ class ExecutedSnippetTests(unittest.TestCase):
             (record["preset"], record["profile"], record["walking_speed_kmh"], record["time_limit_min"],
              record["snap_max_m"], record["metric_crs"]),
             (ns["PRESET"], ns["PROFILE"], ns["WALK_KMH"], ns["TIME_LIMIT_MIN"], ns["SNAP_MAX_M"], ns["METRIC_CRS"]))
-        self.assertEqual((record["osmnx_version"], record["networkx_version"]), (ox.__version__, nx.__version__))
+        import geopandas as gpd
+        self.assertEqual((record["osmnx_version"], record["networkx_version"], record["geopandas_version"]),
+                         (ox.__version__, nx.__version__, gpd.__version__))
         # The counts agree with the written outputs.
         statuses = self.access["status"].value_counts().to_dict()
         self.assertEqual(record["origins"], len(self.access))
