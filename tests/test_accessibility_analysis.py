@@ -43,6 +43,8 @@ REFERENCES = ("walking-access.md", "mobility-analysis.md", "data-sources.md", "f
 ROUTING_HEADING = "## When the task expands"
 RESPONSE_HEADING = "## Response format (bounded walking access)"
 EUCLIDEAN_SENTENCE = "A Euclidean buffer is never reported as walking access."
+# The always-loaded description carries the same rule (#338 delta review, item 4).
+DESCRIPTION_EUCLIDEAN_SENTENCE = "A Euclidean buffer is never walking access."
 TRANSIT_SENTENCE = ("The transit profiles, service calendars and GTFS rules in `references/mobility-analysis.md` "
                     "are outside this skill.")
 # data-sources.md, shared whole, recommends OSM MCP servers for discovery, and they also offer routing
@@ -249,6 +251,9 @@ class SkillTextTests(unittest.TestCase):
                          RESULT_LIMIT_SENTENCE, CYCLEWAY_SENTENCE, OVERPASS_SENTENCE, *PANDANA_SENTENCES):
             with self.subTest(sentence=sentence):
                 self.assertIn(sentence, workflow)
+
+    def test_the_description_states_the_euclidean_rule(self) -> None:
+        self.assertIn(DESCRIPTION_EUCLIDEAN_SENTENCE, sentences(self.description))
 
     def test_the_response_format_states_the_auditable_values(self) -> None:
         # Record 0013: an accessibility result states the preset, speeds, time limit,
