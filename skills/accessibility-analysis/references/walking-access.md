@@ -206,7 +206,9 @@ provenance = {
     "networkx_version": nx.__version__,
     "geopandas_version": gpd.__version__,
     "license": "ODbL-1.0",
+    "license_url": "https://opendatacommons.org/licenses/odbl/1-0/",
     "attribution": "© OpenStreetMap contributors",
+    "attribution_url": "https://www.openstreetmap.org/copyright",
 }
 Path("provenance.json").write_text(json.dumps(provenance, ensure_ascii=False, indent=2), encoding="utf-8")
 ```

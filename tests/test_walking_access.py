@@ -246,7 +246,8 @@ PROVENANCE_KEYS = {
     "extract_file", "extract_sha256", "walk_filter", "preset", "profile", "walking_speed_kmh",
     "time_limit_min", "snap_max_m", "metric_crs", "origins_file", "origins_sha256", "destinations_file",
     "destinations_sha256", "destinations_provenance", "origins", "snapped", "unsnapped", "covered", "reachable_fraction",
-    "osmnx_version", "networkx_version", "geopandas_version", "license", "attribution",
+    "osmnx_version", "networkx_version", "geopandas_version", "license", "license_url", "attribution",
+    "attribution_url",
 }
 ATTRIBUTION = "© OpenStreetMap contributors"
 # OSMnx calls that reach Nominatim or Overpass, however they are imported; the *_from_xml readers do not.
@@ -761,6 +762,9 @@ class ExecutedSnippetTests(unittest.TestCase):
     def test_output_carries_extract_date_and_attribution(self):
         self.assertEqual(self.record["extract_date"], EXTRACT_DATE)
         self.assertEqual((self.record["license"], self.record["attribution"]), ("ODbL-1.0", ATTRIBUTION))
+        # The same licence and credit links as the OSM extraction writes (osm-features.md).
+        self.assertEqual((self.record["license_url"], self.record["attribution_url"]),
+                         ("https://opendatacommons.org/licenses/odbl/1-0/", "https://www.openstreetmap.org/copyright"))
 
     def test_outputs_stay_in_the_output_directory(self):
         self.assertEqual(sorted(path.name for path in self.out.iterdir()),
