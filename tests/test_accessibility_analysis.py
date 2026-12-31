@@ -54,10 +54,11 @@ SERVICE_ROUTING_SENTENCE = ("Routing offered by an MCP server or a hosted servic
 HANDOFF_SENTENCE = ("Destinations handed over from an OSM extraction keep their provenance record and tag filter: "
                     "do not decide the tags again.")
 RESULT_LIMIT_SENTENCE = "A walking-access result holds only for its pinned extract, preset, speed and time limit."
-# The walk filter drops a cycleway with no foot tag (way 4008 of the fixture; tests/test_walking_access.py,
-# PinnedNetworkTests): a limit of every result, stated with the others (#338 delta review, item 2).
-CYCLEWAY_SENTENCE = ("The walk filter drops a cycleway with no `foot` tag, which understates access where walkers "
-                     "may use cycleways unless a sign forbids it.")
+# The walk filter keeps a cycleway only for the foot values in FOOT_ALLOWED, so it drops one with no foot tag
+# (way 4008 of the fixture) or with foot=destination (tests/test_walking_access.py, PinnedNetworkTests): a limit
+# of every result, stated with the others (#338 delta review, item 2; review of that delta, N3).
+CYCLEWAY_SENTENCE = ("The walk filter keeps a cycleway only when its `foot` tag is yes, designated or permissive, "
+                     "which understates access where walkers may use cycleways unless a sign forbids it.")
 # Record 0013 files `ox.graph_from_place`, which downloads a live network from Overpass, as a method
 # fault: data-sources.md, shared whole, still offers Overpass for ad-hoc queries, so the skill's own
 # workflow rules it out for the network and the destinations of a reported result. Its "Overpass via
@@ -267,7 +268,8 @@ class SkillTextTests(unittest.TestCase):
                        "unreachable and beyond-limit destinations",
                        "router: networkx or pandana",
                        "snapping is a straight line that can cross a river, railway or fence",
-                       "a cycleway with no foot tag is dropped (walk filter in the provenance record)"):
+                       "a cycleway is kept only when its foot tag is yes, designated or permissive "
+                       "(walk filter in the provenance record)"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, response)
 

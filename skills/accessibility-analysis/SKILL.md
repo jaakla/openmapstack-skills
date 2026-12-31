@@ -41,9 +41,9 @@ The transit profiles, service calendars and GTFS rules in
 `references/mobility-analysis.md` are outside this skill. Routing offered by an
 MCP server or a hosted service is engine-scale routing and is outside this
 skill, as any engine is. A walking-access result holds only for its pinned
-extract, preset, speed and time limit. The walk filter drops a cycleway with no
-`foot` tag, which understates access where walkers may use cycleways unless a
-sign forbids it.
+extract, preset, speed and time limit. The walk filter keeps a cycleway only
+when its `foot` tag is yes, designated or permissive, which understates access
+where walkers may use cycleways unless a sign forbids it.
 
 ## Caller layout
 
@@ -79,7 +79,7 @@ For a bounded request, this rule wins over any project workflow.
 - Snapping: <maximum distance; unsnapped count>
 - Result: <reachable fraction = covered/snapped; unreachable and beyond-limit destinations; output directory with access.geojson and destinations-access.geojson>
 - Provenance & attribution: <provenance record path; ODbL-1.0, https://opendatacommons.org/licenses/odbl/1-0/; © OpenStreetMap contributors, https://www.openstreetmap.org/copyright>
-- Limits: <holds only for the pinned extract, preset, speed and time limit; snapping is a straight line that can cross a river, railway or fence; a cycleway with no foot tag is dropped (walk filter in the provenance record)>
+- Limits: <holds only for the pinned extract, preset, speed and time limit; snapping is a straight line that can cross a river, railway or fence; a cycleway is kept only when its foot tag is yes, designated or permissive (walk filter in the provenance record)>
 ```
 
 ## When the task expands

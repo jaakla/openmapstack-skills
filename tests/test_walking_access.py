@@ -13,6 +13,7 @@ The executed classes need osmnx; they skip without it. CI runs them in
 from __future__ import annotations
 
 from contextlib import contextmanager
+import ast
 import copy
 import hashlib
 import json
@@ -32,6 +33,7 @@ from tests.test_standalone_specialists import HANDOFF_SKILLS, _check_ids, _produ
 
 ROOT = Path(__file__).resolve().parents[1]
 REFERENCES = ROOT / "skills/open-map-stack/references"
+SKILL_MD = ROOT / "skills/accessibility-analysis/SKILL.md"
 CANONICAL = REFERENCES / "walking-access.md"
 ANALYTICS = REFERENCES / "analytics.md"
 MOBILITY = REFERENCES / "mobility-analysis.md"
@@ -50,11 +52,14 @@ NO_SIMPLIFY_SENTENCE = ("Do not simplify the graph with `ox.simplify_graph`: it 
 BARRIER_SENTENCE = ("Snapping is a straight line that crosses rivers, railways and fences: a point on one bank can "
                     "snap to a node on the far bank and take that bank's walking times, so state this limit and "
                     "check the points that snap across one.")
-# The walk filter drops a cycleway with no foot tag (PinnedNetworkTests: way 4008), a limit every copy states
-# (#338 delta review, item 2).
-CYCLEWAY_SENTENCE = ("A cycleway with no `foot` tag is dropped from the walk network. Where walkers may use a cycleway "
-                     "unless a sign forbids it, as the traffic rules of some countries allow, that understates walking "
-                     "access: state this limit with the result, and record any change to the filter.")
+# The walk filter keeps a cycleway only for the foot values in FOOT_ALLOWED, so it drops one with no foot tag
+# (PinnedNetworkTests: way 4008) or with foot=destination: a limit every copy states (#338 delta review, item 2;
+# review of that delta, N3). test_the_cycleway_limit_names_the_foot_values_the_filter_keeps ties it to the code.
+CYCLEWAY_SENTENCE = ("A cycleway stays in the walk network only when its `foot` tag is yes, designated or permissive: "
+                     "one with no `foot` tag, or with another value such as `destination`, is dropped. Where walkers "
+                     "may use a cycleway unless a sign forbids it, as the traffic rules of some countries allow, that "
+                     "understates walking access: state this limit with the result, and record any change to the "
+                     "filter.")
 PANDANA_SENTENCE = ("For many origins, use **pandana** (contraction hierarchies, very fast on a static network; "
                     "it snaps points by planar distance, so pass projected coordinates, and check its licence "
                     "before using it in a hosted service).")
@@ -184,6 +189,20 @@ class MovedSectionTests(unittest.TestCase):
                                  f"{where} promises more than the pandana check covers")
                 self.assertEqual(len(python_blocks_by_heading(text).get(PANDANA_HEADING, [])), 1,
                                  f"{where} has no pandana block under {PANDANA_HEADING!r}")
+
+    def test_the_cycleway_limit_names_the_foot_values_the_filter_keeps(self):
+        # The stated limit lists the foot values that keep a cycleway, so it must list FOOT_ALLOWED exactly
+        # (review of the #338 delta, N3: "no foot tag" alone understated what the filter drops).
+        match = re.search(r"^FOOT_ALLOWED = (\[[^\]]*\])", CANONICAL.read_text(encoding="utf-8"), re.MULTILINE)
+        self.assertIsNotNone(match, "no FOOT_ALLOWED list in the walk filter block")
+        values = ast.literal_eval(match.group(1))
+        phrase = f"foot tag is {', '.join(values[:-1])} or {values[-1]}"
+        texts = {str(path.relative_to(ROOT)): path.read_text(encoding="utf-8") for path in copies()}
+        texts[str(SKILL_MD.relative_to(ROOT))] = SKILL_MD.read_text(encoding="utf-8")
+        for where, text in texts.items():
+            with self.subTest(path=where):
+                self.assertIn(phrase, flat(text).replace("`", ""),
+                              f"{where}: the cycleway limit names other foot values than the filter keeps")
 
     def test_every_copy_says_what_to_watch_at_scale_without_numbers(self, texts: dict[str, str] | None = None):
         if texts is None:
@@ -813,6 +832,8 @@ class PinnedNetworkTests(unittest.TestCase):
             ({"highway": "service", "service": "private", "foot": "yes"}, False),
             ({"highway": "motorway", "foot": "yes"}, False),
             ({"highway": "cycleway", "foot": "use_sidepath"}, False),
+            ({"highway": "cycleway", "foot": "destination"}, False),
+            ({"highway": "cycleway", "foot": "official"}, False),
         ]
         wrong = [(tags, kept) for tags, kept in cases if self.ns["walkable"](tags) != kept]
         self.assertEqual(wrong, [], "the walk filter keeps or drops these ways wrongly (tags, should be kept)")

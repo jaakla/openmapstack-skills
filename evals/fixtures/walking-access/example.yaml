@@ -66,8 +66,8 @@ expected:
 limitations:
   - A Euclidean buffer is never reported as walking access.
   - A walking-access result holds only for its pinned extract, preset, speed and time limit.
-  # Way 4008 of the fixture is such a cycleway.
-  - The walk filter drops a cycleway with no `foot` tag, which understates access where walkers may use cycleways unless a sign forbids it.
+  # Way 4008 of the fixture is a cycleway with no foot tag, which this drops.
+  - The walk filter keeps a cycleway only when its `foot` tag is yes, designated or permissive, which understates access where walkers may use cycleways unless a sign forbids it.
   - The transit profiles, service calendars and GTFS rules in `references/mobility-analysis.md` are outside this skill.
   - Points snap to nodes, not to streets, so a point beside a long street can be farther from both its nodes than from the street.
   - "Snapping is a straight line that crosses rivers, railways and fences: a point on one bank can snap to a node on the far bank and take that bank's walking times, so state this limit and check the points that snap across one."
