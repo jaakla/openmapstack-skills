@@ -78,14 +78,6 @@ class SmokeCheckTests(unittest.TestCase):
         self.assertEqual(result["installed"], [f"project/.agents/skills/{ONE_SKILL}"])
         self.assertIn("--skill '*'", self.run_fake("good")["command"])
 
-    def test_each_bounded_specialist_installs_alone(self):
-        collection = json.loads((ROOT / "collection.json").read_text(encoding="utf-8"))
-        specialists = [entry["name"] for entry in collection["skills"] if not entry.get("project_assets")]
-        self.assertTrue(specialists)
-        for name in specialists:
-            with self.subTest(skill=name):
-                self.assertEqual(self.run_fake("good", name)["installed"], [f"project/.agents/skills/{name}"])
-
     def test_every_wrong_result_fails(self):
         for mode, message in (
             ("missing", "installed skills"),
@@ -126,6 +118,17 @@ class SkillsCliInstallTests(unittest.TestCase):
                     expected = collection_names() if selection == "*" else [ONE_SKILL]
                     self.assertEqual(sorted(path.rsplit("/", 1)[1] for path in result["installed"]),
                                      sorted(expected))
+
+    def test_each_bounded_specialist_installs_alone(self):
+        """Each skill without project assets, installed alone by the real CLI, is an exact copy
+        of skills/<name> under its own name. One agent: the agents differ only in the target."""
+        collection = json.loads((ROOT / "collection.json").read_text(encoding="utf-8"))
+        specialists = [entry["name"] for entry in collection["skills"] if not entry.get("project_assets")]
+        self.assertTrue(specialists)
+        for name in specialists:
+            with self.subTest(skill=name):
+                result = smoke(AGENTS[0], name, checkout=ROOT)
+                self.assertEqual([path.rsplit("/", 1)[1] for path in result["installed"]], [name])
 
 
 if __name__ == "__main__":
