@@ -9,7 +9,9 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from functools import lru_cache
+import functools
 import hashlib
+import http.server
 import json
 import os
 from pathlib import Path
@@ -19,8 +21,10 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
+import urllib.request
 
 from openmapstack.checks.spatial import EXTENSION_DIR_ENV, connect_spatial
 
@@ -133,14 +137,33 @@ def shipped_snippets(text: str, substitutions: dict[str, str]) -> list[str]:
     return resolved
 
 
+# GDAL's own HTTP client, which DuckDB Spatial's ST_Read uses for /vsicurl/ and
+# URLs, does not go through Python's sockets. GDAL reads these settings from the
+# environment on each request: a dead proxy and an impossible file extension.
+GDAL_OFFLINE = {
+    "GDAL_HTTP_PROXY": "127.0.0.1:9",
+    "CPL_VSIL_CURL_ALLOWED_EXTENSIONS": ".network-is-stubbed-out",
+    "NO_PROXY": "",
+    "no_proxy": "",
+}
+READ_TARGET = re.compile(r"(?:ST_Read|ST_ReadOSM|read_blob|read_parquet|read_csv|read_json)\('([^']*)'|FROM '([^']*)'")
+
+
 @contextmanager
 def no_network():
     def refuse(*args, **kwargs):
         raise OSError("network access is stubbed out in this test")
 
     with mock.patch.object(socket.socket, "connect", refuse), \
-            mock.patch.object(socket, "create_connection", refuse):
+            mock.patch.object(socket, "create_connection", refuse), \
+            mock.patch.dict(os.environ, GDAL_OFFLINE):
         yield
+
+
+def network_reads(snippets: list[str]) -> list[str]:
+    """The files the snippets read that are URLs or GDAL virtual network paths."""
+    targets = [first or second for snippet in snippets for first, second in READ_TARGET.findall(snippet)]
+    return [target for target in targets if "://" in target or target.startswith("/vsi")]
 
 
 @contextmanager
@@ -273,6 +296,9 @@ def run_shipped_snippets(out_dir: Path, text: str | None = None,
     for instruction in (CACHE_INSTRUCTION, CWD_INSTRUCTION):
         if instruction not in text:
             raise AssertionError(f"the text no longer says: {instruction}")
+    remote = network_reads(snippets)
+    if remote:
+        raise AssertionError(f"a shipped snippet reads from the network: {remote}")
     connection = spatial_connection_or_skip()
     try:
         snippets = apply_shipped_osm_config_remedy(text, snippets)
@@ -453,6 +479,68 @@ class KnownMethodFaultTests(unittest.TestCase):
     def test_duplicates_on_both_sides_of_a_cell_edge_collapse(self):
         count = self.db.execute("SELECT count(*) FROM pois").fetchone()[0]
         self.assertEqual(count, 1, "the node and the building of one school, 12 m apart, must count once")
+
+
+class NetworkStubTests(unittest.TestCase):
+    """no_network() stops Python and GDAL from reaching a server; without it, both do."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.requests = []
+        cls.calls = 0
+
+        class Handler(http.server.SimpleHTTPRequestHandler):
+            def log_message(self, *args):
+                cls.requests.append(args)
+
+        cls.server = http.server.ThreadingHTTPServer(
+            ("127.0.0.1", 0), functools.partial(Handler, directory=str(FIXTURE.parent)))
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+        cls.url = f"http://127.0.0.1:{cls.server.server_address[1]}/{FIXTURE.name}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+
+    def gdal_requests(self, stubbed: bool) -> int:
+        self.requests.clear()
+        connection = spatial_connection_or_skip()
+        try:
+            connection.execute("SET disabled_filesystems = 'HTTPFileSystem'")
+            # GDAL caches what it fetched per URL for the whole process, so each call asks for a new one.
+            self.__class__.calls += 1
+            query = f"SELECT count(*) FROM ST_Read('/vsicurl/{self.url}?call={self.calls}', layer = 'points')"
+            with (no_network() if stubbed else mock.patch.dict(os.environ, {})):
+                try:
+                    connection.execute(query).fetchall()
+                except Exception:
+                    pass  # A build may lack GDAL's data files; the request count is what matters.
+        finally:
+            connection.close()
+        return len(self.requests)
+
+    def test_gdal_reaches_the_server_without_the_stub(self):
+        self.assertGreater(self.gdal_requests(stubbed=False), 0)
+
+    def test_the_stub_stops_gdal(self):
+        self.assertEqual(self.gdal_requests(stubbed=True), 0, "GDAL reached the server through no_network()")
+
+    def test_the_stub_stops_python(self):
+        with no_network(), self.assertRaisesRegex(OSError, "stubbed out"):
+            urllib.request.urlopen(self.url, timeout=5)
+
+    def test_a_snippet_that_reads_a_url_is_refused(self):
+        self.assertEqual(network_reads(["SELECT * FROM ST_Read('/vsicurl/https://example.invalid/x.pbf')",
+                                        "SELECT * FROM 'https://example.invalid/x.parquet'",
+                                        "SELECT 'https://example.invalid/osm' AS source_url",
+                                        "SELECT * FROM ST_Read('schools.osm')"]),
+                         ["/vsicurl/https://example.invalid/x.pbf", "https://example.invalid/x.parquet"])
+        text = CANONICAL.read_text(encoding="utf-8")
+        substitutions = {**DEFAULT_SUBSTITUTIONS, "'<pinned extract file>'": "'/vsicurl/https://example.invalid/x.osm'"}
+        with tempfile.TemporaryDirectory() as temp, \
+                self.assertRaisesRegex(AssertionError, "a shipped snippet reads from the network"):
+            run_shipped_snippets(Path(temp) / "out", text=text, substitutions=substitutions)
 
 
 class SnippetHelperTests(unittest.TestCase):
