@@ -197,7 +197,10 @@ class SkillTextTests(unittest.TestCase):
                        "Route the choice between providers to geospatial-data-discovery",
                        "SQL syntax or performance on a chosen engine to spatial-sql",
                        "walking access to accessibility-analysis when it is installed or else to open-map-stack",
-                       "engine-scale routing, transit or a full project to open-map-stack"):
+                       # Delivery is named as in the routing section (#336 review): "count them and show them
+                       # on a dashboard" is a generalist task.
+                       "and engine-scale routing, transit, and any full project, delivery or multi-method task to "
+                       "open-map-stack."):
             with self.subTest(needle=needle):
                 self.assertIn(needle, description)
 

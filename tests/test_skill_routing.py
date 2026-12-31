@@ -262,6 +262,14 @@ class RoutingMatrixTests(unittest.TestCase):
         for case_id in ("population-weighted-walking-access", "scheduled-transit-access", "engine-scale-drive-routing"):
             with self.subTest(case=case_id):
                 self.assertEqual(by_id[case_id]["expectations"]["collection"]["primary"], "open-map-stack")
+        # 0013 (#336 review): OSM counts shown on a dashboard are delivery, which the generalist keeps, with
+        # the OSM specialist as support; OSM or another provider is discovery's, with the OSM specialist forbidden.
+        delivery = by_id["osm-with-delivery"]["expectations"]["collection"]
+        self.assertEqual(delivery["primary"], "open-map-stack")
+        self.assertIn("osm-data-analysis", delivery["support"])
+        provider = by_id["osm-or-other-provider"]["expectations"]["collection"]
+        self.assertEqual(provider["primary"], "geospatial-data-discovery")
+        self.assertIn("osm-data-analysis", provider["forbidden"])
         # 0012: once Sentinel-2 is chosen, its collection and scenes belong to the imagery specialist.
         scenes = by_id["bounded-sentinel-2-scene-selection"]["expectations"]["collection"]
         self.assertEqual(scenes["primary"], "sentinel-2-analysis")

@@ -167,6 +167,9 @@ class RoutingEvidenceTests(unittest.TestCase):
             "sentinel-2-l1c-calibration": generalist,
             "landsat-cloud-mask": generalist,
             "bounded-osm-tag-extract": "osm-data-analysis",
+            # #336 review: OSM counts on a dashboard are delivery; OSM or another provider is discovery.
+            "osm-with-delivery": generalist,
+            "osm-or-other-provider": "geospatial-data-discovery",
             "osm-table-sql-tuning": "spatial-sql",
             "population-weighted-walking-access": generalist,
             "scheduled-transit-access": generalist,
