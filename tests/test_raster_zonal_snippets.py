@@ -140,6 +140,42 @@ class ZonalSnippetTests(unittest.TestCase):
             self.assertIn("mean_x", merged.columns, "without the check both columns are renamed")
             self.assertNotIn("mean", merged.columns)
 
+    def two_band_zonal(self, column, replace=()):
+        """The block on a two-band raster, whose statistics exactextract 0.3.0 names per band
+        (band_1_mean, band_2_mean), with the zones carrying one more column."""
+        import numpy as np
+        import rasterio
+        from rasterio.transform import from_origin
+
+        values = np.arange(1, 10, dtype="float32").reshape(3, 3)
+        with rasterio.open("two.tif", "w", driver="GTiff", width=3, height=3, count=2, dtype="float32",
+                           crs="EPSG:3301", transform=from_origin(0, 30, 10, 10)) as dst:
+            dst.write(np.stack([values, 10 * values]))
+        zones = self.zones.copy()
+        zones[column] = [0.5, 0.7]  # say, a statistic from another source
+        return run_zonal(zones, ((RASTER, 'RASTER = "two.tif"'), *replace))["zones"]
+
+    def test_on_two_bands_a_zone_column_named_like_a_band_statistic_is_refused(self):
+        """The refusal reads the result's own columns: per band, the clash is band_1_mean, not mean."""
+        with self.assertRaisesRegex(ValueError, re.escape("the zones already have columns named ['band_1_mean']")):
+            self.two_band_zonal("band_1_mean")
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            zones = self.two_band_zonal("mean").set_index("zone_id")
+        self.assertEqual(list(zones["mean"]), [0.5, 0.7], "a column that clashes with nothing is kept as it is")
+        for band, scale in (("band_1", 1.0), ("band_2", 10.0)):
+            self.assertAlmostEqual(float(zones.loc["b1", f"{band}_mean"]), 3.0 * scale, places=4)
+        mutations = {
+            "no check": (TAKEN, "if False:"),
+            "the op names checked, not the result's columns": ("set(result.columns)", "set(OPS)"),
+        }
+        for name, change in mutations.items():
+            with self.subTest(mutation=name), warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                merged = self.two_band_zonal("band_1_mean", (change,))
+                self.assertIn("band_1_mean_x", merged.columns, "without the check both columns are renamed")
+                self.assertNotIn("band_1_mean", merged.columns)
+
     def sliver_statistics(self, replace=()):
         """#329: one-cell zones drawn on the cell edges in EPSG:3301, handed over in EPSG:4326.
 
