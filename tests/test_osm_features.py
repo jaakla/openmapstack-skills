@@ -1,13 +1,34 @@
-"""The OSM features reference: the section moved from analytics.md stays whole and linked."""
+"""The OSM features reference (osm-features.md).
+
+The dedup section moved from analytics.md stays whole and linked, and the
+shipped SQL snippets run offline on a synthetic extract: duplicate encodings of
+one POI collapse, a multipolygon assembles with its hole, and the output carries
+the extract date, ODbL attribution and a provenance record.
+"""
 from __future__ import annotations
 
+from contextlib import contextmanager
+import hashlib
+import json
+import os
 from pathlib import Path
 import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
 import unittest
+from unittest import mock
+
+from openmapstack.checks.spatial import EXTENSION_DIR_ENV, connect_spatial
 
 ROOT = Path(__file__).resolve().parents[1]
 CANONICAL = ROOT / "skills/open-map-stack/references/osm-features.md"
 ANALYTICS = ROOT / "skills/open-map-stack/references/analytics.md"
+FIXTURE = ROOT / "evals/fixtures/osm-features/schools.osm"
+# GDAL's osmconf.ini, for a DuckDB Spatial build without GDAL's data files.
+OSM_CONFIG_FIXTURE = ROOT / "evals/fixtures/osm-features/gdal-data/osmconf.ini"
 DEDUP_HEADING = "### OSM POIs need spatial dedup before counting"
 DEDUP_ANCHOR = "osm-pois-need-spatial-dedup-before-counting"
 GRID_ROWS = (
@@ -37,6 +58,180 @@ def section_body(text: str, heading: str) -> list[str]:
             break
         body.append(line)
     return body
+
+
+# The executed snippets: one ```sql block under each heading, run in this order.
+SNIPPET_HEADINGS = (
+    "## Tags, element types and geometry",
+    DEDUP_HEADING,
+    "## Count and write with provenance",
+)
+CACHE_INSTRUCTION = "Make a `cache` directory inside it"
+OSM_CONFIG_ERROR = "Could not parse configuration file for OSM import"
+OSM_CONFIG_REMEDY = "open_options = ['CONFIG_FILE=<path to osmconf.ini>']"
+EXTRACT_DATE = "2026-01-01"
+DEFAULT_SUBSTITUTIONS = {
+    "'<pinned extract file>'": "'schools.osm'",
+    "'<source URL>'": "'https://example.invalid/osm/schools.osm'",
+    "'<extract date>'": f"'{EXTRACT_DATE}'",
+}
+PROVENANCE_KEYS = {
+    "source_url", "extract_date", "sha256", "tag_filter", "raw_features", "features",
+    "duckdb_version", "spatial_version", "license", "attribution",
+}
+ATTRIBUTION = "© OpenStreetMap contributors"
+
+
+def sql_blocks_by_heading(text: str) -> dict[str, list[str]]:
+    """Each heading line mapped to the ```sql blocks that follow it before the next heading."""
+    blocks: dict[str, list[str]] = {}
+    heading = None
+    lines = text.splitlines()
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        if line.strip() == "```sql":
+            end = lines.index("```", index + 1)
+            blocks.setdefault(heading, []).append("\n".join(lines[index + 1:end]))
+            index = end + 1
+            continue
+        if re.match(r"#{1,6} ", line):
+            heading = line
+        index += 1
+    return blocks
+
+
+def shipped_snippets(text: str, substitutions: dict[str, str]) -> list[str]:
+    blocks = sql_blocks_by_heading(text)
+    snippets = []
+    for heading in SNIPPET_HEADINGS:
+        found = blocks.get(heading, [])
+        if len(found) != 1:
+            raise AssertionError(f"expected one sql block under {heading!r}, found {len(found)}")
+        snippets.append(found[0])
+    joined = "\n".join(snippets)
+    for placeholder in substitutions:
+        if placeholder not in joined:
+            raise AssertionError(f"placeholder {placeholder} is missing from the shipped snippets")
+    resolved = []
+    for snippet in snippets:
+        for placeholder, value in substitutions.items():
+            snippet = snippet.replace(placeholder, value)
+        left = re.findall(r"'<[^'>]+>'", snippet)
+        if left:
+            raise AssertionError(f"placeholder(s) left after substitution: {left}")
+        resolved.append(snippet)
+    # The moved dedup query is a bare SELECT; the next section names it table pois.
+    resolved[1] = "CREATE TABLE pois AS\n" + resolved[1]
+    return resolved
+
+
+@contextmanager
+def no_network():
+    def refuse(*args, **kwargs):
+        raise OSError("network access is stubbed out in this test")
+
+    with mock.patch.object(socket.socket, "connect", refuse), \
+            mock.patch.object(socket, "create_connection", refuse):
+        yield
+
+
+@contextmanager
+def working_directory(path: Path):
+    previous = Path.cwd()
+    os.chdir(path)
+    try:
+        yield
+    finally:
+        os.chdir(previous)
+
+
+def spatial_connection_or_skip():
+    connection = connect_spatial(config={
+        "autoinstall_known_extensions": False,
+        "autoload_known_extensions": False,
+    })
+    if connection is None:
+        if os.environ.get(EXTENSION_DIR_ENV):
+            raise AssertionError(f"DuckDB Spatial did not load from {EXTENSION_DIR_ENV}")
+        raise unittest.SkipTest("DuckDB Spatial is not available offline")
+    return connection
+
+
+_OSM_DRIVER_PROBE = """
+import sys
+from openmapstack.checks.spatial import connect_spatial
+connection = connect_spatial(config={"autoinstall_known_extensions": False,
+                                     "autoload_known_extensions": False})
+try:
+    connection.execute("SELECT count(*) FROM ST_Read(?, layer = 'points')", [sys.argv[1]])
+except Exception as error:
+    print(str(error).splitlines()[0])
+"""
+
+
+def osm_driver_error() -> str:
+    """The first error line of an OSM read in a fresh process, or '' if it works.
+
+    A failed OSM open leaves GDAL unable to open that file again in the same
+    process, so the probe runs apart.
+    """
+    env = dict(os.environ)
+    env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(ROOT), env.get("PYTHONPATH")]))
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    result = subprocess.run(
+        [sys.executable, "-c", _OSM_DRIVER_PROBE, str(FIXTURE)],
+        capture_output=True, text=True, env=env, timeout=120, check=False,
+    )
+    if result.returncode != 0:
+        raise AssertionError(f"OSM driver probe failed: {result.stderr.strip()[-500:]}")
+    return result.stdout.strip()
+
+
+def apply_shipped_osm_config_remedy(text: str, snippets: list[str]) -> list[str]:
+    """Follow the shipped remedy when this DuckDB Spatial build lacks GDAL's data files."""
+    error = osm_driver_error()
+    if not error:
+        return snippets
+    if OSM_CONFIG_ERROR not in error:
+        raise AssertionError(f"DuckDB Spatial cannot read the OSM fixture: {error}")
+    if OSM_CONFIG_ERROR not in text or OSM_CONFIG_REMEDY not in text:
+        raise AssertionError(f"the shipped text does not say how to recover from: {error}")
+    option = OSM_CONFIG_REMEDY.replace("<path to osmconf.ini>", str(OSM_CONFIG_FIXTURE))
+    pattern = re.compile(r"(ST_Read\('[^']*', layer = '[a-z_]+')\)")
+    fixed = [pattern.sub(lambda match: f"{match.group(1)}, {option})", snippet) for snippet in snippets]
+    if fixed == snippets:
+        raise AssertionError("no ST_Read(..., layer = ...) call to apply the remedy to")
+    return fixed
+
+
+def run_shipped_snippets(out_dir: Path, text: str | None = None,
+                         substitutions: dict[str, str] = DEFAULT_SUBSTITUTIONS):
+    """Run the osm-features.md snippets in ``out_dir`` on the fixture extract.
+
+    The fixture copied into ``out_dir`` stands in for the downloaded, pinned
+    extract. Returns the open DuckDB connection.
+    """
+    if text is None:
+        text = CANONICAL.read_text(encoding="utf-8")
+    snippets = shipped_snippets(text, substitutions)
+    if CACHE_INSTRUCTION not in text:
+        raise AssertionError(f"the text no longer says: {CACHE_INSTRUCTION}")
+    connection = spatial_connection_or_skip()
+    try:
+        snippets = apply_shipped_osm_config_remedy(text, snippets)
+        connection.execute("SET disabled_filesystems = 'HTTPFileSystem'")
+        out_dir = Path(out_dir)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(FIXTURE, out_dir / "schools.osm")
+        (out_dir / "cache").mkdir(exist_ok=True)
+        with no_network(), working_directory(out_dir):
+            for snippet in snippets:
+                connection.execute(snippet)
+    except BaseException:
+        connection.close()
+        raise
+    return connection
 
 
 class MovedSectionTests(unittest.TestCase):
@@ -72,6 +267,86 @@ class MovedSectionTests(unittest.TestCase):
                 if re.match(r"#{1,6} ", line)
             }
             self.assertIn(anchor, slugs, f"{target}#{anchor} names no heading")
+
+
+class ExecutedSnippetTests(unittest.TestCase):
+    """Run the shipped snippets offline on a synthetic extract with one school in three encodings."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        cls.out = Path(cls.temp.name) / "osm-schools"
+        try:
+            cls.db = run_shipped_snippets(cls.out)
+        except BaseException:
+            cls.temp.cleanup()
+            raise
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+        cls.temp.cleanup()
+
+    def test_raw_features_keep_every_encoding(self):
+        ids = {row[0] for row in self.db.execute(
+            "SELECT osm_type || '/' || osm_id FROM raw_features").fetchall()}
+        self.assertEqual(ids, {"node/9", "way/120", "relation/200", "node/30"})
+
+    def test_duplicate_encodings_collapse(self):
+        count = self.db.execute("SELECT count(*) FROM pois").fetchone()[0]
+        self.assertEqual(count, 2, "the node, way and relation of School A must count once")
+
+    def test_multipolygon_assembles_with_its_hole(self):
+        row = self.db.execute("""
+            SELECT ST_GeometryType(geom)::VARCHAR, ST_NumGeometries(geom),
+                   ST_NInteriorRings((ST_Dump(geom))[1].geom),
+                   ST_Area(ST_Transform(geom, 'EPSG:4326', 'EPSG:3301', always_xy := true))
+            FROM raw_features WHERE osm_type = 'relation' AND osm_id = '200'
+        """).fetchone()
+        self.assertIsNotNone(row, "relation/200 was not read as a feature")
+        geometry_type, parts, holes, area = row
+        self.assertEqual((geometry_type, parts, holes), ("MULTIPOLYGON", 1, 1))
+        # The fixture campus is 60 m x 60 m with a 20 m x 20 m courtyard.
+        self.assertAlmostEqual(area, 60 * 60 - 20 * 20, delta=0.01 * (60 * 60 - 20 * 20))
+
+    def test_output_carries_extract_date_and_attribution(self):
+        metadata = {
+            bytes(key).decode(): bytes(value).decode()
+            for key, value in self.db.execute(
+                "SELECT key, value FROM parquet_kv_metadata(?)",
+                [str(self.out / "schools.parquet")],
+            ).fetchall()
+        }
+        self.assertEqual(metadata.get("osm_extract_date"), EXTRACT_DATE)
+        self.assertEqual(metadata.get("license"), "ODbL-1.0")
+        self.assertEqual(metadata.get("attribution"), ATTRIBUTION)
+        rows = self.db.execute("SELECT count(*) FROM read_parquet(?)",
+                               [str(self.out / "schools.parquet")]).fetchone()[0]
+        self.assertEqual(rows, 2)
+
+    def test_provenance_record(self):
+        lines = (self.out / "provenance.json").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(lines), 1, lines)
+        record = json.loads(lines[0])
+        self.assertEqual(set(record), PROVENANCE_KEYS)
+        self.assertEqual(record["sha256"], hashlib.sha256(FIXTURE.read_bytes()).hexdigest())
+        self.assertEqual(record["tag_filter"], "amenity=school")
+        self.assertEqual(record["extract_date"], EXTRACT_DATE)
+        self.assertEqual((record["raw_features"], record["features"]), (4, 2))
+        self.assertEqual((record["license"], record["attribution"]), ("ODbL-1.0", ATTRIBUTION))
+        self.assertTrue(record["duckdb_version"] and record["spatial_version"], record)
+
+
+class SnippetHelperTests(unittest.TestCase):
+    def test_a_missing_placeholder_is_reported(self):
+        text = CANONICAL.read_text(encoding="utf-8").replace("'<source URL>'", "'https://example.invalid/x'")
+        with self.assertRaisesRegex(AssertionError, "placeholder '<source URL>' is missing"):
+            shipped_snippets(text, DEFAULT_SUBSTITUTIONS)
+
+    def test_an_unknown_placeholder_is_reported(self):
+        text = CANONICAL.read_text(encoding="utf-8").replace("'cache/duckdb'", "'<cache dir>'")
+        with self.assertRaisesRegex(AssertionError, "placeholder.*left after substitution"):
+            shipped_snippets(text, DEFAULT_SUBSTITUTIONS)
 
 
 if __name__ == "__main__":
