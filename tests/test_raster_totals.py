@@ -1337,7 +1337,9 @@ class TotalsSnippetStructureTests(unittest.TestCase):
     def test_analytics_mobility_section_points_to_counts_rule(self):
         analytics = ANALYTICS.read_text(encoding="utf-8")
         mobility = section_prose(MOBILITY_SECTION, 2, analytics)
-        self.assertIn("processing.md#regridding-counts", mobility)
+        # 0012: the shared routing PR points this link at the method text, not at the processing.md stub.
+        self.assertIn("(raster-grids-and-zonal.md#regridding-counts)", mobility)
+        self.assertNotIn("processing.md#regridding-counts", mobility)
         self.assertIn("Always load the population raster by the mask and scale/offset rules", mobility)
         self.assertIn("also when you do not regrid", mobility)
         self.assertIn("Sum population on its native grid", mobility)

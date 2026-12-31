@@ -233,6 +233,24 @@ session and writing Parquet through a second local connection, the way
 MotherDuck, where the client may need the local filesystem for its own cache;
 that is the open question to answer before adopting it.
 
+## Some DuckDB Spatial builds cannot read an OSM file
+
+Observed 2026-12-31 (#325): with DuckDB 1.5.3 (Spatial `b68b309`), every
+`ST_Read` on an `.osm` or `.osm.pbf` file fails with `Could not parse
+configuration file for OSM import`, because that build ships no GDAL data
+files (`osmconf.ini`). DuckDB 2.0.1 (Spatial `37bff11aea`) reads the file.
+After the failure, the same process cannot open that file again (`GDALOpen()
+called on ... recursively`), and setting `GDAL_DATA` at runtime does not help.
+Passing the driver's open option `CONFIG_FILE=<osmconf.ini>` in a fresh
+session works on both builds.
+
+`skills/open-map-stack/references/osm-features.md` states the remedy without a
+version. `tests/test_osm_features.py` probes the build in a subprocess and
+applies the remedy, with the vendored
+`evals/fixtures/osm-features/gdal-data/osmconf.ini`, only when the build needs
+it. Once the supported DuckDB floor (`duckdb>=1.5.3` in `pyproject.toml`) reads
+OSM files without it, drop the remedy sentence, the vendored file and the probe.
+
 ## A BigQuery row access policy suppresses the dry-run byte estimate
 
 `total_bytes_processed` comes back as **`None`**, not a number and not zero,

@@ -591,6 +591,40 @@ class UntrustedSourceTextGuidanceTests(GuidanceCase):
             self.assertShips(text, self.SENTENCE, str(path.relative_to(REPO_ROOT)))
 
 
+class CompanionSiblingListTests(GuidanceCase):
+    """Records 0012 and 0013: the shared routing PR lists the sibling skills in `companion-skills.md`.
+
+    Every copy names each bounded specialist in `collection.json` once, and nothing else,
+    so a skill added to the collection must be added to the list in the same change."""
+
+    HEADING = "## Sibling skills in this collection"
+
+    def test_every_copy_lists_exactly_the_bounded_specialists(self) -> None:
+        skills = json.loads((REPO_ROOT / "collection.json").read_text(encoding="utf-8"))["skills"]
+        specialists = sorted(skill["name"] for skill in skills if not skill.get("project_assets"))
+        for path, text in _shipped_copies("companion-skills.md").items():
+            with self.subTest(path=path):
+                self.assertShips(text, f"\n{self.HEADING}\n", path)
+                start = text.index(f"\n{self.HEADING}\n")
+                end = text.find("\n## ", start + 1)
+                listed = re.findall(r"^\| `([a-z0-9-]+)` \|", text[start:end], re.MULTILINE)
+                self.assertEqual(sorted(listed), specialists,
+                                 f"{path}: the sibling list is not the bounded specialists in collection.json")
+                self.assertShips(" ".join(text.split()),
+                                 "Unlike a product companion, a sibling owns the GIS method of its task.", path)
+                # 0012 gives the imagery specialist the collection and scenes; 0013 starts the OSM
+                # specialist when OSM is the chosen or named source.
+                for row in self.ROWS:
+                    self.assertShips(text, row, path)
+
+    ROWS = (
+        "| `sentinel-2-analysis` | Sentinel-2 L2A collection and scenes, reflectance, masking, indices and composites "
+        "once Sentinel-2 is chosen |",
+        "| `osm-data-analysis` | OSM features, tag mapping, counts and a pinned extract once OSM is the chosen or "
+        "named source |",
+    )
+
+
 class RasterSpecialistSkillTests(GuidanceCase):
     """`sentinel-2-analysis` and `raster-analysis` (#324, decision 0012).
 
@@ -981,6 +1015,58 @@ class QuickSelectionGuideTests(GuidanceCase):
                     links = re.findall(r"\]\(([^)#]+\.md)\)", row.split(" | ")[-1])
                     for target in links:
                         self.assertTrue((folder / target).exists(), f"{path} links to missing {target}")
+
+
+class DiscoveryHandoffTests(GuidanceCase):
+    """Record 0013, "Boundary with `geospatial-data-discovery`": once OSM is named and the
+    deliverable is OSM features, a tag mapping or a pinned extract, `osm-data-analysis` is
+    primary, and the discovery description gains that handoff. Record 0012 gives chosen
+    Sentinel-2 L2A masking, indices and composites to `sentinel-2-analysis`. Choosing between
+    providers stays with discovery, and a sibling is named only where routing is stated."""
+
+    PATH = "skills/geospatial-data-discovery/SKILL.md"
+    DESCRIPTION = (
+        "Once OSM is the named source and the deliverable is OSM features, a tag mapping or a pinned extract, "
+        "route it to osm-data-analysis when it is installed; route the choice of collection and scenes, masking, "
+        "indices and composites of chosen Sentinel-2 L2A imagery to sentinel-2-analysis when it is installed.")
+    EXPANDS = (
+        "Once OSM is the named source and the user wants OSM features, a tag-to-meaning mapping, counts or a "
+        "pinned extract, hand the work to an installed `osm-data-analysis`.",
+        # 0012, Scope: sentinel-2-analysis owns "the collection and scenes" once Sentinel-2 is named.
+        "Once the user has chosen Sentinel-2 L2A imagery, its collection and scenes, masking, indices and composites "
+        "go to an installed `sentinel-2-analysis`.",
+        "If the skill for that work is not installed, answer the source part (meaning, pin strategy, license) and "
+        "name the extraction or imagery processing as the next step.",
+        # 0012, Refusals: which imagery or source suits, when none is chosen, goes to discovery.
+        "Choosing between providers, including OSM against another provider, stays here, and so does which imagery "
+        "suits when none is chosen.",
+    )
+    SIBLINGS = ("osm-data-analysis", "sentinel-2-analysis")
+
+    def setUp(self) -> None:
+        self.text = (REPO_ROOT / self.PATH).read_text(encoding="utf-8")
+
+    def test_the_description_hands_named_osm_and_chosen_sentinel_2_on(self) -> None:
+        description = re.search(r'^description: "(.*)"$', self.text, re.MULTILINE).group(1)
+        self.assertShips(description, self.DESCRIPTION, self.PATH)
+        self.assertLessEqual(len(description), 1024, f"{self.PATH}: description is over 1024 characters")
+
+    def test_when_the_task_expands_states_both_handoffs(self) -> None:
+        start = self.text.index("\n## When the task expands\n")
+        end = self.text.find("\n## ", start + 1)
+        expands = " ".join(self.text[start:end if end != -1 else len(self.text)].split())
+        for sentence in self.EXPANDS:
+            with self.subTest(sentence=sentence):
+                self.assertShips(expands, sentence, self.PATH)
+
+    def test_siblings_are_named_only_in_the_description_and_the_routing_section(self) -> None:
+        body = self.text.split("\n---\n", 1)[1]
+        start = body.index("\n## When the task expands\n")
+        end = body.find("\n## ", start + 1)
+        outside = body[:start] + (body[end:] if end != -1 else "")
+        for name in self.SIBLINGS:
+            with self.subTest(sibling=name):
+                self.assertNotIn(name, outside, f"{self.PATH}: {name} is named outside the routing section")
 
 
 class GeneralistWordingTests(GuidanceCase):

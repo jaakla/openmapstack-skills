@@ -78,6 +78,14 @@ class InstallDocumentationTests(unittest.TestCase):
         self.assertEqual(listed, self.collection)
         self.assertNotIn("open-gis", listed)
 
+    def test_readme_skill_table_lists_exactly_the_collection(self):
+        """The "What's in this repo" table links each skill once, in collection order (records 0012, 0013)."""
+        text = (ROOT / "README.md").read_text(encoding="utf-8")
+        start = text.index("\n## What's in this repo\n")
+        section = text[start:text.index("\n## ", start + 1)]
+        listed = re.findall(r"^\| \[([a-z0-9-]+)\]\(skills/\1/SKILL\.md\) \|", section, flags=re.M)
+        self.assertEqual(listed, self.collection)
+
     def test_homepage_lists_exactly_the_collection(self):
         self.assertEqual(self.homepage.listed, self.collection)
 

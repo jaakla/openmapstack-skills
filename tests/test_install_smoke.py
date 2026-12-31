@@ -7,7 +7,6 @@ OPENMAPSTACK_INSTALL_SMOKE=1 is set and `npx` is available, as in CI.
 
 from __future__ import annotations
 
-import json
 import os
 from pathlib import Path
 import shutil
@@ -45,9 +44,17 @@ FAKE_INSTALLER = textwrap.dedent('''
             handle.write("replaced\\n")
     if mode == "outside":
         (project / "notes.txt").write_text("not a skill\\n")
+    if mode == "evict":
+        for other in target.iterdir():
+            if other.name not in names and other.name != "existing-unrelated-skill":
+                shutil.rmtree(other)
     lock = project / "skills-lock.json"
-    runs = json.loads(lock.read_text()).get("runs", 0) if lock.exists() else 0
-    record = {"version": 1, "skills": {name: {"sourceType": "local"} for name in names}}
+    old = json.loads(lock.read_text()) if lock.exists() else {}
+    runs = old.get("runs", 0)
+    record = {"version": 1, "skills": {**old.get("skills", {}),
+                                       **{name: {"sourceType": "local"} for name in names}}}
+    if mode == "evict":
+        record["skills"] = {name: {"sourceType": "local"} for name in names}
     if mode == "lock":
         record["skills"] = {}
     if mode == "drift":
@@ -91,6 +98,15 @@ class SmokeCheckTests(unittest.TestCase):
             with self.subTest(mode=mode), self.assertRaisesRegex(SmokeFailure, message):
                 self.run_fake(mode)
 
+    def test_an_install_next_to_another_skill(self):
+        specialist = next(name for name in collection_names() if name != ONE_SKILL)
+        result = smoke("codex", specialist, installer=[sys.executable, str(self.fake), "good"],
+                       preinstalled=(ONE_SKILL,))
+        self.assertEqual(result["installed"], [f"project/.agents/skills/{specialist}"])
+        with self.assertRaisesRegex(SmokeFailure, f"pre-existing paths changed or removed: .*{ONE_SKILL}"):
+            smoke("codex", specialist, installer=[sys.executable, str(self.fake), "evict"],
+                  preinstalled=(ONE_SKILL,))
+
     def test_a_changed_copy_fails(self):
         installer = Path(self.fake.parent / "changed.py")
         installer.write_text(FAKE_INSTALLER + textwrap.dedent('''
@@ -119,16 +135,14 @@ class SkillsCliInstallTests(unittest.TestCase):
                     self.assertEqual(sorted(path.rsplit("/", 1)[1] for path in result["installed"]),
                                      sorted(expected))
 
-    def test_each_bounded_specialist_installs_alone(self):
-        """Each skill without project assets, installed alone by the real CLI, is an exact copy
-        of skills/<name> under its own name. One agent: the agents differ only in the target."""
-        collection = json.loads((ROOT / "collection.json").read_text(encoding="utf-8"))
-        specialists = [entry["name"] for entry in collection["skills"] if not entry.get("project_assets")]
-        self.assertTrue(specialists)
-        for name in specialists:
-            with self.subTest(skill=name):
-                result = smoke(AGENTS[0], name, checkout=ROOT)
-                self.assertEqual([path.rsplit("/", 1)[1] for path in result["installed"]], [name])
+    def test_each_other_skill_alone_and_next_to_the_generalist(self):
+        for name in collection_names():
+            if name == ONE_SKILL:
+                continue
+            for preinstalled in ((), (ONE_SKILL,)):
+                with self.subTest(skill=name, preinstalled=preinstalled):
+                    result = smoke("codex", name, checkout=ROOT, preinstalled=preinstalled)
+                    self.assertEqual(result["installed"], [f"project/.agents/skills/{name}"])
 
 
 if __name__ == "__main__":
