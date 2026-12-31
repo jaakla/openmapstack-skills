@@ -108,6 +108,9 @@ class SpecialistRoutingTests(unittest.TestCase):
             "Sentinel-2 is chosen | `sentinel-2-analysis` |",
             "| OSM features, tag mapping, counts or a pinned extract once OSM is the chosen or named source | "
             "`osm-data-analysis` |",
+            # 0013: walking access at city scale from a pinned extract, over vector origins and destinations.
+            "| Walking access at city scale on a walk network from a pinned OSM extract: snapping, reachable "
+            "destinations and coverage over vector origins and destinations | `accessibility-analysis` |",
         ):
             with self.subTest(row=row[:40]):
                 self.assertIn(row, table)
@@ -133,9 +136,9 @@ class SpecialistRoutingTests(unittest.TestCase):
         text = " ".join(self.skill.split())
         for sentence in (
             "The same holds for a bounded request that one specialist covers: a masked Sentinel-2 composite or "
-            "index, alignment, regridding or zonal statistics of rasters, or OSM features, counts or a pinned "
-            "extract. When that specialist is installed, it takes the request; otherwise use the matching "
-            "reference below.",
+            "index, alignment, regridding or zonal statistics of rasters, OSM features, counts or a pinned "
+            "extract, or walking access at city scale from a pinned OSM extract. When that specialist is "
+            "installed, it takes the request; otherwise use the matching reference below.",
             "A bounded request that one installed specialist covers goes to that specialist.",
             # 0012: refuse-seasonal-forest-loss stays with the generalist; the imagery specialist is support only.
             "a changed-area claim from imagery stays here, because it needs error-adjusted area; an installed "
@@ -144,6 +147,24 @@ class SpecialistRoutingTests(unittest.TestCase):
             with self.subTest(sentence=sentence[:40]):
                 self.assertIn(sentence, text)
 
+    def test_population_weighting_transit_and_engine_routing_stay_with_the_generalist(self) -> None:
+        """0013: `accessibility-analysis` owns walking access at city scale; engine-scale routing,
+        transit and population-raster weighting go to `open-map-stack`. The walking specialist may
+        support the walk network of a population-weighted walking task, and no step of the others."""
+        text = " ".join(self.skill.split())
+        for sentence in (
+            "Population-weighted access, scheduled transit and engine-scale routing stay here too: an installed "
+            "`accessibility-analysis` supports only the walk network of a population-weighted walking task, and "
+            "takes no step of transit or engine-scale routing.",
+            "11. **Walking access** (\"which homes reach a pharmacy within a 15-minute walk on this pinned OSM "
+            "extract\", \"the share of these addresses within a 10-minute walk of a school\") → an installed "
+            "`accessibility-analysis`; otherwise `walking-access.md` + `mobility-analysis.md`. Population-weighted "
+            "access, scheduled transit and engine-scale routing stay with this skill: `analytics.md` + "
+            "`mobility-analysis.md`.",
+            "Walking access from a pinned OSM extract follows item 11.",
+        ):
+            with self.subTest(sentence=sentence[:40]):
+                self.assertIn(sentence, text)
 
     def test_triage_sends_sensor_scaling_and_sql_zonal_statistics_to_their_owner(self) -> None:
         """0012: `raster-analysis` applies the declared scale and offset of another sensor's
