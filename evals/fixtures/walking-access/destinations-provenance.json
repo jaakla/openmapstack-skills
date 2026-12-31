@@ -5,11 +5,13 @@
   "tag_filter": "amenity=pharmacy",
   "raw_features": 4,
   "features": 4,
-  "dedup_grid_m": 80,
+  "dedup_distance_m": 30,
   "metric_crs": "EPSG:3301",
   "osm_config": "default",
   "duckdb_version": "v2.0.1",
   "spatial_version": "37bff11aea",
   "license": "ODbL-1.0",
-  "attribution": "© OpenStreetMap contributors"
+  "license_url": "https://opendatacommons.org/licenses/odbl/1-0/",
+  "attribution": "© OpenStreetMap contributors",
+  "attribution_url": "https://www.openstreetmap.org/copyright"
 }
