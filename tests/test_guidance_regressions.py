@@ -347,6 +347,19 @@ class SentinelCatalogueObservationTests(GuidanceCase):
                 with self.subTest(path=path, needle=needle):
                     self.assertRetracted(flat, needle, path)
 
+    def test_data_sources_examples_read_catalogue_values_from_the_catalog(self) -> None:
+        """The search and load examples name the collection id and asset keys once, as
+        example values to replace, never inline in the call."""
+        for path, text in _shipped_copies("data-sources.md").items():
+            flat = " ".join(text.split())
+            with self.subTest(path=path):
+                self.assertRetracted(text, 'collections=["', path)
+                self.assertRetracted(text, 'bands=["', path)
+                self.assertShips(text, "collections=[COLLECTION],", path)
+                self.assertShips(text, "bands=list(ASSET_KEYS.values()),", path)
+                self.assertShips(flat, "read the collection id from the catalog's /collections", path)
+                self.assertShips(flat, "print one item's assets and use your catalog's keys", path)
+
     def test_the_rules_stay_in_sentinel_2_imagery(self) -> None:
         for path, text in _shipped_copies("sentinel-2-imagery.md").items():
             flat = " ".join(text.split())

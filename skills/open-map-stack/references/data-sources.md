@@ -60,9 +60,11 @@ Read a collection's current bands, assets and item properties from the catalog r
 from pystac_client import Client
 
 bbox = [24.5, 59.3, 25.0, 59.5]   # Tallinn area
-client = Client.open("https://earth-search.aws.element84.com/v1")  # no account, no URL signing
+# Example values for Earth Search: read the collection id from the catalog's /collections
+CATALOG, COLLECTION = "https://earth-search.aws.element84.com/v1", "sentinel-2-l2a"
+client = Client.open(CATALOG)  # no account, no URL signing
 items = client.search(
-    collections=["sentinel-2-l2a"],
+    collections=[COLLECTION],
     bbox=bbox,
     datetime="2025-06-01/2025-08-31",
     query={"eo:cloud_cover": {"lt": 20}},
@@ -77,9 +79,11 @@ names. Planetary Computer signs asset URLs: open it with
 
 ```python
 import odc.stac
+# Example asset keys for Earth Search: print one item's assets and use your catalog's keys
+ASSET_KEYS = {"red": "red", "green": "green", "blue": "blue", "nir": "nir"}
 ds = odc.stac.load(
     items,
-    bands=["red", "green", "blue", "nir"],
+    bands=list(ASSET_KEYS.values()),
     chunks={"x": 1024, "y": 1024},  # dask-backed
     resolution=10,
     crs="EPSG:3301",  # reproject during load
