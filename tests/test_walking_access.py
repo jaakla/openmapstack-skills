@@ -2,7 +2,8 @@
 
 The OSM walk-network section moved from analytics.md stays whole and linked, and
 it names only tools with registry entries: engine-scale routing and scheduled
-transit stay in analytics.md.
+transit stay in analytics.md. walking-access.md and mobility-analysis.md read as
+standalone files for a skill that installs them without the rest of the product.
 """
 from __future__ import annotations
 
@@ -11,11 +12,13 @@ import re
 import unittest
 
 from tests.test_osm_features import github_slug, section_body
+from tests.test_standalone_specialists import HANDOFF_SKILLS, _check_ids, _product, kept_lines
 
 ROOT = Path(__file__).resolve().parents[1]
 REFERENCES = ROOT / "skills/open-map-stack/references"
 CANONICAL = REFERENCES / "walking-access.md"
 ANALYTICS = REFERENCES / "analytics.md"
+MOBILITY = REFERENCES / "mobility-analysis.md"
 NETWORK_HEADING = "### Network from OSM in one line"
 NETWORK_ANCHOR = "network-from-osm-in-one-line"
 EUCLIDEAN_SENTENCE = "A Euclidean buffer is never reported as walking access."
@@ -107,6 +110,69 @@ class MovedSectionTests(unittest.TestCase):
         for where, text in texts.items():
             with self.subTest(path=where):
                 self.assertEqual(engine_names(text), [], f"{where} names an out-of-scope engine")
+
+
+# The references a walking-access skill installs with these two files (record 0013).
+INSTALLED_WITH = frozenset({"walking-access.md", "mobility-analysis.md", "data-sources.md",
+                            "formats-and-crs.md", "companion-skills.md"})
+STANDALONE = ("walking-access.md", "mobility-analysis.md")
+# The preset label and both sentences that use it stay as they are (record 0013).
+OMS_GENERAL_SENTENCES = (
+    "Label results that use them `oms_general_v1` and record every value you override.",
+    "`methodology_id` and its version, for example `oms_general_v1` or `oecd_local_data` "
+    "with the date the method page was read;",
+)
+MARKDOWN_LINK = re.compile(r"\]\(([^)#\s]+\.md)(?:#[^)]*)?\)")
+
+
+def standalone_problems(name: str, text: str) -> list[str]:
+    """`name:line: reason` for each line a reader without the rest of the product cannot use.
+
+    Outside marked optional blocks: a product name, a check id, or a product reference
+    that is not installed with these files. Anywhere, even inside a block: a Markdown
+    link to a reference outside the installed set, because every installed link must resolve.
+    """
+    product, check_ids = _product(), _check_ids()
+    references = {path.name for path in REFERENCES.glob("*.md")}
+    found = []
+    for number, line, _ in kept_lines(text):
+        if product.search(line) or check_ids.search(line) or HANDOFF_SKILLS.search(line):
+            found.append(f"{name}:{number}: product name or check id: {line.strip()[:120]}")
+        for ref in re.findall(r"[\w-]+\.md\b", line):
+            if ref in references and ref not in INSTALLED_WITH:
+                found.append(f"{name}:{number}: missing reference {ref}")
+    for number, line in enumerate(text.splitlines(), start=1):
+        for target in MARKDOWN_LINK.findall(line):
+            if target not in INSTALLED_WITH:
+                found.append(f"{name}:{number}: link does not resolve in the install: {target}")
+    return sorted(set(found))
+
+
+def flat(text: str) -> str:
+    """The text with every run of whitespace, line breaks included, as one space."""
+    return re.sub(r"\s+", " ", text)
+
+
+class StandaloneReferenceTests(unittest.TestCase):
+    def texts(self, overrides: dict[str, str] | None) -> dict[str, str]:
+        texts = {name: (REFERENCES / name).read_text(encoding="utf-8") for name in STANDALONE}
+        texts.update(overrides or {})
+        return texts
+
+    def test_both_files_read_standalone(self, overrides: dict[str, str] | None = None):
+        for name, text in self.texts(overrides).items():
+            with self.subTest(name=name):
+                self.assertEqual(standalone_problems(name, text), [])
+
+    def test_mobility_points_at_walking_access_not_analytics(self, overrides: dict[str, str] | None = None):
+        links = MARKDOWN_LINK.findall(self.texts(overrides)["mobility-analysis.md"])
+        self.assertIn("walking-access.md", links)
+        self.assertNotIn("analytics.md", links)
+
+    def test_the_oms_general_v1_label_is_unchanged(self, overrides: dict[str, str] | None = None):
+        text = flat(self.texts(overrides)["mobility-analysis.md"])
+        missing = [sentence for sentence in OMS_GENERAL_SENTENCES if sentence not in text]
+        self.assertEqual(missing, [], "the oms_general_v1 label sentences changed")
 
 
 if __name__ == "__main__":
