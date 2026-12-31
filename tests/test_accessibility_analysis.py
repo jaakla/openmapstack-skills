@@ -6,10 +6,12 @@ unchanged from the canonical files. Its SKILL.md stays thin: sibling skill
 names appear only in the description and in `## When the task expands`, the
 workflow states the limits of a walking-access result, and no shipped text of
 its own names an engine-scale router or a transit router. Those tools have no
-registry entries and stay with the generalist.
+registry entries and stay with the generalist. The worked example in
+evals/fixtures/walking-access/example.yaml installs with the tested CLI, has an
+unhinted prompt, matches the executed snippets and quotes the shipped limits.
 
-This module needs neither DuckDB nor osmnx: the executed walking-access
-snippets are tested in tests/test_walking_access.py.
+This module needs no DuckDB. Only the executed example needs osmnx; it skips
+without it, and CI runs it in .github/workflows/osm-network-tools.yml.
 """
 from __future__ import annotations
 
@@ -25,6 +27,12 @@ import yaml
 from openmapstack.collection import create_collection_snapshot
 from openmapstack.snapshot import inspect_skill_snapshot
 from tests.caller_layout import RULE_PHRASES
+from tests.test_install_docs import command
+
+try:
+    import osmnx
+except ImportError:  # the core test environment has no osmnx
+    osmnx = None
 
 ROOT = Path(__file__).resolve().parents[1]
 NAME = "accessibility-analysis"
@@ -47,6 +55,7 @@ ENGINES = re.compile(r"(?i)valhalla|osrm|graphhopper|openrouteservice|pgrouting|
 # The shipped files this skill owns or shares only with walking access. data-sources.md and
 # formats-and-crs.md are shared whole with other skills and are not checked here.
 ENGINE_FREE = ("SKILL.md", "agents/openai.yaml", "references/walking-access.md", "references/mobility-analysis.md")
+EXAMPLE = ROOT / "evals/fixtures/walking-access/example.yaml"
 
 
 def collection() -> dict:
@@ -207,6 +216,92 @@ class SkillTextTests(unittest.TestCase):
     def test_no_engine_scale_or_transit_router_is_named(self) -> None:
         texts = {name: (SKILL / name).read_text(encoding="utf-8") for name in ENGINE_FREE}
         self.assertEqual(engine_names(texts), [], "the skill names a router that has no registry entry")
+
+
+def normalized(text: str) -> str:
+    return " ".join(text.split())
+
+
+class ExampleTests(unittest.TestCase):
+    """The worked example: install command, unhinted prompt, executed result and shipped limits."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.example = yaml.safe_load(EXAMPLE.read_text(encoding="utf-8"))
+
+    def test_the_example_names_this_skill_and_its_fixtures(self) -> None:
+        self.assertEqual(self.example["skill"], NAME)
+        for name in (self.example["fixture"], *self.example["inputs"]):
+            with self.subTest(file=name):
+                self.assertTrue((EXAMPLE.parent / name).is_file(), name)
+
+    def test_install_uses_the_tested_cli(self) -> None:
+        self.assertEqual(self.example["install"], command(NAME, "codex"))
+
+    def test_the_prompt_is_unhinted(self) -> None:
+        prompt = self.example["prompt"].casefold()
+        hints = [skill["name"] for skill in collection()["skills"]]
+        hints += [NAME, "SKILL.md", ".agents/skills"]
+        found = [hint for hint in hints if hint.casefold() in prompt]
+        self.assertEqual(found, [], "the prompt names a skill or its install path")
+
+    @unittest.skipUnless(osmnx, "osmnx is not installed: run in the OSM network venv (osm-network-tools.yml)")
+    def test_the_executed_snippets_give_the_expected_result(self) -> None:
+        from tests.test_walking_access import FIXTURE, run_shipped_snippets
+
+        self.assertEqual(self.example["fixture"], FIXTURE.name)
+        text = (SKILL / "references/walking-access.md").read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as temp:
+            # The caller repository holds the inputs; the snippets run in a new directory inside it.
+            repository = Path(temp)
+            for name in self.example["inputs"]:
+                shutil.copyfile(EXAMPLE.parent / name, repository / name)
+            out = repository / self.example["output_directory"]
+            run_shipped_snippets(out, text=text, substitutions=self.example["substitutions"])
+            provenance = json.loads((out / "provenance.json").read_text(encoding="utf-8"))
+            destinations = json.loads((out / "destinations.geojson").read_text(encoding="utf-8"))["features"]
+
+        def with_status(status: str) -> list[str]:
+            return sorted(feature["properties"]["id"] for feature in destinations
+                          if feature["properties"]["status"] == status)
+
+        executed = {key: provenance[key] for key in (
+            "origins", "snapped", "unsnapped", "covered", "reachable_fraction", "preset", "walking_speed_kmh",
+            "time_limit_min", "extract_date", "license", "attribution")}
+        executed["unreachable_destinations"] = with_status("unreachable")
+        executed["beyond_limit_destinations"] = with_status("beyond_limit")
+        self.assertEqual(set(executed), set(self.example["expected"]))
+        for key, expected in self.example["expected"].items():
+            with self.subTest(expected=key):
+                message = f"executed {key} is {executed[key]!r}"
+                if isinstance(expected, float):
+                    self.assertAlmostEqual(executed[key], expected, places=4, msg=message)
+                else:
+                    self.assertEqual(executed[key], expected, message)
+
+    def test_the_readme_shows_the_example(self) -> None:
+        # The user-facing copy: a bullet under "Try these prompts" with the same prompt, route and limit.
+        text = (ROOT / "README.md").read_text(encoding="utf-8")
+        section = text.split("## Try these prompts", 1)[1].split("\n## ", 1)[0]
+        bullets = [line for line in section.splitlines() if f"`{NAME}`" in line]
+        self.assertEqual(len(bullets), 1, bullets)
+        bullet = normalized(bullets[0])
+        self.assertIn(f'*"{normalized(self.example["prompt"])}"*', bullet)
+        for needle in (f"routes to `{NAME}`", "builds the walk network from the pinned extract",
+                       "as unreachable although it is close in a straight line", "counts the home it cannot place",
+                       "preset, walking speed, time limit, reachable fraction and unsnapped count",
+                       "one new folder", "without project files", "The result holds only for that extract."):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, bullet)
+
+    def test_every_limitation_is_shipped_text(self) -> None:
+        shipped = normalized((SKILL / "SKILL.md").read_text(encoding="utf-8") + "\n"
+                             + (SKILL / "references/walking-access.md").read_text(encoding="utf-8"))
+        self.assertTrue(self.example["limitations"])
+        for limitation in self.example["limitations"]:
+            with self.subTest(limitation=limitation):
+                self.assertIn(normalized(limitation), shipped,
+                              f"not in the shipped SKILL.md or walking-access.md: {limitation}")
 
 
 class EngineCheckTests(unittest.TestCase):
