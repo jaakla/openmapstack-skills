@@ -672,6 +672,55 @@ class RasterSpecialistSkillTests(GuidanceCase):
                         self.assertTrue(shipped in section,
                                         f"{path}: {place} does not route {shipped!r} as 0012 does")
 
+    # The workflow rules each skill states, one entry per rule.
+    WORKFLOW_RULES = {
+        "sentinel-2-analysis": (
+            "Fill the asset keys and the properties that say the offset is already applied from that item, "
+            "not from memory.",
+            "Never apply an offset twice.",
+            "Masked pixels are NaN, not 0.",
+            "Report the clear-pixel share per scene, state the minimum share, and leave out scenes below it.",
+            "For a composite or another per-pixel reduction, count the clear observations per pixel and state "
+            "the minimum. A pixel below the minimum gets no value.",
+        ),
+        "raster-analysis": (
+            "Invalid cells become NaN, never 0.",
+            "Apply a band's declared scale and offset once.",
+            "A raster handed on as reflectance or index values is already calibrated: do not apply a scale or "
+            "offset to it again.",
+            "Warp a raster on another grid onto it with a method chosen by data type, as "
+            "`references/raster-grids-and-zonal.md` shows, or stop and report the mismatch.",
+            "Regrid counts with a sum, never an average, and compare the totals before and after.",
+            "Density is not a count: convert it to counts first.",
+            "A pixel count in another CRS is not an area.",
+        ),
+    }
+    # The sentence that ends each description: where the methods neither skill has go.
+    DESCRIPTION_ROUTE = {
+        "sentinel-2-analysis": "Route other sensors (Landsat, SAR), ",
+        "raster-analysis": "Route calibration and masking of other sensors (Landsat, SAR), ",
+    }
+    DESCRIPTION_ROUTE_END = (
+        "change thresholds, post-classification comparison, trend significance, error-adjusted area, terrain, "
+        "hydrology, interpolation, classification and machine learning, production-scale execution, and any "
+        "project, delivery or multi-method task to open-map-stack.")
+
+    def test_each_skill_states_its_workflow_rules(self) -> None:
+        for name, rules in self.WORKFLOW_RULES.items():
+            path = f"skills/{name}/SKILL.md"
+            workflow = self._section(self._skill(name), "## Workflow")
+            for rule in rules:
+                with self.subTest(skill=name, rule=rule):
+                    self.assertShips(workflow, rule, path)
+
+    def test_each_description_ends_with_its_routing_sentence(self) -> None:
+        for name, start in self.DESCRIPTION_ROUTE.items():
+            path = f"skills/{name}/SKILL.md"
+            description = re.search(r'^description: "(.*)"$', self._skill(name), re.MULTILINE).group(1)
+            with self.subTest(skill=name):
+                self.assertTrue(description.endswith(" " + start + self.DESCRIPTION_ROUTE_END),
+                                f"{path}: the description no longer ends with its routing sentence")
+
     def test_both_skills_state_one_handoff_contract(self) -> None:
         sentinel = self._section(self._skill("sentinel-2-analysis"), "## Handoff")
         raster = self._section(self._skill("raster-analysis"), "## Handoff")
