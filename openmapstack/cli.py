@@ -56,6 +56,7 @@ def build_parser() -> argparse.ArgumentParser:
     run_parser.add_argument("--dry-run", action="store_true", help="validate preflight and print the command without executing it")
     run_parser.add_argument("--strict", action="store_true", help="return failure when post-run validation has warnings")
     run_parser.add_argument("--json", action="store_true", help="capture pipeline output and emit machine-readable JSON")
+    run_parser.add_argument("--output", type=Path, help="also write the JSON result to this path")
     run_parser.add_argument(
         "--pipeline-arg",
         action="append",
@@ -398,12 +399,22 @@ def _with_tools(payload: dict[str, Any], tools: dict[str, str]) -> dict[str, Any
     return payload
 
 
+def _emit_run(args: argparse.Namespace, payload: dict[str, Any]) -> None:
+    """Print the run result with --json, and write it with --output (as verify does)."""
+    if args.json:
+        print(_json(payload))
+    output = getattr(args, "output", None)
+    if output:
+        _write_output(output, payload)
+        if not args.json:
+            print(f"Wrote {output}")
+
+
 def _cmd_run(args: argparse.Namespace) -> int:
     preflight = validate_project(args.project, artifacts=False)
     if not preflight.ok():
-        if args.json:
-            print(_json({"schema": "openmapstack-run-result/v1", "status": "failed", "phase": "preflight", "validation": preflight.to_dict()}))
-        else:
+        _emit_run(args, {"schema": "openmapstack-run-result/v1", "status": "failed", "phase": "preflight", "validation": preflight.to_dict()})
+        if not args.json:
             print("Preflight validation failed.", file=sys.stderr)
             _print_validation(preflight, verbose=False, stream=sys.stderr)
         return 1
@@ -418,10 +429,9 @@ def _cmd_run(args: argparse.Namespace) -> int:
         if sample is not None:
             command = command + sample.argv
     except (ProjectError, SamplingError) as exc:
-        if args.json:
-            print(_json({"schema": "openmapstack-run-result/v1", "status": "failed", "phase": "preflight", "error": str(exc)}))
-        else:
+        if not args.json:
             print(f"openmapstack run: {_shown(exc)}", file=sys.stderr)
+        _emit_run(args, {"schema": "openmapstack-run-result/v1", "status": "failed", "phase": "preflight", "error": str(exc)})
         return 2
 
     mode = "sampled" if sample is not None else "canonical"
@@ -447,9 +457,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
             payload["sample"] = sample.to_dict()
         if python_environment is not None:
             payload["environment"] = python_environment.to_dict()
-        if args.json:
-            print(_json(_with_tools(payload, tools)))
-        else:
+        if not args.json:
             print(f"Preflight: {preflight.status}")
             if python_environment is not None:
                 for setup_command in python_environment.commands:
@@ -457,6 +465,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
             if tools:
                 print(f"Tools (recorded, not installed or verified): {_tool_list(tools)}")
             print(f"Would run ({mode}): {display_command}")
+        _emit_run(args, _with_tools(payload, tools))
         return 0
 
     if python_environment is not None:
@@ -478,11 +487,10 @@ def _cmd_run(args: argparse.Namespace) -> int:
                     "environment": python_environment.to_dict(),
                     "warnings": warnings,
                 }
-                if args.json:
-                    print(_json(_with_tools(payload, tools)))
-                else:
+                if not args.json:
                     print("Python dependency setup failed; pipeline was not started.", file=sys.stderr)
                     print(setup.stdout + setup.stderr, file=sys.stderr)
+                _emit_run(args, _with_tools(payload, tools))
                 return 1
 
     environment = python_environment.subprocess_environment() if python_environment is not None else None
@@ -512,10 +520,9 @@ def _cmd_run(args: argparse.Namespace) -> int:
             env=environment,
         )
     except OSError as exc:
-        if args.json:
-            print(_json(_with_tools({"schema": "openmapstack-run-result/v1", "status": "failed", "phase": "execute", "command": command, "error": str(exc), "warnings": warnings}, tools)))
-        else:
+        if not args.json:
             print(f"openmapstack run: could not start pipeline: {exc}", file=sys.stderr)
+        _emit_run(args, _with_tools({"schema": "openmapstack-run-result/v1", "status": "failed", "phase": "execute", "command": command, "error": str(exc), "warnings": warnings}, tools))
         return 2
 
 
@@ -533,9 +540,9 @@ def _cmd_run(args: argparse.Namespace) -> int:
         if args.json:
             payload["stdout"] = completed.stdout
             payload["stderr"] = completed.stderr
-            print(_json(_with_tools(payload, tools)))
         else:
             print(f"Pipeline failed with exit code {completed.returncode}.", file=sys.stderr)
+        _emit_run(args, _with_tools(payload, tools))
         return 1
 
     if sample is not None:
@@ -558,9 +565,9 @@ def _cmd_run(args: argparse.Namespace) -> int:
     if args.json:
         payload["stdout"] = completed.stdout
         payload["stderr"] = completed.stderr
-        print(_json(payload))
     else:
         _print_validation(validation, verbose=False)
+    _emit_run(args, payload)
     return 0 if validation.ok(strict=args.strict) else 1
 
 
@@ -773,8 +780,8 @@ def _report_sampled_run(
     if args.json:
         payload["stdout"] = completed.stdout
         payload["stderr"] = completed.stderr
-        print(_json(payload))
-    else:
+    _emit_run(args, payload)
+    if not args.json:
         for problem in problems:
             print(f"FAIL runs.sample_isolation: {problem}", file=sys.stderr)
         if not problems:

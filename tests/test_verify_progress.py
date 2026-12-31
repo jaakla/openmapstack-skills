@@ -583,5 +583,47 @@ class SelfExplainingSummaryTests(unittest.TestCase):
         self.assertIn("install openmapstack[geo]", text.getvalue())
 
 
+class RunOutputParityTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.tmp = tempfile.TemporaryDirectory(prefix="openmapstack-run-output-")
+        cls.project = Path(cls.tmp.name) / "river-crossings"
+        cls.project.mkdir()
+        build_gated_project(cls.project)
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.tmp.cleanup()
+
+    def test_run_output_writes_the_same_document_json_prints(self) -> None:
+        output = Path(self.tmp.name) / "dry-run" / "run.json"
+        stdout = io.StringIO()
+        with redirect_stdout(stdout):
+            code = main(["run", str(self.project / "project.yaml"), "--dry-run", "--json", "--output", str(output)])
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(output.read_text(encoding="utf-8")), json.loads(stdout.getvalue()))
+        self.assertEqual(json.loads(stdout.getvalue())["phase"], "dry_run")
+        self.assertEqual(list(output.parent.iterdir()), [output])  # no partial file left behind
+
+    def test_run_output_without_json_writes_the_result_and_says_so(self) -> None:
+        output = Path(self.tmp.name) / "text" / "run.json"
+        stdout = io.StringIO()
+        with redirect_stdout(stdout):
+            code = main(["run", str(self.project / "project.yaml"), "--output", str(output)])
+        self.assertEqual(code, 0)
+        payload = json.loads(output.read_text(encoding="utf-8"))
+        self.assertEqual(payload["schema"], "openmapstack-run-result/v1")
+        self.assertEqual(payload["phase"], "complete")
+        self.assertIn(f"Wrote {output}", stdout.getvalue())
+
+    def test_run_output_records_a_preflight_failure(self) -> None:
+        output = Path(self.tmp.name) / "preflight" / "run.json"
+        stdout = io.StringIO()
+        with redirect_stdout(stdout):
+            code = main(["run", str(Path(self.tmp.name) / "absent" / "project.yaml"), "--json", "--output", str(output)])
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(output.read_text(encoding="utf-8")), json.loads(stdout.getvalue()))
+
+
 if __name__ == "__main__":
     unittest.main()
