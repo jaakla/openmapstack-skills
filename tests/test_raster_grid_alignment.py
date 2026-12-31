@@ -587,6 +587,10 @@ class GridAlignmentStructureTests(unittest.TestCase):
         self.assertIn(" @ ", block, "the block no longer uses @: drop the affine requirement with it")
         self.assertTrue(block.startswith(AFFINE_COMMENT + "\n"), "the block does not open with the affine requirement")
         self.assertIn(AFFINE_RULE, " ".join(GUIDE.read_text(encoding="utf-8").split()))
+        # Guidance that warns against a tool version rests on its registry entry (AGENTS.md).
+        self.assertIn("needs affine 3 or later and raises a TypeError on affine 2",
+                      (ROOT / "registry/tools/rasterio.yaml").read_text(encoding="utf-8"),
+                      "registry/tools/rasterio.yaml records no affine 3 requirement for `@`")
         for lock in AFFINE_LOCKS:
             with self.subTest(lock=lock):
                 pins = re.findall(r"^affine==(\d+)\.", (ROOT / lock).read_text(encoding="utf-8"), re.M)
