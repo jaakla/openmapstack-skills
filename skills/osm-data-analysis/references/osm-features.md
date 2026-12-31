@@ -65,18 +65,23 @@ DuckDB Spatial pattern (Estonia / EPSG:3301), with the distance for schools:
 ```sql
 WITH RECURSIVE
   -- ST_DWithin counts the distance in units of the CRS that the features carry. In a geographic CRS,
-  -- such as EPSG:4326, a unit is a degree: 111 km of latitude. PROJ moves the first point one unit
-  -- along y, toward the equator; stop when its latitude moves by more than about 100 m.
+  -- such as EPSG:4326, a unit is a degree: 111 km of latitude. PROJ moves the first point (NULL and
+  -- empty skipped) one unit along y, toward the equator; stop when its latitude moves by more than
+  -- about 100 m, or when that cannot be measured.
   unit AS (
     SELECT ST_CRS(point_3301) AS crs,
-           abs(ST_Y(ST_Transform(point_3301, 'EPSG:4326'))
+           abs(ST_Y(ST_Transform(point_3301, 'EPSG:4326', always_xy := true))
                - ST_Y(ST_Transform(ST_Translate(point_3301, 0, CASE WHEN ST_Y(point_3301) > 0 THEN -1 ELSE 1 END),
-                                   'EPSG:4326'))) AS degrees
-    FROM raw_pois LIMIT 1
+                                   'EPSG:4326', always_xy := true))) AS degrees
+    FROM raw_pois WHERE point_3301 IS NOT NULL AND NOT ST_IsEmpty(point_3301) LIMIT 1
   ),
   metric_pois AS (
-    SELECT raw_pois.* FROM raw_pois, unit
-    WHERE CASE WHEN unit.degrees > 0.001
+    SELECT raw_pois.* FROM raw_pois LEFT JOIN unit ON true
+    WHERE CASE WHEN unit.degrees IS NULL OR isnan(unit.degrees)
+               THEN error('dedup refused: one unit of the CRS cannot be measured: no feature has a point, or the '
+                          || 'first lies outside the area of use of the CRS; transform the features to a metric CRS '
+                          || 'whose area of use holds them')
+               WHEN unit.degrees > 0.001
                THEN error('dedup refused: ' || unit.crs || ' is not a metric CRS: one unit spans '
                           || round(unit.degrees, 3) || ' degrees of latitude; transform the features to a metric CRS')
                ELSE true END

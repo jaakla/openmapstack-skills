@@ -891,6 +891,36 @@ class GeographicCrsTests(unittest.TestCase):
                                       ST_PointOnSurface(geom) AS point_3301
                                FROM 'cache/raw-features.parquet'""", self.REFUSAL.format(crs="EPSG:4326"))
 
+    def labelled_raw_pois(self, rows: list[str], crs: str = "EPSG:4326") -> str:
+        """raw_pois from ``rows`` of (osm_id, name, geom), untransformed and labelled ``crs``, in the order given."""
+        return f"""SELECT osm_id, name, ST_SetCRS(geom, '{crs}') AS geom_3301, ST_SetCRS(geom, '{crs}') AS point_3301
+                   FROM (VALUES {', '.join(rows)}) AS t(osm_id, name, geom)"""
+
+    def city_rows(self) -> list[str]:
+        return [f"('{kind}/{number}', '{name}', ST_Point({x}, {y}))" for kind, number, name, x, y in self.CITIES]
+
+    def test_a_first_feature_without_a_point_does_not_skip_the_check(self):
+        # The check measures one point. Before the fix a NULL first point gave no measure, and the three cities
+        # merged into one group with no error.
+        for first in ("NULL::GEOMETRY", "ST_GeomFromText('POINT EMPTY')"):
+            with self.subTest(first=first):
+                self.assert_refused(self.labelled_raw_pois([f"('way/9', '', {first})"] + self.city_rows()),
+                                    self.REFUSAL.format(crs="EPSG:4326"))
+
+    def test_features_without_any_point_are_refused(self):
+        self.assert_refused(self.labelled_raw_pois(["('way/9', '', NULL::GEOMETRY)", "('way/10', '', NULL::GEOMETRY)"]),
+                            "dedup refused: one unit of the CRS cannot be measured: no feature has a point")
+
+    def test_a_point_outside_the_area_of_use_of_its_crs_is_refused_as_unmeasurable(self):
+        # EPSG:32635 is metric; PROJ gives NaN for a point 50 000 km west of its zone.
+        self.assert_refused(self.labelled_raw_pois(["('node/1', '', ST_Point(-5e7, 6474500))"], "EPSG:32635"),
+                            "dedup refused: one unit of the CRS cannot be measured: no feature has a point, or the "
+                            "first lies outside the area of use of the CRS")
+
+    def test_no_features_give_no_groups(self):
+        sql, _ = self.shipped_raw_pois()
+        self.assertEqual(self.run_dedup(sql + " WHERE false"), [])
+
     def test_lon_lat_without_a_crs_is_refused(self):
         # A geometry with no CRS cannot be measured; DuckDB refuses to transform it.
         self.assert_refused("""SELECT osm_type || '/' || osm_id AS osm_id, name,
