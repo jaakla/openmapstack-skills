@@ -15,6 +15,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 import copy
 import hashlib
+import json
 from pathlib import Path
 import re
 import shutil
@@ -194,14 +195,39 @@ try:
 except ImportError:  # the core test environment has no osmnx
     nx = ox = None
 
-FIXTURE = ROOT / "evals/fixtures/walking-access/walk-network.osm"
-SNIPPET_HEADINGS = (NETWORK_HEADING,)
+FIXTURES = ROOT / "evals/fixtures/walking-access"
+FIXTURE = FIXTURES / "walk-network.osm"
+ORIGINS = FIXTURES / "origins.geojson"
+DESTINATIONS = FIXTURES / "destinations.geojson"
+# Each heading holds one python block; they run in this order in one namespace.
+SNIPPET_HEADINGS = (
+    NETWORK_HEADING,
+    "## Preset, speed and time limit",
+    "## Snap origins and destinations",
+    "## Reachable destinations and coverage",
+    "## Write with provenance",
+)
+CACHE_INSTRUCTION = "Make a `cache` directory inside the output directory"
+CWD_INSTRUCTION = "run the snippets below with the output directory as the working directory"
 EXTRACT_DATE = "2026-01-01"
-DEFAULT_SUBSTITUTIONS = {
+NETWORK_SUBSTITUTIONS = {
     '"<pinned extract file>"': f'"{FIXTURE.name}"',
     '"<source URL>"': '"https://example.invalid/osm/walk-network.osm"',
     '"<extract date>"': f'"{EXTRACT_DATE}"',
 }
+# The origins and destinations are read where they are, as an existing input would be.
+DEFAULT_SUBSTITUTIONS = {
+    **NETWORK_SUBSTITUTIONS,
+    '"<origins file>"': f'"{ORIGINS}"',
+    '"<destinations file>"': f'"{DESTINATIONS}"',
+}
+PROVENANCE_KEYS = {
+    "source_url", "extract_date", "sha256", "walk_filter", "preset", "profile", "walking_speed_kmh",
+    "time_limit_min", "snap_max_m", "metric_crs", "origins_file", "origins_sha256", "destinations_file",
+    "destinations_sha256", "origins", "snapped", "unsnapped", "covered", "reachable_fraction",
+    "osmnx_version", "networkx_version", "license", "attribution",
+}
+ATTRIBUTION = "© OpenStreetMap contributors"
 # OSMnx calls that reach Nominatim or Overpass; the *_from_xml readers do not.
 LIVE_NETWORK = re.compile(r"ox\.(graph_from_(?!xml\b)\w+|features_from_(?!xml\b)\w+|geocode\w*)")
 # Fixture node ids (see the fixture's layout in evals/fixtures/walking-access/).
@@ -233,11 +259,12 @@ def live_network_calls(code: str) -> list[str]:
     return [match.group(1) for match in LIVE_NETWORK.finditer(code)]
 
 
-def shipped_snippets(text: str, substitutions: dict[str, str]) -> list[str]:
-    """The snippets under SNIPPET_HEADINGS, one per heading, with the placeholders filled in."""
+def shipped_snippets(text: str, substitutions: dict[str, str],
+                     headings: tuple[str, ...] = SNIPPET_HEADINGS) -> list[str]:
+    """The snippets under ``headings``, one per heading, with the placeholders filled in."""
     blocks = python_blocks_by_heading(text)
     snippets = []
-    for heading in SNIPPET_HEADINGS:
+    for heading in headings:
         found = blocks.get(heading, [])
         if len(found) != 1:
             raise AssertionError(f"expected one python block under {heading!r}, found {len(found)}")
@@ -286,7 +313,7 @@ def osmnx_settings_restored():
 def run_shipped_snippets(out_dir: Path, text: str | None = None,
                          substitutions: dict[str, str] = DEFAULT_SUBSTITUTIONS,
                          working_dir: Path | None = None, while_open=None,
-                         refuse_live: bool = True) -> dict:
+                         refuse_live: bool = True, headings: tuple[str, ...] = SNIPPET_HEADINGS) -> dict:
     """Run the walking-access.md snippets in ``out_dir`` on the fixture extract.
 
     The fixture copied into ``out_dir`` stands in for the pinned extract. The
@@ -294,10 +321,14 @@ def run_shipped_snippets(out_dir: Path, text: str | None = None,
     ``working_dir`` overrides that for a negative control. ``while_open(namespace)``
     runs after the snippets, in the same working directory. Returns the namespace.
     ``refuse_live=False`` lets a mutation reach the network stub instead of this guard.
+    ``headings`` runs only those blocks, in order.
     """
     if text is None:
         text = CANONICAL.read_text(encoding="utf-8")
-    snippets = shipped_snippets(text, substitutions)
+    snippets = shipped_snippets(text, substitutions, headings)
+    for instruction in (CACHE_INSTRUCTION, CWD_INSTRUCTION):
+        if instruction not in text:
+            raise AssertionError(f"the text no longer says: {instruction}")
     if refuse_live:
         for snippet in snippets:
             for name in live_network_calls(snippet):
@@ -338,7 +369,8 @@ class PinnedNetworkTests(unittest.TestCase):
         cls.temp = tempfile.TemporaryDirectory()
         cls.out = Path(cls.temp.name) / "walk-access"
         try:
-            cls.ns = run_shipped_snippets(cls.out)
+            cls.ns = run_shipped_snippets(cls.out, substitutions=NETWORK_SUBSTITUTIONS,
+                                          headings=(NETWORK_HEADING,))
         except BaseException:
             cls.temp.cleanup()
             raise
@@ -382,6 +414,100 @@ class PinnedNetworkTests(unittest.TestCase):
         self.assertTrue((self.out / "cache/walk.graphml").is_file())
         self.assertEqual(Path(ox.settings.cache_folder), Path("./cache"),
                          "the snippet's settings leaked out of the run")
+
+
+@unittest.skipUnless(ox, "osmnx is not installed: run in the OSM network venv (osm-network-tools.yml)")
+class ExecutedSnippetTests(unittest.TestCase):
+    """Run every shipped snippet offline: snapping, reachability, coverage and provenance (#325).
+
+    Fixture layout (see evals/fixtures/walking-access/): O1 and O2 on the grid, O3 in a field
+    beyond the snap distance, O4 beside a separate footway; D1 at the end of a one-way street,
+    D2 on an island across a river, D3 at the end of a 1.3 km spur with maxspeed=50.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        cls.out = Path(cls.temp.name) / "walk-access"
+        try:
+            cls.ns = run_shipped_snippets(cls.out)
+            import geopandas as gpd
+            cls.access = gpd.read_file(cls.out / "access.geojson").set_index("id")
+            cls.destinations = gpd.read_file(cls.out / "destinations.geojson").set_index("id")
+            cls.record = json.loads((cls.out / "provenance.json").read_text(encoding="utf-8"))
+        except BaseException:
+            cls.temp.cleanup()
+            raise
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.temp.cleanup()
+
+    def test_a_destination_close_in_a_straight_line_without_a_path_is_unreachable(self):
+        origins, destinations = self.ns["origins"].set_index("id"), self.ns["destinations"].set_index("id")
+        straight = origins.geometry["O1"].distance(destinations.geometry["D2"])
+        self.assertLess(straight, 60, "the fixture no longer puts D2 close to O1")
+        status = self.destinations.loc["D2", "status"]
+        self.assertEqual(status, "unreachable", f"a destination with no walking path is reported {status}: D2")
+        self.assertEqual(self.destinations.loc["D1", "status"], "reachable")
+
+    def test_a_destination_past_the_time_limit_is_beyond_limit(self):
+        # D3 is 1.4 km or more from every origin: 21 min at 4 km/h, under 2 min at 50 km/h.
+        status = self.destinations.loc["D3", "status"]
+        self.assertEqual(status, "beyond_limit", f"D3, 21 min away on foot, is reported {status}")
+
+    def test_an_origin_without_a_node_is_unsnapped_and_counted_apart(self):
+        self.assertEqual(self.record["unsnapped"], 1)
+        self.assertEqual(self.access.loc["O3", "status"], "unsnapped")
+
+    def test_a_snapped_origin_with_no_path_is_unreachable_and_counted(self):
+        self.assertEqual(self.access.loc["O4", "status"], "unreachable")
+        self.assertEqual(self.access.loc["O4", "reachable_destinations"], 0)
+
+    def test_origin_statuses(self):
+        self.assertEqual(self.access["status"].to_dict(),
+                         {"O1": "covered", "O2": "covered", "O3": "unsnapped", "O4": "unreachable"})
+        self.assertEqual(self.access.loc["O1", "reachable_destinations"], 1)
+
+    def test_coverage_counts(self):
+        counts = {key: self.record[key] for key in ("origins", "snapped", "unsnapped", "covered")}
+        self.assertEqual(counts, {"origins": 4, "snapped": 3, "unsnapped": 1, "covered": 2})
+        self.assertAlmostEqual(self.record["reachable_fraction"], 2 / 3)
+
+    def test_provenance_record(self):
+        record = self.record
+        self.assertEqual(set(record), PROVENANCE_KEYS)
+        self.assertEqual(record["sha256"], hashlib.sha256(FIXTURE.read_bytes()).hexdigest())
+        self.assertEqual(record["origins_file"], str(ORIGINS))
+        self.assertEqual(record["origins_sha256"], hashlib.sha256(ORIGINS.read_bytes()).hexdigest())
+        self.assertEqual(record["destinations_file"], str(DESTINATIONS))
+        self.assertEqual(record["destinations_sha256"], hashlib.sha256(DESTINATIONS.read_bytes()).hexdigest())
+        ns = self.ns
+        self.assertEqual(
+            (record["preset"], record["profile"], record["walking_speed_kmh"], record["time_limit_min"],
+             record["snap_max_m"], record["metric_crs"]),
+            (ns["PRESET"], ns["PROFILE"], ns["WALK_KMH"], ns["TIME_LIMIT_MIN"], ns["SNAP_MAX_M"], ns["METRIC_CRS"]))
+        self.assertEqual((record["osmnx_version"], record["networkx_version"]), (ox.__version__, nx.__version__))
+        # The counts agree with the written outputs.
+        statuses = self.access["status"].value_counts().to_dict()
+        self.assertEqual(record["origins"], len(self.access))
+        self.assertEqual(record["unsnapped"], statuses.get("unsnapped", 0))
+        self.assertEqual(record["snapped"], len(self.access) - statuses.get("unsnapped", 0))
+        self.assertEqual(record["covered"], statuses.get("covered", 0))
+        self.assertEqual(record["reachable_fraction"], record["covered"] / record["snapped"])
+
+    def test_output_carries_extract_date_and_attribution(self):
+        self.assertEqual(self.record["extract_date"], EXTRACT_DATE)
+        self.assertEqual((self.record["license"], self.record["attribution"]), ("ODbL-1.0", ATTRIBUTION))
+
+    def test_outputs_stay_in_the_output_directory(self):
+        self.assertEqual(sorted(path.name for path in self.out.iterdir()),
+                         ["access.geojson", "cache", "destinations.geojson", "provenance.json", FIXTURE.name])
+        # A time with no walking path is written as null, never as a number.
+        for frame in (self.access, self.destinations):
+            finite = frame["best_time_s"].dropna()
+            self.assertTrue((finite < float("inf")).all())
+        self.assertTrue(self.access.loc[["O3", "O4"], "best_time_s"].isna().all())
 
 
 if __name__ == "__main__":

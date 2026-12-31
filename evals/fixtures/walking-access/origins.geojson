@@ -1,0 +1,61 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "O1",
+    "note": "on the grid, 55 m in a straight line from D2 across the river"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     26.7217132,
+     58.3809438
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "O2",
+    "note": "on the grid; reaches D1 only through the one-way street"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     26.7217132,
+     58.379973
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "O3",
+    "note": "in a field, farther than the snap distance from any node"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     26.7148604,
+     58.3844944
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "O4",
+    "note": "beside the separate field path; snapped, reaches no destination"
+   },
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     26.7148604,
+     58.3772135
+    ]
+   }
+  }
+ ]
+}
