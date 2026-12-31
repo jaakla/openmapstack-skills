@@ -338,6 +338,22 @@ class RoutingMatrixTests(unittest.TestCase):
         provider = by_id["osm-or-other-provider"]["expectations"]["collection"]
         self.assertEqual(provider["primary"], "geospatial-data-discovery")
         self.assertIn("osm-data-analysis", provider["forbidden"])
+        # #338 delta review: walking time per school with no extract named is the walking specialist's, which
+        # pins the extract itself and may hand the school and park tags to the OSM specialist; the generalist
+        # and discovery are forbidden. An isochrone service is hosted routing: the generalist's, with the
+        # walking specialist forbidden. Walking access on a dashboard is delivery: the generalist's, with the
+        # walking specialist as support.
+        unnamed = by_id["walking-time-no-extract-named"]["expectations"]["collection"]
+        self.assertEqual(unnamed["primary"], "accessibility-analysis")
+        self.assertEqual(unnamed["support"], ["osm-data-analysis"])
+        for name in ("open-map-stack", "geospatial-data-discovery"):
+            self.assertIn(name, unnamed["forbidden"])
+        isochrones = by_id["walking-isochrone-service"]["expectations"]["collection"]
+        self.assertEqual(isochrones["primary"], "open-map-stack")
+        self.assertIn("accessibility-analysis", isochrones["forbidden"])
+        published = by_id["walking-access-with-delivery"]["expectations"]["collection"]
+        self.assertEqual(published["primary"], "open-map-stack")
+        self.assertIn("accessibility-analysis", published["support"])
         # 0012: once Sentinel-2 is chosen, its collection and scenes belong to the imagery specialist.
         scenes = by_id["bounded-sentinel-2-scene-selection"]["expectations"]["collection"]
         self.assertEqual(scenes["primary"], "sentinel-2-analysis")

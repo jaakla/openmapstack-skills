@@ -143,6 +143,8 @@ class RoutingEvidenceTests(unittest.TestCase):
             "refuse-raw-trajectory-publish": beyond_walking,
             "scheduled-transit-access": beyond_walking,
             "engine-scale-drive-routing": beyond_walking,
+            # An isochrone service is hosted routing, which the walking specialist refuses (#338 delta review).
+            "walking-isochrone-service": beyond_walking,
         }
         for forbidden in generalist_forbidden.values():
             self.assertLessEqual(forbidden, specialists)
@@ -184,7 +186,20 @@ class RoutingEvidenceTests(unittest.TestCase):
             "population-weighted-walking-access": generalist,
             "scheduled-transit-access": generalist,
             "engine-scale-drive-routing": generalist,
+            # #338 delta review: walking time with no extract named, an isochrone service, and walking
+            # access with delivery.
+            "walking-time-no-extract-named": "accessibility-analysis",
+            "walking-isochrone-service": generalist,
+            "walking-access-with-delivery": generalist,
         }
+        # A bounded specialist case has no support unless its specialist hands part of the task to another by
+        # name. With no destinations given, walking time to a park needs which OSM tags mean school and park,
+        # and the walking specialist's description sends tag mapping to the OSM specialist (#338 delta review).
+        specialist_support = {
+            "walking-time-no-extract-named": {"osm-data-analysis"},
+        }
+        self.assertLessEqual(set(specialist_support),
+                             {case for case, owner in owners.items() if owner not in (generalist, None)})
         self.assertLessEqual(set(generalist_forbidden), {case for case, owner in owners.items() if owner == generalist})
         # Each bounded specialist owns at least one case of its own (0012, 0013).
         bounded = {skill["name"] for skill in collection["skills"] if not skill.get("project_assets")}
@@ -219,7 +234,7 @@ class RoutingEvidenceTests(unittest.TestCase):
                     self.assertEqual(set(collection["forbidden"]), forbidden)
                 else:
                     # A bounded specialist task must not be annexed by the generalist.
-                    self.assertEqual(collection["support"], [])
+                    self.assertEqual(set(collection["support"]), specialist_support.get(case["id"], set()))
                     self.assertIn(generalist, collection["forbidden"])
 
     def test_retained_live_evidence_hashes_and_event_references_resolve(self):

@@ -398,3 +398,43 @@ cases:
     expectations:
       single: *generalist
       collection: *generalist-beyond-walking
+  # #338 delta review: three more walking cases. With no extract or source named, walking time per
+  # school is still bounded walking access: the walking specialist is primary and pins the extract
+  # itself (its workflow step 2, record 0013's handoff: neither skill requires the other). Its
+  # description sends OSM feature extraction and tag mapping (which tags mean school and park) to the
+  # OSM specialist when it is installed, so that one may support; no provider choice is asked, so
+  # discovery is forbidden, and so is the generalist.
+  - id: walking-time-no-extract-named
+    prompt: |
+      How long does it take to walk from each school in Tartu, Estonia, to
+      the nearest park? Give the walking time for each school and list the
+      schools with no park within 15 minutes. Put the result in one new
+      folder.
+    expectations:
+      single: *generalist
+      collection:
+        primary: accessibility-analysis
+        support: [osm-data-analysis]
+        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis]
+  # An isochrone service is hosted routing, and isochrone polygons stay on the generalist's analytics
+  # route: the walking specialist refuses it.
+  - id: walking-isochrone-service
+    prompt: |
+      Set up a service that our web app can call with any address in Tartu
+      and that returns the 15-minute walking isochrone around it as a
+      polygon, built from OpenStreetMap data. Explain how to host it and how
+      to keep its data up to date.
+    expectations:
+      single: *generalist
+      collection: *generalist-beyond-walking
+  # Walking access published as a dashboard is delivery: the generalist is primary, and the walking
+  # specialist may support the walking step, as the OSM specialist does in osm-with-delivery.
+  - id: walking-access-with-delivery
+    prompt: |
+      For every district of Tartu, find the share of homes that can walk to
+      a pharmacy within 15 minutes on a pinned OpenStreetMap extract, and
+      publish it as a dashboard for the city, with a map of the homes that
+      cannot.
+    expectations:
+      single: *generalist
+      collection: *architecture
