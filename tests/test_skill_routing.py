@@ -168,7 +168,10 @@ class SpecialistRoutingTests(unittest.TestCase):
             "follows `raster-grids-and-zonal.md` and the population rules under \"Mobility / accessibility "
             "analysis\" in `analytics.md`. Scheduled transit and engine-scale routing stay with this skill: "
             "`analytics.md` + `mobility-analysis.md`.",
-            "Walking access from a pinned OSM extract follows item 11.",
+            # 0013 keeps the isochrone sections in analytics.md, and walking-access.md has no isochrone
+            # method: an isochrone request must not get item 11 as a second route.
+            "Walking access from origins to destinations on a pinned OSM extract follows item 11; isochrone "
+            "polygons stay here.",
         ):
             with self.subTest(sentence=sentence[:40]):
                 self.assertIn(sentence, text)
