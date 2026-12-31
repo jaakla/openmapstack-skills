@@ -1,0 +1,264 @@
+"""docs/measurement-spec.md (#343 step 1) keeps its privacy rules, and no collecting code exists yet.
+
+What this checks:
+- the forbidden field names, name parts and substrings are exactly the pinned lists;
+- the default (no collection, opt-in only) and the step-2 gate are stated word for word;
+- no field in the event-field table is forbidden by name, part or substring;
+- the reserved names are pinned and absent from openmapstack/, evals/ and scripts/;
+- openmapstack/ imports exactly the pinned network-capable modules, loads no module dynamically
+  outside openmapstack.*, and names no curl or wget command;
+- no shipped skill file mentions the opt-in command.
+
+What it does not check: network access through other libraries (DuckDB extensions, the browser of
+the visual checks, QGIS), other subprocesses, code outside the scanned directories, or whether the
+specification's wording is right.
+"""
+
+from __future__ import annotations
+
+import ast
+from pathlib import Path
+import re
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SPEC = ROOT / "docs" / "measurement-spec.md"
+
+FORBIDDEN_FIELDS = {
+    "project_id", "project_name", "project_title", "project_path", "path", "file_path", "cwd",
+    "home_dir", "prompt", "prompt_text", "coordinates", "latitude", "longitude", "bbox", "geometry",
+    "crs", "dataset_name", "dataset_url", "dataset_content", "source_url", "layer_name", "data_hash",
+    "username", "email", "account_id", "hostname", "ip_address", "machine_id", "mac_address",
+    "browser_id", "cookie_id", "session_id", "api_key", "token", "git_remote", "command_line",
+    "error_message", "stack_trace", "timezone", "locale",
+}
+FORBIDDEN_PARTS = {
+    "path", "dir", "file", "cwd", "home", "folder", "project", "prompt", "coord", "coords",
+    "coordinate", "coordinates", "lat", "lon", "lng", "latitude", "longitude", "bbox", "extent",
+    "bounds", "geometry", "geom", "crs", "epsg", "srid", "dataset", "data", "source", "layer",
+    "table", "column", "url", "uri", "host", "ip", "mac", "machine", "user", "email", "account",
+    "login", "name", "title", "browser", "cookie", "session", "token", "key", "secret", "password",
+    "credential", "argv", "command", "cmd", "error", "trace", "message", "env", "git", "repo",
+    "region", "country", "city", "location", "place", "address", "timezone", "locale", "time",
+    "timestamp",
+}
+FORBIDDEN_SUBSTRINGS = {
+    "path", "name", "user", "mail", "coord", "prompt", "project", "dataset", "host", "address",
+    "token", "secret", "password", "cookie", "browser",
+}
+RESERVED_NAMES = {
+    "openmapstack measurement", "OPENMAPSTACK_MEASUREMENT", "measurement.json", "oms-measurement/1",
+    "installation_id",
+}
+DEFAULT_SENTENCE = ("By default nothing is collected and nothing is sent: measurement is off until "
+                    "the person opts in with `openmapstack measurement on`.")
+NOTHING_TURNS_IT_ON = ("No environment variable, configuration file, installer or agent can turn "
+                       "measurement on.")
+GATE_SENTENCE = ("Step 2 starts only after the maintainer's written approval of this specification "
+                 "on issue #343.")
+
+# Network-capable modules. A module imported as one of these, or below one, counts.
+NETWORK_MODULES = {
+    "socket", "ssl", "http.client", "http.server", "urllib.request", "urllib3", "requests", "httpx",
+    "aiohttp", "ftplib", "smtplib", "poplib", "imaplib", "telnetlib", "xmlrpc", "websocket",
+    "websockets", "grpc", "google.cloud", "google.auth", "psycopg", "psycopg2", "boto3", "botocore",
+    "paramiko", "asyncio",
+}
+# Every network-capable import in openmapstack/ today, each for the person's own work.
+ALLOWED_NETWORK_IMPORTS = {
+    ("openmapstack/checks/delivery.py", "http.server"),   # loopback server for a delivery bundle
+    ("openmapstack/connectors/bigquery.py", "google.cloud"),  # the person's own warehouse
+    ("openmapstack/connectors/postgis.py", "psycopg"),     # the person's own database
+    ("openmapstack/connectors/postgis.py", "psycopg2"),
+}
+SCANNED_FOR_RESERVED = ("openmapstack", "evals", "scripts")
+
+
+def spec_text(path: Path = SPEC) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def section(text: str, heading: str) -> str:
+    match = re.search(rf"^## {re.escape(heading)}\n(.*?)(?=^## |\Z)", text, flags=re.M | re.S)
+    if not match:
+        raise AssertionError(f"the specification has no '## {heading}' section")
+    return match.group(1)
+
+
+def bullet_lists(text: str) -> list[list[str]]:
+    """Runs of `- `name`` bullets, in order; any other line ends a run."""
+    runs: list[list[str]] = []
+    current: list[str] = []
+    for line in text.splitlines():
+        match = re.fullmatch(r"- `([^`]+)`", line.strip())
+        if match:
+            current.append(match.group(1))
+        elif current:
+            runs.append(current)
+            current = []
+    if current:
+        runs.append(current)
+    return runs
+
+
+def forbidden_lists(text: str) -> tuple[list[str], list[str], list[str]]:
+    runs = bullet_lists(section(text, "Forbidden fields"))
+    if len(runs) != 3:
+        raise AssertionError(f"expected three lists under 'Forbidden fields', found {len(runs)}")
+    return runs[0], runs[1], runs[2]
+
+
+def event_fields(text: str) -> list[list[str]]:
+    """Rows of the event-field table whose first cell is a backticked name."""
+    rows = []
+    for line in section(text, "Event fields").splitlines():
+        if re.match(r"\|\s*`[^`]+`\s*\|", line):
+            rows.append([cell.strip() for cell in line.strip().strip("|").split("|")])
+    return rows
+
+
+def forbidden_reason(field: str, names, parts, substrings) -> str | None:
+    lowered = field.lower()
+    if lowered in names:
+        return "is a forbidden field"
+    hit = sorted(set(lowered.split("_")) & set(parts))
+    if hit:
+        return f"has the forbidden part {hit[0]!r}"
+    hit = sorted(s for s in substrings if s in lowered)
+    if hit:
+        return f"contains {hit[0]!r}"
+    return None
+
+
+def python_files(directory: str) -> list[Path]:
+    return sorted(p for p in (ROOT / directory).rglob("*.py") if "__pycache__" not in p.parts)
+
+
+def imported_modules(tree: ast.AST) -> set[str]:
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            names.add(node.module)
+            names.update(f"{node.module}.{alias.name}" for alias in node.names)
+    return names
+
+
+def network_matches(module: str) -> set[str]:
+    return {net for net in NETWORK_MODULES if module == net or module.startswith(net + ".")}
+
+
+def dynamic_imports(tree: ast.AST) -> list[str]:
+    """Targets of importlib.import_module/__import__ that are not openmapstack.* modules."""
+    bad = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or not node.args:
+            continue
+        func = node.func
+        name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
+        if name not in {"import_module", "__import__"}:
+            continue
+        arg = node.args[0]
+        if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+            target = arg.value
+        elif isinstance(arg, ast.JoinedStr) and arg.values and isinstance(arg.values[0], ast.Constant):
+            target = str(arg.values[0].value) + "{...}"
+        else:
+            target = "<computed>"
+        if not target.startswith("openmapstack."):
+            bad.append(target)
+    return bad
+
+
+def string_literals(tree: ast.AST) -> list[str]:
+    return [node.value for node in ast.walk(tree) if isinstance(node, ast.Constant) and isinstance(node.value, str)]
+
+
+class MeasurementSpecTest(unittest.TestCase):
+    def setUp(self):
+        self.text = spec_text()
+
+    def test_forbidden_lists_are_exactly_the_pinned_sets(self):
+        names, parts, substrings = forbidden_lists(self.text)
+        for label, listed, pinned in (("fields", names, FORBIDDEN_FIELDS), ("parts", parts, FORBIDDEN_PARTS),
+                                      ("substrings", substrings, FORBIDDEN_SUBSTRINGS)):
+            with self.subTest(label=label):
+                self.assertEqual(len(listed), len(set(listed)), f"duplicate forbidden {label}")
+                self.assertEqual(set(listed), pinned, f"the forbidden {label} differ from the pinned set")
+
+    def test_default_is_no_collection_and_opt_in_only(self):
+        default = section(self.text, "Default")
+        self.assertIn(DEFAULT_SENTENCE, default)
+        self.assertIn(NOTHING_TURNS_IT_ON, default)
+        self.assertRegex(default, r"\|\s*Measurement state\s*\|\s*`off`\s*\|")
+        self.assertRegex(default, r"\|\s*Network calls made by measurement code\s*\|\s*none\s*\|")
+        self.assertIn("Nothing is sent unless the person opted in.", section(self.text, "Rules that are not negotiable"))
+
+    def test_step_two_waits_for_written_approval(self):
+        self.assertTrue(GATE_SENTENCE in self.text, f"the gate sentence is missing or changed: {GATE_SENTENCE!r}")
+
+    def test_no_event_field_is_forbidden(self):
+        rows = event_fields(self.text)
+        self.assertGreaterEqual(len(rows), 1, "the event-field table is empty or missing")
+        for row in rows:
+            field = row[0].strip("`")
+            with self.subTest(field=field):
+                self.assertEqual(len(row), 5, "a row needs name, type, example, reason and never-contains")
+                self.assertTrue(all(cell for cell in row), "every column of the field table is filled")
+                reason = forbidden_reason(field, FORBIDDEN_FIELDS, FORBIDDEN_PARTS, FORBIDDEN_SUBSTRINGS)
+                self.assertIsNone(reason, f"event field {field!r} {reason}")
+
+    def test_reserved_names_are_pinned_and_unused(self):
+        self.assertEqual(set(bullet_lists(section(self.text, "Reserved names"))[0]), RESERVED_NAMES)
+        hits = []
+        for directory in SCANNED_FOR_RESERVED:
+            for path in python_files(directory):
+                source = path.read_text(encoding="utf-8")
+                hits += [f"{path.relative_to(ROOT)}: {name}" for name in RESERVED_NAMES if name in source]
+                if directory == "openmapstack" and "measurement" in string_literals(ast.parse(source)):
+                    hits.append(f"{path.relative_to(ROOT)}: the literal 'measurement'")
+        self.assertEqual(hits, [], "step 1 adds no measurement code; step 2 waits for approval on #343")
+
+    def test_openmapstack_imports_only_the_pinned_network_modules(self):
+        found, dynamic, shell = set(), [], []
+        for path in python_files("openmapstack"):
+            relative = path.relative_to(ROOT).as_posix()
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for module in imported_modules(tree):
+                found.update((relative, net) for net in network_matches(module))
+            dynamic += [f"{relative}: {target}" for target in dynamic_imports(tree)]
+            shell += [f"{relative}: {value[:40]!r}" for value in string_literals(tree)
+                      if re.match(r"(curl|wget)(\s|$)", value)]
+        self.assertEqual(found, ALLOWED_NETWORK_IMPORTS, "a network-capable import was added or removed")
+        self.assertEqual(dynamic, [], "dynamic imports outside openmapstack.* cannot be checked")
+        self.assertEqual(shell, [], "curl or wget commands in openmapstack/")
+
+    def test_shipped_skills_never_mention_the_opt_in_command(self):
+        hits = [p.relative_to(ROOT).as_posix() for p in sorted((ROOT / "skills").rglob("*"))
+                if p.is_file() and p.suffix in {".md", ".py", ".yaml", ".yml", ".json", ".html", ".txt", ".sh"}
+                and "openmapstack measurement" in p.read_text(encoding="utf-8", errors="replace")]
+        self.assertEqual(hits, [])
+
+
+class GuardSelfTest(unittest.TestCase):
+    """The helpers catch what they are meant to catch."""
+
+    def test_forbidden_reason(self):
+        args = (FORBIDDEN_FIELDS, FORBIDDEN_PARTS, FORBIDDEN_SUBSTRINGS)
+        self.assertEqual(forbidden_reason("project_id", *args), "is a forbidden field")
+        self.assertEqual(forbidden_reason("aoi_lat", *args), "has the forbidden part 'lat'")
+        self.assertEqual(forbidden_reason("workdirpath", *args), "contains 'path'")
+        self.assertIsNone(forbidden_reason("installation_id", *args))
+
+    def test_network_and_dynamic_imports(self):
+        tree = ast.parse("from urllib import request\nimport importlib\nimportlib.import_module('requests')\n"
+                         "importlib.import_module(f'openmapstack.checks.{x}')\nfrom urllib.parse import quote\n")
+        found = set().union(*(network_matches(m) for m in imported_modules(tree)))
+        self.assertEqual(found, {"urllib.request"})
+        self.assertEqual(dynamic_imports(tree), ["requests"])
+
+
+if __name__ == "__main__":
+    unittest.main()

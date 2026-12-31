@@ -1,0 +1,451 @@
+# Measuring first verified analyses and repeat use: specification
+
+- Status: Proposed. This is step 1 of
+  [#343](https://github.com/jaakla/openmapstack-skills/issues/343). It specifies behaviour; no code
+  in this repository collects, records or sends anything.
+- Gate: Step 2 starts only after the maintainer's written approval of this specification on issue #343.
+- Guard: [`tests/test_measurement_spec.py`](../tests/test_measurement_spec.py) pins the forbidden
+  fields, the default and the reserved names below, and fails on the signs of collecting code it
+  can see before step 2. Its limits are listed in [What the step-1 guard checks](#what-the-step-1-guard-checks).
+
+Points marked **Maintainer decision:** are proposals. The maintainer fixes them when approving this
+specification; the step-2 implementation uses the approved values.
+
+## Purpose
+
+Two questions, and no others:
+
+1. Of the installations whose owners agreed to be measured, how many reach a first successful
+   verification of their own project?
+2. Of those, how many verify successfully again on a different day within 30 days?
+
+The measurement does not record what anyone analyses, where, or with which data.
+
+## Rules that are not negotiable
+
+These come from the issue and no decision below may weaken them.
+
+1. No network call by default. Nothing is sent unless the person opted in. Opting out again is one
+   command.
+2. Never sent: project identifiers, paths, prompts, coordinates, dataset names or contents, account
+   details. The [forbidden fields](#forbidden-fields) make this checkable.
+3. The installation id is random, can be reset, and is created only for an installation that
+   opted in. It is never joined with a browser id or any website visit.
+4. A collection failure never affects a local check: the same result, the same exit code, and no
+   delay worth noticing.
+
+## Default
+
+By default nothing is collected and nothing is sent: measurement is off until the person opts in with `openmapstack measurement on`.
+
+No environment variable, configuration file, installer or agent can turn measurement on. Only the
+interactive `openmapstack measurement on` command can, after the person types `yes`.
+
+| Setting | Default |
+|---|---|
+| Measurement state | `off` |
+| Installation id | none (not created) |
+| Local state file | absent |
+| Network calls made by measurement code | none |
+
+A missing, unreadable or malformed local state file means `off`. It is never repaired by sending
+anything.
+
+## Commands
+
+Specified behaviour for step 2. None of these commands exists yet.
+
+| Command | Behaviour | Network |
+|---|---|---|
+| `openmapstack measurement on` | Prints the [consent text](#consent-text) in full, then reads one line from the terminal. Only the exact answer `yes` turns measurement on: it creates a random installation id, writes the local state file and queues an `opted_in` event. Any other answer stores nothing. If standard input or standard output is not a terminal, the command prints that consent must be given by the person in a terminal, stores nothing and exits with status 2. | Sends `opted_in` once, within the [sending rules](#sending). |
+| `openmapstack measurement off` | Turns measurement off at once, works offline, and can run non-interactively. It removes the installation id and the queue from the local state file. Running it when measurement is already off changes nothing and exits 0. | **Maintainer decision:** proposal: one `opted_out` event, attempted within the sending rules before the id is removed, so that later days are reported as unknown rather than as no use. Alternative: send nothing; then the report must treat every silent installation as unknown after its last event. |
+| `openmapstack measurement off --delete` | As `off`, plus a [deletion request](#deletion) for the current installation id. | One deletion request. |
+| `openmapstack measurement status` | Prints the state, the installation id (if any), the day consent was given, the number of queued events, the last send failure class (for example `timeout`), the field names that are sent, and the consent text. | None. |
+| `openmapstack measurement reset-id` | Only when measurement is on: replaces the installation id with a new random one and queues an `opted_in` event for the new id. Events already sent under the old id stay until retention ends. With `--delete`, also sends a deletion request for the old id. | `opted_in` for the new id; a deletion request with `--delete`. |
+
+Environment overrides, read by every command and by `openmapstack verify`:
+
+- `OPENMAPSTACK_MEASUREMENT=off` turns measurement off for that process and its children, whatever
+  the stored state. No value of this variable turns measurement on.
+- `DO_NOT_TRACK` set to a non-empty value other than `0` has the same effect.
+
+Shipped skills, templates and examples never tell an agent to run `openmapstack measurement on` or
+to answer its prompt. Consent is the person's, not their agent's.
+
+## Consent text
+
+The exact text, shown in full:
+
+- by `openmapstack measurement on`, before anything is stored, followed by the question;
+- by `openmapstack measurement status`;
+- on the user-facing page that step 2 adds to describe the feature.
+
+It is never shown, and no question is asked, during `verify` or any other command.
+
+```text
+OpenMapStack can measure, with your permission, whether people get to a first
+verified analysis and whether they come back to verify again.
+
+If you say yes:
+
+- After a successful `openmapstack verify` of your own project, at most once a
+  day, this installation sends a random installation id, the date (no time of
+  day), the OpenMapStack version, whether the verification included a clean
+  rerun, and the kind and format of the message. It also sends one message now,
+  and one when you turn measurement off.
+- It never sends project names or ids, file paths, prompts, coordinates,
+  dataset names or contents, or account details. Examples, test fixtures, CI
+  runs and repeated runs on the same day are not sent.
+- The random id is created now and stored only on this computer. It is not
+  linked to any website visit. Replace it at any time with
+  `openmapstack measurement reset-id`.
+- If sending fails, your checks give the same result and exit code as before.
+- The data is kept for 12 months and then deleted.
+
+To stop, run `openmapstack measurement off`.
+To stop and have your data deleted, run `openmapstack measurement off --delete`.
+
+Type yes to turn measurement on. Any other answer leaves it off.
+```
+
+**Maintainer decision:** the text follows the proposals in this document (12 months retention, an
+`opted_out` message, `verify_level`). If a decision changes one of them, the text changes with it
+before step 2 starts.
+
+A change to the event fields or to this text gives the event format a new `schema` value. An
+installation whose stored consent names an older `schema` is treated as `off` until the person runs
+`openmapstack measurement on` again.
+
+## Definitions
+
+- **Consenting installation**: an `installation_id` with an `opted_in` event.
+- **Successful verification**: an `openmapstack verify` run, with or without `--rerun` or
+  `--metamorphic`, and without `--fast`, whose final status is `passed`. The statuses `warning`,
+  `not_testable` and `failed` are not successes.
+- **Own project**: a project that none of the [exclusion rules](#exclusions) recognises.
+- **First success**: for a consenting installation, the earliest `day` of a `verified` event on or
+  after the day of its `opted_in` event. It is the first success observed after consent, which is
+  not necessarily the first ever.
+- **Repeat use**: a `verified` event of the same installation whose `day` is 1 to 30 days after its
+  first-success `day`. Days are UTC calendar days.
+- **Observed period**: for a consenting installation, the days from its `opted_in` day up to its
+  `opted_out` day, or up to the report's cut-off day. Every other day is unknown for that
+  installation.
+- **Unknown day**: a day outside an installation's observed period, a day the collector records as
+  an outage, or a day on which the installation ran a version without measurement. Reports show
+  unknown days as unknown, never as zero.
+- **Mature first success**: a first success at least 37 days before the report's cut-off day: the
+  30-day window plus up to 7 days for queued events to arrive. Only mature first successes enter the
+  repeat-use rate. A first success whose installation opted out before its window ended has an
+  unknown repeat-use outcome.
+
+## Exclusions
+
+Each rule is applied on the person's computer before anything is queued. Nothing about an excluded
+run is recorded or sent, and the facts used to recognise it (variables, paths, ids) are never sent.
+
+| Excluded | How it is recognised |
+|---|---|
+| Unsuccessful runs | The final status is not `passed`, or the run used `--fast`. |
+| CI | Any of these environment variables is set to a non-empty value: `CI` (unless its value is `false` or `0`), `GITHUB_ACTIONS`, `GITLAB_CI`, `BUILDKITE`, `CIRCLECI`, `TF_BUILD`, `JENKINS_URL`, `TEAMCITY_VERSION`, `BITBUCKET_BUILD_NUMBER`, `TRAVIS`, `APPVEYOR`, `CODEBUILD_BUILD_ID`, `DRONE`. |
+| Fixtures | (a) `OPENMAPSTACK_MEASUREMENT=off` is set: step 2 makes the eval runner and the test suite set it for themselves and every child process. (b) The project file resolves inside the `evals/` or `tests/` directory of an OpenMapStack source checkout, recognised as a directory that holds both `openmapstack/__init__.py` and `evals/run.py`. (c) `OPENMAPSTACK_CLEAN_RERUN=1` is set: a verification inside a clean-rerun or variant workspace is part of an outer run, and only the outer run can count. |
+| Examples | (a) The project file resolves inside an `examples/` directory of an OpenMapStack source checkout or of an installed OpenMapStack skill. (b) The project's `project.id` equals the `project.id` of a shipped example. Step 2 generates that list from `examples/*/project.yaml` at build time and a test keeps it current, so a copied example is still recognised. |
+| Retries | At most one `verified` event per installation per UTC day. A successful verification on a day on which a `verified` event was already queued is not sent. A same-day retry therefore never counts, and repeat use needs a different day by definition. |
+
+## Event fields
+
+Every event and every deletion request carries only fields from this table. The collector rejects
+any other field.
+
+| Field | Type | Example | Reason | Never contains |
+|---|---|---|---|---|
+| `schema` | string, a constant per format version | `oms-measurement/1` | Lets the collector reject a format it does not know and lets consent be tied to one format. | Anything but the constant. |
+| `event` | enum: `opted_in`, `verified`, `opted_out` | `verified` | `opted_in` starts the observed period and is the denominator; `verified` is a successful verification of an own project; `opted_out` ends the observed period. | Free text. |
+| `installation_id` | string, a random UUID version 4 | `00000000-0000-4000-8000-000000000000` | Counts per installation: first success, repeat use, deletion. | Anything derived from hardware, accounts, host names, network addresses, paths, browsers or time. |
+| `day` | string, `YYYY-MM-DD`, UTC | `2027-01-14` | First-success day, "a different day" and the 30-day window. | Time of day or time zone. |
+| `openmapstack_version` | string, a released version number | `1.2.3` | Separates releases and marks versions without measurement as unknown periods. | Local build tags, commit hashes or other suffixes; a version that is not a public release is sent as `unreleased`. |
+| `verify_level` | enum: `artifacts`, `rerun`; only in `verified` | `rerun` | Separates a verification of produced artifacts from one that rebuilt the project in a clean workspace. | Check names, check results or counts. |
+
+**Maintainer decision:** keep or drop `verify_level`. Proposal: keep. Without it the measurement
+cannot say whether a first success included a clean rerun.
+
+A deletion request carries `schema` and `installation_id` only.
+
+## Forbidden fields
+
+No event or request ever has a field with one of these names:
+
+- `project_id`
+- `project_name`
+- `project_title`
+- `project_path`
+- `path`
+- `file_path`
+- `cwd`
+- `home_dir`
+- `prompt`
+- `prompt_text`
+- `coordinates`
+- `latitude`
+- `longitude`
+- `bbox`
+- `geometry`
+- `crs`
+- `dataset_name`
+- `dataset_url`
+- `dataset_content`
+- `source_url`
+- `layer_name`
+- `data_hash`
+- `username`
+- `email`
+- `account_id`
+- `hostname`
+- `ip_address`
+- `machine_id`
+- `mac_address`
+- `browser_id`
+- `cookie_id`
+- `session_id`
+- `api_key`
+- `token`
+- `git_remote`
+- `command_line`
+- `error_message`
+- `stack_trace`
+- `timezone`
+- `locale`
+
+A field name is also forbidden when one of its `_`-separated parts is one of these:
+
+- `path`
+- `dir`
+- `file`
+- `cwd`
+- `home`
+- `folder`
+- `project`
+- `prompt`
+- `coord`
+- `coords`
+- `coordinate`
+- `coordinates`
+- `lat`
+- `lon`
+- `lng`
+- `latitude`
+- `longitude`
+- `bbox`
+- `extent`
+- `bounds`
+- `geometry`
+- `geom`
+- `crs`
+- `epsg`
+- `srid`
+- `dataset`
+- `data`
+- `source`
+- `layer`
+- `table`
+- `column`
+- `url`
+- `uri`
+- `host`
+- `ip`
+- `mac`
+- `machine`
+- `user`
+- `email`
+- `account`
+- `login`
+- `name`
+- `title`
+- `browser`
+- `cookie`
+- `session`
+- `token`
+- `key`
+- `secret`
+- `password`
+- `credential`
+- `argv`
+- `command`
+- `cmd`
+- `error`
+- `trace`
+- `message`
+- `env`
+- `git`
+- `repo`
+- `region`
+- `country`
+- `city`
+- `location`
+- `place`
+- `address`
+- `timezone`
+- `locale`
+- `time`
+- `timestamp`
+
+or when it contains one of these anywhere:
+
+- `path`
+- `name`
+- `user`
+- `mail`
+- `coord`
+- `prompt`
+- `project`
+- `dataset`
+- `host`
+- `address`
+- `token`
+- `secret`
+- `password`
+- `cookie`
+- `browser`
+
+## Sending
+
+- Measurement code runs only when the state is `on`, no override is set and the run is not
+  excluded.
+- In `verify`, it runs after the result has been printed or written and after the exit code has
+  been fixed. It cannot change either.
+- The event is first appended to the local queue, then sent in a background thread. The process
+  waits at most 1 second in total for sending and then exits. Unsent events stay in the queue and
+  are sent with the next event. The queue holds at most 30 events; the oldest is dropped first.
+- Any error in measurement code is caught. It prints nothing and changes nothing; `status` shows the
+  last failure class.
+- Transport: one HTTPS `POST` of a JSON object per event, certificate verified, no redirects
+  followed, no cookies, a fixed `User-Agent` of `openmapstack-measurement` with no version or
+  platform details, and the standard proxy environment variables respected.
+- When the state is `off`, measurement code opens no socket and makes no name lookup.
+
+**Maintainer decision:** the 1-second wait and the 30-event queue are proposals.
+
+## Local state
+
+- One file, `measurement.json`, in the user's configuration directory (`$XDG_CONFIG_HOME/openmapstack/`
+  or the platform equivalent). Never in a project directory, where it could be committed or shared.
+- Permissions readable and writable by the owner only.
+- Contents: the state, the installation id, the `schema` the consent was given for, the consent
+  day, the day of the last queued `verified` event, and the queue. Nothing about projects.
+
+## Collector
+
+The collector is not in this repository. Requirements on it:
+
+- No secret in the client. The ingest address takes unauthenticated requests and the repository
+  holds no ingest key, so the secret check has nothing to find.
+- It stores only the event fields. It does not store IP addresses, `User-Agent` or other request
+  headers, sets and reads no cookies, and adds no identifiers of its own. No analytics SDK that adds
+  its own identifiers or fingerprints sits in the client or in the collector path.
+- It validates each event against the field table and rejects, without storing, any event with an
+  unknown or missing field or a value of the wrong type. Request bodies are limited to 1 KiB.
+- It records the days on which it could not receive events, so that reports label them unknown.
+- It is never the website's analytics system, and its data is never joined with website data.
+
+**Maintainer decision:** who operates the collector and at which address. The address is fixed in
+the released package; until it is decided, step 2 cannot be released.
+
+## Retention
+
+**Maintainer decision:** proposal: events are kept for 12 months from their `day` and then deleted.
+Counts without installation ids may be kept longer. Any collector access log is kept for at most 7
+days and contains no IP addresses.
+
+## Deletion
+
+- `openmapstack measurement off --delete` and `openmapstack measurement reset-id --delete` send a
+  deletion request for the installation id. The collector deletes every event with that id.
+  **Maintainer decision:** proposal: within 30 days, keeping no record of the request except a
+  count.
+- `openmapstack measurement status` shows the id, so a person can also ask for deletion without the
+  command. **Maintainer decision:** the contact route for that. It must not be a public issue or
+  any other public place, because posting the id there would join it with a public account.
+- Once a person has removed or replaced an id without a deletion request, nothing links them to the
+  old events. Those events cannot be found for that person and are deleted when retention ends.
+
+## Reserved names
+
+These names belong to the measurement feature. Until step 2 is approved, no code in `openmapstack/`,
+`evals/` or `scripts/` uses them:
+
+- `openmapstack measurement`
+- `OPENMAPSTACK_MEASUREMENT`
+- `measurement.json`
+- `oms-measurement/1`
+- `installation_id`
+
+## What the measurement cannot show
+
+- **Cohort maturity.** Repeat use is known only for mature first successes. Recent first successes
+  are reported as not yet known, and a cohort's rate can change until it is mature.
+- **Exclusions.** Excluded runs are invisible, and the rules are heuristics. A CI system that sets
+  none of the listed variables counts as a person. A copied example with a changed `project.id`
+  outside an `examples/` directory counts as an own project. A scheduled job on a workstation
+  counts as repeat use. Failed verifications are never sent, so no failure rate can be computed.
+- **Opt-in bias.** People who opt in are not a random sample of users; they are likely more engaged
+  and more willing to share. The rates describe consenting installations only and are never
+  extrapolated to all users, downloads or website visitors.
+- **Installations are not people.** One person on two computers is two installations; a shared
+  computer is one; `reset-id` starts a new one.
+- **People and agents.** The measurement cannot tell whether a person or their agent ran `verify`.
+- **Verification is not correctness.** A `passed` status means the declared checks passed, not that
+  the analysis answers its question well.
+- **First observed, not first ever.** A person who used OpenMapStack before opting in has their
+  first success after consent counted as first.
+- **Unknown periods.** Days before opt-in, after opt-out, during collector outages, on versions
+  without measurement, and events lost from a full queue are unknown.
+- **UTC days.** "A different day" uses UTC calendar days, not the person's local day.
+
+## Step 2 acceptance
+
+Step 2 is a separate pull request, started only after the gate at the top is met. It is accepted
+when:
+
+- with no opt-in, a `verify` run under a network block (every socket refused) sends nothing,
+  opens no socket, and gives the same result and exit code as without measurement code;
+- tests cover opt-out, offline runs, repeated runs on one day, a return visit on a later day, and a
+  collector that is down or never answers (the exit code is unchanged and the added wall time stays
+  within the sending limit);
+- `on` refuses without a terminal, and no environment variable turns measurement on;
+- a test fails if a field outside the field table, or a forbidden field, appears in an event;
+- reports label periods without measurement unknown, never zero;
+- the repository's four security checks (dependencies, secrets, static analysis, skill bundle) pass,
+  and the secret check finds no collector key;
+- the report, which is not in this repository, shows website counts and consenting-installation
+  counts separately, each with its own denominator.
+
+## Decisions left to the maintainer
+
+1. The collector: who operates it and at which address.
+2. Retention: 12 months for events, 7 days for access logs (proposal).
+3. Deletion: 30 days to act on a request (proposal) and the non-public contact route.
+4. Whether `off` sends one `opted_out` event (proposal: yes).
+5. Whether `verify_level` is sent (proposal: yes).
+6. The sending limits: 1 second of waiting and 30 queued events (proposal).
+
+## What the step-1 guard checks
+
+`tests/test_measurement_spec.py` reads this file and checks:
+
+- the forbidden field names, name parts and substrings are exactly the pinned lists;
+- the default sentence, the `off` default and the gate sentence are present word for word;
+- every field in the event-field table has all five columns filled and no field is forbidden by
+  name, part or substring;
+- the reserved names are exactly the pinned list, and no Python file in `openmapstack/`, `evals/` or
+  `scripts/` contains one of them or the string `"measurement"` as a whole literal (a subcommand
+  name);
+- the Python modules in `openmapstack/` import exactly the pinned set of network-capable modules
+  (a loopback server for delivery checks and the database clients of two connectors, all used for
+  the person's own work), load no module dynamically except `openmapstack.*`, and hold no string
+  literal that starts with `curl` or `wget`;
+- no file under `skills/` contains `openmapstack measurement`.
+
+It does not check: network access through libraries outside the pinned list (for example a DuckDB
+extension, a browser driven by the visual checks, or QGIS), subprocesses other than `curl` and
+`wget`, code outside the scanned directories, or whether the wording of this specification is
+right. Review covers those.
