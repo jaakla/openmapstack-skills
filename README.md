@@ -77,6 +77,7 @@ Includes all the skills.
 - [references/processing.md](skills/open-map-stack/references/processing.md) - when and how to use GDAL/OGR, GeoPandas, xarray, DuckDB, PostGIS, PDAL and other open geo processing tools.
 - [references/analytics.md](skills/open-map-stack/references/analytics.md) — vector analytics, clustering, urban form, geocoding, network routing/isochrones, mobility & GPS trajectories.
 - [references/osm-features.md](skills/open-map-stack/references/osm-features.md) — OSM features from a pinned extract: tags, element types, geometry assembly, POI dedup, counts, provenance and ODbL attribution.
+- [references/walking-access.md](skills/open-map-stack/references/walking-access.md) — walking access at city scale from a pinned OSM extract: OSMnx/networkx walk network, snapping, reachable destinations, coverage and unsnapped origins; pandana for many origins.
 - [references/remote-sensing-and-change.md](skills/open-map-stack/references/remote-sensing-and-change.md) — Sentinel-2/Landsat reflectance calibration, cloud masking, SAR, multi-date change detection, spectral indices, time-series reductions, and zonal statistics.
 - [references/spatial-statistics-and-ml.md](skills/open-map-stack/references/spatial-statistics-and-ml.md) — spatial autocorrelation (Moran/LISA/FDR), geostatistics/kriging, multi-criteria suitability (MCDA/AHP), and spatial machine learning with block CV.
 - [references/terrain-and-point-clouds.md](skills/open-map-stack/references/terrain-and-point-clouds.md) — DEM hygiene, GDAL terrain derivatives, WhiteboxTools/GRASS hydrology, PDAL point cloud workflows, and VoxelCity models.
@@ -177,7 +178,7 @@ OpenMapStack CLI. Use `open-map-stack` when engine selection or cross-system
 architecture is undecided; add `reproducible-gis-project` if the user wants to
 compile a chosen analysis into a full project.
 
-### Sentinel-2, raster and OSM specialists
+### Sentinel-2, raster, OSM and walking-access specialists
 
 Each of these skills takes one kind of bounded task and needs no project
 templates, worked example or OpenMapStack CLI. Each refuses work it has no
@@ -207,6 +208,19 @@ method for and names where that work goes, usually `open-map-stack`.
   [data-sources.md](skills/osm-data-analysis/references/data-sources.md),
   [formats-and-crs.md](skills/osm-data-analysis/references/formats-and-crs.md),
   [companion-skills.md](skills/osm-data-analysis/references/companion-skills.md).
+- [accessibility-analysis](skills/accessibility-analysis/SKILL.md) measures
+  walking access at city scale on a walk network built from a pinned OSM
+  extract: snapping with a stated maximum distance, a walking preset, speed and
+  time limit, reachable destinations, the reachable fraction and the unsnapped
+  count. A straight-line buffer is never reported as walking access.
+  Population-weighted access, transit and engine-scale routing stay with
+  `open-map-stack`. It writes only the outputs asked for and creates no project
+  layout. References:
+  [walking-access.md](skills/accessibility-analysis/references/walking-access.md),
+  [mobility-analysis.md](skills/accessibility-analysis/references/mobility-analysis.md),
+  [data-sources.md](skills/accessibility-analysis/references/data-sources.md),
+  [formats-and-crs.md](skills/accessibility-analysis/references/formats-and-crs.md),
+  [companion-skills.md](skills/accessibility-analysis/references/companion-skills.md).
 
 
 ### Additional materials:
@@ -382,6 +396,7 @@ every skill for every request.
 - “Build a cloud-masked NDVI median composite from the Sentinel-2 L2A scenes we chose.” → `sentinel-2-analysis`.
 - “Compute forest area per municipality from this land-cover raster.” → `raster-analysis`.
 - “Which OSM tags mean pharmacy in Tartu? Pin a dated extract and count them.” → `osm-data-analysis`.
+- “Which of these addresses reach a pharmacy within a 15-minute walk on the OSM extract we pinned?” → `accessibility-analysis`.
 
 The primary skill can use focused support. A bounded lookup or query review
 does not require a project; material multi-stage analyses retain the complete
