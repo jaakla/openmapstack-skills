@@ -666,6 +666,25 @@ class PinnedNetworkTests(unittest.TestCase):
         result = {way: way in kept for way in FILTER_WAYS}
         self.assertEqual(result, FILTER_WAYS, "a walk-filter rule keeps or drops the wrong way (way id: kept)")
 
+    def test_the_walk_filter_on_access_and_foot_tags(self):
+        # One set of foot values lets walkers onto a closed way and onto a cycleway; access=no and foot=private
+        # close a way as access=private does (#338 review, F9).
+        cases = [
+            ({"highway": "footway", "access": "no"}, False),
+            ({"highway": "residential", "foot": "private"}, False),
+            ({"highway": "service", "access": "no", "foot": "yes"}, True),
+            ({"highway": "footway", "access": "private", "foot": "designated"}, True),
+            ({"highway": "footway", "access": "private", "foot": "permissive"}, True),
+            ({"highway": "cycleway", "foot": "permissive"}, True),
+            ({"highway": "cycleway", "foot": "designated", "access": "private"}, True),
+            ({"highway": "cycleway", "foot": "designated", "sidewalk": "separate"}, False),
+            ({"highway": "service", "service": "private", "foot": "yes"}, False),
+            ({"highway": "motorway", "foot": "yes"}, False),
+            ({"highway": "cycleway", "foot": "use_sidepath"}, False),
+        ]
+        wrong = [(tags, kept) for tags, kept in cases if self.ns["walkable"](tags) != kept]
+        self.assertEqual(wrong, [], "the walk filter keeps or drops these ways wrongly (tags, should be kept)")
+
     def test_a_one_way_street_is_walkable_both_ways(self):
         a, b = ONEWAY_ENDS
         self.assertTrue(self.G.has_edge(b, a), "the mapped direction of the one-way street is missing")
@@ -843,8 +862,8 @@ class ExecutedSnippetTests(unittest.TestCase):
         self.assertEqual(record["origins_sha256"], hashlib.sha256(ORIGINS.read_bytes()).hexdigest())
         self.assertEqual(record["destinations_file"], f"../{DESTINATIONS.name}")
         self.assertEqual(record["destinations_sha256"], hashlib.sha256(DESTINATIONS.read_bytes()).hexdigest())
-        self.assertEqual((record["walk_filter"]["keep_private_with_foot_yes"],
-                          record["walk_filter"]["keep_cycleway_with_foot"]), (True, ["yes", "designated"]))
+        self.assertEqual((record["walk_filter"]["keep_when_foot"], record["walk_filter"]["foot_overrides"]),
+                         (["yes", "designated", "permissive"], ["access", "highway=cycleway"]))
         ns = self.ns
         self.assertEqual(
             (record["preset"], record["profile"], record["walking_speed_kmh"], record["time_limit_min"],

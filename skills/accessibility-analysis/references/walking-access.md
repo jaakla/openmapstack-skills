@@ -38,24 +38,25 @@ pin = {
 G = ox.graph_from_xml(EXTRACT, bidirectional=True, simplify=False, retain_all=True)
 
 # A walk filter based on OSMnx's. A way is dropped when one of its tags has one of these values.
-# Unlike OSMnx's, it compares whole values, and it keeps a private way or a cycleway that allows walkers.
+# Unlike OSMnx's, it compares whole values, drops access=no and foot=private, and keeps a closed way
+# or a cycleway whose foot tag allows walkers.
 WALK_EXCLUDED = {
     "highway": ["abandoned", "bus_guideway", "construction", "cycleway", "motorway", "motorway_link",
                 "no", "planned", "platform", "proposed", "raceway", "razed", "rest_area", "services"],
-    "foot": ["no"], "access": ["private"], "service": ["private"], "area": ["yes"],
+    "foot": ["no", "private"], "access": ["no", "private"], "service": ["private"], "area": ["yes"],
     "sidewalk": ["separate"], "sidewalk:both": ["separate"],
     "sidewalk:left": ["separate"], "sidewalk:right": ["separate"],
 }
+FOOT_ALLOWED = ["yes", "designated", "permissive"]  # these override access and highway=cycleway
 
 
 def walkable(tags):
     if "highway" not in tags:  # the extract holds buildings, rivers and other ways too
         return False
-    excluded = [key for key, values in WALK_EXCLUDED.items() if tags.get(key) in values]
-    if tags["highway"] == "cycleway" and tags.get("foot") in ("yes", "designated"):
-        excluded.remove("highway")  # a shared path: walkers may use it
-    # A private way that allows walkers (foot=yes) stays.
-    return not excluded or (excluded == ["access"] and tags.get("foot") == "yes")
+    excluded = {key for key, values in WALK_EXCLUDED.items() if tags.get(key) in values}
+    if tags.get("foot") in FOOT_ALLOWED:  # a closed way or a shared path that walkers may use
+        excluded -= {"access", "highway"} if tags["highway"] == "cycleway" else {"access"}
+    return not excluded
 
 
 G.remove_edges_from([(u, v, k) for u, v, k, tags in G.edges(keys=True, data=True) if not walkable(tags)])
@@ -290,8 +291,8 @@ for frame, name, extra in ((origins, outputs["origins"], ["reachable_destination
 
 provenance = {
     **pin,
-    "walk_filter": {"drop_when": WALK_EXCLUDED, "keep_private_with_foot_yes": True,
-                    "keep_cycleway_with_foot": ["yes", "designated"]},
+    "walk_filter": {"drop_when": WALK_EXCLUDED, "keep_when_foot": FOOT_ALLOWED,
+                    "foot_overrides": ["access", "highway=cycleway"]},
     "preset": PRESET,
     "profile": PROFILE,
     "walking_speed_kmh": WALK_KMH,
