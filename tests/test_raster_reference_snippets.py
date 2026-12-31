@@ -213,17 +213,38 @@ def series(catalog, time_unit="ns"):
 
 
 def fake_load(time_unit, calls):
-    def load(items, bands, chunks, **grid):
+    def load(items, bands, chunks, groupby="time", **grid):
+        import datetime as dt
+        import itertools
         import numpy as np
         import xarray as xr
 
-        calls.append({"bands": tuple(bands), "grid": grid, "ids": [item.id for item in items]})
-        ordered = sorted(items, key=lambda item: item.datetime)
-        times = np.array([np.datetime64(item.datetime.replace(tzinfo=None), time_unit)
-                          for item in ordered])
+        calls.append({"bands": tuple(bands), "grid": grid, "groupby": groupby,
+                      "ids": [item.id for item in items]})
+        ordered = sorted(items, key=lambda item: (item.datetime, item.id))
+        if groupby == "solar_day":  # the date at the area's mean solar time
+            longitude = (grid["bbox"][0] + grid["bbox"][2]) / 2
+            day = lambda item: (item.datetime + dt.timedelta(hours=longitude / 15)).date()  # noqa: E731
+            groups = [list(group) for _, group in itertools.groupby(ordered, day)]
+        elif groupby == "time":
+            groups = [list(group) for _, group in itertools.groupby(ordered, lambda item: item.datetime)]
+        else:
+            raise AssertionError(f"groupby={groupby!r} is not emulated")
+
+        def fused(group, band):
+            """odc-stac's fuser: the first item's valid pixel, then the next item's."""
+            out = np.array(group[0].digital[band])
+            for item in group[1:]:
+                missing = np.isnan(out) if out.dtype.kind == "f" else out == 0
+                out = np.where(missing, item.digital[band], out)
+            return out
+
+        # odc-stac labels a group with its first item's time (see test_raster_stack_review).
+        times = np.array([np.datetime64(group[0].datetime.replace(tzinfo=None), time_unit)
+                          for group in groups])
         dims = ("time", "y", "x")
         # odc-stac sets each band's declared NoData as an attribute (see test_raster_stack_review).
-        data = {band: (dims, np.stack([item.digital[band] for item in ordered]), {"nodata": 0})
+        data = {band: (dims, np.stack([fused(group, band) for group in groups]), {"nodata": 0})
                 for band in bands}
         return xr.Dataset(data, coords={"time": times,
                                         "y": [6470020.0, 6470010.0, 6470000.0],
@@ -613,6 +634,7 @@ class Sentinel2ReflectanceSnippetTests(unittest.TestCase):
         grids = [call["grid"] for call in calls]
         self.assertEqual(grids[0], grids[1])
         self.assertEqual(set(grids[0]), {"bbox", "crs", "resolution"})
+        self.assertEqual({call["groupby"] for call in calls}, {"solar_day"}, "the tiles of one day are one scene")
 
 
 @raster_tests
@@ -1080,6 +1102,65 @@ class HandoffOutputSnippetTests(unittest.TestCase):
                     self.check(items, counts, files)
 
 
+SOLAR_DAY = 'groupby="solar_day", '
+
+
+def tiles_of_one_day():
+    """Three days of the Planetary Computer catalog. On the first, the area crosses a tile
+    boundary: one tile holds the top-left 2 x 2 pixels (4 of 9), the other the rest (5 of 9),
+    30 s later. Outside its tile an item holds NoData (DN 0) and SCL class 0. The other two
+    days are one item each covering the area."""
+    import datetime as dt
+    import numpy as np
+
+    catalog = "planetary-computer sentinel-2-l2a"
+    encoding = CATALOGS[catalog][1]
+    first = np.zeros((3, 3), bool)
+    first[:2, :2] = True
+    items = []
+    for name, when, inside in (
+            ("tile a", dt.datetime(2023, 7, 10, 9, 30, 0, tzinfo=dt.timezone.utc), first),
+            ("tile b", dt.datetime(2023, 7, 10, 9, 30, 30, tzinfo=dt.timezone.utc), ~first),
+            ("day 2", dt.datetime(2023, 7, 20, 9, 30, tzinfo=dt.timezone.utc), np.ones((3, 3), bool)),
+            ("day 3", dt.datetime(2023, 7, 30, 9, 30, tzinfo=dt.timezone.utc), np.ones((3, 3), bool))):
+        surface = {band: np.where(inside, SURFACE.get(band, 0.30), np.nan) for band in BANDS}
+        scl = np.where(inside, 4, 0)
+        items.append(synthetic_item(name, when, encoding, surface, scl, ASSET_KEYS[catalog]))
+    return items
+
+
+@raster_tests
+class TilesOfOneDayTests(unittest.TestCase):
+    """The clear-pixel share is per time step of the whole grid: the two tiles of one pass
+    must be one scene, or each falls below the minimum and the day is lost."""
+
+    def check(self, result, files):
+        import numpy as np
+
+        self.assertEqual(len(result["clean"].time), 3, "the two tiles of one day are one scene")
+        np.testing.assert_allclose(result["clear_share"].values, [1.0, 1.0, 1.0],
+                                   err_msg="clear-pixel share per day")
+        scenes = files["scenes.json"]["scenes"]
+        self.assertEqual([(scene["id"], scene["clear_share"], scene["used"]) for scene in scenes],
+                         [("tile a", 1.0, True), ("tile b", 1.0, True), ("day 2", 1.0, True), ("day 3", 1.0, True)],
+                         "each tile is listed with its day's share")
+        np.testing.assert_array_equal(np.ma.getdata(files["clear_count.tif"]["data"][0]), np.full((3, 3), 3),
+                                      err_msg="clear observations per pixel")
+
+    def test_the_tiles_of_one_day_are_one_scene(self):
+        self.check(*run_handoff(tiles_of_one_day()))
+
+    def test_each_mutation_fails(self):
+        mutations = {
+            "one scene per tile": ((MASKING, (SOLAR_DAY, "")), "the two tiles of one day are one scene"),
+            "the tile's own time looked up": ((HANDOFF, (', method="pad"', "")), "not all values found in index 'time'"),
+        }
+        for name, ((section, change), message) in mutations.items():
+            with self.subTest(mutation=name):
+                with self.assertRaisesRegex((AssertionError, KeyError), message):
+                    self.check(*run_handoff(tiles_of_one_day(), replace={section: change}))
+
+
 @raster_tests
 class SpecialistTaskTests(unittest.TestCase):
     """The tested prompts of evals/specialist-tasks/sentinel-2-analysis.yaml, graded on the
@@ -1343,6 +1424,13 @@ class SnippetExtractionTests(unittest.TestCase):
         masking = python_block(MASKING)
         self.assertEqual(masking.count(NOT_CLEAR_LINE), 1, "the SCL classes that are not clear")
         self.assertEqual(masking.count("NOT_CLEAR ="), 1)
+
+    def test_the_tiles_of_one_day_are_loaded_as_one_scene(self):
+        self.assertEqual(python_block(MASKING).count(SOLAR_DAY), 1)
+        self.assertEqual(python_block(HANDOFF).count('method="pad"'), 1)
+        text = " ".join(GUIDE.read_text(encoding="utf-8").split())
+        self.assertIn('The block loads with `groupby="solar_day"`, so the tiles of one day are one scene.', text)
+        self.assertIn("It assumes that one pass covers the whole area", text)
 
     def test_the_stop_below_the_minimum_clear_share_ships(self):
         masking = python_block(MASKING)

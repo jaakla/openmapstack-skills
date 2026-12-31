@@ -111,7 +111,9 @@ for item in items:
 
 scenes = []
 for coefficients, group in groups.items():
-    ds = odc.stac.load(group, bands=[ASSET_KEYS[b] for b in ROLES], chunks={"x": 1024}, **grid)
+    # groupby="solar_day": the tiles of one pass are one scene, not one each
+    ds = odc.stac.load(group, bands=[ASSET_KEYS[b] for b in ROLES], chunks={"x": 1024},
+                       groupby="solar_day", **grid)
     ds = ds.rename({ASSET_KEYS[b]: b for b in ROLES})  # back to the roles
     clear_sky = ds.scl.notnull() & ~ds.scl.isin(NOT_CLEAR)  # a missing class is not clear
     clear = ds[BANDS].where(clear_sky)  # mask first: SCL holds class codes
@@ -142,7 +144,12 @@ clean = clean.isel(time=(clear_share >= MIN_CLEAR_SHARE).values)  # leave out mo
 
 The clear-pixel share of a scene is the share of the grid's pixels in which
 every band is valid after masking. Report it per scene, and leave out scenes
-below a minimum share, so that sparse fragments do not bias a composite. The
+below a minimum share, so that sparse fragments do not bias a composite. A
+scene is one time step of the load. Where the area crosses a tile boundary, one
+pass gives one item per tile, and each covers only part of the grid. The block
+loads with `groupby="solar_day"`, so the tiles of one day are one scene. It
+assumes that one pass covers the whole area: an area at the edge of a pass
+gets a low share from that pass. The
 minimum is a choice, like `MIN_OBSERVATIONS`; report it with the results.
 When no scene reaches the minimum, the block stops and lists each scene's
 share. Report that, or widen the dates; do not lower the minimum until a scene
@@ -234,8 +241,9 @@ again. Write:
   the load grid, with its CRS and transform, and NaN as NoData;
 * the clear-observation count as its own integer file, with no NoData: 0 is a
   count;
-* `scenes.json` with each loaded item's id, acquisition time, clear-pixel
-  share and whether the composite used it; the two minimums; and the grid:
+* `scenes.json` with each loaded item's id, acquisition time, the clear-pixel
+  share of its scene (the tiles of one day share it) and whether the composite
+  used it; the two minimums; and the grid:
   CRS, transform, shape (rows, columns) and resolution. A later step rebuilds
   the grid from this file alone.
 
@@ -256,8 +264,9 @@ count = clear_count.rio.write_crs(grid["crs"]).rio.write_nodata(None)  # 0 is a 
 count.rio.to_raster("clear_count.tif", driver="COG")
 
 def scene_entry(item):
-    # STAC times are UTC, and odc-stac drops the time zone
-    share = float(clear_share.sel(time=item.datetime.replace(tzinfo=None)))
+    # STAC times are UTC, and odc-stac drops the time zone. A day's scene carries the
+    # time of its first tile: "pad" finds the scene of each later tile of that day.
+    share = float(clear_share.sel(time=item.datetime.replace(tzinfo=None), method="pad"))
     return {"id": item.id, "datetime": item.datetime.isoformat(),
             "clear_share": round(share, 4), "used": share >= MIN_CLEAR_SHARE}
 
