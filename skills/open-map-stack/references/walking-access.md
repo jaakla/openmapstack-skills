@@ -272,15 +272,15 @@ import json
 
 DESTINATIONS_PROVENANCE = "<destinations provenance file>"  # or None
 
-outputs = ["access.geojson", "destinations-access.geojson", "provenance.json"]
+outputs = {"origins": "access.geojson", "destinations": "destinations-access.geojson", "record": "provenance.json"}
 read = {Path(path).resolve() for path in (EXTRACT, ORIGINS, DESTINATIONS, DESTINATIONS_PROVENANCE) if path}
-clash = [name for name in outputs if Path(name).resolve() in read]
+clash = [name for name in outputs.values() if Path(name).resolve() in read]
 if clash:  # an input kept in this directory under an output's name
     raise FileExistsError(f"an output would overwrite an input: {clash}")
 
 columns = ["id", "status", "best_time_s", "snap_m", "geometry"]
-for frame, name, extra in ((origins, "access.geojson", ["reachable_destinations"]),
-                           (destinations, "destinations-access.geojson", [])):
+for frame, name, extra in ((origins, outputs["origins"], ["reachable_destinations"]),
+                           (destinations, outputs["destinations"], [])):
     out = frame[columns[:-1] + extra + ["geometry"]].copy()
     out["best_time_s"] = out["best_time_s"].where(out["best_time_s"] < math.inf)
     out.to_crs("EPSG:4326").to_file(name, driver="GeoJSON")
@@ -315,5 +315,5 @@ provenance = {
     "attribution": "© OpenStreetMap contributors",
     "attribution_url": "https://www.openstreetmap.org/copyright",
 }
-Path("provenance.json").write_text(json.dumps(provenance, ensure_ascii=False, indent=2), encoding="utf-8")
+Path(outputs["record"]).write_text(json.dumps(provenance, ensure_ascii=False, indent=2), encoding="utf-8")
 ```

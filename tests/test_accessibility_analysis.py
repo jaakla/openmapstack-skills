@@ -309,8 +309,10 @@ class ExampleTests(unittest.TestCase):
             for name in self.example["inputs"]:
                 shutil.copyfile(EXAMPLE.parent / name, repository / name)
             out = repository / self.example["output_directory"]
-            run_shipped_snippets(out, text=text, substitutions=self.example["substitutions"])
+            namespace = run_shipped_snippets(out, text=text, substitutions=self.example["substitutions"])
             self.assertEqual(sorted(path.name for path in out.iterdir()), sorted([*self.example["outputs"], "cache"]))
+            # The overwrite guard checks the names the block writes, and they are the example's outputs.
+            self.assertEqual(sorted(namespace["outputs"].values()), sorted(self.example["outputs"]))
             provenance = json.loads((out / "provenance.json").read_text(encoding="utf-8"))
             destinations = json.loads((out / "destinations-access.geojson").read_text(encoding="utf-8"))["features"]
 

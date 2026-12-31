@@ -21,6 +21,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import tempfile
 import unittest
@@ -323,7 +324,7 @@ except ImportError:  # the core test environment has no osmnx
 WALK_OUT = "walk-access"
 WALK_SNIPPETS = ROOT / "skills/accessibility-analysis/references/walking-access.md"
 WALK_SKILL = CALLER_LAYOUT_SKILLS["accessibility-analysis"]
-PROVENANCE_WRITE = ('Path("provenance.json").write_text(json.dumps(provenance, ensure_ascii=False, indent=2), '
+PROVENANCE_WRITE = ('Path(outputs["record"]).write_text(json.dumps(provenance, ensure_ascii=False, indent=2), '
                     'encoding="utf-8")')
 GRAPHML_SAVE = 'ox.save_graphml(G, "cache/walk.graphml")'
 OSMNX_CACHE_FOLDER = 'ox.settings.cache_folder = "cache/osmnx"'
@@ -454,13 +455,22 @@ class AccessibilityMutationTests(unittest.TestCase):
                          "the record does not hold the kept input's SHA-256")
 
     def test_an_output_never_overwrites_a_kept_input(self) -> None:
-        # Origins kept under the name of the origins output: the run stops before it writes anything.
-        with self.assertRaisesRegex(FileExistsError, r"an output would overwrite an input: \['access\.geojson'\]"):
-            self.kept_input_run("origins.geojson", "access.geojson", '"<origins file>"')
-        out = self.root / WALK_OUT
-        self.assertEqual((out / "access.geojson").read_bytes(),
-                         (WALKING_ACCESS_FIXTURES / "origins.geojson").read_bytes(), "the kept input was written over")
-        self.assertEqual(sorted(path.name for path in out.iterdir()), ["access.geojson", "cache"])
+        # An input kept under the name of each output: the run stops before it writes anything. A destinations
+        # record handed over from osm-data-analysis is named provenance.json, as this run's own record is.
+        for source, name, placeholder in (("origins.geojson", "access.geojson", '"<origins file>"'),
+                                          ("destinations.geojson", "destinations-access.geojson",
+                                           '"<destinations file>"'),
+                                          ("destinations-provenance.json", "provenance.json",
+                                           '"<destinations provenance file>"')):
+            with self.subTest(output=name), tempfile.TemporaryDirectory() as temp:
+                self.root = WALK_SKILL.make_repo(Path(temp) / "caller")
+                with self.assertRaisesRegex(FileExistsError,
+                                            rf"an output would overwrite an input: \['{re.escape(name)}'\]"):
+                    self.kept_input_run(source, name, placeholder)
+                out = self.root / WALK_OUT
+                self.assertEqual((out / name).read_bytes(), (WALKING_ACCESS_FIXTURES / source).read_bytes(),
+                                 "the kept input was written over")
+                self.assertEqual(sorted(path.name for path in out.iterdir()), sorted([name, "cache"]))
 
 
 class OutputNameTests(unittest.TestCase):
