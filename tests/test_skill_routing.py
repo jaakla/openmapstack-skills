@@ -144,6 +144,14 @@ class SpecialistRoutingTests(unittest.TestCase):
             with self.subTest(sentence=sentence[:40]):
                 self.assertIn(sentence, text)
 
+    def test_the_generalist_states_the_work_it_keeps(self) -> None:
+        """0012 and 0013: the generalist keeps multi-method, project and delivery work (#336 review).
+
+        Each specialist routes these tasks to `open-map-stack`; this is the sentence on the
+        generalist's side that takes them, next to the routing table that hands the rest out."""
+        table = " ".join(self._section("## Choose a primary skill").split())
+        self.assertIn("A bounded request that one installed specialist covers goes to that specialist. This skill "
+                      "keeps multi-method, project and delivery work, and the claim-narrowing rules below:", table)
 
     def test_triage_sends_sensor_scaling_and_sql_zonal_statistics_to_their_owner(self) -> None:
         """0012: `raster-analysis` applies the declared scale and offset of another sensor's
