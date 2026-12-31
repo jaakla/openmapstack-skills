@@ -483,7 +483,7 @@ class ReadOsmTests(unittest.TestCase):
 
 
 class KnownMethodFaultTests(unittest.TestCase):
-    """Known faults of the moved dedup method, kept as expected failures until they are fixed.
+    """Known faults of the moved dedup method (#335), kept as expected failures until they are fixed.
 
     The snap-to-grid dedup splits the encodings of one POI that fall on both
     sides of a cell edge, whatever the grid size. The main fixture puts School
