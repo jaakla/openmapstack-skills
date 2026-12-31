@@ -125,12 +125,18 @@ class RoutingEvidenceTests(unittest.TestCase):
         collection = json.loads((REPO_ROOT / "collection.json").read_text(encoding="utf-8"))
         specialists = {skill["name"] for skill in collection["skills"]} - {generalist}
         everyone = specialists | {generalist}
-        # Decisions 0012 and 0013: the raster, imagery and OSM specialists are
-        # forbidden on every generalist case until the shared routing PR decides
-        # their support. Every other specialist is support on every generalist case.
-        held_back = {"sentinel-2-analysis", "raster-analysis", "osm-data-analysis"}
-        self.assertLessEqual(held_back, specialists)
-        generalist_support = specialists - held_back
+        # Every specialist is permitted support on a generalist case, unless the case
+        # forbids it here for a stated reason. Records 0012 and 0013 (the shared
+        # routing PR) gave the raster, imagery and OSM specialists their support.
+        # #340: Sentinel-2 L1C calibration and Landsat cloud masks are in neither the
+        # imagery nor the raster specialist, which route them to the generalist.
+        calibration = {"sentinel-2-analysis", "raster-analysis"}
+        generalist_forbidden = {
+            "sentinel-2-l1c-calibration": calibration,
+            "landsat-cloud-mask": calibration,
+        }
+        for forbidden in generalist_forbidden.values():
+            self.assertLessEqual(forbidden, specialists)
         # Which skill owns each case in the collection profile; None means no skill.
         owners = {
             "bounded-discovery": "geospatial-data-discovery",
@@ -149,7 +155,23 @@ class RoutingEvidenceTests(unittest.TestCase):
             "refuse-seasonal-forest-loss": generalist,
             "refuse-inconsistent-ahp": generalist,
             "refuse-raw-trajectory-publish": generalist,
+            # Records 0012 and 0013, and the sensor edges of #340:
+            "bounded-sentinel-2-composite": "sentinel-2-analysis",
+            "bounded-raster-zonal": "raster-analysis",
+            "sentinel-2-composite-zonal-handoff": "raster-analysis",
+            "bounded-landsat-level-2-scale": "raster-analysis",
+            "combined-imagery-zonal-delivery": generalist,
+            "sentinel-2-l1c-calibration": generalist,
+            "landsat-cloud-mask": generalist,
+            "bounded-osm-tag-extract": "osm-data-analysis",
+            "osm-table-sql-tuning": "spatial-sql",
+            "population-weighted-transit-access": generalist,
+            "engine-scale-drive-routing": generalist,
         }
+        self.assertLessEqual(set(generalist_forbidden), {case for case, owner in owners.items() if owner == generalist})
+        # Each bounded specialist owns at least one case of its own (0012, 0013).
+        bounded = {skill["name"] for skill in collection["skills"] if not skill.get("project_assets")}
+        self.assertLessEqual(bounded, set(owners.values()))
         cases = load_cases()
         self.assertEqual([case["id"] for case in cases], list(owners))
         for case in cases:
@@ -175,8 +197,9 @@ class RoutingEvidenceTests(unittest.TestCase):
                 named = [collection["primary"], *collection["support"], *collection["forbidden"]]
                 self.assertCountEqual(named, sorted(everyone))
                 if owner == generalist:
-                    self.assertEqual(set(collection["support"]), generalist_support)
-                    self.assertEqual(set(collection["forbidden"]), held_back)
+                    forbidden = generalist_forbidden.get(case["id"], set())
+                    self.assertEqual(set(collection["support"]), specialists - forbidden)
+                    self.assertEqual(set(collection["forbidden"]), forbidden)
                 else:
                     # A bounded specialist task must not be annexed by the generalist.
                     self.assertEqual(collection["support"], [])

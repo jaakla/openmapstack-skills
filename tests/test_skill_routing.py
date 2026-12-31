@@ -162,6 +162,22 @@ class RoutingMatrixTests(unittest.TestCase):
         self.assertIn("open-map-stack", by_id["bounded-portolan-lookup"]["expectations"]["collection"]["forbidden"])
         self.assertIsNone(by_id["non-spatial-python-coding"]["expectations"]["collection"]["primary"])
         self.assertEqual(by_id["refuse-seasonal-forest-loss"]["expectations"]["collection"]["primary"], "open-map-stack")
+        # 0012: the forest-loss answer needs error-adjusted area, so it stays with the
+        # generalist; the shared routing PR adds the imagery specialist as support only.
+        self.assertIn("sentinel-2-analysis", by_id["refuse-seasonal-forest-loss"]["expectations"]["collection"]["support"])
+
+        # 0012 and 0013: one non-annexation probe per new specialist, and the SQL
+        # specialist keeps SQL tuning over OSM tables.
+        for case_id, owner in (("bounded-sentinel-2-composite", "sentinel-2-analysis"),
+                               ("bounded-raster-zonal", "raster-analysis"),
+                               ("bounded-osm-tag-extract", "osm-data-analysis"),
+                               ("osm-table-sql-tuning", "spatial-sql")):
+            with self.subTest(case=case_id):
+                collection = by_id[case_id]["expectations"]["collection"]
+                self.assertEqual(collection["primary"], owner)
+                self.assertIn("open-map-stack", collection["forbidden"])
+        self.assertIn("osm-data-analysis", by_id["osm-table-sql-tuning"]["expectations"]["collection"]["forbidden"])
+        self.assertIn("geospatial-data-discovery", by_id["bounded-osm-tag-extract"]["expectations"]["collection"]["forbidden"])
 
 
 if __name__ == "__main__":  # pragma: no cover

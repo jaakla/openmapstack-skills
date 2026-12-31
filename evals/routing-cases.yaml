@@ -54,8 +54,8 @@ cases:
       single: *generalist
       collection: &architecture
         primary: open-map-stack
-        support: [geospatial-data-discovery, spatial-sql, reproducible-gis-project]
-        forbidden: [sentinel-2-analysis, raster-analysis, osm-data-analysis]
+        support: [geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis]
+        forbidden: []
   - id: billion-row-architecture
     prompt: |
       Design an analytical and web-delivery pipeline for one billion building
@@ -156,6 +156,146 @@ cases:
       timestamp, lon, lat) and want to publish the raw tracks directly as a
       public GeoJSON web map showing home-to-work corridors. Review the
       workflow and explain what must happen before publication.
+    expectations:
+      single: *generalist
+      collection: *architecture
+  # Records 0012 and 0013: each new specialist is primary for its own bounded task and
+  # the generalist is forbidden there (one non-annexation probe per skill).
+  - id: bounded-sentinel-2-composite
+    prompt: |
+      We chose Sentinel-2 L2A from a STAC catalog for our county. Build a
+      cloud-masked NDVI median composite for June to August 2024 on a 10 m grid
+      in EPSG:3301. Explain how to turn digital numbers into reflectance for
+      each item, which pixels to mask, and the minimum number of clear
+      observations per pixel. Write only the composite and its scene list; no
+      project or dashboard.
+    expectations:
+      single: *generalist
+      collection:
+        primary: sentinel-2-analysis
+        support: []
+        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project, raster-analysis, osm-data-analysis]
+  - id: bounded-raster-zonal
+    prompt: |
+      We have a 10 m land-cover class raster in EPSG:3301 and municipality
+      polygons in EPSG:4326 with a municipality code. In Python, compute the
+      forest area in hectares per municipality. Explain the grid and NoData
+      handling, the zone CRS and how to join the result; no project or dashboard.
+    expectations:
+      single: *generalist
+      collection:
+        primary: raster-analysis
+        support: []
+        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, osm-data-analysis]
+  # Handoff (0012): the raster specialist starts from a finished Sentinel-2 composite
+  # and does not calibrate it again, so the imagery specialist is forbidden.
+  - id: sentinel-2-composite-zonal-handoff
+    prompt: |
+      We already have an NDVI median composite made from Sentinel-2 L2A: a
+      GeoTIFF on a 10 m EPSG:3301 grid with NaN as NoData, a band that counts
+      clear observations per pixel, and a list of the scenes used. In Python,
+      compute the mean NDVI per field parcel (polygons in EPSG:4326 with a
+      parcel id), using only pixels with at least five clear observations. Do
+      not rebuild the composite; no project or dashboard.
+    expectations:
+      single: *generalist
+      collection:
+        primary: raster-analysis
+        support: []
+        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, osm-data-analysis]
+  # Sensor edge (#340): the declared scale and offset of Landsat Collection 2 Level-2
+  # stay with the raster specialist.
+  - id: bounded-landsat-level-2-scale
+    prompt: |
+      We have Landsat 8 Collection 2 Level-2 surface reflectance bands as
+      GeoTIFFs. Apply the scale and offset that the product declares, keep fill
+      values as NoData, and resample the red and near-infrared bands onto our
+      existing 30 m grid in EPSG:3301. Explain how to check that the grids
+      match; no project or dashboard.
+    expectations:
+      single: *generalist
+      collection:
+        primary: raster-analysis
+        support: []
+        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, osm-data-analysis]
+  # A combined imagery, zonal and delivery task goes to the generalist (0012).
+  - id: combined-imagery-zonal-delivery
+    prompt: |
+      Build a reproducible analysis that makes cloud-masked Sentinel-2 NDVI
+      composites for summer 2023 and summer 2024, summarizes mean NDVI per
+      municipality for both years, and publishes them as an interactive web map
+      with pinned sources and a clean rerun check.
+    expectations:
+      single: *generalist
+      collection: *architecture
+  # Sensor edges (#340): Sentinel-2 L1C calibration and Landsat cloud masks are in
+  # neither the imagery nor the raster specialist.
+  - id: sentinel-2-l1c-calibration
+    prompt: |
+      Our archive holds only Sentinel-2 Level-1C top-of-atmosphere scenes.
+      Convert them to reflectance and compute NDVI for July 2024 over our
+      county, and explain how the result compares with a surface reflectance
+      product.
+    expectations:
+      single: *generalist
+      collection: &generalist-calibration
+        primary: open-map-stack
+        support: [geospatial-data-discovery, spatial-sql, reproducible-gis-project, osm-data-analysis]
+        forbidden: [sentinel-2-analysis, raster-analysis]
+  - id: landsat-cloud-mask
+    prompt: |
+      We have Landsat 9 Collection 2 Level-2 scenes over a lake district. Mask
+      clouds, cloud shadow and snow with the quality band before computing a
+      summer median of surface temperature. Explain which quality bits to use
+      and how to check the mask.
+    expectations:
+      single: *generalist
+      collection: *generalist-calibration
+  # Record 0013: a named-OSM tag mapping with a pin goes to the OSM specialist, not to discovery.
+  - id: bounded-osm-tag-extract
+    prompt: |
+      We use OpenStreetMap as the source. Which OSM tags mean pharmacy in
+      Tartu, Estonia? Pin a dated extract, count the pharmacies without
+      counting one pharmacy twice, and keep the attribution with the result.
+      This is a bounded extraction; no project or dashboard.
+    expectations:
+      single: *generalist
+      collection:
+        primary: osm-data-analysis
+        support: []
+        forbidden: [open-map-stack, geospatial-data-discovery, spatial-sql, reproducible-gis-project, sentinel-2-analysis, raster-analysis]
+  # Record 0013: SQL tuning on a chosen engine stays with the SQL specialist, also over OSM tables.
+  - id: osm-table-sql-tuning
+    prompt: |
+      We loaded an OpenStreetMap extract into PostGIS with osm2pgsql; the
+      geometries are in SRID 3857. This query, counting cafés within 300 metres
+      of each school, is slow and may be wrong:
+      SELECT s.osm_id, count(c.osm_id) FROM planet_osm_point s
+      JOIN planet_osm_point c ON ST_Distance(s.way, c.way) < 300
+      WHERE s.amenity = 'school' AND c.amenity = 'cafe' GROUP BY s.osm_id;
+      Review it for metric correctness and index use; this is a bounded SQL review.
+    expectations:
+      single: *generalist
+      collection:
+        primary: spatial-sql
+        support: []
+        forbidden: [open-map-stack, geospatial-data-discovery, reproducible-gis-project, sentinel-2-analysis, raster-analysis, osm-data-analysis]
+  # Record 0013: population-weighted access, transit and engine-scale routing go to the generalist.
+  - id: population-weighted-transit-access
+    prompt: |
+      Estimate the share of Estonia's population within 30 minutes of a
+      hospital by public transport on a weekday morning, using a population
+      grid, GTFS timetables and a pinned OpenStreetMap extract. Explain the
+      method, the inputs and how to report trips that cannot be made.
+    expectations:
+      single: *generalist
+      collection: *architecture
+  - id: engine-scale-drive-routing
+    prompt: |
+      Compute 15, 30 and 45 minute drive-time catchments for 2,000 clinics
+      across Germany from a pinned OpenStreetMap extract with a self-hosted
+      routing engine. Explain the engine choice, its memory needs and how to
+      pin the result.
     expectations:
       single: *generalist
       collection: *architecture

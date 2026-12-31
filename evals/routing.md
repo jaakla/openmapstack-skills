@@ -9,8 +9,12 @@ integration test for the installed skill surface and its event evidence.
 primary skill, permitted supporting skills and forbidden activation. It covers
 bounded discovery, chosen-engine SQL, existing-analysis compilation, ambiguous
 architecture, billion-row and future-scale architecture, casual place lookup,
-and material analysis with the generalist installed alone. The matrix also
-records four-skill expectations. `--profile single` retains the historical v1
+and material analysis with the generalist installed alone. It also covers each
+bounded specialist's own task, the Sentinel-2-to-raster handoff, the sensor
+edges that stay with the generalist (Sentinel-2 L1C calibration, Landsat cloud
+masks), SQL tuning over OSM tables, and combined imagery, transit and
+engine-scale routing tasks for the generalist (decisions 0012 and 0013). The
+matrix also records expectations for every skill in `collection.json`. `--profile single` retains the historical v1
 single-skill payload and report. `--profile collection` stages complete v2
 payloads and emits `openmapstack-routing-smoke/v2`; repeat `--skill NAME` to
 select a subset, including a standalone specialist. Source defaults follow the
@@ -105,7 +109,7 @@ selection failure; exit 0 denotes observed selection success only.
 
 Use the same explicit model/image/budget arguments above and add
 `--profile collection`. For example, `--case chosen-engine-sql --skill spatial-sql`
-checks a standalone install; omitting `--skill` installs all four. A subset still
+checks a standalone install; omitting `--skill` installs every skill in the collection. A subset still
 uses the case's collection expectations, so include its expected owner.
 The runner verifies discovery of every controlled skill, retains the selected
 v2 inventory, and detects edits to any controlled payload file. Runtime settings
