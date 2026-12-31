@@ -89,8 +89,36 @@ class CheckerTests(CallerRepoTestCase):
     def test_a_duckdb_extension_cache_under_the_patched_home_passes(self) -> None:
         def runner(root, out):
             write(root / out / "result.csv")
-            write(Path.home() / ".duckdb" / "extensions" / "v2.0.1" / "linux_amd64" / "spatial.duckdb_extension")
+            platform = Path.home() / ".duckdb" / "extensions" / "v2.0.1" / "linux_amd64"
+            write(platform / "spatial.duckdb_extension")
+            write(platform / "spatial.duckdb_extension.info")
         self.assertEqual(self.problems_after(runner), [])
+
+    def test_other_paths_in_the_duckdb_extension_directory(self) -> None:
+        # Only an extension file and its .info, at DuckDB's <version>/<platform>/ depth, are a cache. A real
+        # extension is installed too, so the directories on the way to it are allowed and the path itself shows.
+        cases = {
+            "schools.parquet": "~/.duckdb/extensions/schools.parquet",
+            "v2.0.1/linux_amd64/schools.parquet": "~/.duckdb/extensions/v2.0.1/linux_amd64/schools.parquet",
+            "out/provenance.json": "~/.duckdb/extensions/out",
+            "spatial.duckdb_extension": "~/.duckdb/extensions/spatial.duckdb_extension",
+            "v2.0.1/linux_amd64/x/spatial.duckdb_extension": "~/.duckdb/extensions/v2.0.1/linux_amd64/x",
+        }
+        for relative, reported in cases.items():
+            with self.subTest(relative=relative):
+                def runner(root, out):
+                    write(root / out / "result.csv")
+                    extensions = Path.home() / ".duckdb" / "extensions"
+                    write(extensions / "v2.0.1" / "linux_amd64" / "spatial.duckdb_extension")
+                    write(extensions / relative)
+                self.assertEqual(self.problems_after(runner), [f"{HOME_PROBLEM}{reported}"])
+
+    def test_a_file_named_like_the_duckdb_extension_directory(self) -> None:
+        # No extension lies below it, so nothing under ~/.duckdb is on the way to a cache.
+        def runner(root, out):
+            write(root / out / "result.csv")
+            write(Path.home() / ".duckdb" / "extensions")
+        self.assertEqual(self.problems_after(runner), [f"{HOME_PROBLEM}~/.duckdb"])
 
     def test_an_output_in_the_patched_home(self) -> None:
         def runner(root, out):
@@ -111,7 +139,7 @@ class CheckerTests(CallerRepoTestCase):
         self.assertEqual(self.problems_after(runner), [f"{HOME_PROBLEM}~/.duckdb/schools.parquet"])
 
     def test_a_cache_that_no_listed_tool_writes(self) -> None:
-        # Only the caches in HOME_CACHES are exempt, not all of the home or XDG cache directory.
+        # Only the cache files in HOME_CACHE_FILES are exempt, not all of the home or XDG cache directory.
         def runner(root, out):
             write(root / out / "result.csv")
             write(Path(os.environ["XDG_CACHE_HOME"]) / "tool" / "tiles.db")

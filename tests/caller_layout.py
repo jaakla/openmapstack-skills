@@ -18,7 +18,8 @@ system temporary directory. Such a file also stays behind on disk.
 
 A runner sets HOME to a new, empty directory (`isolated_home`). While it is set,
 every snapshot covers that directory too, and its paths start with `~/`. Only the
-tool caches in `HOME_CACHES` may appear there. Any other new path there, such as
+tool cache files in `HOME_CACHE_FILES`, and the directories on the way to them,
+may appear there. Any other new path there, such as
 an output written to `~/`, is a write outside the caller repository. The tree
 that a runner records while the home directory is set shows such a path; a
 snapshot taken after the runner returns does not, because the home directory is
@@ -48,6 +49,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from fnmatch import fnmatchcase
 import hashlib
 import os
 from pathlib import Path
@@ -119,20 +121,27 @@ CALLER_FILES = {
 }
 
 
-# The tool caches that may appear under the patched home directory, relative to
-# it. Each entry names a directory that a tool really writes there:
+# The tool cache files that may appear under the patched home directory, as
+# patterns relative to it; each `*` matches within one path component. Each
+# entry is a file that a tool really writes there, in the tool's own layout:
 #
-# * `.duckdb/extensions`: DuckDB's default extension directory. `INSTALL` writes
-#   `<version>/<platform>/<name>.duckdb_extension` there when no extension
-#   directory is set. `isolated_home` pins one outside the home directory, so a
-#   snippet that installs an extension writes here only if it drops that setting.
+# * `.duckdb/extensions/<version>/<platform>/<name>.duckdb_extension` and its
+#   `.info` file: DuckDB's default extension directory, which `INSTALL` fills
+#   when no extension directory is set. `isolated_home` pins one outside the
+#   home directory, so a snippet that installs an extension writes here only if
+#   it drops that setting.
 #
-# Not listed, so a new path there is reported: the rest of `~/.duckdb` (persistent
-# secrets are not a cache), OSMnx's HTTP cache and logs (`./cache` and `./logs`,
-# against the working directory, never the home directory), PROJ's user data
-# directory `~/.local/share/proj` (written only with network grids, which no
-# snippet enables), and pip or uv caches (no snippet installs a package).
-HOME_CACHES = (".duckdb/extensions",)
+# A directory is allowed only on the way to such a file. Any other path in the
+# extension directory, such as `~/.duckdb/extensions/schools.parquet`, is
+# reported. Not listed, so a new path there is reported: the rest of `~/.duckdb`
+# (persistent secrets are not a cache), OSMnx's HTTP cache and logs (`./cache`
+# and `./logs`, against the working directory, never the home directory), PROJ's
+# user data directory `~/.local/share/proj` (written only with network grids,
+# which no snippet enables), and pip or uv caches (no snippet installs a package).
+HOME_CACHE_FILES = (
+    ".duckdb/extensions/*/*/*.duckdb_extension",
+    ".duckdb/extensions/*/*/*.duckdb_extension.info",
+)
 HOME_PREFIX = "~/"
 
 # The patched home directories, innermost last; `isolated_home` maintains it.
@@ -241,15 +250,18 @@ def _parent(path: str) -> str:
     return path.rpartition("/")[0]
 
 
-def _home_cache_path(path: str, dirs: frozenset[str]) -> bool:
-    """Whether ``path`` under the patched home lies in a `HOME_CACHES` entry, or is a directory leading to one."""
-    relative = path[len(HOME_PREFIX):]
-    for cache in HOME_CACHES:
-        if relative == cache or relative.startswith(cache + "/"):
-            return True
-        if path in dirs and cache.startswith(relative + "/"):
-            return True
-    return False
+def _home_cache_paths(home: set[str], files: Mapping[str, str]) -> set[str]:
+    """The paths in ``home`` that are `HOME_CACHE_FILES` files, or directories on the way to one."""
+    patterns = [pattern.split("/") for pattern in HOME_CACHE_FILES]
+    caches = set()
+    for path in home & set(files):
+        parts = path[len(HOME_PREFIX):].split("/")
+        if any(len(parts) == len(pattern) and all(map(fnmatchcase, parts, pattern)) for pattern in patterns):
+            caches.add(path)
+    for path in list(caches):
+        while (path := _parent(path)) in home:
+            caches.add(path)
+    return caches
 
 
 def layout_problems(root: Path, before: TreeState, out_name: str, *, after: TreeState | None = None,
@@ -260,7 +272,7 @@ def layout_problems(root: Path, before: TreeState, out_name: str, *, after: Tree
     the state now. ``declared(relative)`` says whether a path relative to the
     output directory is one the skill declares; every other new path inside it
     is reported. A new path under the patched home directory (`~/`) is reported
-    unless it is a tool cache in `HOME_CACHES`.
+    unless it is a tool cache file in `HOME_CACHE_FILES`.
     """
     if after is None:
         after = caller_state(root)
@@ -280,7 +292,7 @@ def layout_problems(root: Path, before: TreeState, out_name: str, *, after: Tree
         if _parent(path) not in new:
             where = "the caller repository" if path.startswith("../") else "the output directory"
             problems.append(f"new path outside {where}: {path}")
-    home_caches = {path for path in home if _home_cache_path(path, after.dirs)}
+    home_caches = _home_cache_paths(home, after.files)
     for path in sorted(home - home_caches):
         if _parent(path) not in home or _parent(path) in home_caches:
             problems.append(f"new path outside the caller repository, in the home directory and not a tool cache: "
