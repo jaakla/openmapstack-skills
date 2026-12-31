@@ -409,7 +409,7 @@ class HandoffTests(unittest.TestCase):
         from tests.test_raster_reference_snippets import COMPOSITE_NODATA
 
         nodata_zero = COMPOSITE_NODATA.replace("write_nodata(NAN", "write_nodata(0.0").replace("nodata=NAN", "nodata=0.0")
-        shifted = '"transform": list(composite.rio.transform() * composite.rio.transform().translation(0.5, 0))[:6],'
+        shifted = '"transform": list(composite.rio.transform() @ composite.rio.transform().translation(0.5, 0))[:6],'
         with self.subTest(mutation="the composite written with NoData 0"):
             with self.assertRaisesRegex(AssertionError, "zone mean of red in east"):
                 self.assert_zone_means(*self.run_chain(handoff=(COMPOSITE_NODATA, nodata_zero)))
