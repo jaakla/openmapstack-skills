@@ -498,8 +498,11 @@ OSM_FEATURES = REFERENCES / "osm-features.md"
 WORKFLOW = ROOT / ".github/workflows/osm-network-tools.yml"
 REQUIREMENTS = ROOT / "evals/requirements-osm-network.txt"
 # Files the executed tests read besides their imports; a change to any must run the workflow.
+# collection.json: test_accessibility_analysis reads the skill's shared references from it, and
+# test_standalone_specialists, which the executed tests import, builds SPECIALISTS from it on import.
 WORKFLOW_READS = (CANONICAL, MOBILITY, OSM_FEATURES, FIXTURE, ORIGINS, DESTINATIONS, DESTINATIONS_PROVENANCE,
-                  ROOT / "skills/accessibility-analysis/references/walking-access.md", REQUIREMENTS, WORKFLOW)
+                  ROOT / "skills/accessibility-analysis/references/walking-access.md", REQUIREMENTS, WORKFLOW,
+                  ROOT / "collection.json")
 
 
 def local_imports(modules: list[str]) -> set[str]:

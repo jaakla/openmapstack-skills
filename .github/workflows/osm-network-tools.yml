@@ -23,6 +23,8 @@ on:
       - 'tests/test_osm_features.py'
       - 'tests/test_standalone_specialists.py'
       - 'tests/test_install_docs.py'
+      # Read by test_accessibility_analysis and, on import, by test_standalone_specialists.
+      - 'collection.json'
       - 'openmapstack/**'
       - 'evals/requirements-osm-network.txt'
       - '.github/workflows/osm-network-tools.yml'
