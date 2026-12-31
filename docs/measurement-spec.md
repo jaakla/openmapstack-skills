@@ -3,12 +3,13 @@
 - Status: Proposed. This is step 1 of
   [#343](https://github.com/jaakla/openmapstack-skills/issues/343). It specifies behaviour; no code
   in this repository collects, records or sends anything.
-- Gate: Step 2 starts only after the maintainer's written approval of this specification on issue #343.
+- Gate: Step 2 starts only after the repository owner's written approval of this specification on issue #343.
+  Approval or comments by anyone else, reviewers and coding agents included, do not meet it.
 - Guard: [`tests/test_measurement_spec.py`](../tests/test_measurement_spec.py) pins the forbidden
   fields, the default and the reserved names below, and fails on the signs of collecting code it
   can see before step 2. Its limits are listed in [What the step-1 guard checks](#what-the-step-1-guard-checks).
 
-Points marked **Maintainer decision:** are proposals. The maintainer fixes them when approving this
+Points marked **Owner decision:** are proposals. The repository owner fixes them when approving this
 specification; the step-2 implementation uses the approved values.
 
 ## Purpose
@@ -58,7 +59,7 @@ Specified behaviour for step 2. None of these commands exists yet.
 | Command | Behaviour | Network |
 |---|---|---|
 | `openmapstack measurement on` | Prints the [consent text](#consent-text) in full, then reads one line from the terminal. Only the exact answer `yes` turns measurement on: it creates a random installation id, writes the local state file and queues an `opted_in` event. Any other answer stores nothing. If standard input or standard output is not a terminal, the command prints that consent must be given by the person in a terminal, stores nothing and exits with status 2. | Sends `opted_in` once, within the [sending rules](#sending). |
-| `openmapstack measurement off` | Turns measurement off at once, works offline, and can run non-interactively. It removes the installation id and the queue from the local state file. Running it when measurement is already off changes nothing and exits 0. | **Maintainer decision:** proposal: one `opted_out` event, attempted within the sending rules before the id is removed, so that later days are reported as unknown rather than as no use. Alternative: send nothing; then the report must treat every silent installation as unknown after its last event. |
+| `openmapstack measurement off` | Turns measurement off at once, works offline, and can run non-interactively. It removes the installation id and the queue from the local state file. Running it when measurement is already off changes nothing and exits 0. | **Owner decision:** proposal: one `opted_out` event, attempted within the sending rules before the id is removed, so that later days are reported as unknown rather than as no use. Alternative: send nothing; then the report must treat every silent installation as unknown after its last event. |
 | `openmapstack measurement off --delete` | As `off`, plus a [deletion request](#deletion) for the current installation id. | One deletion request. |
 | `openmapstack measurement status` | Prints the state, the installation id (if any), the day consent was given, the number of queued events, the last send failure class (for example `timeout`), the field names that are sent, and the consent text. | None. |
 | `openmapstack measurement reset-id` | Only when measurement is on: replaces the installation id with a new random one and queues an `opted_in` event for the new id. Events already sent under the old id stay until retention ends. With `--delete`, also sends a deletion request for the old id. | `opted_in` for the new id; a deletion request with `--delete`. |
@@ -108,7 +109,7 @@ To stop and have your data deleted, run `openmapstack measurement off --delete`.
 Type yes to turn measurement on. Any other answer leaves it off.
 ```
 
-**Maintainer decision:** the text follows the proposals in this document (12 months retention, an
+**Owner decision:** the text follows the proposals in this document (12 months retention, an
 `opted_out` message, `verify_level`). If a decision changes one of them, the text changes with it
 before step 2 starts.
 
@@ -166,7 +167,7 @@ any other field.
 | `openmapstack_version` | string, a released version number | `1.2.3` | Separates releases and marks versions without measurement as unknown periods. | Local build tags, commit hashes or other suffixes; a version that is not a public release is sent as `unreleased`. |
 | `verify_level` | enum: `artifacts`, `rerun`; only in `verified` | `rerun` | Separates a verification of produced artifacts from one that rebuilt the project in a clean workspace. | Check names, check results or counts. |
 
-**Maintainer decision:** keep or drop `verify_level`. Proposal: keep. Without it the measurement
+**Owner decision:** keep or drop `verify_level`. Proposal: keep. Without it the measurement
 cannot say whether a first success included a clean rerun.
 
 A deletion request carries `schema` and `installation_id` only.
@@ -323,7 +324,7 @@ or when it contains one of these anywhere:
   platform details, and the standard proxy environment variables respected.
 - When the state is `off`, measurement code opens no socket and makes no name lookup.
 
-**Maintainer decision:** the 1-second wait and the 30-event queue are proposals.
+**Owner decision:** the 1-second wait and the 30-event queue are proposals.
 
 ## Local state
 
@@ -347,12 +348,12 @@ The collector is not in this repository. Requirements on it:
 - It records the days on which it could not receive events, so that reports label them unknown.
 - It is never the website's analytics system, and its data is never joined with website data.
 
-**Maintainer decision:** who operates the collector and at which address. The address is fixed in
+**Owner decision:** who operates the collector and at which address. The address is fixed in
 the released package; until it is decided, step 2 cannot be released.
 
 ## Retention
 
-**Maintainer decision:** proposal: events are kept for 12 months from their `day` and then deleted.
+**Owner decision:** proposal: events are kept for 12 months from their `day` and then deleted.
 Counts without installation ids may be kept longer. Any collector access log is kept for at most 7
 days and contains no IP addresses.
 
@@ -360,10 +361,10 @@ days and contains no IP addresses.
 
 - `openmapstack measurement off --delete` and `openmapstack measurement reset-id --delete` send a
   deletion request for the installation id. The collector deletes every event with that id.
-  **Maintainer decision:** proposal: within 30 days, keeping no record of the request except a
+  **Owner decision:** proposal: within 30 days, keeping no record of the request except a
   count.
 - `openmapstack measurement status` shows the id, so a person can also ask for deletion without the
-  command. **Maintainer decision:** the contact route for that. It must not be a public issue or
+  command. **Owner decision:** the contact route for that. It must not be a public issue or
   any other public place, because posting the id there would join it with a public account.
 - Once a person has removed or replaced an id without a deletion request, nothing links them to the
   old events. Those events cannot be found for that person and are deleted when retention ends.
@@ -419,7 +420,7 @@ when:
 - the report, which is not in this repository, shows website counts and consenting-installation
   counts separately, each with its own denominator.
 
-## Decisions left to the maintainer
+## Decisions left to the owner
 
 1. The collector: who operates it and at which address.
 2. Retention: 12 months for events, 7 days for access logs (proposal).

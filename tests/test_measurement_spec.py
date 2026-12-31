@@ -55,7 +55,8 @@ DEFAULT_SENTENCE = ("By default nothing is collected and nothing is sent: measur
                     "the person opts in with `openmapstack measurement on`.")
 NOTHING_TURNS_IT_ON = ("No environment variable, configuration file, installer or agent can turn "
                        "measurement on.")
-GATE_SENTENCE = ("Step 2 starts only after the maintainer's written approval of this specification "
+# "Maintainer" includes coding agents in AGENTS.md, so the gate names the repository owner.
+GATE_SENTENCE = ("Step 2 starts only after the repository owner's written approval of this specification "
                  "on issue #343.")
 
 # Network-capable modules. A module imported as one of these, or below one, counts.
@@ -198,6 +199,7 @@ class MeasurementSpecTest(unittest.TestCase):
 
     def test_step_two_waits_for_written_approval(self):
         self.assertTrue(GATE_SENTENCE in self.text, f"the gate sentence is missing or changed: {GATE_SENTENCE!r}")
+        self.assertNotRegex(self.text, r"(?i)maintainer", "approval and decisions belong to the repository owner")
 
     def test_no_event_field_is_forbidden(self):
         rows = event_fields(self.text)
