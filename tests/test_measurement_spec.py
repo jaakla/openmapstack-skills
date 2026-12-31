@@ -71,6 +71,12 @@ EVENT_NEVER_CONTAINS = {
                              "public release is sent as `unreleased`."),
     "verify_level": "Check names, check results or counts.",
 }
+# Value patterns the collector enforces; the spec states them and the table's examples satisfy them.
+VALUE_PATTERNS = {
+    "installation_id": r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+    "openmapstack_version": r"^[0-9]+\.[0-9]+\.[0-9]+$",
+    "day": r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+}
 # The four rules from the issue, numbered, word for word (whitespace collapsed).
 RULES = (
     "1. No network call by default. Nothing is sent unless the person opted in. Opting out again is one "
@@ -292,6 +298,14 @@ class MeasurementSpecTest(unittest.TestCase):
                 self.assertIsNone(reason, f"event field {field!r} {reason}")
                 self.assertEqual(row[1], EVENT_FIELDS.get(field), f"the type of {field!r} changed")
                 self.assertEqual(row[4], EVENT_NEVER_CONTAINS.get(field), f"what {field!r} never contains changed")
+        examples = {row[0].strip("`"): row[2].strip("`") for row in rows}
+        collector = section(self.text, "Collector")
+        for field, pattern in VALUE_PATTERNS.items():
+            with self.subTest(pattern=field):
+                if field != "day":
+                    self.assertIn(f"`{field}` matches `{pattern}`", collector)
+                self.assertRegex(examples.get(field, ""), pattern, f"the example of {field!r} breaks its pattern")
+        self.assertIn("It rejects, without storing, any event that fails one of these checks.", flat(collector))
         self.assertEqual(len(names), len(set(names)), "a field is listed twice")
         self.assertEqual(set(names), set(EVENT_FIELDS), "the event fields differ from the pinned six")
 

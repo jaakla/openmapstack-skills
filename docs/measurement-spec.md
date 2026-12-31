@@ -187,6 +187,10 @@ cannot say whether a first success included a clean rerun.
 
 A deletion request carries `schema` and `installation_id` only.
 
+The client sends the installed package's version as `openmapstack_version` only when it is three
+dot-separated numbers and nothing else (`1.2.3`). Any other version string, such as a pre-release,
+a development build or a local version with a `+` suffix, is sent as `unreleased`.
+
 ## Forbidden fields
 
 No event or request ever has a field with one of these names:
@@ -392,8 +396,17 @@ The collector is not in this repository. Requirements on it:
   to the same rule: it sees the IP address while it handles a request and keeps neither the address
   nor request headers afterwards, in logs or anywhere else. A layer that cannot be configured so is
   not used. The consent text says that the address is seen and not kept.
-- It validates each event against the field table and rejects, without storing, any event with an
-  unknown or missing field or a value of the wrong type. Request bodies are limited to 1 KiB.
+- It validates each event against the field table and checks every value against its pattern:
+  - the fields are exactly those of the event kind: all six in `verified`; all but `verify_level` in
+    `opted_in` and `opted_out`; `schema` and `installation_id` in a deletion request;
+  - `schema` is a format the collector knows, and `event` and `verify_level` are from their enums;
+  - `installation_id` matches `^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`;
+  - `day` is a valid `YYYY-MM-DD` date, not before the release of the first version with
+    measurement and not after the day after it was received;
+  - `openmapstack_version` matches `^[0-9]+\.[0-9]+\.[0-9]+$` or is `unreleased`.
+
+  It rejects, without storing, any event that fails one of these checks. Request bodies are limited
+  to 1 KiB.
 - It records the days on which it could not receive events, so that reports label them unknown.
 - It is never the website's analytics system or the service behind it, and its data is never
   joined with website data.
